@@ -12,6 +12,7 @@ This file is re-read after every compaction. Nothing else is, so the map of wher
 
 - **`design/product.md`**: Ledger as it stands, by area. Each point names the decisions behind it, and an open point names its question. Rewritten in place whenever a decision changes what it says. Holds what's decided, Lee's or agreed; Claude's own calls, each only with its marker; and points plainly marked open. Never a lean of Claude's: that goes to Lee as a question, with the lean as a note.
 - **`design/glossary.md`**: Ledger's own words, one meaning each.
+- **`design/spec.md`**: what Claude builds, from the record, for Claude and its agents. Rewritten as decisions change; its citations are checked.
 - **`design/plan.md`**: the stages, where we are, and what's still to come. "Where we are" is rewritten in place, never appended to.
 - **`design/record/`**: the record, in the format of Fumi's script: `decisions.jsonl`, `questions.jsonl`, `findings.jsonl` and `experiments.jsonl`, written only by `bin/record add`. Questions here still take Fumi's codes, B for Lee and C for Claude, which Ledger itself replaces with Q (D11).
 - **`design/sessions/<date>.md`**: one file per day Ledger is talked about. Only ever added to, at the end; once committed, it never changes. No heading repeats within a file. An entry's `said` links its section.
@@ -41,6 +42,12 @@ Paths inside the record and the design documents are relative to `design/`.
 - **Lee's hedges:** "perhaps", "maybe" or "I wonder" leave a point open: a question, with a note. A conversational "I think" in front of a clear position is still his position.
 - **`bin/record check --staged` must pass** before a commit; the hooks run it.
 - **Commit in batches, and push.** The repository is `leeovery/ledger`, private until it's complete.
+
+## Building
+
+- Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". No spec review: Claude writes `design/spec.md` and builds from it.
+- Build through the orchestrate skill, from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
+- Pull requests: ask Lee before merging, unless he says otherwise.
 
 ## Writing the design
 

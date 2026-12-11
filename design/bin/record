@@ -37,7 +37,7 @@ LOGS = {
     'findings': 'record/findings.jsonl',
 }
 # Pages whose cited ids must be in force, open or recorded. Paths are relative to design/.
-CITERS = ['product.md', 'plan.md', 'glossary.md', 'architecture.md', 'flows/*.md', '../CLAUDE.md']
+CITERS = ['product.md', 'plan.md', 'glossary.md', 'spec.md', 'architecture.md', 'flows/*.md', '../CLAUDE.md']
 PEOPLE = {'Lee', 'Claude'}
 # Question codes: B the product and the build, which needs judgement and so goes to Lee; C a check, a fact to find out,
 # test or research, which is Claude's to bring back.

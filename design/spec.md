@@ -1,0 +1,160 @@
+# Ledger: the build spec
+
+What Claude builds, from the record. Each section cites the decisions behind it; the reasons stay in the record. Written for Claude and its agents, not for Lee (D27). Placeholders such as `D<n>` stand for any id.
+
+## Scope
+
+- One Go command-line tool, `ledger`, installed through Homebrew as `leeovery/tools/ledger` and released with mint (D1, D3, D31).
+- It keeps a project's design record and stops before planning (D5). A light touch: it records, reports and refuses a broken record, and does nothing else (D4, D12).
+- No plugins, no skills, no per-machine state, no knowledge of any other tool (D15, D31).
+- Everything it writes and prints is read by Claude (D27).
+
+## In a project
+
+```
+.ledger.toml                 settings (D25)
+.ledger/record.jsonl         the log: every entry, in order (D10, D26)
+.ledger/sessions/<date>.md   one file a day of talk
+.ledger/research/NN-*.md     research reports, R<n> by the number
+.ledger/product.md           the current picture (D12)
+.ledger/plan.md
+.ledger/glossary.md
+```
+
+A project adds any other files it likes under `.ledger/`. Paths in `.ledger.toml` are relative to the repository's root; paths inside the record (`said`, `evidence`, `cites`) are relative to `.ledger/`.
+
+## Settings: `.ledger.toml`
+
+```toml
+format = 1                       # the record's format; migrate moves it on
+owner  = "Lee"                   # whose agreement Claude's calls wait on
+people = ["Dalia"]               # others who decide or answer; Claude is always one
+pages  = ["CLAUDE.md"]           # checked beyond .ledger/product.md, plan.md, glossary.md
+frozen = [".ledger/history/"]    # files that never change once committed
+page_limit = 800                 # lines; a page past it is reported, never refused
+```
+
+Only `format` and `owner` are required (D17, D25). The default branch comes from git: `origin/HEAD`, else `main`. A repository is set up when `.ledger.toml` exists at its root (D31).
+
+## Entries
+
+One JSON object a line, in the order made (D10). Kinds are a table in the code: prefix, name, the entry types that make and change them (D22). The four kinds (D7, D11):
+
+| Prefix | Kind | Made by | Changed by |
+|---|---|---|---|
+| D | decision | `decision` | `agree`, `retag`; replaced or updated by a later decision |
+| Q | question | `question` | `note`, `answer`, `assign`, `retag` |
+| F | finding | `finding` | `retag`; replaced by a later finding |
+| E | experiment | `experiment` | `progress`, `retag` |
+
+R ids are research reports: `R<n>` exists when `.ledger/research/` holds a file starting with the number, two digits or more.
+
+Every entry has `type`, `date` (the day it was added, `YYYY-MM-DD`) and `by`, which is the owner, Claude or one of `people`. Every entry but a retag has `said`. An entry that makes an id has `id` and `area`. Fields beyond those listed for its type are refused.
+
+| Type | Required | Optional |
+|---|---|---|
+| decision | title, text | why, rules_out, alternatives, grounds, replaces, updates, reason, relies_on, sources, evidence, agreed, related, cites, product_wide, origin |
+| question | text | for, related, relies_on, part_of, cites, origin |
+| note | id, text | |
+| answer | id; one of decision, decisions, dropped | origin |
+| assign | ids, for | |
+| agree | ids | |
+| finding | text, known | how, command, result, relies_on, replaces, reason, evidence, sources, related, cites, product_wide, origin |
+| experiment | title, question, method, status | prediction, rule, results, evidence, sources, why, related, relies_on |
+| progress | id | status, results, why, evidence, sources, related |
+| retag | ids, area, why | |
+
+The rules replay checks, entry by entry:
+
+- **Ids** are the prefix and the next number for that kind, assigned by `add`, never reused, and linear: a sub-question names its parent in `part_of` (D11, D21).
+- **Replacing:** `replaces` names entries of the same kind still in force, and needs `reason`, one of `new-fact`, `another-decision`, `changed-mind`, `was-wrong` (D8). An entry replaced is out of force. `updates` names decisions in force, which stay in force.
+- **Claude's calls:** a decision by Claude without the owner in `agreed` is Claude's call. It can't replace or update a decision; it names what it rests on in `relies_on`. Only the owner agrees, by `agreed` on the decision or a later `agree` entry naming any number of ids, so a section of the picture can be agreed at once.
+- **Questions:** `for` defaults to the owner. A question for the owner is answered by the owner, or by decisions each the owner's or agreed. An answer closes a question once.
+- **Experiments** move forward only: planned, running, then done; or dropped from planned or running. A move to running or done needs `prediction` and `rule` on the experiment, done needs `results`, dropped needs `why`. A progress without `status` is a note, which needs `why` and gives no results (D8).
+- **References** in `relies_on`, `related`, `part_of`, `sources`, `answer` and `agree` name ids that exist, judged on the whole replayed log.
+- **said** names `sessions/<YYYY-MM-DD>.md#<slug>`, a heading in that file, or a heading path in a frozen file, `<path>#<slug>/<slug>`, with `~<n>` for the nth match. A slug is the heading lower-cased, stripped of all but letters, digits, hyphens and spaces, spaces turned to hyphens. Headings in fenced code don't count. `cites` takes the same form, for further places.
+- **Area** is a free label; a retag moves ids of one kind or several.
+- **origin** is free-form provenance from an import, kept and shown, never read.
+
+## Writing
+
+`ledger add` reads one JSON object on stdin, gives it its id and today's date, puts `type`, `id`, `date`, `by`, `said` and `area` first, replays the log with it, checks its `said` and references, and appends one line (D26). It holds a lock, a file in the git common directory, from reading the log to the append, so sessions in one checkout or its worktrees never take the same id. It is the only writer; the guard hook refuses Edit and Write on `record.jsonl` (D8, D26).
+
+## Checks
+
+`ledger check` checks the working tree; `--staged` what the next commit holds; `--commit <rev>` a commit's tree. It refuses, with exit 1 (D12):
+
+- an index with unmerged entries, reported alone;
+- a log line that isn't JSON, or an entry that fails replay;
+- two entries with one id, pointing to `ledger renumber` (D24);
+- text the record or a session file held, changed or removed: the log and each session file must open with what HEAD holds, and with what the default branch holds where it is part of the branch, or the merge base where it's behind; a file put back to the default branch's text isn't held to a HEAD that broke it;
+- a frozen file changed once committed;
+- a heading used twice in one session file;
+- a `said` or `cites` that names no heading, an `evidence` path in the repository that doesn't exist, a reference to nothing;
+- in the pages (the three defaults and `pages`): an id that doesn't exist, a decision or finding out of force, a question answered; a Claude's call without " (Claude's call)" right after its id, or after a code span holding the id alone, or that marker after anything else; an id range, two ids joined by "to", "through", a dash or an ellipsis, or an id joined to a bare number by a dash.
+
+It reports, without failing: a page longer than `page_limit`; git hooks not turned on.
+
+The git hooks (`pre-commit` and `pre-merge-commit` run `ledger check --staged`; `pre-push` runs `ledger check --commit` on each pushed tip) live in `.githooks/`.
+
+## Commands
+
+Every read command prints compact plain text, and JSON with `--json` (D28). Exit codes: 0 done, 1 failed or refused, 2 usage.
+
+| Command | Does |
+|---|---|
+| `init [--owner NAME]` | sets the project up (below) |
+| `migrate` | moves the record to the current format; every other command refuses to write until it has |
+| `add` | appends one entry |
+| `overview` | each area with what's in force, open and running; what waits on the owner |
+| `area NAME` | an area's decisions and findings in force, open questions and experiments |
+| `show ID` | an entry with its history: replaced or updated by, agreed, notes, answer, progress, relied on by |
+| `list [KIND] [--area A] [--open] [--for WHO] [--status S] [--unagreed]` | entries filtered |
+| `affected` | what's in force or open but relies on something since replaced |
+| `search WORDS` | entries in force or open whose text holds every word, any case; `--all` takes in the rest |
+| `refs [FILE]` | each id in a file, or stdin, with where it stands: in force, replaced by, answered by, dropped, its status, not found. Always exits 0 (D13) |
+| `check [--staged \| --commit REV]` | as above |
+| `renumber` | after a rebase, gives the branch's own entries, those after the default branch's text, the next free ids, and rewrites them in the log and in the files the branch changed, printing each change (D24) |
+| `agent` | the summary and the practice (below) |
+| `agent close [--area A \| --since DATE]` | the brief for a fresh agent to read the record against the session files (D8) |
+| `hook session-start`, `hook guard` | what the Claude Code hooks run |
+
+Outside a set-up repository, every command but `init` says the project isn't set up.
+
+## `init`
+
+In a repository's main checkout (D14, D31):
+
+1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0; otherwise a clash, exit 1. Nothing is written either way.
+2. Writes `.ledger.toml` with `format` and `owner` (from `--owner`, else the first word of git's `user.name`), `.ledger/record.jsonl` empty, `sessions/`, `research/`, and `product.md`, `plan.md`, `glossary.md` with a heading each.
+3. Writes the three git hooks into `.githooks/` where none of that name exists, says which it skipped, and sets `core.hooksPath` to `.githooks` if unset.
+4. Adds to `.claude/settings.json`, merging, never replacing: a SessionStart hook for `startup`, `clear` and `compact` running `ledger hook session-start`, and a PreToolUse hook for `Edit|Write|MultiEdit|NotebookEdit` running `ledger hook guard`.
+5. Appends a short Ledger section to `CLAUDE.md`, creating it if missing: the record is kept with Ledger, `ledger agent` says how, and the session-start hook prints it.
+
+## Claude's surface
+
+- `hook session-start` prints what `agent` prints (D14, D29).
+- `hook guard` reads the hook's JSON on stdin and exits 2, with a line saying to use `ledger add`, when the tool's file is the repository's `.ledger/record.jsonl`; otherwise exits 0 silently.
+- `agent` prints the summary, then the practice, together under about a page (D29). The summary: what to read first (`plan.md`, the latest session file); whether today's session file is started; counts in force and running; what waits on the owner (open questions, Claude's calls not agreed, entries affected); the first ten open questions for the owner, id and text.
+- The practice is a text in the binary, so an upgrade reaches every project (D14). It says:
+  - talk freely and record when something settles, not every turn; in the same sitting add the entry, update `product.md` and `plan.md`, and write today's session file; flush before a compaction;
+  - a session file a day, sections named for what they cover, no heading twice, added to only at its end once committed; a change of mind is new text;
+  - `product.md` holds what's decided or plainly open, each point citing its ids; `plan.md`'s "where we are" is rewritten, never appended;
+  - whose decision it is: the owner's if they made it or reshaped Claude's proposal; Claude's if Claude made it, agreed when the owner took it as it stood, Claude's own call otherwise; when unsure, Claude's; a page citing Claude's own call marks it;
+  - a hedge ("perhaps", "maybe", "I wonder") leaves a point open: a question with a note; "I think" before a clear position is a position;
+  - Claude decides alone only what follows from decisions in force or a finding, says so in the chat, and takes anything new about the product to the owner;
+  - decisions made while planning or building go into the record the same day;
+  - the entry formats, with one example each;
+  - when Ledger lacks something a project needs, open an issue or a pull request on `leeovery/ledger`, without asking (D23).
+
+## Formats over time
+
+`format` in `.ledger.toml` names the record's format. Each migration is numbered, applies once, rewrites what it must in one step, and stops rather than half-apply (D8). The first release is format 1 and ships the mechanism with no migration.
+
+## The code
+
+- Go 1.27, module `github.com/leeovery/ledger`, cobra for the command tree, BurntSushi/toml for the settings, `encoding/json/v2`. Lee's Go skills in `.claude/skills/go-*` govern every line, and their five gates pass before anything is done.
+- `cmd/ledger` wires and exits. One package per job under `internal/`, such as the record and its replay, the kinds table, the log store and its lock, settings, markdown headings and slugs, git, the checks, refs, the agent text, init and the commands.
+- Git runs through one runner seam; tests fake it, and an integration suite runs real git in temporary repositories.
+- Behaviour to match is in `design/bin/record` and its 95 tests, Fumi's script, which this replaces; read it, write Ledger's own. Tick, in `~/Code/tick`, is Lee's own prior art for a Go tool over JSONL.
+- Fuzz the log's line parser and the heading parser. Golden files pin the text output.
