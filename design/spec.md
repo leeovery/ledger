@@ -132,7 +132,7 @@ Design branches rebase onto the default branch, never merge (D24). Git runs no h
 1. While rebasing, a conflict in the log is resolved by keeping the default branch's lines first, then the branch's. A session file both sides started is resolved the same way, leaving out the branch's copy of a heading the default branch's text already has, such as the day's title.
 2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch; mid-rebase it is refused, and `check` mid-rebase reports duplicate ids without refusing them. The default branch's text is the log at the newest of the merge bases HEAD has with the default branch's refs, the local one counting only when it isn't what's checked out; on the default branch itself after `git pull --rebase`, that's the remote one. A fetch between renumbering and committing leaves it as it was, since the merge base doesn't move.
 3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing. Every mention of a moved id in the branch's own log lines, in id fields and prose, follows it: before the rebase the branch couldn't name the default branch's newer entries, so there it means the branch's own.
-4. It never rewrites a page or a session file, where a mention can't be told apart. It prints each line that mentions a moved id: in the pages, every such line; in the session files, the branch's own lines, found by a line diff against the default branch. Claude fixes the pages by hand and notes the moves in today's session file.
+4. It never rewrites a page or a session file, where a mention can't be told apart. It prints the branch's own lines, found by a line diff against the default branch, that mention a moved id, in the pages and the session files, asking whether each means the branch's entry. Claude fixes the pages by hand where it does, and notes the moves in today's session file.
 5. The result is a pure function of the default branch's log and HEAD's, which `check` also calls, to accept the commit that renumbers the log.
 6. Refused, writing nothing: two of the branch's own entries with one id; a log that doesn't open with the default branch's; and two of the branch's own entries that make ids and are the same but for their ids, the sign that a later rebase replayed an earlier renumbering. The advice for that: go back to before the rebase, squash the branch into one commit, and rebase again. A design branch is best rebased once, just before it lands.
 
@@ -140,7 +140,7 @@ Design branches rebase onto the default branch, never merge (D24). Git runs no h
 
 In a repository's main checkout (D14, D31):
 
-1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0; otherwise a clash, exit 1. Nothing is written either way.
+1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0, turning the git hooks on as step 3 does if they're off, as in a fresh clone, and writing nothing else; otherwise a clash, exit 1, writing nothing.
 2. Writes `.ledger.toml` with `format` and `owner` (from `--owner`, else the first word of git's `user.name`), `.ledger/record.jsonl` empty, `sessions/`, `research/`, and `product.md`, `plan.md`, `glossary.md` with a heading each.
 3. Writes the three git hooks into `.githooks/` where none of that name exists, says which it skipped, and sets `core.hooksPath` to `.githooks` if unset, unless `.git/hooks/` holds a hook of its own (not a `.sample`): then it leaves the path alone, names those hooks, and says what they should run.
 4. Adds to `.claude/settings.json`, merging, never replacing: a SessionStart hook for `startup`, `clear` and `compact` running `ledger hook session-start`, and a PreToolUse hook for `Edit|Write|MultiEdit|NotebookEdit` running `ledger hook guard`.
@@ -149,8 +149,8 @@ In a repository's main checkout (D14, D31):
 ## Claude's surface
 
 - `hook session-start` prints what `agent` prints (D14, D29).
-- `hook guard` reads the hook's JSON on stdin and exits 2, with a line saying to use `ledger add`, when the tool's file is the repository's `.ledger/record.jsonl`; otherwise exits 0 silently.
-- `agent` prints the summary, then the practice, together under about a page (D29). The summary: what to read first (`plan.md`, the latest session file); whether today's session file is started; counts in force and running; what waits on the owner (open questions, Claude's calls not agreed, entries affected); the first ten open questions for the owner, id and text.
+- `hook guard` reads the hook's JSON on stdin and exits 2, with a line saying to use `ledger add`, when the tool's file is the repository's `.ledger/record.jsonl`, unless a rebase or merge is under way or the log doesn't load, when Claude must mend it by hand; otherwise exits 0 silently.
+- `agent` prints the summary, then the practice, together under about a page (D29). The summary: what to read first (`plan.md`, the latest session file); whether today's session file is started; whether the git hooks are off, and that `ledger init` turns them on; counts in force and running; what waits on the owner (open questions, Claude's calls not agreed, entries affected); the first ten open questions for the owner, id and text.
 - The practice is a text in the binary, so an upgrade reaches every project (D14). It says:
   - talk freely and record when something settles, not every turn; in the same sitting add the entry, update `product.md` and `plan.md`, and write today's session file; flush before a compaction;
   - a session file a day, sections named for what they cover, no heading twice, added to only at its end once committed; a change of mind is new text;
