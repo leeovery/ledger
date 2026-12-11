@@ -13,4 +13,3 @@ Ledger's own words, one meaning each.
 - **Claude's call:** a decision of Claude's that Lee hasn't agreed, marked wherever a page cites it (D9).
 - **The practice:** what `ledger agent` prints for Claude: how to keep the record, when to record, whose decision it is, and the entry formats (D14).
 - **The owner:** the person whose agreement Claude's calls wait on, named in `.ledger.toml` (D25).
-- **Workflows:** the old Ledger, renamed back; Ledger shares nothing with it (D2, D30 (Claude's call)).

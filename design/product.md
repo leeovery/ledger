@@ -47,5 +47,5 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 - By local scripts that are thrown away once used, never part of the tool (D18).
 - Tempus first, then Ferry and Fumi, then f8x and Nod, then the projects on Workflows (D20).
-- Ledger shares nothing with Workflows: no per-machine state, no skills, its own hooks beside Workflows' ones, and it stops in a project whose `.ledger/` is still Workflows' worktree. It installs as `leeovery/tools/ledger`, since Homebrew's core has an accounting tool called `ledger` (D30 (Claude's call)).
-- How `session-label` tells Workflows' `.ledger/` from Ledger's is open (C1).
+- Ledger knows nothing of Workflows. `ledger init` stops on a `.ledger/` already there: "already set up" if `.ledger.toml` is at the root, otherwise exit 1 with a clash. It keeps no per-machine state, adds its own hooks beside any others, and installs as `leeovery/tools/ledger`, since Homebrew's core has an accounting tool called `ledger` (D31).
+- How `session-label` tells Workflows' `.ledger/` from Ledger's is open, and with the Workflows rename (C1).
