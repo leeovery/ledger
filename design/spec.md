@@ -87,7 +87,7 @@ The rules replay checks, entry by entry:
 - an index with unmerged entries, reported alone;
 - a log line that isn't JSON, or an entry that fails replay;
 - two entries with one id, pointing to `ledger renumber` (D24);
-- text the record or a session file held, changed or removed: the log and each session file must open with what HEAD holds, or with what `renumber` makes of it, and with what the default branch holds where it is part of the branch, or the merge base where it's behind; during a merge, with what the branch being merged holds too, so a diverged merge is refused with the advice to rebase (D24); a file put back to the default branch's text isn't held to a HEAD that broke it;
+- text the record or a session file held, changed or removed: the log and each session file must open with what HEAD holds (the log, or with what `renumber` makes of it), and with what the default branch holds where it is part of the branch, or the merge base where it's behind; during a merge, with what the branch being merged holds too, so a diverged merge is refused with the advice to rebase (D24); a file put back to the default branch's text isn't held to a HEAD that broke it;
 - a frozen file changed once committed;
 - a heading used twice in one session file;
 - a `said` or `cites` that names no heading, an `evidence` path in the repository that doesn't exist, a reference to nothing;
@@ -125,13 +125,14 @@ Outside a set-up repository, every command but `init` says the project isn't set
 
 ## Renumbering
 
-Design branches rebase onto the default branch, never merge (D24). Git runs no hooks while a rebase continues, so its steps may hold duplicate ids for a while:
+Design branches rebase onto the default branch, never merge (D24). Git runs no hooks while a rebase continues, so its steps may hold duplicate ids for a while. `renumber` rewrites only what it can read exactly, the log, and reports the rest, in keeping with a light touch (D4):
 
-1. While rebasing, a conflict in the log or a session file is resolved by keeping the default branch's lines first, then the branch's.
-2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch. Its result is a pure function of the default branch's text and HEAD's, which `check` also calls, to accept the commit that renumbers.
-3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing.
-4. Every mention of a moved id is rewritten in the branch's own lines, found by position against the default branch's text: in the log (ids and every field naming ids), and in the files under `.ledger/` and the pages, untracked ones included. A rewritten heading takes the `said` and `cites` naming it along.
-5. Two of the branch's own entries with one id, or a log that doesn't open with the default branch's, is refused and nothing is written.
+1. While rebasing, a conflict in the log is resolved by keeping the default branch's lines first, then the branch's. A session file both sides started is resolved the same way, leaving out the branch's copy of a heading the default branch's text already has, such as the day's title.
+2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch; mid-rebase it is refused. The default branch's text is read from the local default branch where it contains the remote one, else from the remote one.
+3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing. Every mention of a moved id in the branch's own log lines, in id fields and prose, follows it: before the rebase the branch couldn't name the default branch's newer entries, so there it means the branch's own.
+4. It never rewrites a page or a session file, where a mention can't be told apart. It prints each line that mentions a moved id: in the pages, every such line; in the session files, the branch's own lines, found by a line diff against the default branch. Claude fixes the pages by hand and notes the moves in today's session file.
+5. The result is a pure function of the default branch's log and HEAD's, which `check` also calls, to accept the commit that renumbers the log.
+6. Two of the branch's own entries with one id, or a log that doesn't open with the default branch's, is refused and nothing is written.
 
 ## `init`
 
