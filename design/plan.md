@@ -8,6 +8,18 @@
 - **The old repository is renamed** to `leeovery/agentic-workflows`, and the projects that install it point at the new name (D2). This repository is `leeovery/ledger` on GitHub, private until it's complete.
 - **The sitrep board's session for this work** is sr-a57ryt.
 
+## The build's slices
+
+Each slice is a pull request, stacked on the first; agents work in worktrees of their own, and Claude orchestrates from main.
+
+1. **Foundations:** the module and its gates, `run` and the command tree, `.ledger.toml`, the kinds table and entry types, replay with every rule in `spec.md`'s Entries section, markdown headings and slugs, the log store with its lock, `add` and `show`.
+2. **Reads:** `overview`, `area`, `list`, `affected`, `search`, `refs`, and `--json` throughout.
+3. **Checks:** the git runner, append-only against HEAD and the default branch, `--staged` and `--commit`, pages and their marks, frozen files, headings, the reports, `check` and `renumber`.
+4. **Claude's surface:** `init`, `hook session-start`, `hook guard`, `agent` with the practice, `agent close`.
+5. **Formats over time:** `migrate` and the format guard.
+
+Releasing comes after, with mint, and moving Ledger's own record into `.ledger/` is the first use.
+
 ## The stages
 
 1. **Shaping:** what Ledger is and isn't. Started 11 Dec.
