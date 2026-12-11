@@ -40,7 +40,7 @@ Paths inside the record and the design documents are relative to `design/`.
 - **When Claude decides alone:** only when the answer follows from decisions in force or from a finding. Anything new about what Ledger is goes to Lee first. Claude's leans go in a session file or as a note on a question.
 - **Lee's hedges:** "perhaps", "maybe" or "I wonder" leave a point open: a question, with a note. A conversational "I think" in front of a clear position is still his position.
 - **`bin/record check --staged` must pass** before a commit; the hooks run it.
-- **Commit in batches, and push** once the repository has its remote, which waits on the rename (D2).
+- **Commit in batches, and push.** The repository is `leeovery/ledger`, private until it's complete.
 
 ## Writing the design
 

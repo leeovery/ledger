@@ -19,8 +19,8 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Four kinds of entry: decisions, questions, findings and experiments (D7).
 - One log for every entry, in the order made (D10).
 - Ids numbered by kind with fixed prefixes: D decisions, Q questions, F findings, E experiments, R research reports. No question letters: a question's subject is its area, and who answers it is its `for` (D11).
-- Whether ids get a sub-structure, such as sub-questions, is open (B1).
-- Whether a project can add its own kind, with its own prefix, is open (B2).
+- Ids stay linear: a sub-question names its parent in `part_of` (D21).
+- A project can't add its own kind yet, but kinds are a table inside Ledger, so one can come later as a setting (D22).
 - How numbered ids work when two branches add entries is open (B3).
 - No one-way doors: who made a decision is its `by` (D16).
 - A project's settings: its people, pages to check beyond the usual, and paths that never change (D17).
@@ -37,6 +37,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 ## How Claude learns it
 
 - A session-start hook runs `ledger agent` at startup and after each compaction, with where things stand; CLAUDE.md keeps a few lines; there's no `setup` (D14).
+- `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).
 - How `session-label` tells old Ledger's `.ledger/` from the new one's is open (C1).
 
 ## Moving projects across
