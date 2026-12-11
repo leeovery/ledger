@@ -41,6 +41,9 @@ func (s *State) ensure(e Entry) error {
 	if err := s.ensureNotSelf(e); err != nil {
 		return err
 	}
+	if err := ensureNoRepeats(e); err != nil {
+		return err
+	}
 	switch e.Type {
 	case TypeDecision:
 		return s.ensureDecision(e)
@@ -75,6 +78,27 @@ func (s *State) ensureNotSelf(e Entry) error {
 	for _, ref := range refs {
 		if slices.Contains(ref.ids, e.ID) {
 			return fmt.Errorf("%s %s, its own id: no entry names itself", ref.what, e.ID)
+		}
+	}
+	return nil
+}
+
+// ensureNoRepeats refuses a list of ids that names one id twice.
+func ensureNoRepeats(e Entry) error {
+	lists := []struct {
+		field string
+		ids   []ID
+	}{
+		{"ids", e.IDs}, {"replaces", e.Replaces}, {"updates", e.Updates}, {"relies_on", e.ReliesOn},
+		{"decisions", e.Decisions}, {"sources", e.Sources}, {"related", e.Related},
+	}
+	for _, list := range lists {
+		seen := make(map[ID]bool, len(list.ids))
+		for _, id := range list.ids {
+			if seen[id] {
+				return fmt.Errorf("%s names %s twice", list.field, id)
+			}
+			seen[id] = true
 		}
 	}
 	return nil
@@ -150,7 +174,7 @@ func (s *State) record(l Line) {
 			s.forWho[id] = e.For
 		}
 	case TypeAgree:
-		for _, id := range slices.Compact(slices.Sorted(slices.Values(e.IDs))) {
+		for _, id := range e.IDs {
 			s.agreements[id] = append(s.agreements[id], i)
 		}
 	case TypeExperiment:

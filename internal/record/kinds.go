@@ -1,15 +1,31 @@
 package record
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // Kind is one kind of entry: the prefix its ids take, its name, the entry
-// type that makes one, and the entry types that change one.
+// type that makes one, the entry types that change one, and how one stands.
 type Kind struct {
 	Prefix    Prefix
 	Name      string
 	MadeBy    Type
 	ChangedBy []Type
+	Stands    Standing
 }
+
+// Standing is how an entry of a kind stands.
+type Standing int
+
+// The ways an entry stands.
+const (
+	StandingUnknown Standing = iota
+	StandingForce            // in force until replaced
+	StandingAnswer           // open until answered
+	StandingStatus           // at a status it moves through
+)
 
 // changedBy reports whether an entry of type t may change an entry of k.
 func (k Kind) changedBy(t Type) bool {
@@ -27,10 +43,10 @@ type Kinds struct {
 // experiments.
 func DefaultKinds() Kinds {
 	return Kinds{table: []Kind{
-		{Prefix: "D", Name: "decision", MadeBy: TypeDecision, ChangedBy: []Type{TypeAgree, TypeRetag, TypeDecision}},
-		{Prefix: "Q", Name: "question", MadeBy: TypeQuestion, ChangedBy: []Type{TypeNote, TypeAnswer, TypeAssign, TypeRetag}},
-		{Prefix: "F", Name: "finding", MadeBy: TypeFinding, ChangedBy: []Type{TypeRetag, TypeFinding}},
-		{Prefix: "E", Name: "experiment", MadeBy: TypeExperiment, ChangedBy: []Type{TypeProgress, TypeRetag}},
+		{Prefix: "D", Name: "decision", MadeBy: TypeDecision, ChangedBy: []Type{TypeAgree, TypeRetag, TypeDecision}, Stands: StandingForce},
+		{Prefix: "Q", Name: "question", MadeBy: TypeQuestion, ChangedBy: []Type{TypeNote, TypeAnswer, TypeAssign, TypeRetag}, Stands: StandingAnswer},
+		{Prefix: "F", Name: "finding", MadeBy: TypeFinding, ChangedBy: []Type{TypeRetag, TypeFinding}, Stands: StandingForce},
+		{Prefix: "E", Name: "experiment", MadeBy: TypeExperiment, ChangedBy: []Type{TypeProgress, TypeRetag}, Stands: StandingStatus},
 	}}
 }
 
@@ -47,6 +63,22 @@ func (ks Kinds) All() []Kind {
 // Of is the kind an id names, by its prefix.
 func (ks Kinds) Of(id ID) (Kind, bool) {
 	return ks.find(func(k Kind) bool { return k.Prefix == id.Prefix() })
+}
+
+// Parse reads a kind from a word, in any case: its name, its name plural,
+// or its prefix, as decision, decisions or D. It refuses any other word.
+func (ks Kinds) Parse(word string) (Kind, error) {
+	k, ok := ks.find(func(k Kind) bool {
+		return strings.EqualFold(word, k.Name) || strings.EqualFold(word, k.Name+"s") || strings.EqualFold(word, string(k.Prefix))
+	})
+	if !ok {
+		words := make([]string, len(ks.table))
+		for i, k := range ks.table {
+			words[i] = k.Name
+		}
+		return Kind{}, fmt.Errorf("%q is no kind of entry: %s", word, orList(words))
+	}
+	return k, nil
 }
 
 // MadeBy is the kind an entry of type t makes, if it makes one.

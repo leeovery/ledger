@@ -562,3 +562,31 @@ func TestAddReportsEveryProblemWithWhatAnEntryNames(t *testing.T) {
 		t.Errorf("add() error = %v,\nwant %s", err, want)
 	}
 }
+
+func TestAddRefusesAnIDNamedTwiceInAList(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry obj
+		want  string
+	}{
+		{"ids", change("agree", "ids", ids("D2", "D2")), "new entry: ids names D2 twice"},
+		{"replaces", dec("replaces", ids("D1", "D1"), "reason", "changed-mind"), "new entry: replaces names D1 twice"},
+		{"updates", dec("updates", ids("D1", "D1")), "new entry: updates names D1 twice"},
+		{"relies_on", dec("relies_on", ids("D1", "F1", "D1")), "new entry: relies_on names D1 twice"},
+		{"decisions", change("answer", "id", "Q1", "decisions", ids("D1", "D1")), "new entry: decisions names D1 twice"},
+		{"sources", dec("sources", ids("R6", "R6")), "new entry: sources names R6 twice"},
+		{"related", dec("related", ids("Q1", "Q1")), "new entry: related names Q1 twice"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.must(dec(), dec("by", "Claude"), question(), finding())
+
+			_, err := w.add(tt.entry)
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("add(%s) error = %v, want %q", tt.entry.json(t), err, tt.want)
+			}
+		})
+	}
+}

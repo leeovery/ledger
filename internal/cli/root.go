@@ -33,5 +33,10 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	root.AddCommand(newAddCommand(deps), newShowCommand(deps))
+	root.AddCommand(newOverviewCommand(deps))
+	root.AddCommand(newAreaCommand(deps))
+	root.AddCommand(newListCommand(deps))
+	root.AddCommand(newAffectedCommand(deps))
+	root.AddCommand(newSearchCommand(deps))
 	return root
 }

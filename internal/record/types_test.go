@@ -110,3 +110,32 @@ func TestTheKindsTable(t *testing.T) {
 		t.Errorf("Kinds.Of(R6) = %+v, want no kind: research reports are not entries", k)
 	}
 }
+
+func TestKindsParse(t *testing.T) {
+	tests := []struct {
+		name, word string
+		want       Prefix
+	}{
+		{"a name", "finding", "F"},
+		{"a name plural", "findings", "F"},
+		{"a prefix", "F", "F"},
+		{"another case", "Decisions", "D"},
+		{"a prefix in lower case", "q", "Q"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k, err := DefaultKinds().Parse(tt.word)
+			if err != nil || k.Prefix != tt.want {
+				t.Errorf("Parse(%q) = %s, %v; want %s", tt.word, k.Prefix, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestKindsParseRefusesAWordNamingNoKind(t *testing.T) {
+	_, err := DefaultKinds().Parse("task")
+
+	if want := `"task" is no kind of entry: decision, question, finding or experiment`; err == nil || err.Error() != want {
+		t.Errorf("Parse(task) error = %v, want %q", err, want)
+	}
+}

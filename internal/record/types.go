@@ -107,6 +107,23 @@ func Statuses() []Status {
 	return []Status{StatusPlanned, StatusRunning, StatusDone, StatusDropped}
 }
 
+// ParseStatus reads an experiment's status, refusing any other text.
+func ParseStatus(s string) (Status, error) {
+	return parseEnum("status", s, Statuses())
+}
+
+// Ongoing reports whether an experiment in s is yet to finish: planned or
+// running.
+func (s Status) Ongoing() bool {
+	switch s {
+	case StatusPlanned, StatusRunning:
+		return true
+	case StatusDone, StatusDropped:
+		return false
+	}
+	return false
+}
+
 // CanBecome reports whether an experiment may move from s to next: forward
 // only, planned to running to done, or dropped before it's done.
 func (s Status) CanBecome(next Status) bool {
