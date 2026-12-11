@@ -1,0 +1,323 @@
+package record
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestAddGivesEachKindItsNextIDAndTodaysDate(t *testing.T) {
+	w := newWorld(t)
+	var got []string
+	for _, o := range []obj{dec(), dec(), question(), exp(), exp(), finding(), change("note", "id", "Q1", "text", "t")} {
+		e, err := w.add(o)
+		if err != nil {
+			t.Fatalf("add(%s) error = %v", o.json(t), err)
+		}
+		got = append(got, string(e.ID)+" "+string(e.Date))
+	}
+
+	want := []string{
+		"D1 2026-12-11", "D2 2026-12-11", "Q1 2026-12-11", "E1 2026-12-11", "E2 2026-12-11", "F1 2026-12-11",
+		"Q1 2026-12-11", // a note keeps the id of the question it is on
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("add() gave %q, want %q", got, want)
+	}
+}
+
+func TestAddNeverReusesAnID(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D5", "date", "2026-12-01"))
+
+	e, err := w.add(dec())
+
+	if err != nil || e.ID != "D6" {
+		t.Errorf("add() after D5 = %s, %v; want D6, one past the highest", e.ID, err)
+	}
+}
+
+func TestAddTakesTheLastIDAnIDMayBe(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D999999998", "date", "2026-12-01"))
+
+	e, err := w.add(dec())
+
+	if err != nil || e.ID != "D999999999" {
+		t.Errorf("add() after D999999998 = %s, %v; want D999999999", e.ID, err)
+	}
+}
+
+// add never writes a line the log would then refuse.
+func TestAddRefusesAnIDPastTheHighestAnIDMayBe(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D999999999", "date", "2026-12-01"))
+	before := bytes.Clone(w.log.text)
+
+	_, err := w.add(dec())
+
+	if want := "new entry: no decision id is left: D999999999 is the highest an id may be"; err == nil || err.Error() != want {
+		t.Errorf("add() after D999999999 error = %v, want %s", err, want)
+	}
+	if !bytes.Equal(w.log.text, before) {
+		t.Errorf("add() wrote %q, want the log unchanged", w.log.text[len(before):])
+	}
+	if _, err := w.add(question()); err != nil {
+		t.Errorf("add(question) error = %v, want other kinds to go on", err)
+	}
+}
+
+func TestAddWritesTheLineInTheFormatsOrder(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec(), dec())
+
+	_, err := w.add(dec(
+		"origin", obj{"given": "carried", "id": "d-3"},
+		"relies_on", ids("D1"),
+		"product_wide", true,
+		"why", "because",
+		"reason", "changed-mind",
+		"replaces", ids("D2"),
+		"by", "Claude",
+		"agreed", ids("Lee"),
+	))
+
+	want := `{"type":"decision","id":"D3","date":"2026-12-11","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key",` +
+		`"area":"ipad","title":"t","text":"x","why":"because","replaces":["D2"],"reason":"changed-mind",` +
+		`"relies_on":["D1"],"agreed":["Lee"],"product_wide":true,"origin":{"given":"carried","id":"d-3"}}` + "\n"
+	lines := strings.SplitAfter(string(w.log.text), "\n")
+	if err != nil || lines[2] != want {
+		t.Errorf("add() = %v, writing %q,\nwant %q", err, lines[2], want)
+	}
+}
+
+func TestAddEndsALastLineMissingItsNewline(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D1", "date", "2026-12-01"))
+	w.log.text = bytes.TrimSuffix(w.log.text, []byte("\n"))
+
+	w.must(dec())
+
+	if got := strings.Count(string(w.log.text), "\n"); got != 2 || len(w.state().Lines()) != 2 {
+		t.Errorf("after add(), the log holds %d newlines and %d entries, want 2 and 2: %q", got, len(w.state().Lines()), w.log.text)
+	}
+}
+
+func TestAddRefusesToAddToARecordThatDoesNotReplay(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D1", "date", "2026-12-01", "colour", "red"))
+	before := bytes.Clone(w.log.text)
+
+	_, err := w.add(dec())
+
+	want := "the record doesn't replay, so nothing can be added until it's mended: record.jsonl:1: unknown field colour on a decision"
+	if err == nil || err.Error() != want {
+		t.Errorf("add() error = %v, want %q", err, want)
+	}
+	if !bytes.Equal(w.log.text, before) {
+		t.Errorf("add() refused, yet the log changed to %q", w.log.text)
+	}
+}
+
+func TestAQuestionIsForTheOwnerUnlessGivenOrAssigned(t *testing.T) {
+	w := newWorld(t)
+	w.must(question(), question("for", "Claude"), question(), change("assign", "ids", ids("Q3"), "for", "Dalia"))
+	s := w.state()
+
+	got := []Person{s.For("Q1"), s.For("Q2"), s.For("Q3")}
+
+	if want := []Person{"Lee", "Claude", "Dalia"}; !slices.Equal(got, want) {
+		t.Errorf("For(Q1, Q2, Q3) = %q, want %q", got, want)
+	}
+}
+
+func TestClaudesCallsWaitForTheOwnersAgreement(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		dec("by", "Claude", "title", "own call"),
+		dec("by", "Claude", "title", "proposed", "agreed", ids("Lee")),
+		dec("title", "Lee's"),
+		dec("by", "Dalia", "title", "Dalia's"),
+		dec("by", "Claude", "title", "agreed later"),
+		change("agree", "ids", ids("D5")),
+	)
+	s := w.state()
+
+	var calls []ID
+	for _, id := range []ID{"D1", "D2", "D3", "D4", "D5"} {
+		if s.ClaudesCall(id) {
+			calls = append(calls, id)
+		}
+	}
+
+	if want := []ID{"D1"}; !slices.Equal(calls, want) {
+		t.Errorf("Claude's calls = %v, want %v", calls, want)
+	}
+}
+
+func TestAnAgreedCallMayReplaceAndUpdate(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec(), dec())
+
+	_, err := w.add(dec("by", "Claude", "agreed", ids("Lee"), "updates", ids("D1"), "replaces", ids("D2"), "reason", "another-decision"))
+
+	if err != nil {
+		t.Errorf("add(an agreed call updating D1 and replacing D2) error = %v", err)
+	}
+}
+
+func TestAQuestionForTheOwnerIsClosedByTheOwnerOrTheirDecisions(t *testing.T) {
+	tests := []struct {
+		name   string
+		given  []obj
+		answer obj
+	}{
+		{"by a call the owner agreed on it", []obj{dec("by", "Claude", "agreed", ids("Lee"))}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
+		{"by a call the owner agreed later", []obj{dec("by", "Claude"), change("agree", "ids", ids("D1"))}, change("answer", "id", "Q1", "decisions", ids("D1"))},
+		{"by the owner's own decision", []obj{dec()}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
+		{"by the owner dropping it", nil, change("answer", "id", "Q1", "dropped", "moot")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.must(question())
+			w.must(tt.given...)
+
+			_, err := w.add(tt.answer)
+
+			if err != nil || w.state().Open("Q1") {
+				t.Errorf("add(%s) error = %v, leaving Q1 open %v; want it closed", tt.answer.json(t), err, w.state().Open("Q1"))
+			}
+		})
+	}
+}
+
+func TestAQuestionForAnotherIsClosedByAnyone(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec("by", "Claude"), question("for", "Claude"), question("for", "Dalia"))
+
+	w.must(
+		change("answer", "by", "Claude", "id", "Q1", "decision", "D1"),
+		change("answer", "by", "Claude", "id", "Q2", "dropped", "answered elsewhere"),
+	)
+
+	if s := w.state(); s.Open("Q1") || s.Open("Q2") {
+		t.Errorf("after their answers, Q1 open %v and Q2 open %v; want both closed", s.Open("Q1"), s.Open("Q2"))
+	}
+}
+
+// Whose a question is to answer is judged as it stood when the answer came,
+// not as a later assign leaves it.
+func TestAnAnswerIsJudgedByWhoTheQuestionWasForWhenItCame(t *testing.T) {
+	tests := []struct {
+		name  string
+		for1  string // who the question is for when answered
+		for2  string // who an assign after the answer makes it for
+		wants []string
+	}{
+		{name: "another's question, the owner's after its answer", for1: "Dalia", for2: "Lee"},
+		{
+			name: "the owner's question, another's after its answer", for1: "Lee", for2: "Dalia",
+			wants: []string{"record.jsonl:3: Q1 is Lee's to answer, and D1 is Claude's, not agreed by Lee: name decisions that are Lee's or agreed"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.raw(dec("id", "D1", "date", "2026-12-01", "by", "Claude"))
+			w.raw(question("id", "Q1", "date", "2026-12-01", "for", tt.for1))
+			w.raw(change("answer", "id", "Q1", "date", "2026-12-01", "by", "Claude", "decision", "D1"))
+			w.raw(change("assign", "date", "2026-12-02", "ids", ids("Q1"), "for", tt.for2))
+			s := w.state()
+
+			var got []string
+			for _, l := range s.Lines() {
+				for _, err := range s.References(l, w.files.reports) {
+					got = append(got, err.Error())
+				}
+			}
+
+			if !slices.Equal(got, tt.wants) || s.For("Q1") != Person(tt.for2) {
+				t.Errorf("References() = %q, Q1 for %s; want %q, for %s", got, s.For("Q1"), tt.wants, tt.for2)
+			}
+		})
+	}
+}
+
+func TestExperimentsMoveForwardOnly(t *testing.T) {
+	tests := []struct {
+		name  string
+		moves []obj
+		want  Status
+	}{
+		{"planned, running, then done", []obj{progress("running"), progress("done", "results", "heard")}, StatusDone},
+		{"planned straight to done", []obj{progress("done", "results", "heard")}, StatusDone},
+		{"dropped while planned", []obj{progress("dropped", "why", "moot")}, StatusDropped},
+		{"dropped while running", []obj{progress("running"), progress("dropped", "why", "moot")}, StatusDropped},
+		{"kept where it is by a note", []obj{progress("running"), progress("", "why", "the audio moved")}, StatusRunning},
+		{"noted once done", []obj{progress("done", "results", "heard"), progress("", "why", "the audio moved")}, StatusDone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.must(designed())
+			w.must(tt.moves...)
+
+			if got := w.state().Status("E1"); got != tt.want {
+				t.Errorf("after %d moves, Status(E1) = %s, want %s", len(tt.moves), got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReplacingTakesAnEntryOutOfForceAndUpdatingDoesNot(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		dec(), dec("replaces", ids("D1"), "reason", "changed-mind"), dec("replaces", ids("D2"), "reason", "was-wrong"),
+		dec(), dec("updates", ids("D4")),
+		finding(), finding("replaces", ids("F1"), "reason", "new-fact"),
+	)
+	s := w.state()
+
+	got := map[ID]bool{"D1": s.InForce("D1"), "D2": s.InForce("D2"), "D3": s.InForce("D3"), "D4": s.InForce("D4"), "F1": s.InForce("F1"), "F2": s.InForce("F2")}
+	want := map[ID]bool{"D1": false, "D2": false, "D3": true, "D4": true, "F1": false, "F2": true}
+	for id := range want {
+		if got[id] != want[id] {
+			t.Errorf("InForce(%s) = %v, want %v", id, got[id], want[id])
+		}
+	}
+	if s.Head("D1") != "D3" || !slices.Equal(s.UpdatedBy("D4"), []ID{"D5"}) {
+		t.Errorf("Head(D1) = %s and UpdatedBy(D4) = %v, want D3 and [D5]", s.Head("D1"), s.UpdatedBy("D4"))
+	}
+}
+
+func TestRelyingTakesNothingOutOfForce(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec(), dec("by", "Claude", "relies_on", ids("D1")), finding("relies_on", ids("D1")), question("relies_on", ids("D1")))
+	s := w.state()
+
+	if !s.InForce("D1") || !slices.Equal(s.ReliedOnBy("D1"), []ID{"D2", "F1", "Q1"}) {
+		t.Errorf("InForce(D1) = %v, ReliedOnBy(D1) = %v; want in force, relied on by [D2 F1 Q1]", s.InForce("D1"), s.ReliedOnBy("D1"))
+	}
+}
+
+func TestRetagMovesIDsOfEveryKindAtOnce(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec(), question(), finding(), exp(), retag("ids", ids("D1", "Q1", "F1", "E1")))
+	s := w.state()
+
+	for _, id := range []ID{"D1", "Q1", "F1", "E1"} {
+		if got := s.Area(id); got != "engine" {
+			t.Errorf("Area(%s) = %q, want engine", id, got)
+		}
+	}
+}
+
+func progress(status string, kv ...any) obj {
+	o := change("progress", "by", "Claude", "id", "E1")
+	if status != "" {
+		o = o.with("status", status)
+	}
+	return o.with(kv...)
+}

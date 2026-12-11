@@ -1,0 +1,105 @@
+package cli_test
+
+import (
+	"testing"
+)
+
+// history is a record in which each kind of entry has a history to show.
+func history(l *ledger) {
+	l.add(
+		dec("title", q("One key to dictate"), "text", q("- Hold the globe key.\n- Release to stop."),
+			"why", q("Lee: one key"), "rules_out", `["a menu","two keys"]`, "sources", `["R6"]`),
+		dec("by", q("Claude"), "title", q("Globe key by default"), "relies_on", `["D1"]`),
+		dec("by", q("Claude"), "title", q("Hold, not toggle"), "relies_on", `["D1"]`),
+		entry("agree", "by", q("Lee"), "said", q(said), "ids", `["D3"]`),
+		dec("title", q("The globe key, held"), "replaces", `["D1"]`, "updates", `["D2"]`, "reason", q("changed-mind")),
+		dec("title", q("Either key"), "replaces", `["D4"]`, "reason", q("new-fact"), "origin", `{"id":"d-5","from":"f8x"}`),
+		entry("question", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "relies_on", `["D1"]`),
+		entry("note", "by", q("Claude"), "said", q(said), "id", q("Q1"), "text", q("Leaning to the globe key,\nheld down.")),
+		entry("assign", "by", q("Lee"), "said", q(said), "ids", `["Q1"]`, "for", q("Dalia")),
+		entry("answer", "by", q("Dalia"), "said", q(said), "id", q("Q1"), "decisions", `["D4","D5"]`),
+		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("And on a keyboard without one?"), "part_of", q("Q1")),
+		entry("experiment", "by", q("Claude"), "said", q(said), "area", q("ipad"), "title", q("Media keys"),
+			"question", q("Do media keys reach Fumi hidden?"), "method", q("Log each press."), "status", q("planned"),
+			"prediction", q("Every press arrives."), "rule", q("Ship if 20 of 20 arrive.")),
+		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("running")),
+		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "why", q("The audio moved.")),
+		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("done"), "results", q("20 of 20 arrived.")),
+		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Media keys reach Fumi hidden."),
+			"known", q("measured"), "how", q("Logged each press."), "command", q("log stream"), "result", q("20 of 20")),
+		entry("retag", "by", q("Lee"), "ids", `["E1","F1"]`, "area", q("keys"), "why", q("The keys are their own area now.")),
+		entry("retag", "by", q("Lee"), "ids", `["F1"]`, "area", q("hardware"), "why", q("It is about the keyboard.")),
+		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal too?")),
+		entry("answer", "by", q("Lee"), "said", q(said), "id", q("Q3"), "dropped", q("No one asked for one.")),
+		dec("by", q("Dalia"), "title", q("Dalia's own")),
+	)
+}
+
+func TestShowText(t *testing.T) {
+	tests := []struct {
+		golden string
+		id     string
+	}{
+		{golden: "show-replaced-decision", id: "D1"},
+		{golden: "show-claudes-call", id: "D2"},
+		{golden: "show-agreed-call", id: "D3"},
+		{golden: "show-decision-in-force", id: "D5"},
+		{golden: "show-answered-question", id: "Q1"},
+		{golden: "show-open-question", id: "Q2"},
+		{golden: "show-dropped-question", id: "Q3"},
+		{golden: "show-decision-not-agreed", id: "D6"},
+		{golden: "show-finished-experiment", id: "E1"},
+		{golden: "show-finding", id: "F1"},
+	}
+	l := newLedger(t)
+	history(l)
+	for _, tt := range tests {
+		t.Run(tt.golden, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", "show", tt.id)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger show %s = %d, stderr %q", tt.id, code, stderr)
+			}
+			checkGolden(t, tt.golden, stdout)
+		})
+	}
+}
+
+func TestShowJSON(t *testing.T) {
+	l := newLedger(t)
+	history(l)
+	for _, id := range []string{"D1", "D2", "Q1", "E1", "F1"} {
+		t.Run(id, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", "show", id, "--json")
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger show %s --json = %d, stderr %q", id, code, stderr)
+			}
+			checkGolden(t, "show-"+id+".json", stdout)
+		})
+	}
+}
+
+func TestShowSaysWhatItCannotShow(t *testing.T) {
+	tests := []struct {
+		name string
+		id   string
+		code int
+		want string
+	}{
+		{"an entry that doesn't exist", "D9", 1, "ledger: D9: no such entry\n"},
+		{"a research report", "R6", 1, "ledger: R6 is a research report, in research/, not an entry\n"},
+		{"what isn't an id", "Decision1", 2, "ledger: \"Decision1\" is not an id, such as D12\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+
+			code, stdout, stderr := l.run(t.Context(), "", "show", tt.id)
+
+			if code != tt.code || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger show %s = %d, stdout %q, stderr %q; want %d, nothing and %q", tt.id, code, stdout, stderr, tt.code, tt.want)
+			}
+		})
+	}
+}

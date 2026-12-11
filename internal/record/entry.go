@@ -1,0 +1,94 @@
+package record
+
+import (
+	"encoding/json/jsontext"
+	"slices"
+)
+
+// Entry is one line of the record. Which fields an entry may hold, and which
+// it must, depends on its type (fields.go).
+type Entry struct {
+	Type Type
+	// ID is the id the entry makes, or for a note, answer or progress the id
+	// it changes.
+	ID   ID
+	Date Date
+	By   Person
+	Said string // where it was said: a session heading, or a frozen file's heading path
+	Area Area
+
+	IDs []ID   // what an agree, assign or retag changes
+	For Person // who answers a question
+
+	Title, Text string
+
+	Question, Method string // an experiment's
+	Status           Status
+	Prediction, Rule string
+	Results          string
+
+	Known                Known // a finding's
+	How, Command, Result string
+
+	Why                             string
+	RulesOut, Alternatives, Grounds []string
+	Replaces, Updates               []ID
+	Reason                          Reason
+	ReliesOn                        []ID
+	PartOf                          ID
+
+	Decision  ID // an answer's
+	Decisions []ID
+	Dropped   string
+
+	Sources     []ID // research reports
+	Evidence    []string
+	Agreed      []Person
+	Related     []ID
+	Cites       []string // further places, in said's form
+	ProductWide bool
+	Origin      jsontext.Value // free-form provenance from an import, kept and shown, never read
+}
+
+// Answered are the decisions an answer names: none where the question was
+// dropped.
+func (e Entry) Answered() []ID {
+	if e.Decision != "" {
+		return []ID{e.Decision}
+	}
+	return slices.Clone(e.Decisions)
+}
+
+// About are the ids the entry makes or changes.
+func (e Entry) About() []ID {
+	if e.ID != "" {
+		return []ID{e.ID}
+	}
+	return slices.Clone(e.IDs)
+}
+
+// clone is e with its own copy of every list, so what a caller does to one
+// changes nothing in the record it came from.
+func (e Entry) clone() Entry {
+	e.IDs = slices.Clone(e.IDs)
+	e.RulesOut = slices.Clone(e.RulesOut)
+	e.Alternatives = slices.Clone(e.Alternatives)
+	e.Grounds = slices.Clone(e.Grounds)
+	e.Replaces = slices.Clone(e.Replaces)
+	e.Updates = slices.Clone(e.Updates)
+	e.ReliesOn = slices.Clone(e.ReliesOn)
+	e.Decisions = slices.Clone(e.Decisions)
+	e.Sources = slices.Clone(e.Sources)
+	e.Evidence = slices.Clone(e.Evidence)
+	e.Agreed = slices.Clone(e.Agreed)
+	e.Related = slices.Clone(e.Related)
+	e.Cites = slices.Clone(e.Cites)
+	e.Origin = slices.Clone(e.Origin)
+	return e
+}
+
+// makes reports whether the entry makes an id of a kind in ks.
+func (e Entry) makes(ks Kinds) bool {
+	_, ok := ks.MadeBy(e.Type)
+	return ok
+}

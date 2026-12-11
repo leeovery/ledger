@@ -1,0 +1,72 @@
+// Package logstore keeps the record's log as a file: read whole, and added to
+// only under a lock that every checkout of the repository shares.
+package logstore
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"time"
+
+	"github.com/leeovery/ledger/internal/atomicfile"
+)
+
+// defaultWait is how long Append waits for another writer by default.
+const defaultWait = 10 * time.Second
+
+// Store is the log at Path, with its lock at Lock.
+type Store struct {
+	Path string
+	Lock string        // a file every writer of the log locks, from reading to appending
+	Wait time.Duration // how long Append waits for another writer; zero: ten seconds
+}
+
+// Read is the log's text. A log not yet written reads as empty.
+func (s Store) Read(ctx context.Context) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(s.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the record: %w", err)
+	}
+	return data, nil
+}
+
+// Append adds what next returns to the end of the log. It holds the lock from
+// reading the log, which it hands to next, to writing it, so two writers never
+// build on the same text. The log is replaced whole, so a reader never sees
+// part of a line. If next fails, nothing is written.
+func (s Store) Append(ctx context.Context, next func(log []byte) ([]byte, error)) (err error) {
+	unlock, err := lock(ctx, s.Lock, cmp.Or(s.Wait, defaultWait))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	log, err := s.Read(ctx)
+	if err != nil {
+		return err
+	}
+	added, err := next(log)
+	if err != nil {
+		return err
+	}
+	if err := atomicfile.Write(s.Path, append(log, added...), s.mode()); err != nil {
+		return fmt.Errorf("write the record: %w", err)
+	}
+	return nil
+}
+
+// mode keeps the log's own permissions, or gives a new one the usual.
+func (s Store) mode() os.FileMode {
+	if info, err := os.Stat(s.Path); err == nil {
+		return info.Mode().Perm()
+	}
+	return 0o644
+}

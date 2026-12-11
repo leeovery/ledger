@@ -1,0 +1,260 @@
+package record
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+)
+
+func TestParseLogRefuses(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "a line that isn't JSON, naming it",
+			text: dec("id", "D1", "date", "2026-12-01").line() + "\nnope\n",
+			want: "record.jsonl:3: not JSON: invalid character 'o' in literal null (expecting 'u'), at byte 1",
+		},
+		{
+			name: "a line holding JSON that isn't an object",
+			text: "[1, 2]\n",
+			want: "record.jsonl:1: not a JSON object",
+		},
+		{
+			name: "a line holding two objects",
+			text: `{"type":"decision"} {}` + "\n",
+			want: "record.jsonl:1: more than one JSON object: an entry is one",
+		},
+		{
+			name: "a line cut short",
+			text: `{"type":"decision","id":"D1"` + "\n",
+			want: "record.jsonl:1: not JSON: it ends before the object does",
+		},
+		{
+			name: "a field given twice",
+			text: `{"type":"decision","type":"question"}` + "\n",
+			want: "record.jsonl:1: field type is given twice",
+		},
+		{
+			name: "an entry without the id and date add gives",
+			text: dec().line(),
+			want: "record.jsonl:1: missing date and id",
+		},
+		{
+			name: "a retag without its own fields",
+			text: obj{"type": "retag", "date": "2026-12-01", "by": "Lee"}.line(),
+			want: "record.jsonl:1: missing ids, area and why",
+		},
+		{
+			name: "an entry without said",
+			text: dec("id", "D1", "date", "2026-12-01", "said", nil).line(),
+			want: "record.jsonl:1: missing said",
+		},
+		{
+			name: "a date that isn't a day",
+			text: dec("id", "D1", "date", "1 Dec 2026").line(),
+			want: `record.jsonl:1: date must be a day, such as 2026-12-11, not "1 Dec 2026"`,
+		},
+		{
+			name: "an impossible day",
+			text: dec("id", "D1", "date", "2026-02-30").line(),
+			want: `record.jsonl:1: date must be a day, such as 2026-12-11, not "2026-02-30"`,
+		},
+		{
+			name: "an id that isn't one",
+			text: dec("id", "d1", "date", "2026-12-01").line(),
+			want: `record.jsonl:1: id: "d1" is not an id, such as D12`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseLog([]byte(tt.text), DefaultKinds())
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("ParseLog(%q) error = %v,\nwant %s", tt.text, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseLogSkipsBlankLinesYetCountsThem(t *testing.T) {
+	text := "\n" + dec("id", "D1", "date", "2026-12-01").line() + "   \n" +
+		string(bytes.TrimSuffix([]byte(dec("id", "D2", "date", "2026-12-01").line()), []byte("\n"))) + "\r\n"
+
+	lines, err := ParseLog([]byte(text), DefaultKinds())
+
+	var got []string
+	for _, l := range lines {
+		got = append(got, l.Where()+" "+string(l.Entry.ID))
+	}
+	if want := []string{"record.jsonl:2 D1", "record.jsonl:4 D2"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("ParseLog() = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestReplayRefuses(t *testing.T) {
+	tests := []struct {
+		name  string
+		lines []obj
+		want  string
+	}{
+		{
+			name:  "an id used twice, pointing to renumber",
+			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D1", "date", "2026-12-02")},
+			want:  "record.jsonl:2: D1 is already the id of line 1; after a rebase, ledger renumber gives the branch's own entries the next free ids",
+		},
+		{
+			name:  "an id of another kind's prefix",
+			lines: []obj{dec("id", "Q1", "date", "2026-12-01")},
+			want:  "record.jsonl:1: a decision's id starts D, so Q1 is not one",
+		},
+		{
+			name:  "an entry naming itself, which add never writes",
+			lines: []obj{dec("id", "D1", "date", "2026-12-01"), question("id", "Q1", "date", "2026-12-01", "part_of", "Q1")},
+			want:  "record.jsonl:2: part of Q1, its own id: no entry names itself",
+		},
+		{
+			name: "an agree before the decision it names",
+			lines: []obj{
+				dec("id", "D1", "date", "2026-12-01"),
+				change("agree", "date", "2026-12-01", "ids", ids("D2")),
+				dec("id", "D2", "date", "2026-12-01", "by", "Claude", "replaces", ids("D1"), "reason", "changed-mind"),
+			},
+			want: "record.jsonl:2: agreeing D2, which isn't recorded yet: an agree comes after the decisions it agrees",
+		},
+		{
+			name:  "a rule broken by a line, naming it",
+			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D2", "date", "2026-12-01", "by", "Natasha")},
+			want:  `record.jsonl:2: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			for _, o := range tt.lines {
+				w.raw(o)
+			}
+
+			_, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("Load() error = %v,\nwant %s", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestReferencesAreJudgedOnTheWholeRecord(t *testing.T) {
+	w := newWorld(t)
+	on := "date"
+	w.raw(finding("id", "F1", on, "2026-12-01", "relies_on", ids("D1", "Q1")))
+	w.raw(dec("id", "D1", on, "2026-12-01", "relies_on", ids("F1", "Q1", "E1")))
+	w.raw(exp("id", "E1", on, "2026-12-01", "relies_on", ids("D1", "F1", "Q2")))
+	w.raw(question("id", "Q1", on, "2026-12-01", "relies_on", ids("D1", "F1", "E1"), "part_of", "Q2"))
+	w.raw(change("answer", "id", "Q1", on, "2026-12-01", "decision", "D2"))
+	w.raw(question("id", "Q2", on, "2026-12-01"))
+	w.raw(dec("id", "D2", on, "2026-12-01", "by", "Claude"))
+	w.raw(change("agree", on, "2026-12-01", "ids", ids("D2")))
+
+	s, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	for _, l := range s.Lines() {
+		if problems := s.References(l, w.files.reports); len(problems) > 0 {
+			t.Errorf("References(%s) = %v, want none: each names an entry somewhere in the record", l.Where(), problems)
+		}
+	}
+	if got := s.ReliedOnBy("D1"); !slices.Equal(got, []ID{"F1", "E1", "Q1"}) {
+		t.Errorf("ReliedOnBy(D1) = %v, want [F1 E1 Q1]", got)
+	}
+	if s.ClaudesCall("D2") {
+		t.Errorf("ClaudesCall(D2) = true, want agreed by the agree after it")
+	}
+}
+
+func TestReferencesNameEachProblemByItsLine(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D1", "date", "2026-12-01"))
+	w.raw(finding("id", "F1", "date", "2026-12-01", "relies_on", ids("D9", "R6")))
+	w.raw(question("id", "Q1", "date", "2026-12-01", "part_of", "D1"))
+	w.raw(question("id", "Q2", "date", "2026-12-01", "part_of", "Q9"))
+	s := w.state()
+
+	var got []string
+	for _, l := range s.Lines() {
+		for _, err := range s.References(l, w.files.reports) {
+			got = append(got, err.Error())
+		}
+	}
+
+	want := []string{
+		"record.jsonl:2: relies on D9, which does not exist",
+		"record.jsonl:2: relies on R6, which is not a decision, a question, a finding or an experiment",
+		"record.jsonl:3: part of D1, which is not a question",
+		"record.jsonl:4: part of Q9, which does not exist",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("References() = %q,\nwant %q", got, want)
+	}
+}
+
+func FuzzParseLog(f *testing.F) {
+	seeds, err := os.ReadFile(filepath.Join("testdata", "record.jsonl"))
+	if err != nil {
+		f.Fatalf("read seeds: %v", err)
+	}
+	for l := range bytes.Lines(seeds) {
+		f.Add(bytes.TrimSuffix(l, []byte("\n")))
+	}
+	f.Fuzz(func(t *testing.T, text []byte) {
+		lines, err := ParseLog(text, DefaultKinds())
+		if err != nil {
+			return
+		}
+		var written []byte
+		for _, l := range lines {
+			b, err := encodeLine(l.Entry)
+			if err != nil {
+				t.Fatalf("ParseLog(%q) read %+v, which doesn't encode: %v", text, l.Entry, err)
+			}
+			written = append(written, b...)
+		}
+		again, err := ParseLog(written, DefaultKinds())
+		if err != nil || len(again) != len(lines) {
+			t.Fatalf("ParseLog(%q) wrote %q, which reads back as %d entries, %v; want %d", text, written, len(again), err, len(lines))
+		}
+		for i := range lines {
+			if !reflect.DeepEqual(again[i].Entry, lines[i].Entry) {
+				t.Errorf("ParseLog(%q) entry %d = %+v, which reads back as %+v", text, i, lines[i].Entry, again[i].Entry)
+			}
+		}
+	})
+}
+
+func TestTheFuzzSeedsAreARecordThatReplays(t *testing.T) {
+	seeds, err := os.ReadFile(filepath.Join("testdata", "record.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld(t)
+	w.log.text = seeds
+	w.files.text["history/space-homing/log.md"] = "# Space homing\n\n## Decision\n"
+	w.files.frozen = []string{"history"}
+
+	s, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
+	if err != nil {
+		t.Fatalf("Load(testdata/record.jsonl) error = %v, want a record that replays", err)
+	}
+	for _, l := range s.Lines() {
+		if problems := append(s.References(l, w.files.reports), Locations(l, w.files)...); len(problems) > 0 {
+			t.Errorf("testdata/record.jsonl: %v", problems)
+		}
+	}
+}

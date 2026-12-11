@@ -1,0 +1,180 @@
+package cli
+
+import (
+	"cmp"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/leeovery/ledger/internal/record"
+)
+
+// writeHistory shows an entry and its history as compact text: a line naming
+// it and the area it is in now, a line for each of its fields, a blank line,
+// then a line for each thing that has happened to it, each said as what
+// happened, its date, and by whom.
+func writeHistory(w io.Writer, h record.History) error {
+	out := &lines{w: w}
+	e := h.Entry
+	out.say("%s %s, %s, by %s, in %s", e.ID, h.Kind.Name, e.Date, e.By, h.Area)
+	fields, err := record.Fields(e)
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		if !inHeader(f.Name) {
+			out.say("%s: %s", f.Name, fieldText(f))
+		}
+	}
+	out.say("")
+	writeForce(out, h.Force)
+	writeAgreement(out, h.Agreement)
+	writeAnswering(out, h.Answering)
+	writeTrial(out, h.Trial)
+	from := e.Area
+	for _, r := range h.Retags {
+		out.event(fmt.Sprintf("moved from %s to %s", from, r.Area), r, r.Why)
+		from = r.Area
+	}
+	if len(h.ReliedOnBy) > 0 {
+		reliants := make([]string, len(h.ReliedOnBy))
+		for i, r := range h.ReliedOnBy {
+			reliants[i] = marked(r)
+		}
+		out.say("relied on by %s", strings.Join(reliants, ", "))
+	}
+	return out.err
+}
+
+func writeForce(out *lines, f *record.Force) {
+	if f == nil {
+		return
+	}
+	if by := f.ReplacedBy; by != nil {
+		out.event("replaced by "+string(by.ID), *by, string(by.Reason))
+	}
+	for _, id := range f.UpdatedBy {
+		out.say("updated by %s", id)
+	}
+	if f.InForce {
+		out.say("in force")
+	} else {
+		out.say("in force now: %s", f.Head)
+	}
+}
+
+func writeAgreement(out *lines, a *record.Agreement) {
+	if a == nil {
+		return
+	}
+	if a.OnDecision {
+		out.say("agreed by %s when made", a.Owner)
+	}
+	for _, agree := range a.Agrees {
+		out.event("agreed", agree, "")
+	}
+	switch {
+	case a.ClaudesCall:
+		out.say("Claude's call, not yet agreed by %s", a.Owner)
+	case !a.Agreed:
+		out.say("not agreed by %s", a.Owner)
+	}
+}
+
+func writeAnswering(out *lines, a *record.Answering) {
+	if a == nil {
+		return
+	}
+	out.say("for %s", a.For)
+	for _, n := range a.Notes {
+		out.event("note", n, n.Text)
+	}
+	if a.Open {
+		out.say("open")
+		return
+	}
+	if answer := *a.Answer; answer.Dropped != "" {
+		out.event("dropped", answer, answer.Dropped)
+	} else {
+		out.event("answered", answer, strings.Join(ids(answer.Answered()), ", "))
+	}
+}
+
+func writeTrial(out *lines, t *record.Trial) {
+	if t == nil {
+		return
+	}
+	for _, p := range t.Progress {
+		detail := p.Results
+		if p.Why != "" {
+			detail = strings.TrimPrefix(detail+"; "+p.Why, "; ")
+		}
+		out.event(cmp.Or(string(p.Status), "note"), p, detail)
+	}
+	out.say("status now: %s", t.Status)
+}
+
+// inHeader reports whether the history's first line shows the field, so the
+// lines below it don't.
+func inHeader(field string) bool {
+	switch field {
+	case "type", "id", "date", "by", "area":
+		return true
+	}
+	return false
+}
+
+// fieldText words a field's value: a string as it is, a list as its items
+// joined by semicolons, anything else, such as an origin, as its JSON.
+func fieldText(f record.Field) string {
+	switch f.Value.Kind() {
+	case '"':
+		var s string
+		if json.Unmarshal(f.Value, &s) == nil {
+			return indented(s)
+		}
+	case '[':
+		var list []string
+		if json.Unmarshal(f.Value, &list) == nil {
+			return indented(strings.Join(list, "; "))
+		}
+	}
+	return string(f.Value)
+}
+
+// marked is a reliant's id, with the mark of Claude's call after it where it
+// is one.
+func marked(r record.Reliant) string {
+	if r.ClaudesCall {
+		return string(r.ID) + " " + record.ClaudesCall
+	}
+	return string(r.ID)
+}
+
+// indented keeps text of several lines under the line it starts on.
+func indented(text string) string {
+	return strings.ReplaceAll(text, "\n", "\n  ")
+}
+
+// lines writes one line at a time, keeping the first error.
+type lines struct {
+	w   io.Writer
+	err error
+}
+
+func (l *lines) say(format string, args ...any) {
+	if l.err == nil {
+		_, l.err = fmt.Fprintf(l.w, format+"\n", args...)
+	}
+}
+
+// event is one thing that happened, by the entry that did it: what, its
+// date, by whom, then any detail.
+func (l *lines) event(what string, by record.Entry, detail string) {
+	line := fmt.Sprintf("%s, %s, by %s", what, by.Date, by.By)
+	if detail != "" {
+		line += ": " + indented(detail)
+	}
+	l.say("%s", line)
+}

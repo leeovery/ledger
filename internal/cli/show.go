@@ -1,0 +1,46 @@
+package cli
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/leeovery/ledger/internal/record"
+)
+
+func newShowCommand(deps Deps) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "show ID",
+		Short: "Show an entry and its history",
+		Long: "Show a decision, question, finding or experiment, and what has happened to it since: " +
+			"what replaced or updated it, its agreement, its notes and answer, its progress, and what relies on it.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := record.ParseID(args[0])
+			if err != nil {
+				return usageError{err}
+			}
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			state, err := p.Loader().Load(cmd.Context())
+			if err != nil {
+				return err
+			}
+			h, err := state.History(id)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				r, err := showResult(h)
+				if err != nil {
+					return err
+				}
+				return writeJSON(deps.Out, r)
+			}
+			return writeHistory(deps.Out, h)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the entry and its history as JSON")
+	return cmd
+}
