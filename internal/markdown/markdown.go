@@ -68,16 +68,27 @@ func Slug(heading string) string {
 	return b.String()
 }
 
-// unfenced yields text's lines with their numbers from 1, each without its
-// line ending, leaving out fenced code. A fence opens on a run of three or
-// more backticks or tildes, and closes on a line holding only a run of the
-// same character at least as long.
-func unfenced(text string) iter.Seq2[int, string] {
+// Lines yields text's lines with their numbers from 1, each without its line
+// ending.
+func Lines(text string) iter.Seq2[int, string] {
 	return func(yield func(int, string) bool) {
-		open, n := "", 0
+		n := 0
 		for line := range strings.Lines(text) {
 			n++
-			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+			if !yield(n, strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")) {
+				return
+			}
+		}
+	}
+}
+
+// unfenced yields text's lines as Lines does, leaving out fenced code. A
+// fence opens on a run of three or more backticks or tildes, and closes on a
+// line holding only a run of the same character at least as long.
+func unfenced(text string) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		open := ""
+		for n, line := range Lines(text) {
 			run, rest, isFence := fence(line)
 			switch {
 			case open == "" && isFence:

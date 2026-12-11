@@ -3,7 +3,6 @@ package project
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -13,24 +12,25 @@ import (
 
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // Files are the files in .ledger/ the record names, each by its path from
 // there: session and frozen files by their headings, and research reports.
 type Files struct {
-	dir    string   // .ledger/
-	frozen []string // from the settings: paths from the repository's root
+	ledger   fs.FS // .ledger/, as the working tree, the index or a commit holds it
+	settings settings.Settings
+}
+
+// NewFiles are the files in ledger, the record's folder, frozen as s says.
+func NewFiles(ledger fs.FS, s settings.Settings) Files {
+	return Files{ledger: ledger, settings: s}
 }
 
 // Headings are the file's headings outside fenced code, each as its slug
-// path. It reads only inside .ledger/, a link that leads out included.
+// path.
 func (f Files) Headings(p string) ([][]string, error) {
-	file, err := os.OpenInRoot(f.dir, filepath.FromSlash(p))
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", p, err)
-	}
-	defer func() { _ = file.Close() }() // only read
-	text, err := io.ReadAll(file)
+	text, err := fs.ReadFile(f.ledger, p)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", p, err)
 	}
@@ -41,24 +41,16 @@ func (f Files) Headings(p string) ([][]string, error) {
 	return paths, nil
 }
 
-// Frozen reports whether the settings freeze the file: it, or a folder
-// holding it, is among their frozen paths.
+// Frozen reports whether the settings freeze the file.
 func (f Files) Frozen(p string) bool {
-	fromRoot := path.Join(Dir, p)
-	for _, frozen := range f.frozen {
-		frozen = path.Clean(frozen)
-		if fromRoot == frozen || strings.HasPrefix(fromRoot, frozen+"/") {
-			return true
-		}
-	}
-	return false
+	return f.settings.Freezes(path.Join(Dir, p))
 }
 
 // Reports are the research reports: each file in .ledger/research/ whose
 // name starts with a number of two digits or more, then a dash, is report
 // R<number>.
 func (f Files) Reports() (record.Reports, error) {
-	entries, err := os.ReadDir(filepath.Join(f.dir, "research"))
+	entries, err := fs.ReadDir(f.ledger, "research")
 	if errors.Is(err, fs.ErrNotExist) {
 		return record.NewReports(), nil
 	}
@@ -82,4 +74,19 @@ func reportNumber(name string) (int, bool) {
 	}
 	n, err := strconv.Atoi(digits)
 	return n, err == nil && n > 0
+}
+
+// folder is the files under a folder on disk, as an fs.FS that opens nothing
+// outside it: a link that leads out is refused.
+type folder string
+
+func (d folder) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	f, err := os.OpenInRoot(string(d), filepath.FromSlash(name))
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }

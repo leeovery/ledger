@@ -5,15 +5,19 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/renumber"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -21,10 +25,12 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 const said = "sessions/2026-12-01.md#the-ipad-key"
 
 // ledger is a project set up for Ledger in a folder of its own, its owner
-// Lee, with a session file and research report R6.
+// Lee, with a session file and research report R6. Its git has no commit
+// yet, no conflict and no rebase under way, and its hooks turned on.
 type ledger struct {
 	t    *testing.T
 	root string
+	git  *gittest.Runner
 }
 
 func newLedger(t *testing.T) *ledger {
@@ -37,8 +43,18 @@ func newLedger(t *testing.T) *ledger {
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return &ledger{t: t, root: root}
+	fake := gittest.New().
+		Stdout(unmerged, "").
+		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
+		Stdout(hooksPath, ".githooks\n").
+		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
+	return &ledger{t: t, root: root, git: fake}
 }
+
+const (
+	unmerged  = "ls-files --unmerged --full-name -z -- :/"
+	hooksPath = "config --get core.hooksPath"
+)
 
 // run runs ledger with args and stdin in the project, as run does once its
 // setup is done.
@@ -47,9 +63,13 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 	var out, errOut bytes.Buffer
 	repo := fakeRepo{checkout: git.Checkout{TopLevel: l.root, CommonDir: filepath.Join(l.root, ".git")}}
 	deps := cli.Deps{
-		Open: func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo) },
-		Now:  func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
-		Out:  &out,
+		Open:       func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo) },
+		Locate:     func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo) },
+		Now:        func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
+		Out:        &out,
+		ReadFile:   func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
+		Checker:    check.Checker{Git: l.git},
+		Renumberer: renumber.Renumberer{Git: l.git},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))
@@ -102,6 +122,7 @@ type fakeRepo struct {
 
 func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.checkout, f.err }
 
+// write puts text in the file at path, making its folders.
 func write(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

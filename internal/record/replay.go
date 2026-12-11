@@ -85,16 +85,9 @@ func (s *State) ensureNotSelf(e Entry) error {
 
 // ensureNoRepeats refuses a list of ids that names one id twice.
 func ensureNoRepeats(e Entry) error {
-	lists := []struct {
-		field string
-		ids   []ID
-	}{
-		{"ids", e.IDs}, {"replaces", e.Replaces}, {"updates", e.Updates}, {"relies_on", e.ReliesOn},
-		{"decisions", e.Decisions}, {"sources", e.Sources}, {"related", e.Related},
-	}
-	for _, list := range lists {
-		seen := make(map[ID]bool, len(list.ids))
-		for _, id := range list.ids {
+	for _, list := range e.idLists() {
+		seen := make(map[ID]bool, len(*list.ids))
+		for _, id := range *list.ids {
 			if seen[id] {
 				return fmt.Errorf("%s names %s twice", list.field, id)
 			}
@@ -115,10 +108,19 @@ func (s *State) ensureNewID(e Entry) error {
 		return fmt.Errorf("%s's id starts %s, so %s is not one", article(kind.Name), kind.Prefix, e.ID)
 	}
 	if _, taken := s.made[e.ID]; taken {
-		return fmt.Errorf("%s is already the id of line %d; after a rebase, ledger renumber gives the branch's own entries the next free ids",
-			e.ID, s.lineOf(e.ID))
+		return &DuplicateIDError{ID: e.ID, First: s.lineOf(e.ID)}
 	}
 	return nil
+}
+
+// DuplicateIDError is an entry making an id an entry before it made.
+type DuplicateIDError struct {
+	ID    ID
+	First int // the line that made it first
+}
+
+func (e *DuplicateIDError) Error() string {
+	return fmt.Sprintf("%s is already the id of line %d; after a rebase, ledger renumber gives the branch's own entries the next free ids", e.ID, e.First)
 }
 
 // ensureChanges refuses an entry of type t that changes id, where id was

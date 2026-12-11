@@ -3,6 +3,7 @@
 package logstore
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -43,7 +44,21 @@ func (s Store) Read(ctx context.Context) ([]byte, error) {
 // reading the log, which it hands to next, to writing it, so two writers never
 // build on the same text. The log is replaced whole, so a reader never sees
 // part of a line. If next fails, nothing is written.
-func (s Store) Append(ctx context.Context, next func(log []byte) ([]byte, error)) (err error) {
+func (s Store) Append(ctx context.Context, next func(log []byte) ([]byte, error)) error {
+	return s.Rewrite(ctx, func(log []byte) ([]byte, error) {
+		added, err := next(log)
+		if err != nil {
+			return nil, err
+		}
+		return append(log, added...), nil
+	})
+}
+
+// Rewrite replaces the log with what next returns, given the log's text. It
+// holds the lock from reading the log to writing it, so no writer builds on
+// text another is replacing. The log is replaced whole, and only where its
+// text changes. If next fails, nothing is written.
+func (s Store) Rewrite(ctx context.Context, next func(log []byte) ([]byte, error)) (err error) {
 	unlock, err := lock(ctx, s.Lock, cmp.Or(s.Wait, defaultWait))
 	if err != nil {
 		return err
@@ -53,11 +68,14 @@ func (s Store) Append(ctx context.Context, next func(log []byte) ([]byte, error)
 	if err != nil {
 		return err
 	}
-	added, err := next(log)
+	text, err := next(bytes.Clone(log))
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.Write(s.Path, append(log, added...), s.mode()); err != nil {
+	if bytes.Equal(text, log) {
+		return nil
+	}
+	if err := atomicfile.Write(s.Path, text, s.mode()); err != nil {
 		return fmt.Errorf("write the record: %w", err)
 	}
 	return nil

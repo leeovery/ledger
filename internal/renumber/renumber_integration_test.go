@@ -1,0 +1,328 @@
+//go:build integration
+
+package renumber_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/leeovery/ledger/internal/check"
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/renumber"
+)
+
+// These run the real git, in repositories of their own with no config but
+// their own: go test -tags integration ./internal/renumber/
+
+const (
+	sessionFile = ".ledger/sessions/2026-12-01.md"
+	productFile = ".ledger/product.md"
+	said        = "sessions/2026-12-01.md#the-ipad-key"
+)
+
+// repo is a checkout with no config but its own.
+type repo struct {
+	t    *testing.T
+	root string
+}
+
+func newRepo(t *testing.T) *repo {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &repo{t: t, root: root}
+	r.git("init", "-q", "-b", "main")
+	r.git("config", "user.name", "t")
+	r.git("config", "user.email", "t@t")
+	r.git("remote", "add", "origin", t.TempDir()) // its refs are set by hand, as a fetch would
+	return r
+}
+
+func (r *repo) git(args ...string) {
+	r.t.Helper()
+	if out, err := r.run(args...); err != nil {
+		r.t.Fatalf("git %q: %v\n%s", args, err, out)
+	}
+}
+
+func (r *repo) run(args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(r.t.Context(), "git", args...)
+	cmd.Dir = r.root
+	return cmd.CombinedOutput()
+}
+
+func (r *repo) write(name, text string) {
+	r.t.Helper()
+	p := filepath.Join(r.root, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *repo) read(name string) string {
+	r.t.Helper()
+	data, err := os.ReadFile(filepath.Join(r.root, name))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func (r *repo) commit(message string) {
+	r.t.Helper()
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", message)
+}
+
+func (r *repo) project() project.Project {
+	r.t.Helper()
+	p, err := project.Open(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return p
+}
+
+// dec is a decision's line in the log, by Lee, with these fields after the
+// text, each a name then its value as JSON.
+func dec(id, title string, fields ...string) string {
+	line := `{"type":"decision","id":"` + id + `","date":"2026-12-01","by":"Lee","said":"` + said + `","area":"a","title":"` + title + `","text":"x"`
+	for i := 0; i+1 < len(fields); i += 2 {
+		if fields[i] == "said" {
+			line = strings.Replace(line, `"said":"`+said+`"`, `"said":`+fields[i+1], 1)
+			continue
+		}
+		line += `,"` + fields[i] + `":` + fields[i+1]
+	}
+	return line + "}\n"
+}
+
+// rebased is a repository whose feature branch has just been rebased onto
+// main, pushed as origin/main with no origin/HEAD: main added its own D2 and
+// a line to the session file; the branch, over two commits, added its own
+// D2, under a heading naming it, then D3 relying on it, a line of the
+// product page citing both, and code naming D2. It leaves an untracked note
+// naming D3, and gives main's log.
+func rebased(t *testing.T) (*repo, string) {
+	t.Helper()
+	r := newRepo(t)
+	r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n\nMain chose D2.\n")
+	r.write(productFile, "- Main's point (D2).\n")
+	mainLog := dec("D1", "t") + dec("D2", "main's")
+	r.write(project.LogPath, mainLog)
+	r.commit("main")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(sessionFile, r.read(sessionFile)+"\n## Why D2 won\n\nThe branch chose D2.\n")
+	r.write(project.LogPath, mainLog+dec("D2", "the branch's", "said", `"sessions/2026-12-01.md#why-d2-won"`))
+	r.commit("the branch's D2")
+	r.write(project.LogPath, r.read(project.LogPath)+dec("D3", "after it", "relies_on", `["D2"]`))
+	r.write(productFile, r.read(productFile)+"- The branch's point (D2, D3).\n")
+	r.write("cmd/tool.go", "package main // D2 is a name here\n")
+	r.commit("the branch's D3")
+	r.write(".ledger/notes.md", "D3 needs a test.\n")
+	return r, mainLog
+}
+
+func TestRenumberRewritesTheLogAndReportsThePagesAndSessionLines(t *testing.T) {
+	r, mainLog := rebased(t)
+	pageBefore, sessionBefore := r.read(productFile), r.read(sessionFile)
+
+	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+	if err != nil {
+		t.Fatalf("Renumber() error = %v", err)
+	}
+
+	moved := []record.Renumbered{{From: "D2", To: "D3"}, {From: "D3", To: "D4"}}
+	wantChanges := []renumber.Change{
+		{File: project.LogPath, Line: 3, Moved: moved[:1]},
+		{File: project.LogPath, Line: 4, Moved: moved},
+	}
+	wantMentions := []renumber.Change{
+		{File: productFile, Line: 1, Moved: moved[:1]},
+		{File: productFile, Line: 2, Moved: moved},
+		{File: sessionFile, Line: 7, Moved: moved[:1]},
+		{File: sessionFile, Line: 9, Moved: moved[:1]},
+	}
+	if !reflect.DeepEqual(got.Moved, moved) || !reflect.DeepEqual(got.Changes, wantChanges) || !reflect.DeepEqual(got.Mentions, wantMentions) {
+		t.Errorf("Renumber() moved %v,\nchanges %+v,\nmentions %+v;\nwant %v,\n%+v,\n%+v", got.Moved, got.Changes, got.Mentions, moved, wantChanges, wantMentions)
+	}
+	wantLog := mainLog + dec("D3", "the branch's", "said", `"sessions/2026-12-01.md#why-d2-won"`) + dec("D4", "after it", "relies_on", `["D3"]`)
+	for name, want := range map[string]string{
+		project.LogPath:    wantLog,
+		sessionFile:        sessionBefore,
+		productFile:        pageBefore,
+		".ledger/notes.md": "D3 needs a test.\n",
+		"cmd/tool.go":      "package main // D2 is a name here\n",
+	} {
+		if text := r.read(name); text != want {
+			t.Errorf("after Renumber, %s reads\n%s\nwant\n%s", name, text, want)
+		}
+	}
+}
+
+func TestRenumberTakesALocalDefaultBranchAheadOfTheRemoteAsTheDefaultBranchsText(t *testing.T) {
+	r := newRepo(t)
+	r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
+	r.write(project.LogPath, dec("D1", "t"))
+	r.commit("main")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(project.LogPath, r.read(project.LogPath)+dec("D2", "the branch's"))
+	r.commit("the branch's D2")
+	r.git("checkout", "-q", "main")
+	r.write(project.LogPath, r.read(project.LogPath)+dec("D2", "main's, not yet pushed"))
+	r.commit("main's D2")
+	r.git("checkout", "-q", "feature")
+	r.write(project.LogPath, dec("D1", "t")+dec("D2", "main's, not yet pushed")+dec("D2", "the branch's"))
+	r.git("reset", "-q", "--soft", "main")
+	r.commit("rebased onto main")
+
+	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+
+	want := []record.Renumbered{{From: "D2", To: "D3"}}
+	if err != nil || !reflect.DeepEqual(got.Moved, want) {
+		t.Errorf("Renumber() = %v, %v; want %v: main's unpushed D2 is main's", got.Moved, err, want)
+	}
+	r.commit("renumber")
+	r.git("checkout", "-q", "-b", "elsewhere", "refs/remotes/origin/main")
+	r.write(project.LogPath, r.read(project.LogPath)+dec("D2", "origin's, fetched"))
+	r.commit("origin moves on")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "feature")
+	if again, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), r.project()); err != nil || len(again.Moved) != 0 {
+		t.Errorf("Renumber() after a fetch moved origin/main = %v, %v; want nothing moved: the local main is still the base", again.Moved, err)
+	}
+}
+
+func TestRenumberOnMainAfterAPullRebaseRenumbersAgainstWhatWasPushed(t *testing.T) {
+	r := newRepo(t)
+	r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
+	r.write(project.LogPath, dec("D1", "t"))
+	r.commit("main")
+	pushed := dec("D1", "t") + dec("D2", "pushed")
+	r.write(project.LogPath, pushed)
+	r.commit("pushed D2")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("reset", "-q", "--hard", "HEAD~1")
+	r.write(project.LogPath, pushed+dec("D2", "mine"))
+	r.git("reset", "-q", "--soft", "origin/main")
+	r.commit("mine, rebased onto what was pushed")
+
+	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+
+	want := []record.Renumbered{{From: "D2", To: "D3"}}
+	if err != nil || !reflect.DeepEqual(got.Moved, want) {
+		t.Errorf("Renumber() on main after git pull --rebase = %v, %v; want %v", got.Moved, err, want)
+	}
+	if log := r.read(project.LogPath); log != pushed+dec("D3", "mine") {
+		t.Errorf("the log reads\n%s\nwant\n%s", log, pushed+dec("D3", "mine"))
+	}
+}
+
+func TestTheCommitRenumberMakesPassesTheCheck(t *testing.T) {
+	r, _ := rebased(t)
+	p := r.project()
+	checker := check.Checker{Git: git.Exec{}}
+	if before, err := checker.Check(t.Context(), p, check.WorkingTree()); err != nil || !before.Refused() {
+		t.Fatalf("Check() before Renumber = %+v, %v; want the clash refused", before, err)
+	}
+	if _, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), p); err != nil {
+		t.Fatalf("Renumber() error = %v", err)
+	}
+	r.git("add", "-A")
+
+	for _, s := range []check.Subject{check.WorkingTree(), check.Index()} {
+		if got, err := checker.Check(t.Context(), p, s); err != nil || got.Refused() {
+			t.Errorf("Check(%+v) after Renumber = %+v, %v; want no problems", s, got.Problems, err)
+		}
+	}
+	r.git("commit", "-q", "-m", "renumber")
+	if got, err := checker.Check(t.Context(), p, check.Commit("HEAD")); err != nil || got.Refused() {
+		t.Errorf("Check(commit HEAD) of the renumbering = %+v, %v; want no problems", got.Problems, err)
+	}
+}
+
+func TestRenumberAgainFindsNothingToRenumber(t *testing.T) {
+	r, _ := rebased(t)
+	p := r.project()
+	if _, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(p.Log().Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), p)
+
+	after, statErr := os.Stat(p.Log().Path)
+	if err != nil || len(got.Moved) != 0 || len(got.Changes) != 0 {
+		t.Errorf("Renumber() again = %+v, %v; want nothing moved", got, err)
+	}
+	if statErr != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("Renumber() with nothing to move rewrote the log")
+	}
+}
+
+func TestRenumberRefuses(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(r *repo, mainLog string)
+		want  string
+	}{
+		{
+			name: "a log not rebased",
+			setup: func(r *repo, _ string) {
+				r.write(project.LogPath, dec("D1", "t")+dec("D2", "the branch's"))
+			},
+			want: "the log doesn't open with what origin/main holds: rebase onto origin/main again, then renumber",
+		},
+		{
+			name: "while a rebase is under way",
+			setup: func(r *repo, _ string) {
+				r.git("checkout", "-q", "main")
+				r.write(project.LogPath, r.read(project.LogPath)+dec("D3", "main's next"))
+				r.commit("main again")
+				r.git("checkout", "-q", "feature")
+				_, _ = r.run("rebase", "-q", "main") // stops on the log's conflict, as it means to
+			},
+			want: "a rebase is under way: resolve a conflict in the log by keeping the default branch's lines first, then the branch's, " +
+				"and one in a session file both sides started the same way, leaving out the branch's copy of a heading the default branch's text already has; " +
+				"once the rebase has finished, renumber once, over the whole branch",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, mainLog := rebased(t)
+			tt.setup(r, mainLog)
+			log := r.read(project.LogPath)
+
+			_, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("Renumber() error = %v, want %q", err, tt.want)
+			}
+			if r.read(project.LogPath) != log {
+				t.Errorf("Renumber() refused, but changed the log")
+			}
+		})
+	}
+}

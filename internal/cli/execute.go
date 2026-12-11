@@ -14,6 +14,14 @@ type usageError struct{ err error }
 func (e usageError) Error() string { return e.err.Error() }
 func (e usageError) Unwrap() error { return e.err }
 
+// shownError is a failure the command has already written as its result,
+// such as the problems a check found: Execute shows nothing more of it, and
+// exits as for any failure.
+type shownError struct{ err error }
+
+func (e shownError) Error() string { return e.err.Error() }
+func (e shownError) Unwrap() error { return e.err }
+
 // Execute runs root on args, shows any error as the run asks, as JSON on
 // stdout with --json or as text on stderr, and returns the process's exit
 // code.
@@ -45,6 +53,9 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 	}
 	if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
 		err = errors.Join(ctx.Err(), err) // whatever failed, the run was interrupted
+	}
+	if _, shown := errors.AsType[shownError](err); shown && ctx.Err() == nil {
+		return exitCode(err)
 	}
 	if asJSON {
 		showJSON(stdout, err)

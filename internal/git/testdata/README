@@ -3,3 +3,23 @@ Captured from git 2.56.1 on macOS, 11 Dec 2026, with LC_ALL=C:
 not-a-repository.stderr  git rev-parse --path-format=absolute --show-toplevel --git-common-dir, run in /; exit 128
 inside-git-dir.stderr    the same, run inside a repository's .git folder; exit 128
 rev-parse.stdout         the same in a checkout, its paths replaced with /work/shop; exit 0
+
+Captured from git 2.56.1 on macOS, 11 Dec 2026, with LC_ALL=C and no config
+but the repository's own, each exit 0. The repository held .ledger/record.jsonl,
+a session file, a link .ledger/link and an executable run.sh; origin/HEAD
+pointed at origin/main; main and a branch, feature, each added to the log.
+
+ls-tree.stdout             ls-tree -r --full-tree -z --end-of-options HEAD
+ls-files-stage.stdout      ls-files --stage --full-name -z -- :/
+cat-file-batch.stdout      cat-file --batch, given the log's and the session file's blob ids
+symbolic-ref.stdout        symbolic-ref --quiet --short refs/remotes/origin/HEAD
+rev-parse-verify.stdout    rev-parse --verify --quiet --end-of-options HEAD^{commit}
+config-hooks-path.stdout   config --get core.hooksPath, set to .githooks
+merge-base.stdout          merge-base --end-of-options main feature
+ls-files-unmerged.stdout   ls-files --unmerged --full-name -z -- :/, merging feature into main
+config-bad.stderr          config --get core.hooksPath, the repository's .git/config broken; exit 128
+
+Captured from git 2.56.1 on macOS, 11 Dec 2026, in a checkout with no rebase
+under way, exit 0:
+
+git-path-rebase.stdout     rev-parse --git-path rebase-merge --git-path rebase-apply

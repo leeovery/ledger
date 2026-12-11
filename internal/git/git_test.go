@@ -1,4 +1,4 @@
-package git
+package git_test
 
 import (
 	"context"
@@ -10,21 +10,24 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 )
 
 const locate = "rev-parse --path-format=absolute --show-toplevel --git-common-dir"
 
 func TestLocateReadsTheTopLevelAndTheCommonDir(t *testing.T) {
-	fake := newFakeRunner().seed(locate, Result{Stdout: sample(t, "rev-parse.stdout")}, nil)
+	fake := gittest.New().Seed(locate, git.Result{Stdout: sample(t, "rev-parse.stdout")}, nil)
 
-	got, err := Repo{Runner: fake, Dir: "/work/shop/sub"}.Locate(t.Context())
+	got, err := git.Repo{Runner: fake, Dir: "/work/shop/sub"}.Locate(t.Context())
 
-	want := Checkout{TopLevel: "/work/shop", CommonDir: "/work/shop/.git"}
+	want := git.Checkout{TopLevel: "/work/shop", CommonDir: "/work/shop/.git"}
 	if err != nil || got != want {
 		t.Errorf("Locate() = %+v, %v; want %+v", got, err, want)
 	}
-	if ran := []string{"/work/shop/sub: " + locate}; !slices.Equal(fake.ran, ran) {
-		t.Errorf("Locate() ran %q, want %q", fake.ran, ran)
+	if ran, want := ran(fake), []string{"/work/shop/sub: " + locate}; !slices.Equal(ran, want) {
+		t.Errorf("Locate() ran %q, want %q", ran, want)
 	}
 }
 
@@ -47,33 +50,33 @@ func TestLocateSaysWhenThereIsNoCheckout(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fake := newFakeRunner().seed(locate, Result{Stderr: sample(t, tt.stderr)}, errExit128)
+			fake := gittest.New().Seed(locate, git.Result{Stderr: sample(t, tt.stderr)}, &gittest.ExitError{Code: 128})
 
-			_, err := Repo{Runner: fake}.Locate(t.Context())
+			_, err := git.Repo{Runner: fake}.Locate(t.Context())
 
-			if !errors.Is(err, ErrNoCheckout) || err.Error() != tt.want {
-				t.Errorf("Locate() error = %v, want ErrNoCheckout saying %q", err, tt.want)
+			if !errors.Is(err, git.ErrNoCheckout) || err.Error() != tt.want {
+				t.Errorf("Locate() error = %v, want git.ErrNoCheckout saying %q", err, tt.want)
 			}
 		})
 	}
 }
 
 func TestLocateSaysWhenGitIsMissing(t *testing.T) {
-	fake := newFakeRunner().seed(locate, Result{}, fmt.Errorf(`exec: "git": %w`, exec.ErrNotFound))
+	fake := gittest.New().Seed(locate, git.Result{}, fmt.Errorf(`exec: "git": %w`, exec.ErrNotFound))
 
-	_, err := Repo{Runner: fake}.Locate(t.Context())
+	_, err := git.Repo{Runner: fake}.Locate(t.Context())
 
-	if !errors.Is(err, ErrNoGit) {
-		t.Errorf("Locate() error = %v, want ErrNoGit", err)
+	if !errors.Is(err, git.ErrNoGit) {
+		t.Errorf("Locate() error = %v, want git.ErrNoGit", err)
 	}
 }
 
 func TestLocateStopsWhenTheContextHasEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	fake := newFakeRunner().seed(locate, Result{Stdout: sample(t, "rev-parse.stdout")}, nil)
+	fake := gittest.New().Seed(locate, git.Result{Stdout: sample(t, "rev-parse.stdout")}, nil)
 
-	_, err := Repo{Runner: fake}.Locate(ctx)
+	_, err := git.Repo{Runner: fake}.Locate(ctx)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Locate(cancelled) error = %v, want context.Canceled", err)
@@ -81,9 +84,9 @@ func TestLocateStopsWhenTheContextHasEnded(t *testing.T) {
 }
 
 func TestLocateRefusesOutputItCannotRead(t *testing.T) {
-	fake := newFakeRunner().seed(locate, Result{Stdout: []byte("/work/shop\n")}, nil)
+	fake := gittest.New().Stdout(locate, "/work/shop\n")
 
-	_, err := Repo{Runner: fake}.Locate(t.Context())
+	_, err := git.Repo{Runner: fake}.Locate(t.Context())
 
 	want := `git rev-parse printed "/work/shop\n", not a checkout's top level and git folder`
 	if err == nil || err.Error() != want {
@@ -91,47 +94,20 @@ func TestLocateRefusesOutputItCannotRead(t *testing.T) {
 	}
 }
 
-var errExit128 = errors.New("exit status 128")
-
-// fakeRunner answers each git command with what was seeded for its
-// arguments, and records each it was asked to run, with its folder.
-type fakeRunner struct {
-	answers map[string]fakeAnswer
-	ran     []string
-}
-
-type fakeAnswer struct {
-	res Result
-	err error
-}
-
-func newFakeRunner() *fakeRunner {
-	return &fakeRunner{answers: make(map[string]fakeAnswer)}
-}
-
-func (f *fakeRunner) seed(args string, res Result, err error) *fakeRunner {
-	f.answers[args] = fakeAnswer{res: res, err: err}
-	return f
-}
-
-func (f *fakeRunner) Run(ctx context.Context, dir string, args ...string) (Result, error) {
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
+// ran is each command the fake ran, as its folder and its arguments.
+func ran(fake *gittest.Runner) []string {
+	var out []string
+	for _, c := range fake.Ran() {
+		out = append(out, c.Dir+": "+strings.Join(c.Args, " "))
 	}
-	key := strings.Join(args, " ")
-	f.ran = append(f.ran, dir+": "+key)
-	a, ok := f.answers[key]
-	if !ok {
-		return Result{}, fmt.Errorf("fake git: nothing seeded for %q", key)
-	}
-	return a.res, a.err
+	return out
 }
 
-func sample(t *testing.T, name string) []byte {
-	t.Helper()
+func sample(tb testing.TB, name string) []byte {
+	tb.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return data
 }

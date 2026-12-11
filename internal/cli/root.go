@@ -9,16 +9,26 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/renumber"
 )
 
 // Deps is what the commands need, built once by run.
 type Deps struct {
 	// Open finds the project the working folder is in, refusing where it
-	// isn't set up; each command but init opens it first.
+	// isn't set up; each command but init opens it first, but a check of the
+	// index or a commit, which locates it.
 	Open func(ctx context.Context) (project.Project, error)
-	Now  func() time.Time
-	Out  io.Writer // data: what a pipe or a script reads
+	// Locate finds the checkout the working folder is in, reading no
+	// settings: a check of the index or a commit reads them from there.
+	Locate func(ctx context.Context) (project.Project, error)
+	Now    func() time.Time
+	Out    io.Writer // data: what a pipe or a script reads
+	// ReadFile reads a file a command line names, from the working folder.
+	ReadFile   func(name string) ([]byte, error)
+	Checker    check.Checker
+	Renumberer renumber.Renumberer
 }
 
 // NewRootCommand builds the command tree.
@@ -38,5 +48,8 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newListCommand(deps))
 	root.AddCommand(newAffectedCommand(deps))
 	root.AddCommand(newSearchCommand(deps))
+	root.AddCommand(newCheckCommand(deps))
+	root.AddCommand(newRefsCommand(deps))
+	root.AddCommand(newRenumberCommand(deps))
 	return root
 }

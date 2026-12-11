@@ -34,6 +34,19 @@ type Settings struct {
 	PageLimit int // lines
 }
 
+// Freezes reports whether the settings freeze the file at p, a path from the
+// repository's root: it, or a folder holding it, is among Frozen.
+func (s Settings) Freezes(p string) bool {
+	p = path.Clean(p)
+	for _, frozen := range s.Frozen {
+		frozen = path.Clean(frozen)
+		if p == frozen || strings.HasPrefix(p, frozen+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // settingsTOML is .ledger.toml as it is written.
 type settingsTOML struct {
 	Format    int      `toml:"format"`

@@ -141,3 +141,26 @@ func TestLoadSaysWhenThereIsNoFile(t *testing.T) {
 		t.Errorf("Load(empty dir) error = %v, want fs.ErrNotExist", err)
 	}
 }
+
+func TestFreezes(t *testing.T) {
+	s := Settings{Frozen: []string{".ledger/history/", ".ledger/old.md", "docs"}}
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{".ledger/history/a/log.md", true},
+		{".ledger/old.md", true},
+		{"docs/notes.md", true},
+		{".ledger/history.md", false},
+		{".ledger/older.md", false},
+		{"docsx/notes.md", false},
+		{".ledger/sessions/2026-12-01.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := s.Freezes(tt.path); got != tt.want {
+				t.Errorf("Freezes(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
