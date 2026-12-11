@@ -1,2 +1,8 @@
 __pycache__/
 .DS_Store
+
+# Build outputs: go build writes the binary in the folder it runs from, and
+# go test -c a package's test binary.
+/ledger
+/cmd/ledger/ledger
+*.test

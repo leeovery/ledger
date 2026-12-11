@@ -1,0 +1,119 @@
+package record
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// appender adds to the end of the log, holding its lock from handing over
+// the log's text to writing what next returns.
+type appender interface {
+	Append(ctx context.Context, next func(log []byte) ([]byte, error)) error
+}
+
+// Adder appends entries to the record: the record's only writer.
+type Adder struct {
+	Log   appender
+	Files Files
+	Rules Rules
+	Now   func() time.Time
+}
+
+// Add reads one entry from input, a JSON object without an id or a date. It
+// gives the entry today's date and, if it makes one, the next id of its kind,
+// replays the record with it, and appends it. It refuses the entry, and
+// writes nothing, if it breaks a rule, names an id that doesn't exist, or
+// says it was said or cites somewhere with no such heading.
+func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
+	e, err := entryFromInput(input, a.Rules.Kinds)
+	if err != nil {
+		return Entry{}, Line{}.refuse(err)
+	}
+	e.Date = DateOf(a.Now())
+	reports, err := a.Files.Reports()
+	if err != nil {
+		return Entry{}, err
+	}
+	err = a.Log.Append(ctx, func(log []byte) ([]byte, error) {
+		state, err := replayText(log, a.Rules)
+		if err != nil {
+			return nil, fmt.Errorf("the record doesn't replay, so nothing can be added until it's mended: %w", err)
+		}
+		if kind, ok := a.Rules.Kinds.MadeBy(e.Type); ok {
+			if e.ID, err = state.NextID(kind); err != nil {
+				return nil, Line{}.refuse(err)
+			}
+		}
+		l := Line{Entry: e}
+		if err := state.Apply(l); err != nil {
+			return nil, err
+		}
+		if problems := append(state.References(l, reports), Locations(l, a.Files)...); len(problems) > 0 {
+			return nil, errors.Join(problems...)
+		}
+		line, err := encodeLine(e)
+		if err != nil {
+			return nil, err
+		}
+		if len(log) > 0 && log[len(log)-1] != '\n' {
+			line = append([]byte("\n"), line...)
+		}
+		return line, nil
+	})
+	if err != nil {
+		return Entry{}, err
+	}
+	return e, nil
+}
+
+// entryFromInput reads the entry add is given, which leaves its date, and
+// any id it makes, to add.
+func entryFromInput(input []byte, ks Kinds) (Entry, error) {
+	e, filled, err := readEntry(input, ks)
+	if err != nil {
+		return Entry{}, err
+	}
+	excused := []string{"date"}
+	if e.makes(ks) {
+		excused = append(excused, "id")
+	}
+	for _, name := range excused {
+		if filled[name] {
+			return Entry{}, fmt.Errorf("%s is given, but add gives it", name)
+		}
+	}
+	if err := complete(e.Type, ks, filled, excused...); err != nil {
+		return Entry{}, err
+	}
+	return e, nil
+}
+
+// reader reads the log's text.
+type reader interface {
+	Read(ctx context.Context) ([]byte, error)
+}
+
+// Loader reads the record and replays it.
+type Loader struct {
+	Log   reader
+	Rules Rules
+}
+
+// Load is the record replayed.
+func (l Loader) Load(ctx context.Context) (*State, error) {
+	text, err := l.Log.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return replayText(text, l.Rules)
+}
+
+func replayText(text []byte, rules Rules) (*State, error) {
+	lines, err := ParseLog(text, rules.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	return Replay(lines, rules)
+}

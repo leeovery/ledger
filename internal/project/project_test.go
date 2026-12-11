@@ -1,0 +1,323 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/record"
+)
+
+const said = "sessions/2026-12-01.md#the-ipad-key"
+
+func TestOpenReadsTheProjectAtTheCheckoutsRoot(t *testing.T) {
+	root := newProject(t, "format = 1\nowner = \"Dalia\"\npeople = [\"Lee\"]\n")
+
+	p, err := Open(t.Context(), repoAt(root))
+
+	if err != nil || p.Root != root || p.Rules().Owner != "Dalia" || !slices.Equal(p.Rules().People, []record.Person{"Lee"}) {
+		t.Errorf("Open() = %+v, %v; want the project at %s, owned by Dalia", p, err, root)
+	}
+}
+
+func TestOpenSaysWhenTheProjectIsNotSetUp(t *testing.T) {
+	bare := t.TempDir()
+	tests := []struct {
+		name    string
+		repo    fakeRepo
+		want    string
+		wantFix string
+	}{
+		{
+			name:    "outside any git repository",
+			repo:    fakeRepo{err: fmt.Errorf("git rev-parse: %w", git.ErrNoCheckout)},
+			want:    "this project isn't set up for Ledger: the folder is in no git repository",
+			wantFix: "git init, then ledger init",
+		},
+		{
+			name:    "in a repository with no .ledger.toml",
+			repo:    repoAt(bare),
+			want:    "this project isn't set up for Ledger: there's no .ledger.toml at " + bare,
+			wantFix: "ledger init",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Open(t.Context(), tt.repo)
+
+			if !errors.Is(err, ErrNotSetUp) || err.Error() != tt.want || fixOf(err) != tt.wantFix {
+				t.Errorf("Open() error = %v, want ErrNotSetUp saying %q, fixed by %q", err, tt.want, tt.wantFix)
+			}
+		})
+	}
+}
+
+func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
+	tests := []struct {
+		name     string
+		settings string
+		want     string
+	}{
+		{"settings missing the owner", "format = 1\n", ".ledger.toml: owner is missing: whose agreement Claude's calls wait on"},
+		{"Claude as the owner", "format = 1\nowner = \"Claude\"\n", ".ledger.toml: the owner can't be Claude: Claude's calls wait on the owner's agreement"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Open(t.Context(), repoAt(newProject(t, tt.settings)))
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("Open() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestOpenPassesOnWhatGitSaid(t *testing.T) {
+	failed := errors.New("git rev-parse: fatal: bad object")
+
+	_, err := Open(t.Context(), fakeRepo{err: failed})
+
+	if !errors.Is(err, failed) || errors.Is(err, ErrNotSetUp) {
+		t.Errorf("Open() error = %v, want %v, not ErrNotSetUp", err, failed)
+	}
+}
+
+func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
+	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
+	shared := t.TempDir()
+
+	p, err := Open(t.Context(), fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: shared}})
+
+	if err != nil || p.Log().Lock != filepath.Join(shared, "ledger.lock") || p.Log().Path != filepath.Join(root, ".ledger", "record.jsonl") {
+		t.Errorf("Open().Log() = %+v, %v; want the log in %s/.ledger, its lock in %s", p.Log(), err, root, shared)
+	}
+}
+
+func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
+	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
+	p, err := Open(t.Context(), repoAt(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := Open(t.Context(), repoAt(root)) // a second session in the checkout
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for _, adder := range []record.Adder{mustAdder(t, p), mustAdder(t, other), mustAdder(t, p), mustAdder(t, other)} {
+		wg.Go(func() {
+			if _, err := adder.Add(t.Context(), []byte(decision)); err != nil {
+				t.Errorf("Add() error = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	s, err := p.Loader().Load(t.Context())
+	var got []record.ID
+	for _, l := range s.Lines() {
+		got = append(got, l.Entry.ID)
+	}
+	if want := []record.ID{"D1", "D2", "D3", "D4"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("after four adds at once, the record holds %v, %v; want %v", got, err, want)
+	}
+}
+
+func TestAddChecksSaidAndSourcesAgainstTheFilesInLedger(t *testing.T) {
+	root := newProject(t, "format = 1\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\n")
+	write(t, filepath.Join(root, ".ledger", "history", "old.md"), "# Old\n\n## Decision\n")
+	p, err := Open(t.Context(), repoAt(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := `{"type":"decision","by":"Lee","said":"history/old.md#old/decision","area":"a","title":"t","text":"x",` +
+		`"sources":["R6","R7"],"cites":["sessions/2026-12-01.md#nowhere"]}`
+
+	_, err = mustAdder(t, p).Add(t.Context(), []byte(input))
+
+	want := "new entry: sources R7, which has no report in research/\n" +
+		`new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"`
+	if err == nil || err.Error() != want {
+		t.Errorf("Add() error = %v,\nwant %s", err, want)
+	}
+}
+
+func TestARecordOfAnotherFormatIsReadButNotWritten(t *testing.T) {
+	root := newProject(t, "format = 2\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger", "record.jsonl"),
+		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x"}`+"\n")
+	p, err := Open(t.Context(), repoAt(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = p.Adder(fixedNow)
+
+	want := ".ledger.toml: the record is format 2, newer than this Ledger, which writes format 1, so it can be read but not written"
+	if fix := fixOf(err); err == nil || err.Error() != want || fix != "upgrade Ledger" {
+		t.Errorf("Adder() error = %v, fix %q; want %q, fix %q", err, fix, want, "upgrade Ledger")
+	}
+	if s, err := p.Loader().Load(t.Context()); err != nil || len(s.Lines()) != 1 {
+		t.Errorf("Load() = %v; want the record read", err)
+	}
+}
+
+func TestWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
+	tests := []struct {
+		name    string
+		format  int
+		writes  int
+		want    string
+		wantFix string
+	}{
+		{
+			name: "a newer record", format: 3, writes: 2,
+			want:    ".ledger.toml: the record is format 3, newer than this Ledger, which writes format 2, so it can be read but not written",
+			wantFix: "upgrade Ledger",
+		},
+		{
+			name: "an older record", format: 1, writes: 2,
+			want:    ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written",
+			wantFix: "ledger migrate",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := writable(tt.format, tt.writes)
+
+			if fix := fixOf(err); err == nil || err.Error() != tt.want || fix != tt.wantFix {
+				t.Errorf("writable(%d, %d) = %v, fix %q; want %q, fix %q", tt.format, tt.writes, err, fix, tt.want, tt.wantFix)
+			}
+		})
+	}
+	if err := writable(2, 2); err != nil {
+		t.Errorf("writable(2, 2) = %v, want nil", err)
+	}
+}
+
+func TestFilesFrozen(t *testing.T) {
+	f := Files{frozen: []string{".ledger/history/", ".ledger/old.md", "docs"}}
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"history/a/log.md", true},
+		{"old.md", true},
+		{"history.md", false},
+		{"older.md", false},
+		{"sessions/2026-12-01.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := f.Frozen(tt.path); got != tt.want {
+				t.Errorf("Frozen(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFilesReportsAreNumberedByTheirNames(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"06-willow.md", "123-later.md", "7-one-digit.md", "notes.md", "08x-no-dash.md"} {
+		write(t, filepath.Join(root, "research", name), "report\n")
+	}
+	if err := os.Mkdir(filepath.Join(root, "research", "09-a-folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	reports, err := Files{dir: root}.Reports()
+
+	var got []int
+	for n := range 200 {
+		if reports.Has(n) {
+			got = append(got, n)
+		}
+	}
+	if want := []int{6, 123}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Reports() = %v, %v; want %v", got, err, want)
+	}
+}
+
+func TestFilesHeadingsStayInsideLedger(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	write(t, outside, "# Secret\n")
+	if err := os.Symlink(outside, filepath.Join(root, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Files{dir: root}.Headings("link.md")
+
+	if err == nil {
+		t.Errorf("Headings(a link out of .ledger) succeeded, want it refused")
+	}
+}
+
+// decision is add's input for a decision said in the fixture's session.
+const decision = `{"type":"decision","by":"Lee","said":"` + said + `","area":"a","title":"t","text":"x"}`
+
+func fixedNow() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) }
+
+// newProject is a repository set up for Ledger with these settings: an
+// empty record, a session file and research report R6.
+func newProject(t *testing.T, settings string) string {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".ledger.toml"), settings)
+	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
+	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
+	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustAdder(t *testing.T, p Project) record.Adder {
+	t.Helper()
+	a, err := p.Adder(fixedNow)
+	if err != nil {
+		t.Fatalf("Adder() error = %v", err)
+	}
+	return a
+}
+
+// fixOf is what err says to do about it.
+func fixOf(err error) string {
+	if f, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err); ok {
+		return f.Fix()
+	}
+	return ""
+}
+
+// fakeRepo is git finding the checkout, or failing to.
+type fakeRepo struct {
+	checkout git.Checkout
+	err      error
+}
+
+func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.checkout, f.err }
+
+func repoAt(root string) fakeRepo {
+	return fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: filepath.Join(root, ".git")}}
+}

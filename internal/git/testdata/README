@@ -1,0 +1,5 @@
+Captured from git 2.56.1 on macOS, 11 Dec 2026, with LC_ALL=C:
+
+not-a-repository.stderr  git rev-parse --path-format=absolute --show-toplevel --git-common-dir, run in /; exit 128
+inside-git-dir.stderr    the same, run inside a repository's .git folder; exit 128
+rev-parse.stdout         the same in a checkout, its paths replaced with /work/shop; exit 0

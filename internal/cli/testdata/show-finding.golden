@@ -1,0 +1,11 @@
+F1 finding, 2026-12-11, by Claude, in hardware
+said: sessions/2026-12-01.md#the-ipad-key
+text: Media keys reach Fumi hidden.
+known: measured
+how: Logged each press.
+command: log stream
+result: 20 of 20
+
+in force
+moved from ipad to keys, 2026-12-11, by Lee: The keys are their own area now.
+moved from keys to hardware, 2026-12-11, by Lee: It is about the keyboard.

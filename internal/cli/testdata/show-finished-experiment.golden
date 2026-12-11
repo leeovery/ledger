@@ -1,0 +1,14 @@
+E1 experiment, 2026-12-11, by Claude, in keys
+said: sessions/2026-12-01.md#the-ipad-key
+title: Media keys
+question: Do media keys reach Fumi hidden?
+method: Log each press.
+status: planned
+prediction: Every press arrives.
+rule: Ship if 20 of 20 arrive.
+
+running, 2026-12-11, by Claude
+note, 2026-12-11, by Claude: The audio moved.
+done, 2026-12-11, by Claude: 20 of 20 arrived.
+status now: done
+moved from ipad to keys, 2026-12-11, by Lee: The keys are their own area now.

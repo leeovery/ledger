@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+
+	"github.com/leeovery/ledger/internal/record"
+)
+
+// The JSON results below are read by scripts: renaming a member is a breaking
+// change. An entry is shown as the record's line holds it.
+
+// AddResult is what ledger add --json shows: the entry as it was appended.
+type AddResult struct {
+	Entry jsontext.Value `json:"entry"`
+}
+
+// ShowResult is what ledger show --json shows: an entry and its history. A
+// part that doesn't apply to the entry's kind is left out.
+type ShowResult struct {
+	Entry      jsontext.Value   `json:"entry"`
+	Kind       string           `json:"kind"`
+	Area       string           `json:"area"` // where it is now, after any retag
+	Retags     []jsontext.Value `json:"retags"`
+	Force      *ShowForce       `json:"force,omitzero"`
+	Agreement  *ShowAgreement   `json:"agreement,omitzero"`
+	Answering  *ShowAnswering   `json:"answering,omitzero"`
+	Trial      *ShowTrial       `json:"trial,omitzero"`
+	ReliedOnBy []ShowReliant    `json:"relied_on_by"`
+}
+
+// ShowForce is whether a decision or finding is in force.
+type ShowForce struct {
+	InForce    bool           `json:"in_force"`
+	ReplacedBy jsontext.Value `json:"replaced_by,omitzero"` // the entry that replaced it
+	Head       string         `json:"head"`                 // what stands in its place now
+	UpdatedBy  []string       `json:"updated_by"`
+}
+
+// ShowAgreement is whether the owner agreed a decision that isn't theirs.
+type ShowAgreement struct {
+	Owner       string           `json:"owner"`
+	Agreed      bool             `json:"agreed"`
+	OnDecision  bool             `json:"on_decision"`
+	Agrees      []jsontext.Value `json:"agrees"`
+	ClaudesCall bool             `json:"claudes_call"`
+}
+
+// ShowAnswering is who answers a question, its notes, and its answer.
+type ShowAnswering struct {
+	For    string           `json:"for"`
+	Open   bool             `json:"open"`
+	Notes  []jsontext.Value `json:"notes"`
+	Answer jsontext.Value   `json:"answer,omitzero"`
+}
+
+// ShowTrial is where an experiment stands, and its progress.
+type ShowTrial struct {
+	Status   string           `json:"status"`
+	Progress []jsontext.Value `json:"progress"`
+}
+
+// ShowReliant is an entry relying on the one shown.
+type ShowReliant struct {
+	ID          string `json:"id"`
+	ClaudesCall bool   `json:"claudes_call"`
+}
+
+// showResult maps a history into what show --json shows.
+func showResult(h record.History) (ShowResult, error) {
+	var enc encoder
+	r := ShowResult{
+		Entry:      enc.entry(h.Entry),
+		Kind:       h.Kind.Name,
+		Area:       string(h.Area),
+		Retags:     enc.entries(h.Retags),
+		ReliedOnBy: make([]ShowReliant, len(h.ReliedOnBy)),
+	}
+	for i, rel := range h.ReliedOnBy {
+		r.ReliedOnBy[i] = ShowReliant{ID: string(rel.ID), ClaudesCall: rel.ClaudesCall}
+	}
+	if f := h.Force; f != nil {
+		r.Force = &ShowForce{InForce: f.InForce, Head: string(f.Head), UpdatedBy: ids(f.UpdatedBy)}
+		if f.ReplacedBy != nil {
+			r.Force.ReplacedBy = enc.entry(*f.ReplacedBy)
+		}
+	}
+	if a := h.Agreement; a != nil {
+		r.Agreement = &ShowAgreement{
+			Owner: string(a.Owner), Agreed: a.Agreed, OnDecision: a.OnDecision,
+			Agrees: enc.entries(a.Agrees), ClaudesCall: a.ClaudesCall,
+		}
+	}
+	if a := h.Answering; a != nil {
+		r.Answering = &ShowAnswering{For: string(a.For), Open: a.Open, Notes: enc.entries(a.Notes)}
+		if a.Answer != nil {
+			r.Answering.Answer = enc.entry(*a.Answer)
+		}
+	}
+	if t := h.Trial; t != nil {
+		r.Trial = &ShowTrial{Status: string(t.Status), Progress: enc.entries(t.Progress)}
+	}
+	return r, enc.err
+}
+
+// encoder writes entries as the record holds them, keeping the first error.
+type encoder struct {
+	err error
+}
+
+func (e *encoder) entry(entry record.Entry) jsontext.Value {
+	v, err := record.Encode(entry)
+	if err != nil && e.err == nil {
+		e.err = err
+	}
+	return v
+}
+
+func (e *encoder) entries(list []record.Entry) []jsontext.Value {
+	out := make([]jsontext.Value, len(list))
+	for i, entry := range list {
+		out[i] = e.entry(entry)
+	}
+	return out
+}
+
+func ids(list []record.ID) []string {
+	out := make([]string, len(list))
+	for i, id := range list {
+		out[i] = string(id)
+	}
+	return out
+}
+
+// writeJSON writes one result as the run's one JSON document.
+func writeJSON(w io.Writer, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("encode the result: %w", err)
+	}
+	_, err = fmt.Fprintf(w, "%s\n", b)
+	return err
+}

@@ -1,0 +1,68 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"github.com/spf13/cobra"
+)
+
+// usageError is a command line Ledger can't act on, found after it parsed.
+type usageError struct{ err error }
+
+func (e usageError) Error() string { return e.err.Error() }
+func (e usageError) Unwrap() error { return e.err }
+
+// Execute runs root on args, shows any error as the run asks, as JSON on
+// stdout with --json or as text on stderr, and returns the process's exit
+// code.
+func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, stderr io.Writer) int {
+	if args == nil {
+		args = []string{} // given nil, cobra parses the process's own arguments
+	}
+	root.SetArgs(args)
+	// The parse marker: cobra checks the command, flags and argument count
+	// before the root's persistent hook runs, so an error before it is the
+	// caller's typing.
+	var parsed *cobra.Command
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		parsed = cmd
+		return nil
+	}
+	err := root.ExecuteContext(ctx)
+	if err == nil {
+		return 0
+	}
+	// Once the flags parsed, they say whether --json was given: args as
+	// written can't tell the flag from a value another flag takes, as in
+	// list --area --json.
+	asJSON := asksForJSON(args)
+	if parsed != nil {
+		asJSON = jsonFlag(parsed)
+	} else {
+		err = usageError{err}
+	}
+	if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+		err = errors.Join(ctx.Err(), err) // whatever failed, the run was interrupted
+	}
+	if asJSON {
+		showJSON(stdout, err)
+	} else {
+		showText(stderr, err)
+	}
+	return exitCode(err)
+}
+
+// exitCode is the one mapping from a run's error to its exit code: 130 for
+// an interrupt, 2 for a usage error, 1 for any other failure. kindOf words
+// the same classes, read in the same order.
+func exitCode(err error) int {
+	if errors.Is(err, context.Canceled) {
+		return 130
+	}
+	if _, ok := errors.AsType[usageError](err); ok {
+		return 2
+	}
+	return 1
+}
