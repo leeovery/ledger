@@ -139,7 +139,7 @@ In a repository's main checkout (D14, D31):
 
 1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0; otherwise a clash, exit 1. Nothing is written either way.
 2. Writes `.ledger.toml` with `format` and `owner` (from `--owner`, else the first word of git's `user.name`), `.ledger/record.jsonl` empty, `sessions/`, `research/`, and `product.md`, `plan.md`, `glossary.md` with a heading each.
-3. Writes the three git hooks into `.githooks/` where none of that name exists, says which it skipped, and sets `core.hooksPath` to `.githooks` if unset.
+3. Writes the three git hooks into `.githooks/` where none of that name exists, says which it skipped, and sets `core.hooksPath` to `.githooks` if unset, unless `.git/hooks/` holds a hook of its own (not a `.sample`): then it leaves the path alone, names those hooks, and says what they should run.
 4. Adds to `.claude/settings.json`, merging, never replacing: a SessionStart hook for `startup`, `clear` and `compact` running `ledger hook session-start`, and a PreToolUse hook for `Edit|Write|MultiEdit|NotebookEdit` running `ledger hook guard`.
 5. Appends a short Ledger section to `CLAUDE.md`, creating it if missing: the record is kept with Ledger, `ledger agent` says how, and the session-start hook prints it.
 
