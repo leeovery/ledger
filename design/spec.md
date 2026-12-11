@@ -21,7 +21,7 @@ What Claude builds, from the record. Each section cites the decisions behind it;
 .ledger/glossary.md
 ```
 
-A project adds any other files it likes under `.ledger/`. Paths in `.ledger.toml` are relative to the repository's root; paths inside the record (`said`, `evidence`, `cites`) are relative to `.ledger/`.
+A project adds any other files it likes under `.ledger/`. Paths in `.ledger.toml` are relative to the repository's root, and `check --staged` or `--commit` reads `.ledger.toml` from what it checks; paths inside the record (`said`, `evidence`, `cites`) are relative to `.ledger/`.
 
 ## Settings: `.ledger.toml`
 
@@ -128,11 +128,11 @@ Outside a set-up repository, every command but `init` says the project isn't set
 Design branches rebase onto the default branch, never merge (D24). Git runs no hooks while a rebase continues, so its steps may hold duplicate ids for a while. `renumber` rewrites only what it can read exactly, the log, and reports the rest, in keeping with a light touch (D4):
 
 1. While rebasing, a conflict in the log is resolved by keeping the default branch's lines first, then the branch's. A session file both sides started is resolved the same way, leaving out the branch's copy of a heading the default branch's text already has, such as the day's title.
-2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch; mid-rebase it is refused.
+2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch; mid-rebase it is refused, and `check` mid-rebase reports duplicate ids without refusing them. The default branch's text is its log where HEAD meets it, the merge base, so a fetch between renumbering and committing changes nothing.
 3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing. Every mention of a moved id in the branch's own log lines, in id fields and prose, follows it: before the rebase the branch couldn't name the default branch's newer entries, so there it means the branch's own.
 4. It never rewrites a page or a session file, where a mention can't be told apart. It prints each line that mentions a moved id: in the pages, every such line; in the session files, the branch's own lines, found by a line diff against the default branch. Claude fixes the pages by hand and notes the moves in today's session file.
 5. The result is a pure function of the default branch's log and HEAD's, which `check` also calls, to accept the commit that renumbers the log.
-6. Two of the branch's own entries with one id, or a log that doesn't open with the default branch's, is refused and nothing is written.
+6. Refused, writing nothing: two of the branch's own entries with one id; a log that doesn't open with the default branch's; and two of the branch's own entries that make ids and are the same but for their ids, the sign that a later rebase replayed an earlier renumbering. The advice for that: go back to before the rebase, squash the branch into one commit, and rebase again. A design branch is best rebased once, just before it lands.
 
 ## `init`
 
