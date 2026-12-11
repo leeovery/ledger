@@ -114,7 +114,7 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 | `search WORDS` | entries in force or open whose text holds every word, any case; `--all` takes in the rest |
 | `refs [FILE]` | each id in a file, or stdin, with where it stands: in force, replaced by, answered by, dropped, its status, not found. Always exits 0 (D13) |
 | `check [--staged \| --commit REV]` | as above |
-| `renumber` | once a rebase has finished, gives the branch's own entries the next free ids, and rewrites every mention of them, printing each change (D24). Below |
+| `renumber` | once a rebase has finished, gives the branch's own entries the next free ids in the log, and prints each line of the pages and session files that mentions a moved id, to fix by hand (D24). Below |
 | `agent` | the summary and the practice (below) |
 | `agent close [--area A \| --since DATE]` | the brief for a fresh agent to read the record against the session files (D8) |
 | `hook session-start`, `hook guard` | what the Claude Code hooks run |
