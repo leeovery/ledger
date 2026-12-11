@@ -2,7 +2,7 @@
 
 Ledger is a Go command-line tool that keeps a project's design record: the decisions, questions, findings and experiments a product is shaped by, a session file for each day of talk, and the current picture of the product and the plan (D7). One installed tool, which each project sets up and makes its own (D1). It covers discussion and design, and stops before planning (D5).
 
-It replaces the copies of the design record in f8x, Ferry, Tempus, Nod and Fumi (R1), and the old Ledger, which goes back to being Agentic Workflows (D2).
+It replaces the copies of the design record in f8x, Ferry, Tempus, Nod and Fumi (R1), and the old Ledger, which is Workflows again (D2).
 
 Ledger is being shaped, not yet built. Its own design is recorded in `design/`, on a copy of Fumi's record script, until Ledger can record itself (D19).
 

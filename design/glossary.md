@@ -11,3 +11,6 @@ Ledger's own words, one meaning each.
 - **Session file:** one file per day of talk, only added to at its end (D7).
 - **The current picture:** `product.md`, `plan.md` and the glossary, rewritten as things change, citing only what's in force or open (D12).
 - **Claude's call:** a decision of Claude's that Lee hasn't agreed, marked wherever a page cites it (D9).
+- **The practice:** what `ledger agent` prints for Claude: how to keep the record, when to record, whose decision it is, and the entry formats (D14).
+- **The owner:** the person whose agreement Claude's calls wait on, named in `.ledger.toml` (D25).
+- **Workflows:** the old Ledger, renamed back; Ledger shares nothing with it (D2, D30 (Claude's call)).

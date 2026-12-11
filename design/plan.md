@@ -4,7 +4,7 @@
 
 - **Stage:** shaping. Ledger's shape was agreed in talk on 11 Dec; nothing is built.
 - **This record** runs on a copy of Fumi's script in `design/` until Ledger can record itself (D19).
-- **Next:** settle the details still open (B3, C1), and the ones not yet raised: the settings file, the command list, the output for agents, what the session-start summary shows. Then the spec.
+- **Next:** settle how `session-label` tells Workflows from Ledger (C1), then write the spec.
 - **The old repository is renamed** to `leeovery/agentic-workflows`, and the projects that install it point at the new name (D2). This repository is `leeovery/ledger` on GitHub, private until it's complete.
 - **The sitrep board's session for this work** is sr-a57ryt.
 
