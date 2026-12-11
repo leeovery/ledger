@@ -47,7 +47,7 @@ Paths inside the record and the design documents are relative to `design/`.
 
 - Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". No spec review: Claude writes `design/spec.md` and builds from it.
 - Build through the orchestrate skill, from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
-- Pull requests: ask Lee before merging, unless he says otherwise.
+- Pull requests: Lee (11 Dec, merging the first): "merge and keep going. either merge as you go or stack. its your call". Claude merges each build pull request once it's reviewed, the full suite has passed and it's marked ready, then pulls main and cleans up.
 
 ## Writing the design
 
