@@ -66,7 +66,7 @@ Every entry has `type`, `date` (the day it was added, `YYYY-MM-DD`) and `by`, wh
 
 The rules replay checks, entry by entry:
 
-- **Ids** are the prefix and a number, assigned by `add` as the highest for that kind plus one, never reused, and linear: a sub-question names its parent in `part_of` (D11, D21). Replay refuses a malformed or reused id; a gap is allowed. No entry names itself.
+- **Ids** are the prefix and a number, assigned by `add` as the highest for that kind plus one, never reused, and linear: a sub-question names its parent in `part_of` (D11, D21). Replay refuses a malformed or reused id; a gap is allowed. No entry names itself, and no list names an id twice.
 - **Replacing:** `replaces` names entries of the same kind still in force, and needs `reason`, one of `new-fact`, `another-decision`, `changed-mind`, `was-wrong` (D8). An entry replaced is out of force. `updates` names decisions in force, which stay in force.
 - **Claude's calls:** a decision by Claude without the owner in `agreed` is Claude's call. It can't replace or update a decision; it names what it rests on in `relies_on`. Only the owner agrees, by `agreed` on the decision or a later `agree` entry naming any number of decisions already recorded, so a section of the picture can be agreed at once.
 - **Questions:** `for` defaults to the owner. A question for the owner is answered by the owner, or by decisions each the owner's or agreed. An answer closes a question once.
@@ -99,7 +99,7 @@ The git hooks (`pre-commit` and `pre-merge-commit` run `ledger check --staged`; 
 
 ## Commands
 
-Every read command prints compact plain text, and JSON with `--json` (D28). Exit codes: 0 done, 1 failed or refused, 2 usage, 130 interrupted.
+Every read command prints compact plain text, and JSON with `--json` (D28). Exit codes: 0 done, 1 failed or refused, 2 usage (anything judged without reading the record, such as an unknown kind or status word), 130 interrupted.
 
 | Command | Does |
 |---|---|
