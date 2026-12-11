@@ -4,7 +4,7 @@
 
 - **Stage:** the build. The shape was settled on 11 Dec, and `spec.md` written from it; nothing is built yet.
 - **This record** runs on a copy of Fumi's script in `design/` until Ledger can record itself (D19).
-- **Next:** build from `spec.md` through the orchestrate skill.
+- **Next:** build from `spec.md` through the orchestrate skill. The foundations slice is built on the agent branch `worktree-agent-ae3e6f9b179f2a602` (648bd64) and is in review.
 - **The old repository is renamed** to `leeovery/agentic-workflows`, and the projects that install it point at the new name (D2). This repository is `leeovery/ledger` on GitHub, private until it's complete.
 - **The sitrep board's session for this work** is sr-a57ryt.
 
