@@ -34,7 +34,7 @@ frozen = [".ledger/history/"]    # files that never change once committed
 page_limit = 800                 # lines; a page past it is reported, never refused
 ```
 
-Only `format` and `owner` are required (D17, D25). The default branch comes from git: `origin/HEAD`, else `origin/main`, else `main`. Its refs are the remote one and the local one of that name; the checks and `renumber` read them as their sections say. A repository is set up when `.ledger.toml` exists at its root (D31).
+Only `format` and `owner` are required (D17, D25). The default branch comes from git: the remote is `origin`, else the only remote; the branch is that remote's `HEAD`, else `main`, else `master`, on the remote or locally. Its refs are the remote one and the local one of that name; the checks and `renumber` read them as their sections say. A repository is set up when `.ledger.toml` exists at its root (D31).
 
 ## Entries
 
@@ -93,7 +93,7 @@ The rules replay checks, entry by entry:
 - a `said` or `cites` that names no heading, an `evidence` path in the repository that doesn't exist, a reference to nothing;
 - in the pages (the three defaults and `pages`): an id that doesn't exist, a decision or finding out of force, a question answered; a Claude's call without " (Claude's call)" right after its id, or after a code span holding the id alone, or that marker after an id that isn't one (the marker quoted in prose is fine); an id range, two ids of one kind joined by "to", "through", a dash or an ellipsis, or an id joined with no space to a bare number by a dash or an ellipsis.
 
-A commit or an index holding no `.ledger.toml` has nothing to check, and passes, so pushing a branch from before Ledger was set up works.
+A commit or an index holding no `.ledger.toml` has nothing to check, and passes, so pushing a branch from before Ledger was set up works; but where HEAD, or the default branch at its merge base, holds one, removing it is refused. The pre-push hook also holds a pushed tip of the default branch to what the remote held of it, so rewriting pushed history and forcing the push is refused.
 
 It reports, without failing: a page longer than `page_limit`; git hooks not turned on.
 
@@ -130,7 +130,7 @@ Outside a set-up repository, every command but `init` says the project isn't set
 Design branches rebase onto the default branch, never merge (D24). Git runs no hooks while a rebase continues, so its steps may hold duplicate ids for a while. `renumber` rewrites only what it can read exactly, the log, and reports the rest, in keeping with a light touch (D4):
 
 1. While rebasing, a conflict in the log is resolved by keeping the default branch's lines first, then the branch's. A session file both sides started is resolved the same way, leaving out the branch's copy of a heading the default branch's text already has, such as the day's title.
-2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch; mid-rebase it is refused, and `check` mid-rebase reports duplicate ids without refusing them. The default branch's text is the log of the newest of its refs that is part of HEAD's history, the local one counting only when it isn't what's checked out; on the default branch itself after `git pull --rebase`, that's the remote one. A fetch between renumbering and committing leaves that choice as it was.
+2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch; mid-rebase it is refused, and `check` mid-rebase reports duplicate ids without refusing them. The default branch's text is the log at the newest of the merge bases HEAD has with the default branch's refs, the local one counting only when it isn't what's checked out; on the default branch itself after `git pull --rebase`, that's the remote one. A fetch between renumbering and committing leaves it as it was, since the merge base doesn't move.
 3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing. Every mention of a moved id in the branch's own log lines, in id fields and prose, follows it: before the rebase the branch couldn't name the default branch's newer entries, so there it means the branch's own.
 4. It never rewrites a page or a session file, where a mention can't be told apart. It prints each line that mentions a moved id: in the pages, every such line; in the session files, the branch's own lines, found by a line diff against the default branch. Claude fixes the pages by hand and notes the moves in today's session file.
 5. The result is a pure function of the default branch's log and HEAD's, which `check` also calls, to accept the commit that renumbers the log.
