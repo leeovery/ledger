@@ -91,7 +91,7 @@ The rules replay checks, entry by entry:
 - a frozen file changed once committed;
 - a heading used twice in one session file;
 - a `said` or `cites` that names no heading, an `evidence` path in the repository that doesn't exist, a reference to nothing;
-- in the pages (the three defaults and `pages`): an id that doesn't exist, a decision or finding out of force, a question answered; a Claude's call without " (Claude's call)" right after its id, or after a code span holding the id alone, or that marker after anything else; an id range, two ids joined by "to", "through", a dash or an ellipsis, or an id joined to a bare number by a dash.
+- in the pages (the three defaults and `pages`): an id that doesn't exist, a decision or finding out of force, a question answered; a Claude's call without " (Claude's call)" right after its id, or after a code span holding the id alone, or that marker after an id that isn't one (the marker quoted in prose is fine); an id range, two ids of one kind joined by "to", "through", a dash or an ellipsis, or an id joined with no space to a bare number by a dash or an ellipsis.
 
 It reports, without failing: a page longer than `page_limit`; git hooks not turned on.
 
