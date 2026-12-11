@@ -34,7 +34,7 @@ frozen = [".ledger/history/"]    # files that never change once committed
 page_limit = 800                 # lines; a page past it is reported, never refused
 ```
 
-Only `format` and `owner` are required (D17, D25). The default branch comes from git: `origin/HEAD`, else `main`. A repository is set up when `.ledger.toml` exists at its root (D31).
+Only `format` and `owner` are required (D17, D25). The default branch comes from git: `origin/HEAD`, else `origin/main`, else `main`. A repository is set up when `.ledger.toml` exists at its root (D31).
 
 ## Entries
 
@@ -87,7 +87,7 @@ The rules replay checks, entry by entry:
 - an index with unmerged entries, reported alone;
 - a log line that isn't JSON, or an entry that fails replay;
 - two entries with one id, pointing to `ledger renumber` (D24);
-- text the record or a session file held, changed or removed: the log and each session file must open with what HEAD holds, and with what the default branch holds where it is part of the branch, or the merge base where it's behind; a file put back to the default branch's text isn't held to a HEAD that broke it;
+- text the record or a session file held, changed or removed: the log and each session file must open with what HEAD holds, or with what `renumber` makes of it, and with what the default branch holds where it is part of the branch, or the merge base where it's behind; during a merge, with what the branch being merged holds too, so a diverged merge is refused with the advice to rebase (D24); a file put back to the default branch's text isn't held to a HEAD that broke it;
 - a frozen file changed once committed;
 - a heading used twice in one session file;
 - a `said` or `cites` that names no heading, an `evidence` path in the repository that doesn't exist, a reference to nothing;
@@ -114,7 +114,7 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 | `search WORDS` | entries in force or open whose text holds every word, any case; `--all` takes in the rest |
 | `refs [FILE]` | each id in a file, or stdin, with where it stands: in force, replaced by, answered by, dropped, its status, not found. Always exits 0 (D13) |
 | `check [--staged \| --commit REV]` | as above |
-| `renumber` | after a rebase, gives the branch's own entries, those after the default branch's text, the next free ids, and rewrites them in the log and in the files the branch changed, printing each change (D24) |
+| `renumber` | once a rebase has finished, gives the branch's own entries the next free ids, and rewrites every mention of them, printing each change (D24). Below |
 | `agent` | the summary and the practice (below) |
 | `agent close [--area A \| --since DATE]` | the brief for a fresh agent to read the record against the session files (D8) |
 | `hook session-start`, `hook guard` | what the Claude Code hooks run |
@@ -122,6 +122,16 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 "In force or open", in `search` and in `list --open`, means a decision or finding in force, a question open, or an experiment planned or running.
 
 Outside a set-up repository, every command but `init` says the project isn't set up.
+
+## Renumbering
+
+Design branches rebase onto the default branch, never merge (D24). Git runs no hooks while a rebase continues, so its steps may hold duplicate ids for a while:
+
+1. While rebasing, a conflict in the log or a session file is resolved by keeping the default branch's lines first, then the branch's.
+2. Once the rebase has finished, `ledger renumber` runs once, over the whole branch. Its result is a pure function of the default branch's text and HEAD's, which `check` also calls, to accept the commit that renumbers.
+3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing.
+4. Every mention of a moved id is rewritten in the branch's own lines, found by position against the default branch's text: in the log (ids and every field naming ids), and in the files under `.ledger/` and the pages, untracked ones included. A rewritten heading takes the `said` and `cites` naming it along.
+5. Two of the branch's own entries with one id, or a log that doesn't open with the default branch's, is refused and nothing is written.
 
 ## `init`
 
