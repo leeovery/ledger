@@ -119,6 +119,8 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 | `agent close [--area A \| --since DATE]` | the brief for a fresh agent to read the record against the session files (D8) |
 | `hook session-start`, `hook guard` | what the Claude Code hooks run |
 
+"In force or open", in `search` and in `list --open`, means a decision or finding in force, a question open, or an experiment planned or running.
+
 Outside a set-up repository, every command but `init` says the project isn't set up.
 
 ## `init`
