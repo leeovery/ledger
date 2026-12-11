@@ -82,7 +82,10 @@ func showResult(h record.History) (ShowResult, error) {
 		r.ReliedOnBy[i] = ShowReliant{ID: string(rel.ID), ClaudesCall: rel.ClaudesCall}
 	}
 	if f := h.Force; f != nil {
-		r.Force = &ShowForce{InForce: f.InForce, Head: string(f.Head), UpdatedBy: ids(f.UpdatedBy)}
+		r.Force = &ShowForce{InForce: f.InForce, Head: string(f.Head), UpdatedBy: make([]string, len(f.UpdatedBy))}
+		for i, u := range f.UpdatedBy {
+			r.Force.UpdatedBy[i] = string(u.ID)
+		}
 		if f.ReplacedBy != nil {
 			r.Force.ReplacedBy = enc.entry(*f.ReplacedBy)
 		}

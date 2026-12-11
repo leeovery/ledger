@@ -1,0 +1,142 @@
+package cli
+
+import (
+	"github.com/leeovery/ledger/internal/record"
+)
+
+// The JSON results of the reads below are read by scripts, as those in
+// models.go are: renaming a member is a breaking change. An entry they list
+// is shown as show --json shows it.
+
+// OverviewResult is what ledger overview --json shows.
+type OverviewResult struct {
+	Areas   []OverviewArea  `json:"areas"`
+	Waiting OverviewWaiting `json:"waiting"`
+}
+
+// OverviewArea is what stands in an area, a part for each kind.
+type OverviewArea struct {
+	Area  string         `json:"area"`
+	Parts []OverviewPart `json:"parts"`
+}
+
+// OverviewPart is the ids of one kind an area's overview counts.
+type OverviewPart struct {
+	Kind  string   `json:"kind"`
+	Holds string   `json:"holds"` // in force, open or running
+	IDs   []string `json:"ids"`
+}
+
+// OverviewWaiting is what waits on the owner, by id.
+type OverviewWaiting struct {
+	Owner         string   `json:"owner"`
+	OpenQuestions []string `json:"open_questions"` // for the owner
+	ClaudesCalls  []string `json:"claudes_calls"`  // in force, not agreed
+	Affected      []string `json:"affected"`
+}
+
+// AreaResult is what ledger area --json shows, a part for each kind.
+type AreaResult struct {
+	Area  string     `json:"area"`
+	Parts []AreaPart `json:"parts"`
+}
+
+// AreaPart is the entries of one kind an area shows.
+type AreaPart struct {
+	Kind    string       `json:"kind"`
+	Holds   string       `json:"holds"` // in force, open or at any status
+	Entries []ShowResult `json:"entries"`
+}
+
+// ListResult is what ledger list --json shows.
+type ListResult struct {
+	Entries []ShowResult `json:"entries"`
+}
+
+// SearchResult is what ledger search --json shows.
+type SearchResult struct {
+	Entries []ShowResult `json:"entries"`
+}
+
+// AffectedResult is what ledger affected --json shows.
+type AffectedResult struct {
+	Affected []AffectedEntry `json:"affected"`
+}
+
+// AffectedEntry is an entry in force or open relying on entries since
+// replaced.
+type AffectedEntry struct {
+	ID      string        `json:"id"`
+	Lapsed  []LapsedEntry `json:"lapsed"`
+	History ShowResult    `json:"history"`
+}
+
+// LapsedEntry is an entry relied on that has been replaced.
+type LapsedEntry struct {
+	ID         string `json:"id"`
+	ReplacedBy string `json:"replaced_by"`
+	Head       string `json:"head"` // what stands in its place now
+}
+
+func overviewResult(o record.Overview) OverviewResult {
+	r := OverviewResult{
+		Areas: make([]OverviewArea, len(o.Areas)),
+		Waiting: OverviewWaiting{
+			Owner:         string(o.Waiting.Owner),
+			OpenQuestions: ids(record.IDsOf(o.Waiting.Questions)),
+			ClaudesCalls:  ids(record.IDsOf(o.Waiting.Calls)),
+			Affected:      ids(record.AffectedIDs(o.Waiting.Affected)),
+		},
+	}
+	for i, a := range o.Areas {
+		r.Areas[i] = OverviewArea{Area: string(a.Area), Parts: make([]OverviewPart, len(a.Parts))}
+		for j, p := range a.Parts {
+			r.Areas[i].Parts[j] = OverviewPart{Kind: p.Kind.Name, Holds: summaryHolds(p.Kind), IDs: ids(p.IDs)}
+		}
+	}
+	return r
+}
+
+func areaResult(v record.AreaView) (AreaResult, error) {
+	var enc historyEncoder
+	r := AreaResult{Area: string(v.Area), Parts: make([]AreaPart, len(v.Parts))}
+	for i, p := range v.Parts {
+		r.Parts[i] = AreaPart{Kind: p.Kind.Name, Holds: viewHolds(p.Kind), Entries: enc.all(p.Entries)}
+	}
+	return r, enc.err
+}
+
+func affectedResult(list []record.Affected) (AffectedResult, error) {
+	var enc historyEncoder
+	r := AffectedResult{Affected: make([]AffectedEntry, len(list))}
+	for i, a := range list {
+		lapsed := make([]LapsedEntry, len(a.Lapsed))
+		for j, l := range a.Lapsed {
+			lapsed[j] = LapsedEntry{ID: string(l.ID), ReplacedBy: string(l.ReplacedBy), Head: string(l.Head)}
+		}
+		r.Affected[i] = AffectedEntry{ID: string(a.History.Entry.ID), Lapsed: lapsed, History: enc.one(a.History)}
+	}
+	return r, enc.err
+}
+
+// historyEncoder maps histories as show --json shows them, keeping the
+// first error.
+type historyEncoder struct {
+	err error
+}
+
+func (e *historyEncoder) one(h record.History) ShowResult {
+	r, err := showResult(h)
+	if err != nil && e.err == nil {
+		e.err = err
+	}
+	return r
+}
+
+func (e *historyEncoder) all(hs []record.History) []ShowResult {
+	out := make([]ShowResult, len(hs))
+	for i, h := range hs {
+		out[i] = e.one(h)
+	}
+	return out
+}

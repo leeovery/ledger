@@ -128,6 +128,11 @@ func TestReplayRefuses(t *testing.T) {
 			want: "record.jsonl:2: agreeing D2, which isn't recorded yet: an agree comes after the decisions it agrees",
 		},
 		{
+			name:  "an id named twice in one list",
+			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D2", "date", "2026-12-01", "relies_on", ids("D1", "D1"))},
+			want:  "record.jsonl:2: relies_on names D1 twice",
+		},
+		{
 			name:  "a rule broken by a line, naming it",
 			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D2", "date", "2026-12-01", "by", "Natasha")},
 			want:  `record.jsonl:2: by must be one of Lee, Claude or Dalia, not "Natasha"`,

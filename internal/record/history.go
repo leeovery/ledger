@@ -25,9 +25,16 @@ type History struct {
 // Force is whether a decision or finding is in force.
 type Force struct {
 	InForce    bool
-	ReplacedBy *Entry // the entry that replaced it, if one did
-	Head       ID     // what stands in its place now: itself while in force
-	UpdatedBy  []ID   // decisions that update it, and leave it in force
+	ReplacedBy *Entry    // the entry that replaced it, if one did
+	Head       ID        // what stands in its place now: itself while in force
+	UpdatedBy  []Updater // decisions that update it, and leave it in force
+}
+
+// Updater is a decision that updates another, and what stands in its place
+// now: itself while in force.
+type Updater struct {
+	ID   ID
+	Head ID
 }
 
 // Agreement is whether the owner agreed a decision that isn't theirs.
@@ -66,10 +73,15 @@ func (s *State) History(id ID) (History, error) {
 	if id.Prefix() == ResearchPrefix {
 		return History{}, fmt.Errorf("%s is a research report, in research/, not an entry", id)
 	}
-	e, made := s.Entry(id)
-	if !made {
+	if _, made := s.made[id]; !made {
 		return History{}, fmt.Errorf("%s: %w", id, ErrNoEntry)
 	}
+	return s.history(id), nil
+}
+
+// history is the history of id, an id the record made.
+func (s *State) history(id ID) History {
+	e, _ := s.Entry(id)
 	kind, _ := s.rules.Kinds.Of(id)
 	h := History{
 		Entry:  e,
@@ -98,11 +110,23 @@ func (s *State) History(id ID) (History, error) {
 	for _, r := range s.reliedOnBy[id] {
 		h.ReliedOnBy = append(h.ReliedOnBy, Reliant{ID: r, ClaudesCall: s.ClaudesCall(r)})
 	}
-	return h, nil
+	return h
+}
+
+// histories are the histories of ids, ids the record made.
+func (s *State) histories(ids []ID) []History {
+	out := make([]History, len(ids))
+	for i, id := range ids {
+		out[i] = s.history(id)
+	}
+	return out
 }
 
 func (s *State) force(id ID) *Force {
-	f := &Force{InForce: s.InForce(id), Head: s.Head(id), UpdatedBy: s.UpdatedBy(id)}
+	f := &Force{InForce: s.InForce(id), Head: s.Head(id)}
+	for _, u := range s.updatedBy[id] {
+		f.UpdatedBy = append(f.UpdatedBy, Updater{ID: u, Head: s.Head(u)})
+	}
 	if by, ok := s.ReplacedBy(id); ok {
 		f.ReplacedBy = &by
 	}

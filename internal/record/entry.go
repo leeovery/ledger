@@ -1,6 +1,7 @@
 package record
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"slices"
 )
@@ -57,6 +58,24 @@ func (e Entry) Answered() []ID {
 		return []ID{e.Decision}
 	}
 	return slices.Clone(e.Decisions)
+}
+
+// Label is what the entry is called: its title, or its text where it has
+// none, as a question's or a finding's.
+func (e Entry) Label() string {
+	return cmp.Or(e.Title, e.Text)
+}
+
+// prose are the entry's words written for people: every field of text, and
+// none of its ids, names, places or dates.
+func (e Entry) prose() []string {
+	out := []string{
+		e.Title, e.Text, e.Question, e.Method, e.Prediction, e.Rule, e.Results,
+		e.How, e.Command, e.Result, e.Why, e.Dropped,
+	}
+	out = append(out, e.RulesOut...)
+	out = append(out, e.Alternatives...)
+	return append(out, e.Grounds...)
 }
 
 // About are the ids the entry makes or changes.

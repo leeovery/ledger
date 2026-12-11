@@ -54,8 +54,8 @@ func writeForce(out *lines, f *record.Force) {
 	if by := f.ReplacedBy; by != nil {
 		out.event("replaced by "+string(by.ID), *by, string(by.Reason))
 	}
-	for _, id := range f.UpdatedBy {
-		out.say("updated by %s", id)
+	for _, u := range f.UpdatedBy {
+		out.say("updated by %s", u.ID)
 	}
 	if f.InForce {
 		out.say("in force")

@@ -1,0 +1,54 @@
+package cli
+
+import (
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/leeovery/ledger/internal/record"
+)
+
+func newAffectedCommand(deps Deps) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "affected",
+		Short: "List what's in force or open but relies on something since replaced",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			state, err := loadRecord(cmd, deps)
+			if err != nil {
+				return err
+			}
+			list := state.Affected()
+			if asJSON {
+				r, err := affectedResult(list)
+				if err != nil {
+					return err
+				}
+				return writeJSON(deps.Out, r)
+			}
+			return writeAffected(deps.Out, list)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print what's affected as JSON")
+	return cmd
+}
+
+// writeAffected shows each entry affected on its line, then, indented, what
+// it relies on that was replaced, and by what.
+func writeAffected(w io.Writer, list []record.Affected) error {
+	out := &lines{w: w}
+	if len(list) == 0 {
+		out.say("nothing is affected")
+	}
+	for _, a := range list {
+		out.say("%s", listedLine(a.History))
+		lapsed := make([]string, len(a.Lapsed))
+		for i, l := range a.Lapsed {
+			lapsed[i] = string(l.ID) + ", " + replacement(l.ReplacedBy, l.Head)
+		}
+		out.say("  relies on %s", strings.Join(lapsed, "; "))
+	}
+	return out.err
+}
