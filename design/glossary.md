@@ -1,0 +1,13 @@
+# Glossary
+
+Ledger's own words, one meaning each.
+
+- **The record:** every entry, in one log, only ever added to (D10).
+- **Entry:** one line of the record: a decision, a question or one of its notes, answers or assigns, a finding, an experiment or its progress, an agreement, or a retag (D7).
+- **Decision:** a choice, and whose it is. A change of mind is a new decision that replaces or updates the old one (D7).
+- **Question:** something open, with who answers it and what became of it (D7).
+- **Finding:** a fact the design rests on, not a choice, saying how it's known: read, documented, measured or seen in a spike (D7).
+- **Experiment:** a measurement designed before it runs, with a prediction and a decision rule (D8).
+- **Session file:** one file per day of talk, only added to at its end (D7).
+- **The current picture:** `product.md`, `plan.md` and the glossary, rewritten as things change, citing only what's in force or open (D12).
+- **Claude's call:** a decision of Claude's that Lee hasn't agreed, marked wherever a page cites it (D9).
