@@ -66,7 +66,7 @@ Every entry has `type`, `date` (the day it was added, `YYYY-MM-DD`) and `by`, wh
 
 The rules replay checks, entry by entry:
 
-- **Ids** are the prefix and the next number for that kind, assigned by `add`, never reused, and linear: a sub-question names its parent in `part_of` (D11, D21).
+- **Ids** are the prefix and a number, assigned by `add` as the highest for that kind plus one, never reused, and linear: a sub-question names its parent in `part_of` (D11, D21). Replay refuses a malformed or reused id; a gap is allowed. No entry names itself.
 - **Replacing:** `replaces` names entries of the same kind still in force, and needs `reason`, one of `new-fact`, `another-decision`, `changed-mind`, `was-wrong` (D8). An entry replaced is out of force. `updates` names decisions in force, which stay in force.
 - **Claude's calls:** a decision by Claude without the owner in `agreed` is Claude's call. It can't replace or update a decision; it names what it rests on in `relies_on`. Only the owner agrees, by `agreed` on the decision or a later `agree` entry naming any number of ids, so a section of the picture can be agreed at once.
 - **Questions:** `for` defaults to the owner. A question for the owner is answered by the owner, or by decisions each the owner's or agreed. An answer closes a question once.
@@ -78,7 +78,7 @@ The rules replay checks, entry by entry:
 
 ## Writing
 
-`ledger add` reads one JSON object on stdin, gives it its id and today's date, puts `type`, `id`, `date`, `by`, `said` and `area` first, then the rest in this order: ids, for, title, text, question, method, status, prediction, rule, results, known, how, command, result, why, rules_out, alternatives, grounds, replaces, updates, reason, relies_on, part_of, decision, decisions, dropped, sources, evidence, agreed, related, cites, product_wide, origin; replays the log with it, checks its `said` and references, and appends one line (D26). It holds a lock, a file in the git common directory, from reading the log to the append, so sessions in one checkout or its worktrees never take the same id. It is the only writer; the guard hook refuses Edit and Write on `record.jsonl` (D8, D26).
+`ledger add` reads one JSON object on stdin, gives it its id and today's date, puts `type`, `id`, `date`, `by`, `said` and `area` first, then the rest in this order: ids, for, title, text, question, method, status, prediction, rule, results, known, how, command, result, why, rules_out, alternatives, grounds, replaces, updates, reason, relies_on, part_of, decision, decisions, dropped, sources, evidence, agreed, related, cites, product_wide, origin; replays the log with it, checks its `said` and references, and appends one line (D26). It holds a lock, a file in the git common directory, from reading the log to the append, so sessions in one checkout never take the same id. A worktree's branch has its own log, so its new ids can clash with the default branch's; `renumber` resolves that after a rebase (D24). It is the only writer; the guard hook refuses Edit and Write on `record.jsonl` (D8, D26).
 
 ## Checks
 
@@ -99,7 +99,7 @@ The git hooks (`pre-commit` and `pre-merge-commit` run `ledger check --staged`; 
 
 ## Commands
 
-Every read command prints compact plain text, and JSON with `--json` (D28). Exit codes: 0 done, 1 failed or refused, 2 usage.
+Every read command prints compact plain text, and JSON with `--json` (D28). Exit codes: 0 done, 1 failed or refused, 2 usage, 130 interrupted.
 
 | Command | Does |
 |---|---|
