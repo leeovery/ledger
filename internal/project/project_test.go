@@ -9,10 +9,12 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 const said = "sessions/2026-12-01.md#the-ipad-key"
@@ -76,6 +78,78 @@ func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
 				t.Errorf("Open() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestAsReadsTheSettingsTheTreeHolds(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := fstest.MapFS{settings.File: {Data: []byte("format = 1\nowner = \"Lee\"\npages = [\"docs/a.md\"]\n")}}
+
+	got, ok, err := p.As(tree, "the index")
+
+	if err != nil || !ok || len(got.Rules().People) != 0 || !slices.Contains(got.Pages(), "docs/a.md") || got.Root != p.Root {
+		t.Errorf("As() = %+v, %v, %v; want the project at %s, by the tree's settings: no people, and docs/a.md a page", got, ok, err, p.Root)
+	}
+}
+
+func TestAsSaysWhereTheTreeHoldsNoSettings(t *testing.T) {
+	_, ok, err := Project{}.As(fstest.MapFS{}, "commit v1")
+
+	if ok || err != nil {
+		t.Errorf("As() of a tree with no settings = %v, %v; want none, and no error", ok, err)
+	}
+}
+
+func TestAsRefusesSettingsItCannotUse(t *testing.T) {
+	_, ok, err := Project{}.As(fstest.MapFS{settings.File: {Data: []byte("format = 1\n")}}, "commit v1")
+
+	want := "commit v1: .ledger.toml: owner is missing: whose agreement Claude's calls wait on"
+	if ok || err == nil || err.Error() != want {
+		t.Errorf("As() of settings missing the owner = %v, %v; want %q", ok, err, want)
+	}
+}
+
+func TestLocateReadsNoSettings(t *testing.T) {
+	root := newProject(t, "not = [toml\n")
+
+	p, err := Locate(t.Context(), repoAt(root))
+
+	if err != nil || p.Root != root {
+		t.Errorf("Locate() with settings that don't parse = %+v, %v; want the checkout at %s", p, err, root)
+	}
+	if _, err := Locate(t.Context(), fakeRepo{err: git.ErrNoCheckout}); !errors.Is(err, ErrNotSetUp) {
+		t.Errorf("Locate() outside a repository error = %v, want ErrNotSetUp", err)
+	}
+}
+
+func TestSessionFilesAreTheMarkdownFilesInSessions(t *testing.T) {
+	tree := fstest.MapFS{
+		SessionsDir + "/2026-12-02.md":  {},
+		SessionsDir + "/2026-12-01.md":  {},
+		SessionsDir + "/notes.txt":      {},
+		SessionsDir + "/old/2026-11.md": {},
+		Dir + "/product.md":             {},
+	}
+
+	got, err := SessionFiles(tree)
+
+	want := []string{SessionsDir + "/2026-12-01.md", SessionsDir + "/2026-12-02.md"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("SessionFiles() = %q, %v; want %q", got, err, want)
+	}
+	if got, err := SessionFiles(fstest.MapFS{}); err != nil || len(got) != 0 {
+		t.Errorf("SessionFiles() of a tree with no sessions folder = %q, %v; want none", got, err)
+	}
+}
+
+func TestOutsideDirIsEachPathBeyondLedgerOnce(t *testing.T) {
+	got := OutsideDir([]string{"docs/a.md", ".ledger/product.md", "./docs/a.md", ".ledger", "docs//b.md", ".ledgers/c.md"})
+
+	if want := []string{"docs/a.md", "docs/b.md", ".ledgers/c.md"}; !slices.Equal(got, want) {
+		t.Errorf("OutsideDir() = %q, want %q", got, want)
 	}
 }
 
@@ -202,8 +276,23 @@ func TestWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
 	}
 }
 
+func TestPagesAreTheThreeThenTheSettingsPagesEachOnce(t *testing.T) {
+	root := newProject(t, "format = 1\nowner = \"Lee\"\npages = [\"CLAUDE.md\", \"./docs/flow.md\", \".ledger/plan.md\"]\n")
+	p, err := Open(t.Context(), repoAt(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := p.Pages()
+
+	want := []string{".ledger/product.md", ".ledger/plan.md", ".ledger/glossary.md", "CLAUDE.md", "docs/flow.md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Pages() = %q, want %q", got, want)
+	}
+}
+
 func TestFilesFrozen(t *testing.T) {
-	f := Files{frozen: []string{".ledger/history/", ".ledger/old.md", "docs"}}
+	f := NewFiles(os.DirFS(t.TempDir()), settings.Settings{Frozen: []string{".ledger/history/", ".ledger/old.md", "docs"}})
 	tests := []struct {
 		path string
 		want bool
@@ -232,7 +321,7 @@ func TestFilesReportsAreNumberedByTheirNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reports, err := Files{dir: root}.Reports()
+	reports, err := NewFiles(folder(root), settings.Settings{}).Reports()
 
 	var got []int
 	for n := range 200 {
@@ -253,7 +342,7 @@ func TestFilesHeadingsStayInsideLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Files{dir: root}.Headings("link.md")
+	_, err := NewFiles(folder(root), settings.Settings{}).Headings("link.md")
 
 	if err == nil {
 		t.Errorf("Headings(a link out of .ledger) succeeded, want it refused")

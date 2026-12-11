@@ -1,0 +1,4 @@
+.ledger/record.jsonl:2: said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"
+.ledger/product.md:1: cites D9, which does not exist
+report: .ledger/product.md: 3 lines, past the page_limit of 2
+report: git hooks aren't turned on: core.hooksPath is unset, so the hooks in .githooks/ never run; git config core.hooksPath .githooks turns them on

@@ -9,9 +9,11 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/renumber"
 )
 
 func main() {
@@ -27,9 +29,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	repo := git.Repo{Runner: git.Exec{}}
 	deps := cli.Deps{
-		Open: func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo) },
-		Now:  time.Now,
-		Out:  stdout,
+		Open:       func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo) },
+		Locate:     func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo) },
+		Now:        time.Now,
+		Out:        stdout,
+		ReadFile:   os.ReadFile,
+		Checker:    check.Checker{Git: git.Exec{}},
+		Renumberer: renumber.Renumberer{Git: git.Exec{}},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)

@@ -3,6 +3,7 @@ package logstore
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,64 @@ func TestAppendsOneAfterAnotherEachBuildOnTheOthersText(t *testing.T) {
 	if got := read(t, s.Path); got != want {
 		t.Errorf("after 8 Appends at once, the log is %q, want each line one longer than the last", got)
 	}
+}
+
+func TestRewriteReplacesTheLogWhole(t *testing.T) {
+	s := newStore(t)
+	write(t, s.Path, "one\ntwo\n")
+	var seen string
+
+	err := s.Rewrite(t.Context(), func(log []byte) ([]byte, error) {
+		seen = string(log)
+		return []byte("one\n2\n"), nil
+	})
+
+	if err != nil || seen != "one\ntwo\n" {
+		t.Fatalf("Rewrite() = %v, handing next %q; want nil and %q", err, seen, "one\ntwo\n")
+	}
+	if got := read(t, s.Path); got != "one\n2\n" {
+		t.Errorf("after Rewrite, the log is %q, want %q", got, "one\n2\n")
+	}
+}
+
+func TestRewriteWritesNothingWhenTheTextIsTheSame(t *testing.T) {
+	s := newStore(t)
+
+	err := s.Rewrite(t.Context(), func(log []byte) ([]byte, error) { return log, nil })
+
+	if _, statErr := os.Stat(s.Path); err != nil || !errors.Is(statErr, fs.ErrNotExist) {
+		t.Errorf("Rewrite() of a log not yet written to the same text = %v, and the log %v; want nil and no log written", err, statErr)
+	}
+}
+
+func TestRewriteWaitsForAnAppend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newStore(t)
+		write(t, s.Path, "one\n")
+		held, release := make(chan struct{}), make(chan struct{})
+		go func() {
+			_ = s.Append(t.Context(), func([]byte) ([]byte, error) {
+				close(held)
+				<-release
+				return []byte("two\n"), nil
+			})
+		}()
+		<-held
+		go func() {
+			synctest.Wait()
+			close(release)
+		}()
+
+		var seen string
+		err := s.Rewrite(t.Context(), func(log []byte) ([]byte, error) {
+			seen = string(log)
+			return log, nil
+		})
+
+		if err != nil || seen != "one\ntwo\n" {
+			t.Errorf("Rewrite() while an Append held the lock = %v, handed %q; want nil and the appended log", err, seen)
+		}
+	})
 }
 
 func TestAppendGivesUpOnALockHeldTooLong(t *testing.T) {

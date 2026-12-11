@@ -1,0 +1,271 @@
+package git_test
+
+import (
+	"errors"
+	"io/fs"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
+)
+
+const (
+	lsTree     = "ls-tree -r --full-tree -z --end-of-options " + headCommit + " .ledger"
+	lsIndex    = "ls-files --stage --full-name -z -- :(top,literal).ledger"
+	catBatch   = "cat-file --batch"
+	logBlob    = "b37cc2ff11fba8dc077a10ebbc0aaca38093e9ab"
+	logText    = `{"type":"decision"}` + "\n"
+	ledgerOnly = ".ledger/"
+)
+
+// inLedger is a tree's want: the files under .ledger/.
+func inLedger(p string) bool { return strings.HasPrefix(p, ledgerOnly) }
+
+// ledger is the paths a tree lists in these tests: .ledger/.
+var ledger = []string{".ledger"}
+
+// trees are a commit's tree and the index's, each made through a fake git
+// that lists the same files.
+func trees(t *testing.T) map[string]func() (git.Tree, *gittest.Runner, error) {
+	t.Helper()
+	batch := git.Result{Stdout: sample(t, "cat-file-batch.stdout")}
+	return map[string]func() (git.Tree, *gittest.Runner, error){
+		"a commit": func() (git.Tree, *gittest.Runner, error) {
+			fake := gittest.New().Seed(lsTree, git.Result{Stdout: sample(t, "ls-tree.stdout")}, nil).Seed(catBatch, batch, nil)
+			tree, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headCommit, ledger, inLedger)
+			return tree, fake, err
+		},
+		"the index": func() (git.Tree, *gittest.Runner, error) {
+			fake := gittest.New().Seed(lsIndex, git.Result{Stdout: sample(t, "ls-files-stage.stdout")}, nil).Seed(catBatch, batch, nil)
+			tree, err := git.Repo{Runner: fake}.IndexTree(t.Context(), ledger, inLedger)
+			return tree, fake, err
+		},
+	}
+}
+
+func TestTreeReadsTheFilesItWantsInOneRun(t *testing.T) {
+	for name, make := range trees(t) {
+		t.Run(name, func(t *testing.T) {
+			tree, fake, err := make()
+			if err != nil {
+				t.Fatalf("tree error = %v", err)
+			}
+
+			got, err := fs.ReadFile(tree, ".ledger/record.jsonl")
+
+			if err != nil || string(got) != logText {
+				t.Errorf("ReadFile(.ledger/record.jsonl) = %q, %v; want %q", got, err, logText)
+			}
+			ran := fake.Ran()
+			wantStdin := logBlob + "\nd368bb5bcfaf7f9529f5dc0751fce526efdf93b6\n"
+			if last := ran[len(ran)-1]; len(ran) != 2 || string(last.Stdin) != wantStdin {
+				t.Errorf("tree ran %d commands, the last piped %q; want 2, the last piped %q", len(ran), last.Stdin, wantStdin)
+			}
+		})
+	}
+}
+
+func TestTreeListsFilesItDidNotReadButWillNotReadThem(t *testing.T) {
+	for name, make := range trees(t) {
+		t.Run(name, func(t *testing.T) {
+			tree, _, err := make()
+			if err != nil {
+				t.Fatalf("tree error = %v", err)
+			}
+
+			info, statErr := fs.Stat(tree, "run.sh")
+			_, readErr := fs.ReadFile(tree, "run.sh")
+
+			if statErr != nil || info.IsDir() {
+				t.Errorf("Stat(run.sh) = %v, %v; want the file", info, statErr)
+			}
+			if readErr == nil {
+				t.Errorf("ReadFile(run.sh), a file not read, succeeded; want it refused")
+			}
+		})
+	}
+}
+
+func TestTreeLeavesOutLinks(t *testing.T) {
+	for name, make := range trees(t) {
+		t.Run(name, func(t *testing.T) {
+			tree, _, err := make()
+			if err != nil {
+				t.Fatalf("tree error = %v", err)
+			}
+
+			_, err = fs.Stat(tree, ".ledger/link")
+
+			if !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("Stat(.ledger/link) error = %v, want fs.ErrNotExist", err)
+			}
+		})
+	}
+}
+
+func TestTreeListsItsFolders(t *testing.T) {
+	for name, make := range trees(t) {
+		t.Run(name, func(t *testing.T) {
+			tree, _, err := make()
+			if err != nil {
+				t.Fatalf("tree error = %v", err)
+			}
+
+			var got []string
+			err = fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
+				if err == nil {
+					got = append(got, p)
+				}
+				return err
+			})
+
+			want := []string{".", ".ledger", ".ledger/record.jsonl", ".ledger/sessions", ".ledger/sessions/2026-12-01.md", "run.sh"}
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("WalkDir(.) = %q, %v; want %q", got, err, want)
+			}
+		})
+	}
+}
+
+func TestTreeIsAnFS(t *testing.T) {
+	for name, make := range trees(t) {
+		t.Run(name, func(t *testing.T) {
+			tree, _, err := make()
+			if err != nil {
+				t.Fatalf("tree error = %v", err)
+			}
+			ledger, err := fs.Sub(tree, ".ledger")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := fstest.TestFS(ledger, "record.jsonl", "sessions/2026-12-01.md"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestTreeLeavesOutAnUnmergedPathsStages(t *testing.T) {
+	fake := gittest.New().Seed(lsIndex, git.Result{Stdout: sample(t, "ls-files-unmerged.stdout")}, nil)
+
+	tree, err := git.Repo{Runner: fake}.IndexTree(t.Context(), ledger, inLedger)
+
+	if _, statErr := fs.Stat(tree, ".ledger/record.jsonl"); err != nil || !errors.Is(statErr, fs.ErrNotExist) {
+		t.Errorf("IndexTree() of an index holding only an unmerged path = %v, Stat %v; want no file", err, statErr)
+	}
+}
+
+func TestTreeRefusesWhatGitWouldNeverPrint(t *testing.T) {
+	const listed = "100644 blob " + logBlob + "\t.ledger/record.jsonl\x00"
+	tests := []struct {
+		name    string
+		listing string
+		batch   string
+		want    string
+	}{
+		{"a missing blob", listed, logBlob + " missing\n", `git cat-file printed "` + logBlob + ` missing", not a blob's id, type and size`},
+		{"contents cut short", listed, logBlob + " blob 20\n{\"type\"", `git cat-file printed "` + logBlob + ` blob 20", then less than its size`},
+		{"a blob left out", listed, "", "git cat-file printed nothing for " + logBlob + ", the blob of .ledger/record.jsonl"},
+		{"a path from the disk's root", "100644 blob " + logBlob + "\t/.ledger/record.jsonl\x00", "", `git listed "/.ledger/record.jsonl", not a file's path from the repository's root`},
+		{"a path climbing out", "100644 blob " + logBlob + "\t.ledger/../../x\x00", "", `git listed ".ledger/../../x", not a file's path from the repository's root`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := gittest.New().Stdout(lsTree, tt.listing).Stdout(catBatch, tt.batch)
+
+			_, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headCommit, ledger, inLedger)
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("CommitTree() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func FuzzCommitTree(f *testing.F) {
+	f.Add(sample(f, "ls-tree.stdout"), sample(f, "cat-file-batch.stdout"))
+	f.Add(sample(f, "ls-files-stage.stdout"), sample(f, "cat-file-batch.stdout"))
+	f.Fuzz(func(t *testing.T, listing, batch []byte) {
+		fake := gittest.New().Seed(lsTree, git.Result{Stdout: listing}, nil).Seed(catBatch, git.Result{Stdout: batch}, nil)
+
+		tree, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headCommit, ledger, func(string) bool { return true })
+		if err != nil {
+			return
+		}
+
+		err = fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				_, err = fs.ReadFile(tree, p)
+			}
+			return err
+		})
+		if err != nil {
+			t.Errorf("CommitTree() of listing %q and batch %q made a tree that doesn't read whole: %v", listing, batch, err)
+		}
+	})
+}
+
+func TestTreesListOnlyThePathsAskedFor(t *testing.T) {
+	fake := gittest.New().Tree(headCommit, map[string]string{".ledger/record.jsonl": "{}\n", "docs/a.md": "# A\n", "code.go": "package x\n"})
+	repo := git.Repo{Runner: fake}
+	all := func(string) bool { return true }
+
+	tree, err := repo.CommitTree(t.Context(), headCommit, []string{".ledger", "docs/a.md"}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fs.Glob(tree, "*")
+	if want := []string{".ledger", "docs"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("CommitTree(.ledger, docs/a.md) holds %q, %v; want %q", got, err, want)
+	}
+	if want := ": ls-tree -r --full-tree -z --end-of-options " + headCommit + " .ledger docs/a.md"; ran(fake)[0] != want {
+		t.Errorf("CommitTree ran %q, want %q", ran(fake)[0], want)
+	}
+}
+
+func TestTreesOfNoPathsAskGitNothing(t *testing.T) {
+	fake := gittest.New()
+	repo := git.Repo{Runner: fake}
+
+	commit, err := repo.CommitTree(t.Context(), headCommit, nil, inLedger)
+	index, indexErr := repo.IndexTree(t.Context(), nil, inLedger)
+
+	for _, tree := range []git.Tree{commit, index} {
+		if got, _ := fs.Glob(tree, "*"); len(got) != 0 {
+			t.Errorf("a tree of no paths holds %q, want nothing", got)
+		}
+	}
+	if err != nil || indexErr != nil || len(fake.Ran()) != 0 {
+		t.Errorf("trees of no paths = %v, %v, running %d commands; want none", err, indexErr, len(fake.Ran()))
+	}
+}
+
+func TestJoinHoldsWhatEachTreeHolds(t *testing.T) {
+	fake := gittest.New().Tree(headCommit, map[string]string{".ledger/record.jsonl": "{}\n", "docs/a.md": "# A\n"})
+	repo := git.Repo{Runner: fake}
+	ledgerTree, err := repo.CommitTree(t.Context(), headCommit, ledger, inLedger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := repo.CommitTree(t.Context(), headCommit, []string{"docs"}, func(string) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	joined := ledgerTree.Join(docs)
+
+	if err := fstest.TestFS(joined, ".ledger/record.jsonl", "docs/a.md"); err == nil {
+		t.Errorf("TestFS(joined) passed reading docs/a.md, which its tree was made without reading")
+	}
+	if data, err := fs.ReadFile(joined, ".ledger/record.jsonl"); err != nil || string(data) != "{}\n" {
+		t.Errorf("the joined tree's log = %q, %v; want it read", data, err)
+	}
+	if _, err := fs.Stat(joined, "docs/a.md"); err != nil {
+		t.Errorf("the joined tree doesn't hold docs/a.md: %v", err)
+	}
+}

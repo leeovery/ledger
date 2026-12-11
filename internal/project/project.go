@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -18,6 +21,50 @@ import (
 
 // Dir is the record's folder, at the repository's root.
 const Dir = ".ledger"
+
+// LogPath is the log's path from the repository's root.
+const LogPath = Dir + "/" + record.LogFile
+
+// SessionsDir holds the session files, from the repository's root.
+const SessionsDir = Dir + "/sessions"
+
+// IsSession reports whether f, a path from the repository's root, is a
+// session file: sessions/<date>.md.
+func IsSession(f string) bool {
+	return path.Dir(f) == SessionsDir && path.Ext(f) == ".md"
+}
+
+// SessionFiles are the session files tree holds, a tree rooted at the
+// repository's root, by path, in order.
+func SessionFiles(tree fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(tree, SessionsDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, e := range entries {
+		if f := path.Join(SessionsDir, e.Name()); !e.IsDir() && IsSession(f) {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
+// OutsideDir are paths, from the repository's root, that lie outside .ledger/,
+// cleaned, each once, in order.
+func OutsideDir(paths []string) []string {
+	var outside []string
+	for _, f := range paths {
+		f = path.Clean(f)
+		if f != Dir && !strings.HasPrefix(f, Dir+"/") && !slices.Contains(outside, f) {
+			outside = append(outside, f)
+		}
+	}
+	return outside
+}
 
 // lockFile is the record's lock, in the git common directory, so sessions in
 // one checkout never take the same id. Each worktree has its own log, so a
@@ -58,6 +105,24 @@ type Project struct {
 // Open is the project the working folder is in. Where it is in none, its
 // error matches ErrNotSetUp.
 func Open(ctx context.Context, repo locator) (Project, error) {
+	p, err := Locate(ctx, repo)
+	if err != nil {
+		return Project{}, err
+	}
+	s, err := settings.Load(p.Root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger init"}
+	}
+	if err != nil {
+		return Project{}, err
+	}
+	return p.withSettings(s)
+}
+
+// Locate is the checkout the working folder is in, as a project whose
+// settings are still to be read, by As, from what a check judges. Where it
+// is in no git repository, its error matches ErrNotSetUp.
+func Locate(ctx context.Context, repo locator) (Project, error) {
 	checkout, err := repo.Locate(ctx)
 	if errors.Is(err, git.ErrNoCheckout) {
 		return Project{}, &notSetUpError{why: "the folder is in no git repository", fix: "git init, then ledger init"}
@@ -65,22 +130,40 @@ func Open(ctx context.Context, repo locator) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	s, err := settings.Load(checkout.TopLevel)
+	return Project{Root: checkout.TopLevel, gitDir: checkout.CommonDir}, nil
+}
+
+// As is the project by the settings tree holds, a tree rooted at the
+// repository's root such as the index or a commit, named by what; and
+// whether tree holds settings at all.
+func (p Project) As(tree fs.FS, what string) (Project, bool, error) {
+	text, err := fs.ReadFile(tree, settings.File)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, checkout.TopLevel), fix: "ledger init"}
+		return Project{}, false, nil
 	}
 	if err != nil {
-		return Project{}, err
+		return Project{}, false, err
 	}
+	s, err := settings.Parse(text)
+	if err != nil {
+		return Project{}, false, fmt.Errorf("%s: %w", what, err)
+	}
+	p, err = p.withSettings(s)
+	return p, err == nil, err
+}
+
+// withSettings is p with the settings s, and the rules they give.
+func (p Project) withSettings(s settings.Settings) (Project, error) {
 	people := make([]record.Person, len(s.People))
-	for i, p := range s.People {
-		people[i] = record.Person(p)
+	for i, person := range s.People {
+		people[i] = record.Person(person)
 	}
 	rules, err := record.NewRules(record.Person(s.Owner), people)
 	if err != nil {
 		return Project{}, fmt.Errorf("%s: %w", settings.File, err)
 	}
-	return Project{Root: checkout.TopLevel, Settings: s, gitDir: checkout.CommonDir, rules: rules}, nil
+	p.Settings, p.rules = s, rules
+	return p, nil
 }
 
 // Rules are the rules the project's record is replayed by.
@@ -94,9 +177,35 @@ func (p Project) Log() logstore.Store {
 	}
 }
 
-// Files are the files in .ledger/ that the record names.
+// Files are the files in .ledger/ that the record names. It reads only
+// inside .ledger/, a link that leads out included.
 func (p Project) Files() Files {
-	return Files{dir: filepath.Join(p.Root, Dir), frozen: p.Settings.Frozen}
+	return NewFiles(folder(filepath.Join(p.Root, Dir)), p.Settings)
+}
+
+// WorkingTree is the checkout's files, from its root. It reads only inside
+// the checkout, a link that leads out included.
+func (p Project) WorkingTree() fs.FS {
+	return folder(p.Root)
+}
+
+// Git is git run at the checkout's root, so every path it reads and prints
+// is from there.
+func (p Project) Git(r git.Runner) git.Repo {
+	return git.Repo{Runner: r, Dir: p.Root}
+}
+
+// Pages are the files whose citations a check holds to the record:
+// .ledger/product.md, plan.md and glossary.md, then the settings' pages, each
+// once, by its path from the repository's root.
+func (p Project) Pages() []string {
+	pages := []string{Dir + "/product.md", Dir + "/plan.md", Dir + "/glossary.md"}
+	for _, page := range p.Settings.Pages {
+		if page = path.Clean(page); !slices.Contains(pages, page) {
+			pages = append(pages, page)
+		}
+	}
+	return pages
 }
 
 // Adder is the project's record's writer, dating entries by now. It refuses

@@ -2,7 +2,6 @@ package record
 
 import (
 	"bytes"
-	"fmt"
 	"strconv"
 )
 
@@ -21,9 +20,21 @@ func (l Line) Where() string {
 	return LogFile + ":" + strconv.Itoa(l.Num)
 }
 
+// LineError is a problem with one line of the log, or with a new entry.
+type LineError struct {
+	Num int // the line's number, from 1; 0 for a new entry not yet written
+	Err error
+}
+
+func (e *LineError) Error() string {
+	return Line{Num: e.Num}.Where() + ": " + e.Err.Error()
+}
+
+func (e *LineError) Unwrap() error { return e.Err }
+
 // refuse is err, said of this line.
 func (l Line) refuse(err error) error {
-	return fmt.Errorf("%s: %w", l.Where(), err)
+	return &LineError{Num: l.Num, Err: err}
 }
 
 // ParseLog reads the entries of the log's text, in order. A line of spaces

@@ -69,13 +69,41 @@ func (e Entry) Label() string {
 // prose are the entry's words written for people: every field of text, and
 // none of its ids, names, places or dates.
 func (e Entry) prose() []string {
-	out := []string{
-		e.Title, e.Text, e.Question, e.Method, e.Prediction, e.Rule, e.Results,
-		e.How, e.Command, e.Result, e.Why, e.Dropped,
+	fields := e.proseFields()
+	out := make([]string, len(fields))
+	for i, f := range fields {
+		out[i] = *f
 	}
-	out = append(out, e.RulesOut...)
-	out = append(out, e.Alternatives...)
-	return append(out, e.Grounds...)
+	return out
+}
+
+// proseFields are where e keeps its words written for people, each field of
+// text and each item of a list of them.
+func (e *Entry) proseFields() []*string {
+	out := []*string{
+		&e.Title, &e.Text, &e.Question, &e.Method, &e.Prediction, &e.Rule, &e.Results,
+		&e.How, &e.Command, &e.Result, &e.Why, &e.Dropped,
+	}
+	for _, list := range [][]string{e.RulesOut, e.Alternatives, e.Grounds} {
+		for i := range list {
+			out = append(out, &list[i])
+		}
+	}
+	return out
+}
+
+// idList is a field of e that lists ids.
+type idList struct {
+	field string
+	ids   *[]ID
+}
+
+// idLists are e's fields that list ids, each by its name in the log.
+func (e *Entry) idLists() []idList {
+	return []idList{
+		{"ids", &e.IDs}, {"replaces", &e.Replaces}, {"updates", &e.Updates}, {"relies_on", &e.ReliesOn},
+		{"decisions", &e.Decisions}, {"sources", &e.Sources}, {"related", &e.Related},
+	}
 }
 
 // About are the ids the entry makes or changes.
