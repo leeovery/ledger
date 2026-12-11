@@ -18,6 +18,8 @@ Each slice is a pull request, stacked on the first; agents work in worktrees of 
 4. **Claude's surface:** `init`, `hook session-start`, `hook guard`, `agent` with the practice, `agent close`.
 5. **Formats over time:** `migrate` and the format guard.
 
+6. **The README,** written through the readme-and-docs skill once the commands are built, with the positioning Lee picks. The repository stays private until it and the licence are done.
+
 Releasing comes after, with mint, and moving Ledger's own record into `.ledger/` is the first use.
 
 ## The stages
