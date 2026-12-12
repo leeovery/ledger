@@ -1,0 +1,15 @@
+set up Ledger, owned by Lee
+created .ledger.toml
+created .ledger/record.jsonl
+created .ledger/sessions/
+created .ledger/research/
+created .ledger/product.md
+created .ledger/plan.md
+created .ledger/glossary.md
+created .githooks/pre-commit
+created .githooks/pre-merge-commit
+created .githooks/pre-push
+created .claude/settings.json
+created CLAUDE.md
+set core.hooksPath to .githooks
+next: ledger agent prints how to keep the record

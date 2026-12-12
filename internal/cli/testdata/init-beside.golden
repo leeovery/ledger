@@ -1,0 +1,15 @@
+set up Ledger, owned by Dalia
+created .ledger.toml
+created .ledger/record.jsonl
+created .ledger/sessions/
+created .ledger/research/
+created .ledger/product.md
+created .ledger/plan.md
+created .ledger/glossary.md
+skipped .githooks/pre-commit: a hook of that name is already there, so Ledger's isn't installed
+created .githooks/pre-merge-commit
+created .githooks/pre-push
+merged into .claude/settings.json: added Ledger's SessionStart and PreToolUse hooks
+appended to CLAUDE.md: Ledger's section on the design record
+report: core.hooksPath is .husky, not .githooks, so Ledger's git hooks don't run; init left it, and it should stay: call ledger check from the hooks in .husky/ as Ledger's own in .githooks/ do: ledger check --staged from pre-commit and pre-merge-commit, and ledger check --commit on each pushed tip from pre-push
+next: ledger agent prints how to keep the record

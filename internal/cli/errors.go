@@ -87,6 +87,9 @@ func kindOf(err error) string {
 	if _, ok := errors.AsType[usageError](err); ok {
 		return "usage"
 	}
+	if _, ok := errors.AsType[blockedError](err); ok {
+		return "blocked"
+	}
 	return "failed"
 }
 

@@ -2,7 +2,15 @@
 // checked before every commit, merge and push.
 package githooks
 
-import "io/fs"
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/leeovery/ledger/internal/git"
+)
 
 // Dir is the folder at the repository's root the hooks are written to, and
 // core.hooksPath names.
@@ -10,6 +18,47 @@ const Dir = ".githooks"
 
 // Perm is the hooks' permissions: git runs a hook only if it can execute it.
 const Perm fs.FileMode = 0o755
+
+// TurnedOn reports whether hooksPath, core.hooksPath as git holds it, is
+// Dir at the root of the checkout at root: absolute, or relative to root, as
+// git reads it.
+func TurnedOn(hooksPath, root string) bool {
+	if !filepath.IsAbs(hooksPath) {
+		hooksPath = filepath.Join(root, hooksPath)
+	}
+	return filepath.Clean(hooksPath) == filepath.Join(root, Dir)
+}
+
+// On reports whether the git hooks of the repository, whose checkout's
+// root is repo.Dir, check the record: core.hooksPath is Dir at the root, or
+// the pre-commit and pre-push hooks git runs in their place, wherever
+// core.hooksPath puts them, each call ledger check.
+func On(ctx context.Context, repo git.Repo) (bool, error) {
+	hooksPath, set, err := repo.HooksPath(ctx)
+	if err != nil {
+		return false, err
+	}
+	if set && TurnedOn(hooksPath, repo.Dir) {
+		return true, nil
+	}
+	dir, err := repo.HooksDir(ctx)
+	if err != nil {
+		return false, err
+	}
+	return callsCheck(filepath.Join(dir, "pre-commit")) && callsCheck(filepath.Join(dir, "pre-push")), nil
+}
+
+// callsCheck reports whether the hook at path is one git runs, a file it
+// can execute, that calls ledger check. A hook that can't be read calls
+// nothing.
+func callsCheck(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return false
+	}
+	script, err := os.ReadFile(path)
+	return err == nil && strings.Contains(string(script), "ledger check")
+}
 
 // Hook is one git hook: its file name in Dir, and its script.
 type Hook struct {

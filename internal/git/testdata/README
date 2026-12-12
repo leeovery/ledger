@@ -23,3 +23,15 @@ Captured from git 2.56.1 on macOS, 11 Dec 2026, in a checkout with no rebase
 under way, exit 0:
 
 git-path-rebase.stdout     rev-parse --git-path rebase-merge --git-path rebase-apply
+
+Captured from git 2.56.1 on macOS, 11 Dec 2026, with LC_ALL=C and no config
+but the repository's own, each exit 0, paths replaced with /work/shop:
+
+rev-parse-git-dir.stdout         rev-parse --path-format=absolute --git-dir --git-common-dir, in the main checkout
+rev-parse-git-dir-linked.stdout  the same, in a worktree git worktree add made, named wt
+config-user-name.stdout          config --get user.name, set to Lee Overy
+
+Captured from git 2.56.1 on macOS, 12 Dec 2026, with LC_ALL=C, exit 0, paths
+replaced with /work/shop:
+
+git-path-hooks.stdout  rev-parse --path-format=absolute --git-path hooks, core.hooksPath set to .husky

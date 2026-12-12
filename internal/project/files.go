@@ -27,18 +27,13 @@ func NewFiles(ledger fs.FS, s settings.Settings) Files {
 	return Files{ledger: ledger, settings: s}
 }
 
-// Headings are the file's headings outside fenced code, each as its slug
-// path.
-func (f Files) Headings(p string) ([][]string, error) {
+// Headings are the file's headings outside fenced code, in order.
+func (f Files) Headings(p string) ([]markdown.Heading, error) {
 	text, err := fs.ReadFile(f.ledger, p)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", p, err)
 	}
-	var paths [][]string
-	for _, h := range markdown.Headings(string(text)) {
-		paths = append(paths, h.Path)
-	}
-	return paths, nil
+	return markdown.Headings(string(text)), nil
 }
 
 // Frozen reports whether the settings freeze the file.

@@ -20,8 +20,8 @@ func DateOf(t time.Time) Date {
 	return Date(t.Format(time.DateOnly))
 }
 
-// parseDate reads a date written as 2026-12-11.
-func parseDate(s string) (Date, error) {
+// ParseDate reads a date written as 2026-12-11.
+func ParseDate(s string) (Date, error) {
 	t, err := time.Parse(time.DateOnly, s)
 	if err != nil || t.Format(time.DateOnly) != s {
 		return "", fmt.Errorf("date must be a day, such as 2026-12-11, not %q", s)

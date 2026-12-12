@@ -55,7 +55,7 @@ func TestJudgeReportsTwoEntriesWithOneIDWhileARebaseIsUnderWay(t *testing.T) {
 
 	got, err := judge(subjectView{tree: tree, p: newProject(t, leeOwns), rebasing: true})
 
-	wantProblems := []Finding{{File: logPath, Line: 3, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"`}}
+	wantProblems := []Finding{{File: logPath, Line: 3, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
 	wantReports := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2: a rebase is under way, and once it has finished, " +
 		"ledger renumber gives the branch's own entries the next free ids"}}
 	if err != nil || !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
@@ -104,7 +104,7 @@ func TestJudgeReportsEveryProblemWithWhatEntriesName(t *testing.T) {
 	got := problems(t, tree)
 
 	want := []Finding{
-		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"`},
+		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`},
 		{File: logPath, Line: 2, Text: "cites sessions/2026-12-02.md#gold, but sessions/2026-12-02.md does not exist"},
 		{File: logPath, Line: 2, Text: "evidence research/99-nothing.md does not exist"},
 		{File: logPath, Line: 3, Text: "related D9, which does not exist"},
@@ -121,7 +121,7 @@ func TestJudgeChecksWhereEntriesWereSaidEvenWhenTheRecordDoesNotReplay(t *testin
 	got := problems(t, tree)
 
 	want := []Finding{
-		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"`},
+		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`},
 		{File: logPath, Line: 2, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`},
 	}
 	if !reflect.DeepEqual(got, want) {

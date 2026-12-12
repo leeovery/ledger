@@ -1,6 +1,7 @@
 package githooks_test
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
 )
 
@@ -150,5 +153,82 @@ func writeScript(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), githooks.Perm); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTurnedOn(t *testing.T) {
+	tests := []struct {
+		hooksPath string
+		want      bool
+	}{
+		{".githooks", true},
+		{"./.githooks/", true},
+		{"/work/shop/.githooks", true},
+		{"hooks/../.githooks", true},
+		{".git/hooks", false},
+		{"/work/other/.githooks", false},
+		{"sub/.githooks", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.hooksPath, func(t *testing.T) {
+			if got := githooks.TurnedOn(tt.hooksPath, "/work/shop"); got != tt.want {
+				t.Errorf("TurnedOn(%q, /work/shop) = %v, want %v", tt.hooksPath, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOn(t *testing.T) {
+	const calls = "#!/bin/sh\nledger check --staged\n"
+	tests := []struct {
+		name  string
+		set   string            // core.hooksPath; "" for unset
+		dir   string            // the folder git runs hooks from, from the root
+		hooks map[string]string // by their paths from the root
+		mode  os.FileMode
+		want  bool
+	}{
+		{name: "core.hooksPath at Ledger's hooks", set: ".githooks", want: true},
+		{name: "core.hooksPath unset, and git's own hooks absent", dir: ".git/hooks"},
+		{name: "git's own hooks calling ledger check", dir: ".git/hooks", hooks: map[string]string{".git/hooks/pre-commit": calls, ".git/hooks/pre-push": calls}, want: true},
+		{name: "husky's hooks calling ledger check", set: ".husky", dir: ".husky", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": calls}, want: true},
+		{name: "a global folder's hooks calling ledger check", set: "~/hooks", dir: "home/hooks", hooks: map[string]string{"home/hooks/pre-commit": calls, "home/hooks/pre-push": calls}, want: true},
+		{name: "husky's pre-push not calling it", set: ".husky", dir: ".husky", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": "#!/bin/sh\nnpm test\n"}},
+		{name: "hooks git can't run", set: ".husky", dir: ".husky", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": calls}, mode: 0o644},
+		{name: "git's own hooks while core.hooksPath is elsewhere", set: ".husky", dir: ".husky", hooks: map[string]string{".git/hooks/pre-commit": calls, ".git/hooks/pre-push": calls}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			fake := gittest.New().Stdout("rev-parse --path-format=absolute --git-path hooks", filepath.Join(root, tt.dir)+"\n")
+			if tt.set == "" {
+				fake.Exit("config --get core.hooksPath", 1)
+			} else {
+				fake.Stdout("config --get core.hooksPath", tt.set+"\n")
+			}
+			for name, script := range tt.hooks {
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(script), cmp.Or(tt.mode, 0o755)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := githooks.On(t.Context(), git.Repo{Runner: fake, Dir: root})
+
+			if err != nil || got != tt.want {
+				t.Errorf("On(core.hooksPath %q) = %v, %v; want %v", tt.set, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestOnFailsWhereGitDoes(t *testing.T) {
+	fake := gittest.New().Exit("config --get core.hooksPath", 1).Exit("rev-parse --path-format=absolute --git-path hooks", 128)
+
+	if _, err := githooks.On(t.Context(), git.Repo{Runner: fake, Dir: t.TempDir()}); err == nil {
+		t.Errorf("On() where git can't say where its hooks are = nil error, want git's")
 	}
 }

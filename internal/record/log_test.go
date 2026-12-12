@@ -18,57 +18,57 @@ func TestParseLogRefuses(t *testing.T) {
 		{
 			name: "a line that isn't JSON, naming it",
 			text: dec("id", "D1", "date", "2026-12-01").line() + "\nnope\n",
-			want: "record.jsonl:3: not JSON: invalid character 'o' in literal null (expecting 'u'), at byte 1",
+			want: ".ledger/record.jsonl:3: not JSON: invalid character 'o' in literal null (expecting 'u'), at byte 1",
 		},
 		{
 			name: "a line holding JSON that isn't an object",
 			text: "[1, 2]\n",
-			want: "record.jsonl:1: not a JSON object",
+			want: ".ledger/record.jsonl:1: not a JSON object",
 		},
 		{
 			name: "a line holding two objects",
 			text: `{"type":"decision"} {}` + "\n",
-			want: "record.jsonl:1: more than one JSON object: an entry is one",
+			want: ".ledger/record.jsonl:1: more than one JSON object: an entry is one",
 		},
 		{
 			name: "a line cut short",
 			text: `{"type":"decision","id":"D1"` + "\n",
-			want: "record.jsonl:1: not JSON: it ends before the object does",
+			want: ".ledger/record.jsonl:1: not JSON: it ends before the object does",
 		},
 		{
 			name: "a field given twice",
 			text: `{"type":"decision","type":"question"}` + "\n",
-			want: "record.jsonl:1: field type is given twice",
+			want: ".ledger/record.jsonl:1: field type is given twice",
 		},
 		{
 			name: "an entry without the id and date add gives",
 			text: dec().line(),
-			want: "record.jsonl:1: missing date and id",
+			want: ".ledger/record.jsonl:1: missing date and id",
 		},
 		{
 			name: "a retag without its own fields",
 			text: obj{"type": "retag", "date": "2026-12-01", "by": "Lee"}.line(),
-			want: "record.jsonl:1: missing ids, area and why",
+			want: ".ledger/record.jsonl:1: missing ids, area and why",
 		},
 		{
 			name: "an entry without said",
 			text: dec("id", "D1", "date", "2026-12-01", "said", nil).line(),
-			want: "record.jsonl:1: missing said",
+			want: ".ledger/record.jsonl:1: missing said",
 		},
 		{
 			name: "a date that isn't a day",
 			text: dec("id", "D1", "date", "1 Dec 2026").line(),
-			want: `record.jsonl:1: date must be a day, such as 2026-12-11, not "1 Dec 2026"`,
+			want: `.ledger/record.jsonl:1: date must be a day, such as 2026-12-11, not "1 Dec 2026"`,
 		},
 		{
 			name: "an impossible day",
 			text: dec("id", "D1", "date", "2026-02-30").line(),
-			want: `record.jsonl:1: date must be a day, such as 2026-12-11, not "2026-02-30"`,
+			want: `.ledger/record.jsonl:1: date must be a day, such as 2026-12-11, not "2026-02-30"`,
 		},
 		{
 			name: "an id that isn't one",
 			text: dec("id", "d1", "date", "2026-12-01").line(),
-			want: `record.jsonl:1: id: "d1" is not an id, such as D12`,
+			want: `.ledger/record.jsonl:1: id: "d1" is not an id, such as D12`,
 		},
 	}
 	for _, tt := range tests {
@@ -92,7 +92,7 @@ func TestParseLogSkipsBlankLinesYetCountsThem(t *testing.T) {
 	for _, l := range lines {
 		got = append(got, l.Where()+" "+string(l.Entry.ID))
 	}
-	if want := []string{"record.jsonl:2 D1", "record.jsonl:4 D2"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{".ledger/record.jsonl:2 D1", ".ledger/record.jsonl:4 D2"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("ParseLog() = %q, %v; want %q", got, err, want)
 	}
 }
@@ -106,17 +106,17 @@ func TestReplayRefuses(t *testing.T) {
 		{
 			name:  "an id used twice, pointing to renumber",
 			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D1", "date", "2026-12-02")},
-			want:  "record.jsonl:2: D1 is already the id of line 1; after a rebase, ledger renumber gives the branch's own entries the next free ids",
+			want:  ".ledger/record.jsonl:2: D1 is already the id of line 1; after a rebase, ledger renumber gives the branch's own entries the next free ids",
 		},
 		{
 			name:  "an id of another kind's prefix",
 			lines: []obj{dec("id", "Q1", "date", "2026-12-01")},
-			want:  "record.jsonl:1: a decision's id starts D, so Q1 is not one",
+			want:  ".ledger/record.jsonl:1: a decision's id starts D, so Q1 is not one",
 		},
 		{
 			name:  "an entry naming itself, which add never writes",
 			lines: []obj{dec("id", "D1", "date", "2026-12-01"), question("id", "Q1", "date", "2026-12-01", "part_of", "Q1")},
-			want:  "record.jsonl:2: part of Q1, its own id: no entry names itself",
+			want:  ".ledger/record.jsonl:2: part of Q1, its own id: no entry names itself",
 		},
 		{
 			name: "an agree before the decision it names",
@@ -125,17 +125,17 @@ func TestReplayRefuses(t *testing.T) {
 				change("agree", "date", "2026-12-01", "ids", ids("D2")),
 				dec("id", "D2", "date", "2026-12-01", "by", "Claude", "replaces", ids("D1"), "reason", "changed-mind"),
 			},
-			want: "record.jsonl:2: agreeing D2, which isn't recorded yet: an agree comes after the decisions it agrees",
+			want: ".ledger/record.jsonl:2: agreeing D2, which isn't recorded yet: an agree comes after the decisions it agrees",
 		},
 		{
 			name:  "an id named twice in one list",
 			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D2", "date", "2026-12-01", "relies_on", ids("D1", "D1"))},
-			want:  "record.jsonl:2: relies_on names D1 twice",
+			want:  ".ledger/record.jsonl:2: relies_on names D1 twice",
 		},
 		{
 			name:  "a rule broken by a line, naming it",
 			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D2", "date", "2026-12-01", "by", "Natasha")},
-			want:  `record.jsonl:2: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+			want:  `.ledger/record.jsonl:2: by must be one of Lee, Claude or Dalia, not "Natasha"`,
 		},
 	}
 	for _, tt := range tests {
@@ -200,10 +200,10 @@ func TestReferencesNameEachProblemByItsLine(t *testing.T) {
 	}
 
 	want := []string{
-		"record.jsonl:2: relies on D9, which does not exist",
-		"record.jsonl:2: relies on R6, which is not a decision, a question, a finding or an experiment",
-		"record.jsonl:3: part of D1, which is not a question",
-		"record.jsonl:4: part of Q9, which does not exist",
+		".ledger/record.jsonl:2: relies on D9, which does not exist",
+		".ledger/record.jsonl:2: relies on R6, which is not a decision, a question, a finding or an experiment",
+		".ledger/record.jsonl:3: part of D1, which is not a question",
+		".ledger/record.jsonl:4: part of Q9, which does not exist",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("References() = %q,\nwant %q", got, want)
@@ -261,5 +261,25 @@ func TestTheFuzzSeedsAreARecordThatReplays(t *testing.T) {
 		if problems := append(s.References(l, w.files.reports), Locations(l, w.files)...); len(problems) > 0 {
 			t.Errorf("testdata/record.jsonl: %v", problems)
 		}
+	}
+}
+
+func TestFirstDifference(t *testing.T) {
+	tests := []struct {
+		name     string
+		now, old string
+		want     int
+	}{
+		{"a line changed", "a\nb\n", "a\nc\n", 2},
+		{"the last line removed", "a\n", "a\nb\n", 2},
+		{"a line added", "a\nb\nc\n", "a\nb\n", 3},
+		{"the first line changed", "x", "a", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FirstDifference([]byte(tt.now), []byte(tt.old)); got != tt.want {
+				t.Errorf("FirstDifference(%q, %q) = %d, want %d", tt.now, tt.old, got, tt.want)
+			}
+		})
 	}
 }

@@ -143,6 +143,9 @@ linters:
             - "**/internal/logstore/**"
             - "**/internal/atomicfile/**"
             - "**/internal/project/**"
+            - "**/internal/setup/**"
+            - "**/internal/claudehooks/**"
+            - "**/internal/agent/**"
             - "!$test"
           deny:
             - pkg: net/http

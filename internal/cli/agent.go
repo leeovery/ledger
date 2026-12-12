@@ -1,0 +1,223 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/leeovery/ledger/internal/agent"
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
+)
+
+// firstQuestions is how many of the owner's open questions the summary
+// lists, so it stays under about a page.
+const firstQuestions = 10
+
+func newAgentCommand(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "agent",
+		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
+		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
+			"hooks are off, what is in force and running, and what waits on the owner, with the first ten of their open " +
+			"questions. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
+			"add takes. Where the record doesn't load, it says why in place of where it stands, and still prints the practice. " +
+			"The session-start hook prints the same.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return writeBriefing(cmd.Context(), deps)
+		},
+	}
+	cmd.AddCommand(newCloseCommand(deps))
+	return cmd
+}
+
+// writeBriefing prints what Claude reads at a session's start, for the
+// project the working folder is in: where the record stands, then the
+// practice. Where the record doesn't load, it says why in place of where it
+// stands, and still prints the practice, so the session learns both; where
+// the settings don't, there's no owner to word the practice for, so it says
+// why alone. Its error is a folder not set up for Ledger, or a failure to
+// ask git or to write.
+func writeBriefing(ctx context.Context, deps Deps) error {
+	out := &lines{w: deps.Out}
+	p, err := deps.Open(ctx)
+	switch {
+	case errors.Is(err, project.ErrNotSetUp):
+		return err
+	case err != nil:
+		writeUnreadable(out, err)
+		return out.err
+	}
+	repo := p.Git(deps.Git)
+	on, err := githooks.On(ctx, repo)
+	if err != nil {
+		return err
+	}
+	st, err := readStanding(ctx, p, !on)
+	if err != nil {
+		writeUnreadable(out, err)
+		writeRebasing(ctx, out, repo)
+	} else {
+		writeStanding(out, st, record.DateOf(deps.Now()))
+	}
+	writePractice(out, p.Settings.Owner)
+	return out.err
+}
+
+// writeRebasing says, where a rebase is under way, that the practice's
+// Branches part tells how to mend the log. Where git can't say, it says
+// nothing: the record's own error is already said.
+func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
+	if rebasing, err := repo.Rebasing(ctx); err == nil && rebasing {
+		out.say("a rebase is under way: mend the log as Branches, in the practice below, says, then go on with the rebase")
+	}
+}
+
+// standingView is what the summary shows: the record replayed, the days
+// with a session file, and whether the git hooks are off.
+type standingView struct {
+	state    *record.State
+	days     []record.Date
+	hooksOff bool
+}
+
+// readStanding replays the project's record, and finds the days with a
+// session file; hooksOff is whether the git hooks are off.
+func readStanding(ctx context.Context, p project.Project, hooksOff bool) (standingView, error) {
+	state, err := p.Loader().Load(ctx)
+	if err != nil {
+		return standingView{}, err
+	}
+	days, err := project.SessionDays(p.WorkingTree())
+	if err != nil {
+		return standingView{}, err
+	}
+	return standingView{state: state, days: days, hooksOff: hooksOff}, nil
+}
+
+// writeUnreadable says, where the summary would be, that the record or its
+// project can't be read: why, and the fix where the error gives one.
+func writeUnreadable(out *lines, err error) {
+	out.say("# Where the record stands")
+	out.say("Ledger can't read the record, so mend it before anything else; ledger check names each problem:")
+	out.say("%s", messageOf(err))
+	if fix := fixOf(err); fix != "" {
+		out.say("fix: %s", fix)
+	}
+}
+
+// writePractice prints the practice, worded for the owner, after a blank
+// line.
+func writePractice(out *lines, owner string) {
+	out.say("")
+	out.say("%s", strings.TrimSuffix(agent.Practice(owner), "\n"))
+}
+
+// writeStanding shows where the record stands for a session starting on
+// today.
+func writeStanding(out *lines, st standingView, today record.Date) {
+	out.say("# Where the record stands")
+	if len(st.days) == 0 {
+		out.say("read first: %s; there's no session file yet", project.PlanPage)
+	} else {
+		out.say("read first: %s, then %s, the latest session file", project.PlanPage, project.SessionFile(st.days[len(st.days)-1]))
+	}
+	started := "not started"
+	if slices.Contains(st.days, today) {
+		started = "started"
+	}
+	out.say("today's session file: %s, %s", project.SessionFile(today), started)
+	if st.hooksOff {
+		out.say("git hooks: off, so nothing checks the record before a commit or a push; ledger init turns them on, or says what to do")
+	}
+	out.say("in the record: %s", summaryCounts(st.state.Totals()))
+	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)
+}
+
+// firstQuestionsListed counts the owner's open questions, then lists the
+// first of them, id and text, a line each.
+func firstQuestionsListed(out *lines, w record.Waiting) {
+	questions := w.Questions
+	switch {
+	case len(questions) == 0:
+		out.say("open questions for %s: none", w.Owner)
+	case len(questions) > firstQuestions:
+		out.say("open questions for %s: %d, the first %d below", w.Owner, len(questions), firstQuestions)
+		questions = questions[:firstQuestions]
+	default:
+		out.say("open questions for %s: %d, all below", w.Owner, len(questions))
+	}
+	for _, q := range questions {
+		out.say("- %s: %s", q.Entry.ID, oneLine(q.Entry.Label()))
+	}
+}
+
+func newCloseCommand(deps Deps) *cobra.Command {
+	var area, since string
+	cmd := &cobra.Command{
+		Use:   "close [--area A | --since DATE]",
+		Short: "Print the brief for a fresh agent to read the record against the session files",
+		Long: "Print the brief for the closing read: a fresh agent reads the session files against the record, and returns " +
+			"what was settled but never recorded, entries that misstate what was said, questions the talk answered, and " +
+			"product.md out of step, writing nothing itself. It covers every session file; with --since, those dated DATE " +
+			"or later; with --area, those where an entry of the area was said, or that one cites.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("area") && cmd.Flags().Changed("since") {
+				return usageError{errors.New("agent close takes --area or --since, not both")}
+			}
+			if cmd.Flags().Changed("area") && area == "" {
+				return usageError{errors.New("--area takes an area's name")}
+			}
+			c := agent.Close{Area: record.Area(area)}
+			if cmd.Flags().Changed("since") {
+				d, err := record.ParseDate(since)
+				if err != nil {
+					return usageError{fmt.Errorf("--since: %w", err)}
+				}
+				c.Since = d
+			}
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			days, err := closeDays(cmd.Context(), p, c)
+			if err != nil {
+				return err
+			}
+			c.Owner = p.Settings.Owner
+			for _, d := range days {
+				c.Files = append(c.Files, project.SessionFile(d))
+			}
+			out := &lines{w: deps.Out}
+			out.say("%s", strings.TrimSuffix(agent.Brief(c), "\n"))
+			return out.err
+		},
+	}
+	cmd.Flags().StringVar(&area, "area", "", "read the session files where an entry of the area was said, or that one cites")
+	cmd.Flags().StringVar(&since, "since", "", "read the session files dated DATE, such as 2026-12-11, or later")
+	return cmd
+}
+
+// closeDays are the days whose session files the closing read covers: those
+// the area's entries name, where it has one, else each with a session file
+// from its Since on.
+func closeDays(ctx context.Context, p project.Project, c agent.Close) ([]record.Date, error) {
+	if c.Area != "" {
+		state, err := p.Loader().Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return state.AreaSessions(c.Area)
+	}
+	days, err := project.SessionDays(p.WorkingTree())
+	// Dates written as 2026-12-11 sort as the days do.
+	return slices.DeleteFunc(days, func(d record.Date) bool { return d < c.Since }), err
+}

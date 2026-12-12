@@ -39,17 +39,33 @@ func writeOverview(w io.Writer, o record.Overview) error {
 		out.say("no entries yet")
 	}
 	for _, a := range o.Areas {
-		counts := make([]string, len(a.Parts))
-		for i, p := range a.Parts {
-			counts[i] = count(len(p.IDs), p.Kind.Name) + " " + summaryHolds(p.Kind)
-		}
-		out.say("%s: %s", a.Area, strings.Join(counts, ", "))
+		out.say("%s: %s", a.Area, summaryCounts(a.Parts))
 	}
-	waiting := o.Waiting
 	out.say("")
-	out.say("waiting on %s:", waiting.Owner)
-	out.say("open questions for %s: %s", waiting.Owner, idList(record.IDsOf(waiting.Questions)))
-	out.say("Claude's calls not agreed: %s", idList(record.IDsOf(waiting.Calls)))
-	out.say("affected: %s", idList(record.AffectedIDs(waiting.Affected)))
+	writeWaiting(out, o.Waiting, questionIDs)
 	return out.err
+}
+
+// summaryCounts words what a summary counts of each kind: "1 decision in
+// force, 0 questions open".
+func summaryCounts(parts []record.SummaryPart) string {
+	counts := make([]string, len(parts))
+	for i, p := range parts {
+		counts[i] = count(len(p.IDs), p.Kind.Name) + " " + summaryHolds(p.Kind)
+	}
+	return strings.Join(counts, ", ")
+}
+
+// writeWaiting shows what waits on the owner: their open questions, as
+// questions words them, then Claude's calls and what is affected, by id.
+func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Waiting)) {
+	out.say("waiting on %s:", w.Owner)
+	questions(out, w)
+	out.say("Claude's calls not agreed: %s", idList(record.IDsOf(w.Calls)))
+	out.say("affected: %s", idList(record.AffectedIDs(w.Affected)))
+}
+
+// questionIDs words the owner's open questions by id.
+func questionIDs(out *lines, w record.Waiting) {
+	out.say("open questions for %s: %s", w.Owner, idList(record.IDsOf(w.Questions)))
 }

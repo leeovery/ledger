@@ -168,16 +168,12 @@ type fakeFiles struct {
 	reports Reports
 }
 
-func (f *fakeFiles) Headings(p string) ([][]string, error) {
+func (f *fakeFiles) Headings(p string) ([]markdown.Heading, error) {
 	text, ok := f.text[p]
 	if !ok {
 		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
 	}
-	var out [][]string
-	for _, h := range markdown.Headings(text) {
-		out = append(out, h.Path)
-	}
-	return out, nil
+	return markdown.Headings(text), nil
 }
 
 func (f *fakeFiles) Frozen(p string) bool {

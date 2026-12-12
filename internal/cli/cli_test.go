@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/leeovery/ledger/internal/check"
+	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/renumber"
+	"github.com/leeovery/ledger/internal/setup"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -47,6 +49,7 @@ func newLedger(t *testing.T) *ledger {
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
 		Stdout(hooksPath, ".githooks\n").
+		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
 	return &ledger{t: t, root: root, git: fake}
 }
@@ -54,6 +57,7 @@ func newLedger(t *testing.T) *ledger {
 const (
 	unmerged  = "ls-files --unmerged --full-name -z -- :/"
 	hooksPath = "config --get core.hooksPath"
+	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
 )
 
 // run runs ledger with args and stdin in the project, as run does once its
@@ -63,13 +67,16 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 	var out, errOut bytes.Buffer
 	repo := fakeRepo{checkout: git.Checkout{TopLevel: l.root, CommonDir: filepath.Join(l.root, ".git")}}
 	deps := cli.Deps{
-		Open:       func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo) },
-		Locate:     func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo) },
-		Now:        func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
-		Out:        &out,
-		ReadFile:   func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
-		Checker:    check.Checker{Git: l.git},
-		Renumberer: renumber.Renumberer{Git: l.git},
+		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo) },
+		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo) },
+		Now:         func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
+		Out:         &out,
+		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
+		Checker:     check.Checker{Git: l.git},
+		Renumberer:  renumber.Renumberer{Git: l.git},
+		Initialiser: setup.Initialiser{Git: l.git},
+		Guard:       claudehooks.Guard{Git: l.git},
+		Git:         l.git,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))

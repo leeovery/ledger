@@ -217,7 +217,7 @@ func TestAddChecksSaidAndSourcesAgainstTheFilesInLedger(t *testing.T) {
 	_, err = mustAdder(t, p).Add(t.Context(), []byte(input))
 
 	want := "new entry: sources R7, which has no report in research/\n" +
-		`new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"`
+		`new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
 	if err == nil || err.Error() != want {
 		t.Errorf("Add() error = %v,\nwant %s", err, want)
 	}
@@ -409,4 +409,64 @@ func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.check
 
 func repoAt(root string) fakeRepo {
 	return fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: filepath.Join(root, ".git")}}
+}
+
+func TestSessionDaysAreTheDaysWithASessionFileOldestFirst(t *testing.T) {
+	tree := fstest.MapFS{
+		".ledger/sessions/2026-12-11.md":   {Data: []byte("# A day\n")},
+		".ledger/sessions/2026-12-02.md":   {Data: []byte("# A day\n")},
+		".ledger/sessions/notes.md":        {Data: []byte("# Notes\n")},
+		".ledger/sessions/2026-13-01.md":   {Data: []byte("# No day\n")},
+		".ledger/sessions/2026-12-05.txt":  {Data: []byte("text\n")},
+		".ledger/sessions/2026-12-07.md/x": {Data: []byte("a folder\n")},
+	}
+
+	got, err := SessionDays(tree)
+
+	if want := []record.Date{"2026-12-02", "2026-12-11"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("SessionDays() = %v, %v; want %v", got, err, want)
+	}
+	if got, err := SessionDays(fstest.MapFS{}); err != nil || len(got) != 0 {
+		t.Errorf("SessionDays() with no sessions folder = %v, %v; want none", got, err)
+	}
+}
+
+func TestSessionFileIsTheDaysFileInSessions(t *testing.T) {
+	if got, want := SessionFile("2026-12-11"), ".ledger/sessions/2026-12-11.md"; got != want {
+		t.Errorf("SessionFile(2026-12-11) = %q, want %q", got, want)
+	}
+}
+
+func TestSetUp(t *testing.T) {
+	tests := []struct {
+		name    string
+		arrange func(root string) error
+		want    bool
+		wantErr bool
+	}{
+		{"with no settings", func(string) error { return nil }, false, false},
+		{"with settings", func(root string) error { return os.WriteFile(filepath.Join(root, ".ledger.toml"), nil, 0o644) }, true, false},
+		{"with a link to settings", func(root string) error {
+			if err := os.WriteFile(filepath.Join(root, "settings.toml"), nil, 0o644); err != nil {
+				return err
+			}
+			return os.Symlink("settings.toml", filepath.Join(root, ".ledger.toml"))
+		}, true, false},
+		{"with a link that leads nowhere", func(root string) error { return os.Symlink("gone.toml", filepath.Join(root, ".ledger.toml")) }, false, false},
+		{"with a folder named for the settings", func(root string) error { return os.Mkdir(filepath.Join(root, ".ledger.toml"), 0o755) }, false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := tt.arrange(root); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := Project{Root: root}.SetUp()
+
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("SetUp() = %v, %v; want %v, an error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
 }

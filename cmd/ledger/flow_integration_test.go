@@ -286,6 +286,7 @@ func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 		t.Run(map[int]string{1: "a branch of one commit", 3: "a branch of three commits"}[n], func(t *testing.T) {
 			f := branchOfCommits(t, n)
 			page := f.read(".ledger/product.md")
+			id := "D" + strconv.Itoa(n+1) // the branch's last, which its page line cites beside D2
 
 			_, _ = f.gitMay("rebase", "-q", "origin/main") // stops on the log's conflict, as it means to
 			if !f.rebasing() {
@@ -302,20 +303,33 @@ func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 			}
 
 			code, stdout, stderr := ledger(t, "", "renumber")
-			if code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") || !strings.Contains(stdout, ".ledger/product.md:1: fix by hand: D2 is now D3") {
-				t.Fatalf("ledger renumber = %d, stdout %q, stderr %q; want D2 moved to D3, and the page's line to fix by hand", code, stdout, stderr)
+			if code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") || !strings.Contains(stdout, ".ledger/product.md:1: "+askD2(id)) {
+				t.Fatalf("ledger renumber = %d, stdout %q, stderr %q; want D2 moved to D3, and the branch's page line asked about", code, stdout, stderr)
 			}
 			if got := f.read(".ledger/product.md"); got != page {
 				t.Errorf("renumber rewrote the product page to %q", got)
 			}
+			repeated := "renumbered already, not yet committed, so nothing was written; until the log is committed, renumber repeats its moves and questions:\n"
+			if code, again, _ := ledger(t, "", "renumber"); code != 0 || again != repeated+stdout {
+				t.Errorf("ledger renumber again, not committed = %d, stdout %q; want 0 and %q", code, again, repeated+stdout)
+			}
+			code, stdout, _ = ledger(t, "", "check")
+			if code != 0 || !strings.Contains(stdout, ".ledger/record.jsonl: renumbered, not yet committed: D2 is now D3") ||
+				!strings.Contains(stdout, ".ledger/product.md:1: renumbered: "+askD2(id)) {
+				t.Errorf("ledger check, the renumbering not committed = %d, stdout %q; want 0, reporting the move and the question", code, stdout)
+			}
 			f.otherPushes("D3", "main's next")
 			f.git("add", "-A")
-			if code, stdout, stderr := ledger(t, "", "check", "--staged"); code != 0 {
-				t.Errorf("ledger check --staged of the renumbering, main moved on = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
+			if code, stdout, stderr := ledger(t, "", "check", "--staged"); code != 0 || strings.Contains(stdout, "renumbered") {
+				t.Errorf("ledger check --staged of the renumbering, main moved on = %d, stdout %q, stderr %q; want 0, "+
+					"and nothing said of the renumbering the commit ends", code, stdout, stderr)
 			}
 			f.commit("renumber")
 			if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 {
 				t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
+			}
+			if _, stdout, _ := ledger(t, "", "check"); strings.Contains(stdout, "renumbered") {
+				t.Errorf("ledger check once the renumbering is committed = %q, want nothing said of it", stdout)
 			}
 			f.git("push", "-q", "origin", "feature")
 			want := "nothing to renumber: each of the branch's own entries takes the next free id already\n"
@@ -324,6 +338,15 @@ func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// askD2 is how renumber asks about the branch's page line citing D2 and id,
+// once D2 has moved to D3.
+func askD2(id string) string {
+	if id == "D2" {
+		return "it mentions D2 more than once: does any of them mean the branch's entry, now D3?"
+	}
+	return "does D2 here mean the branch's entry, now D3?"
 }
 
 func TestARebaseThatReplaysARenumberingIsRefusedUntilTheBranchIsSquashed(t *testing.T) {

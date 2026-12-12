@@ -3,6 +3,7 @@
 package settings
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -47,14 +48,36 @@ func (s Settings) Freezes(p string) bool {
 	return false
 }
 
-// settingsTOML is .ledger.toml as it is written.
+// settingsTOML is .ledger.toml as it is written. Encode leaves out an
+// optional setting that holds nothing.
 type settingsTOML struct {
 	Format    int      `toml:"format"`
 	Owner     string   `toml:"owner"`
-	People    []string `toml:"people"`
-	Pages     []string `toml:"pages"`
-	Frozen    []string `toml:"frozen"`
-	PageLimit int      `toml:"page_limit"`
+	People    []string `toml:"people,omitempty"`
+	Pages     []string `toml:"pages,omitempty"`
+	Frozen    []string `toml:"frozen,omitempty"`
+	PageLimit int      `toml:"page_limit,omitzero"`
+}
+
+// Encode is the text of .ledger.toml holding s: the required settings first,
+// then each optional one s sets, leaving out a page_limit that is the
+// default. Parse reads it back as s.
+func Encode(s Settings) ([]byte, error) {
+	w := settingsTOML{
+		Format: s.Format,
+		Owner:  s.Owner,
+		People: s.People,
+		Pages:  s.Pages,
+		Frozen: s.Frozen,
+	}
+	if s.PageLimit != DefaultPageLimit {
+		w.PageLimit = s.PageLimit
+	}
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(w); err != nil {
+		return nil, fmt.Errorf("encode %s: %w", File, err)
+	}
+	return buf.Bytes(), nil
 }
 
 // Load reads the settings in the repository at root. Where there is no

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -20,10 +21,10 @@ import (
 )
 
 // Dir is the record's folder, at the repository's root.
-const Dir = ".ledger"
+const Dir = record.Dir
 
 // LogPath is the log's path from the repository's root.
-const LogPath = Dir + "/" + record.LogFile
+const LogPath = record.LogPath
 
 // SessionsDir holds the session files, from the repository's root.
 const SessionsDir = Dir + "/sessions"
@@ -51,6 +52,28 @@ func SessionFiles(tree fs.FS) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// SessionFile is the day's session file, from the repository's root.
+func SessionFile(d record.Date) string {
+	return path.Join(SessionsDir, string(d)+".md")
+}
+
+// SessionDays are the days with a session file in tree, a tree rooted at
+// the repository's root, oldest first: each session file named for its day,
+// as 2026-12-11.md.
+func SessionDays(tree fs.FS) ([]record.Date, error) {
+	files, err := SessionFiles(tree)
+	if err != nil {
+		return nil, err
+	}
+	var days []record.Date
+	for _, f := range files {
+		if d, err := record.ParseDate(strings.TrimSuffix(path.Base(f), ".md")); err == nil {
+			days = append(days, d)
+		}
+	}
+	return days, nil
 }
 
 // OutsideDir are paths, from the repository's root, that lie outside .ledger/,
@@ -109,15 +132,38 @@ func Open(ctx context.Context, repo locator) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	s, err := settings.Load(p.Root)
-	if errors.Is(err, fs.ErrNotExist) {
+	set, err := p.SetUp()
+	if err != nil {
+		return Project{}, err
+	}
+	if !set {
 		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger init"}
 	}
+	s, err := settings.Load(p.Root)
 	if err != nil {
 		return Project{}, err
 	}
 	return p.withSettings(s)
 }
+
+// SetUp reports whether the repository is set up for Ledger: its root holds
+// .ledger.toml, a file or a link to one. A link that leads nowhere is no
+// settings; anything else there is refused.
+func (p Project) SetUp() (bool, error) {
+	info, err := os.Stat(filepath.Join(p.Root, settings.File))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	case !info.Mode().IsRegular():
+		return false, fmt.Errorf("%s at %s isn't a file", settings.File, p.Root)
+	}
+	return true, nil
+}
+
+// GitDir is the git folder every worktree of the repository shares.
+func (p Project) GitDir() string { return p.gitDir }
 
 // Locate is the checkout the working folder is in, as a project whose
 // settings are still to be read, by As, from what a check judges. Where it
@@ -195,11 +241,20 @@ func (p Project) Git(r git.Runner) git.Repo {
 	return git.Repo{Runner: r, Dir: p.Root}
 }
 
+// PlanPage is the plan, from the repository's root.
+const PlanPage = Dir + "/plan.md"
+
+// CurrentPicture are the pages every project has, by their paths from the
+// repository's root: .ledger/product.md, plan.md and glossary.md.
+func CurrentPicture() []string {
+	return []string{Dir + "/product.md", PlanPage, Dir + "/glossary.md"}
+}
+
 // Pages are the files whose citations a check holds to the record:
 // .ledger/product.md, plan.md and glossary.md, then the settings' pages, each
 // once, by its path from the repository's root.
 func (p Project) Pages() []string {
-	pages := []string{Dir + "/product.md", Dir + "/plan.md", Dir + "/glossary.md"}
+	pages := CurrentPicture()
 	for _, page := range p.Settings.Pages {
 		if page = path.Clean(page); !slices.Contains(pages, page) {
 			pages = append(pages, page)

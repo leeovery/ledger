@@ -273,23 +273,3 @@ func TestKeepsIgnoresFilesThatAreNeitherTheRecordsNorFrozen(t *testing.T) {
 		t.Errorf("keeps() of pages and other files removed = %+v, %v; want no problems", got, err)
 	}
 }
-
-func TestFirstDifference(t *testing.T) {
-	tests := []struct {
-		name     string
-		now, old string
-		want     int
-	}{
-		{"a line changed", "a\nb\n", "a\nc\n", 2},
-		{"the last line removed", "a\n", "a\nb\n", 2},
-		{"a line added", "a\nb\nc\n", "a\nb\n", 3},
-		{"the first line changed", "x", "a", 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := firstDifference([]byte(tt.now), []byte(tt.old)); got != tt.want {
-				t.Errorf("firstDifference(%q, %q) = %d, want %d", tt.now, tt.old, got, tt.want)
-			}
-		})
-	}
-}

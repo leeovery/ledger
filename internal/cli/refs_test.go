@@ -77,8 +77,8 @@ func TestRefsNamesEachIDAsNotJudgedWhereTheRecordDoesNotReplay(t *testing.T) {
 		stderr string
 	}{
 		{"two entries with one id", line("D1") + line("D1"),
-			"ledger: record.jsonl:2: D1 is already the id of line 1; after a rebase, ledger renumber gives the branch's own entries the next free ids\n"},
-		{"a line that isn't JSON", line("D1") + "{\n", "ledger: record.jsonl:2: not JSON: it ends before the object does\n"},
+			"ledger: .ledger/record.jsonl:2: D1 is already the id of line 1; after a rebase, ledger renumber gives the branch's own entries the next free ids\n"},
+		{"a line that isn't JSON", line("D1") + "{\n", "ledger: .ledger/record.jsonl:2: not JSON: it ends before the object does\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

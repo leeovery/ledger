@@ -353,3 +353,48 @@ func viewIDs(v AreaView) [][]ID {
 func sameIDLists(a, b [][]ID) bool {
 	return slices.EqualFunc(a, b, func(x, y []ID) bool { return slices.Equal(x, y) })
 }
+
+func TestTotalsCountWhatStandsAcrossEveryArea(t *testing.T) {
+	got := standings(t).Totals()
+
+	want := [][]ID{ids2("D3", "D4", "D5", "D7", "D8"), ids2("Q1", "Q2", "Q4", "Q5"), ids2("F2"), ids2("E2")}
+	var gotIDs [][]ID
+	for _, p := range got {
+		gotIDs = append(gotIDs, p.IDs)
+	}
+	if !sameIDLists(gotIDs, want) {
+		t.Errorf("Totals() = %v, want %v: by kind, in force or open, experiments running", gotIDs, want)
+	}
+}
+
+func TestAreaSessionsAreTheSessionFilesTheAreasEntriesName(t *testing.T) {
+	w := newWorld(t)
+	for _, day := range []string{"2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"} {
+		w.files.text["sessions/"+day+".md"] = session
+	}
+	w.files.text["history/old.md"] = session
+	w.files.frozen = []string{"history/"}
+	at := func(day string) string { return "sessions/" + day + ".md#the-ipad-key" }
+	w.must(
+		dec(), // D1, said on 1 Dec
+		dec("area", "engine", "said", at("2026-12-02")),
+		question("said", "history/old.md#1-dec-2026/the-ipad-key", "cites", ids(at("2026-12-04"))), // Q1
+		change("note", "said", at("2026-12-05"), "id", "Q1", "text", "Still open"),
+		dec("said", at("2026-12-03")), // D3, moved to engine
+		retag("ids", ids("D3")),
+	)
+
+	got, err := w.state().AreaSessions("ipad")
+
+	if want := []Date{"2026-12-01", "2026-12-04", "2026-12-05"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("AreaSessions(ipad) = %v, %v; want %v: said or cited by what the area holds now", got, err, want)
+	}
+}
+
+func TestAreaSessionsRefuseAnAreaNoEntryIsIn(t *testing.T) {
+	_, err := standings(t).AreaSessions("pedals")
+
+	if want := `no entry is in area "pedals": the areas are engine, ipad and keys`; err == nil || err.Error() != want {
+		t.Errorf("AreaSessions(pedals) error = %v, want %q", err, want)
+	}
+}

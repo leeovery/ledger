@@ -9,8 +9,15 @@ import (
 	"strings"
 )
 
-// LogFile is the log's name in .ledger/, and how an error names its lines.
+// Dir is the record's folder, at the repository's root.
+const Dir = ".ledger"
+
+// LogFile is the log's name in Dir.
 const LogFile = "record.jsonl"
+
+// LogPath is the log's path from the repository's root, and how an error
+// names its lines, as check names them.
+const LogPath = Dir + "/" + LogFile
 
 // Format is the record's format this Ledger writes. A record of another
 // format is read, but written only once migrate has moved it to this one.

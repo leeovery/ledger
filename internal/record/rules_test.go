@@ -557,7 +557,7 @@ func TestAddReportsEveryProblemWithWhatAnEntryNames(t *testing.T) {
 
 	want := "new entry: relies on D8, which does not exist\n" +
 		"new entry: relies on D9, which does not exist\n" +
-		`new entry: said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"`
+		`new entry: said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
 	if err == nil || err.Error() != want {
 		t.Errorf("add() error = %v,\nwant %s", err, want)
 	}
