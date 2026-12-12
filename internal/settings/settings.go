@@ -118,7 +118,7 @@ func required(meta *toml.MetaData, w settingsTOML) []string {
 	var problems []string
 	switch {
 	case !meta.IsDefined("format"):
-		problems = append(problems, "format is missing: the record's format, 1 for now")
+		problems = append(problems, "format is missing: the format the record is in, a whole number from 1, which ledger migrate moves on")
 	case w.Format < 1:
 		problems = append(problems, fmt.Sprintf("format must be 1 or more, not %d", w.Format))
 	}

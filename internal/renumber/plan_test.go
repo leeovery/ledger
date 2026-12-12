@@ -172,6 +172,29 @@ func TestPlanRefuses(t *testing.T) {
 	}
 }
 
+func TestPlanTellsApartTwoEntriesThatNameDifferentDefaultBranchIDs(t *testing.T) {
+	log := mainLog + question("Q1", "text", `"Does D1 still hold?"`) + question("Q2", "text", `"Does D2 still hold?"`)
+
+	got, err := plan(t, mainLog, log)
+
+	want := []record.Renumbered{{From: "Q1", To: "Q2"}, {From: "Q2", To: "Q3"}}
+	if err != nil || !reflect.DeepEqual(got.Moved, want) {
+		t.Errorf("Plan() of two questions naming D1 and D2, main's = %+v, %v; want each moved, as two entries", got.Moved, err)
+	}
+}
+
+func TestPlanRefusesAReplayWhoseEntriesNameTheirOwnIDsRenamed(t *testing.T) {
+	log := mainLog + dec("D2", "title", `"one"`) + question("Q1", "text", `"Does D2 still hold, given D1?"`) +
+		dec("D3", "title", `"one"`) + question("Q2", "text", `"Does D3 still hold, given D1?"`)
+
+	_, err := plan(t, mainLog, log)
+
+	want := "lines 4 and 6 of the log are one entry but for their ids"
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("Plan() of a replay = %v, want it refused: %q", err, want)
+	}
+}
+
 func TestPlanLetsTwoAgreesAlikeStand(t *testing.T) {
 	agree := line("agree", "", "ids", `["D2"]`)
 	agree = strings.Replace(agree, `"id":"",`, "", 1)

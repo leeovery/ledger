@@ -98,12 +98,12 @@ func TestRanges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.text, func(t *testing.T) {
 			var got []string
-			for _, r := range sc.Ranges(tt.text) {
+			for _, r := range sc.Cites(tt.text).Ranges {
 				got = append(got, r.Text)
 			}
 
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("Ranges(%q) = %q, want %q", tt.text, got, tt.want)
+				t.Errorf("Cites(%q).Ranges = %q, want %q", tt.text, got, tt.want)
 			}
 		})
 	}

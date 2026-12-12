@@ -46,8 +46,10 @@ func TestPagesCiteOnlyWhatIsInForceOrOpen(t *testing.T) {
 		want []string
 	}{
 		{"what is in force, open or recorded", "- (D3, D4 (Claude's call), D5, Q3, F2, E1, R6)", nil},
-		{"an id that doesn't exist", "- (D9)", []string{"cites D9, which does not exist"}},
-		{"a report that doesn't exist", "- (R7)", []string{"cites R7, which has no report in research/"}},
+		{"an id that doesn't exist", "- (D9)", []string{"cites D9, which does not exist; a word that only looks like an id, such as a quarter " +
+			"or a product's name, goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one"}},
+		{"a report that doesn't exist", "- (R7)", []string{"cites R7, which has no report in research/: a report's file is named for its number, " +
+			"two digits or more, then a hyphen, as 07-survey.md"}},
 		{"a decision replaced, twice over", "- (D1)", []string{"cites D1, which is out of force: cite D3, which stands in its place"}},
 		{"a finding replaced", "- (F1)", []string{"cites F1, which is out of force: cite F2, which stands in its place"}},
 		{"a question answered", "- (Q1)", []string{"cites Q1, which is answered by D3, D5"}},
@@ -78,7 +80,7 @@ func TestPagesMarkClaudesCallsAndNoOtherID(t *testing.T) {
 		{"not marked", "- (D4)", []string{unmarked}},
 		{"marked once of twice", "- D4 (Claude's call), then D4 again", []string{unmarked}},
 		{"marked after the bracket", "- (D4) (Claude's call)", []string{unmarked}},
-		{"marked after a code span holding more", "- `ledger show D4` (Claude's call)", []string{unmarked}},
+		{"in a code span holding more, so no citation", "- `ledger show D4` (Claude's call)", nil},
 		{"the owner's decision marked", "- (D3 (Claude's call))", []string{"marks D3 as Claude's call, but it isn't one"}},
 		{"a call agreed, marked", "- (D5 (Claude's call))", []string{"marks D5 as Claude's call, but it isn't one"}},
 		{"a question marked", "- (Q3 (Claude's call))", []string{"marks Q3 as Claude's call, but it isn't one"}},
@@ -107,25 +109,93 @@ func TestPagesNameNoRangeOfIDs(t *testing.T) {
 }
 
 func TestEachPageIsCheckedAndEachProblemNamesItsLine(t *testing.T) {
-	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/missing.md\"]\n")
+	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/*.md\"]\n")
 	tree := ledgerTree(cited(),
 		".ledger/product.md", "# Product\n\n- (D3)\n- (D1)\n",
 		".ledger/plan.md", "- (Q1)\n",
 		".ledger/glossary.md", "- (F1)\n",
-		"CLAUDE.md", "# Map\n`ledger show D2`\n",
+		"CLAUDE.md", "# Map\n- See D2.\n",
 		"docs/other.md", "- (D1)\n",
+		"docs/other.txt", "- (D1)\n",
 	)
 
-	j, err := judge(subjectView{tree: tree, p: p})
+	j, err := judge(t.Context(), inCommit(p, tree))
 
 	want := []Finding{
 		{File: product, Line: 4, Text: "cites D1, which is out of force: cite D3, which stands in its place"},
 		{File: ".ledger/plan.md", Line: 1, Text: "cites Q1, which is answered by D3, D5"},
 		{File: ".ledger/glossary.md", Line: 1, Text: "cites F1, which is out of force: cite F2, which stands in its place"},
 		{File: "CLAUDE.md", Line: 2, Text: "cites D2, which is out of force: cite D3, which stands in its place"},
+		{File: "docs/other.md", Line: 1, Text: "cites D1, which is out of force: cite D3, which stands in its place"},
 	}
 	if err != nil || !reflect.DeepEqual(j.problems, want) {
 		t.Errorf("judge() = %+v, %v;\nwant %+v", j.problems, err, want)
+	}
+}
+
+func TestAPagesEntryMatchingNoFileIsRefused(t *testing.T) {
+	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/missing.md\", \"notes/*.md\", \".ledger/spec.md\"]\n")
+	tree := ledgerTree(cited(), "CLAUDE.md", "# Map\n", ".ledger/spec.md", "- (D3)\n", "notes/a.txt", "text\n")
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	const why = " matches no file, so it checks nothing: name a file there is, or take the entry out"
+	want := []Finding{
+		{File: ".ledger.toml", Text: `pages entry "docs/missing.md"` + why},
+		{File: ".ledger.toml", Text: `pages entry "notes/*.md"` + why},
+	}
+	if err != nil || !reflect.DeepEqual(j.problems, want) {
+		t.Errorf("judge() = %+v, %v;\nwant %+v", j.problems, err, want)
+	}
+}
+
+func TestPagesReadNoCitationInFencedCodeOrACodeSpanHoldingMore(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"a fenced block", "```\nledger show D1 Q1 D9\n```\n", nil},
+		{"a code span holding a word beside an id-like word", "- Ship by `Q9 2027` on the `F9 car`.\n", nil},
+		{"a range in a code span", "- `D1-3`, `D1 to D3`\n", nil},
+		{"a code span holding the id alone", "- `D1` and `` D9 ``\n", []string{
+			"cites D1, which is out of force: cite D3, which stands in its place",
+			"cites D9, which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
+				"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one",
+		}},
+		{"a code span holding Claude's call alone, unmarked", "- `D4`\n", []string{`cites D4, Claude's call, without " (Claude's call)" right after it`}},
+		{"after a fence closes", "```\nD9\n```\n- (D1)\n", []string{"cites D1, which is out of force: cite D3, which stands in its place"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := pageProblems(t, tt.text); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("a page saying %q has problems %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAClaudesCallOutOfForceNeedsNoMarker(t *testing.T) {
+	log := []string{
+		dec("D1", "by", q("Claude")),
+		dec("D2", "by", q("Claude")),
+		finding("F1"),
+		finding("F2", "replaces", `["F1"]`, "reason", q("new-fact")),
+		dec("D3", "replaces", `["D1","D2"]`, "reason", q("new-fact")),
+	}
+	tree := ledgerTree(log, product, "- (D1)\n- (D2 (Claude's call))\n")
+
+	var got []string
+	for _, f := range problems(t, tree) {
+		got = append(got, f.Text)
+	}
+
+	want := []string{
+		"cites D1, which is out of force: cite D3, which stands in its place",
+		"cites D2, which is out of force: cite D3, which stands in its place",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a page citing Claude's calls since replaced has problems %q, want %q", got, want)
 	}
 }
 
@@ -142,7 +212,7 @@ func TestAPagePastThePageLimitIsReportedNotRefused(t *testing.T) {
 	p := newProject(t, leeOwns+"page_limit = 3\n")
 	tree := ledgerTree(nil, product, strings.Repeat("- A point.\n", 4), ".ledger/plan.md", "1\n2\n3")
 
-	j, err := judge(subjectView{tree: tree, p: p})
+	j, err := judge(t.Context(), inCommit(p, tree))
 
 	want := []Finding{{File: product, Text: "4 lines, past the page_limit of 3"}}
 	if err != nil || len(j.problems) != 0 || !reflect.DeepEqual(j.reports, want) {

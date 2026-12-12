@@ -185,6 +185,12 @@ func TestAddRefuses(t *testing.T) {
 			want:  "new entry: a call of Claude's own can't replace or update a decision until Lee agrees it; give the ids it rests on as relies_on",
 		},
 		{
+			name:  "Claude's own call replacing a decision, naming what it rests on",
+			given: []obj{dec()},
+			entry: dec("by", "Claude", "replaces", ids("D1"), "reason", "changed-mind", "relies_on", ids("D1")),
+			want:  "new entry: a call of Claude's own can't replace or update a decision until Lee agrees it",
+		},
+		{
 			name:  "agreed naming someone but the owner",
 			entry: dec("by", "Claude", "agreed", ids("Dalia")),
 			want:  "new entry: agreed names Dalia, but only Lee agrees a decision",
@@ -437,7 +443,7 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "related to a report that isn't in research/",
 			entry: question("related", ids("R9")),
-			want:  "new entry: related R9, which has no report in research/",
+			want:  "new entry: related R9, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 09-survey.md",
 		},
 		{
 			name:  "related to an id of no kind",
@@ -458,7 +464,7 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "a source with no report in research/",
 			entry: dec("sources", ids("R6", "R7")),
-			want:  "new entry: sources R7, which has no report in research/",
+			want:  "new entry: sources R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md",
 		},
 		{
 			name:  "a source that is no research report",

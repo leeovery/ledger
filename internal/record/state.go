@@ -120,9 +120,6 @@ func (s *State) Head(id ID) ID {
 	}
 }
 
-// UpdatedBy are the decisions that update id, which stays in force.
-func (s *State) UpdatedBy(id ID) []ID { return slices.Clone(s.updatedBy[id]) }
-
 // Agreed reports whether the owner agreed decision id: on the decision, or
 // in a later agree entry.
 func (s *State) Agreed(id ID) bool {
@@ -160,9 +157,6 @@ func (s *State) ownersOrAgreed(id ID) bool {
 	return ok && (e.By == s.rules.Owner || s.Agreed(id))
 }
 
-// Area is the area id is under now, after any retag.
-func (s *State) Area(id ID) Area { return s.area[id] }
-
 // For is who answers question id now.
 func (s *State) For(id ID) Person { return s.forWho[id] }
 
@@ -181,12 +175,6 @@ func (s *State) Answer(id ID) (Entry, bool) {
 	}
 	return s.lines[a.line].Entry.clone(), true
 }
-
-// Status is where experiment id stands now.
-func (s *State) Status(id ID) Status { return s.status[id] }
-
-// ReliedOnBy are the entries that name id in their relies_on, in order.
-func (s *State) ReliedOnBy(id ID) []ID { return slices.Clone(s.reliedOnBy[id]) }
 
 // entries are the entries at these indexes of lines.
 func (s *State) entries(at []int) []Entry {

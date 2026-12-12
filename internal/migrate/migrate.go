@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/leeovery/ledger/internal/atomicfile"
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
@@ -19,6 +20,7 @@ import (
 // Migrator moves a project's record on to the format this Ledger writes,
 // the project's Writes, through Migrations.
 type Migrator struct {
+	Git        git.Runner  // asks which of the working tree's files are pages
 	Migrations []Migration // one to each format after the first, up to the one this Ledger writes
 }
 
@@ -59,10 +61,7 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, error
 	if err != nil {
 		return Report{}, err
 	}
-	from, to := s.Format, p.Writes()
-	if from > to {
-		return Report{}, project.FormatWritable(from, to)
-	}
+	from, to := s.Format, p.Writes() // reading the settings refuses a newer format
 	steps, err := m.steps(from, to)
 	if err != nil {
 		return Report{}, err
@@ -70,7 +69,7 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, error
 	if len(steps) == 0 {
 		return Report{From: from, To: from}, nil
 	}
-	before, parts, err := read(ctx, p, steps)
+	before, parts, err := m.read(ctx, p, steps)
 	if err != nil {
 		return Report{}, err
 	}
@@ -106,8 +105,9 @@ func (m Migrator) steps(from, to int) ([]Migration, error) {
 }
 
 // read are the texts of the parts steps read, the log always, and the paths
-// in each part. A page that doesn't exist is left out.
-func read(ctx context.Context, p project.Project, steps []Migration) (Texts, map[Part][]string, error) {
+// in each part. The pages are those git sees in the working tree; a page
+// that doesn't exist is left out.
+func (m Migrator) read(ctx context.Context, p project.Project, steps []Migration) (Texts, map[Part][]string, error) {
 	log, err := p.Log().Read(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -116,7 +116,11 @@ func read(ctx context.Context, p project.Project, steps []Migration) (Texts, map
 	parts := map[Part][]string{Log: {record.LogPath}}
 	work := p.WorkingTree()
 	if anyReads(steps, Pages) {
-		if parts[Pages], err = readEach(work, p.Pages(), texts); err != nil {
+		seen, err := p.SeenWorkingTree(ctx, m.Git, p.Pages().Under(), p.Pages().Holds)
+		if err != nil {
+			return nil, nil, err
+		}
+		if parts[Pages], err = readEach(work, p.Pages().In(seen), texts); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -205,12 +209,16 @@ func changed(root string, before, after Texts, settingsText []byte) []atomicfile
 	return append(files, file(filepath.Join(root, settings.File), settingsText))
 }
 
-// file is data to write at path, keeping the permissions of the file there,
-// or with the usual ones for a new file.
+// file is data to write at path, through any link there, so a page that
+// is a link stays one, keeping the permissions of the file there, or with
+// the usual ones for a new file.
 func file(path string, data []byte) atomicfile.File {
 	perm := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		perm = info.Mode().Perm()
+	}
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
 	}
 	return atomicfile.File{Path: path, Data: data, Perm: perm}
 }

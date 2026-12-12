@@ -172,12 +172,12 @@ func TestReferencesAreJudgedOnTheWholeRecord(t *testing.T) {
 	}
 
 	for _, l := range s.Lines() {
-		if problems := s.References(l, w.files.reports); len(problems) > 0 {
+		if problems := s.References(l); len(problems) > 0 {
 			t.Errorf("References(%s) = %v, want none: each names an entry somewhere in the record", l.Where(), problems)
 		}
 	}
-	if got := s.ReliedOnBy("D1"); !slices.Equal(got, []ID{"F1", "E1", "Q1"}) {
-		t.Errorf("ReliedOnBy(D1) = %v, want [F1 E1 Q1]", got)
+	if got, want := w.history(s, "D1").ReliedOnBy, []Reliant{{ID: "F1"}, {ID: "E1"}, {ID: "Q1"}}; !slices.Equal(got, want) {
+		t.Errorf("D1 relied on by %v, want %v", got, want)
 	}
 	if s.ClaudesCall("D2") {
 		t.Errorf("ClaudesCall(D2) = true, want agreed by the agree after it")
@@ -194,7 +194,7 @@ func TestReferencesNameEachProblemByItsLine(t *testing.T) {
 
 	var got []string
 	for _, l := range s.Lines() {
-		for _, err := range s.References(l, w.files.reports) {
+		for _, err := range s.References(l) {
 			got = append(got, err.Error())
 		}
 	}
@@ -251,6 +251,7 @@ func TestTheFuzzSeedsAreARecordThatReplays(t *testing.T) {
 	w := newWorld(t)
 	w.log.text = seeds
 	w.files.text["history/space-homing/log.md"] = "# Space homing\n\n## Decision\n"
+	w.files.text["research/06-willow.md"] = "# Willow\n"
 	w.files.frozen = []string{"history"}
 
 	s, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
@@ -258,7 +259,7 @@ func TestTheFuzzSeedsAreARecordThatReplays(t *testing.T) {
 		t.Fatalf("Load(testdata/record.jsonl) error = %v, want a record that replays", err)
 	}
 	for _, l := range s.Lines() {
-		if problems := append(s.References(l, w.files.reports), Locations(l, w.files)...); len(problems) > 0 {
+		if problems := append(s.References(l), Missing(t.Context(), l, w.files, w.files.reports)...); len(problems) > 0 {
 			t.Errorf("testdata/record.jsonl: %v", problems)
 		}
 	}

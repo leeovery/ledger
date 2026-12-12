@@ -104,15 +104,12 @@ func (sc Scanner) inLine(line string, n int) []Mention {
 	return found
 }
 
-// Ranges are the id ranges text names, in order.
-func (sc Scanner) Ranges(text string) []Range {
+// ranges are the id ranges a line names, given the ids it names, in order.
+func ranges(line string, n int, mentions []Mention) []Range {
 	var found []Range
-	for n, line := range markdown.Lines(text) {
-		mentions := sc.inLine(line, n)
-		for i, m := range mentions {
-			if end, ok := rangeEnd(line, m, mentions[i+1:]); ok {
-				found = append(found, Range{Text: line[m.Start:end], Line: n, Start: m.Start})
-			}
+	for i, m := range mentions {
+		if end, ok := rangeEnd(line, m, mentions[i+1:]); ok {
+			found = append(found, Range{Text: line[m.Start:end], Line: n, Start: m.Start})
 		}
 	}
 	return found

@@ -3,10 +3,12 @@
 package renumber_test
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -238,6 +240,69 @@ func TestRenumberOnMainAfterAPullRebaseRenumbersAgainstWhatWasPushed(t *testing.
 	}
 }
 
+func TestRenumberOnMainWithNoRemoteHasNothingToRenumber(t *testing.T) {
+	r := newRepo(t)
+	r.git("remote", "remove", "origin")
+	r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
+	log := dec("D1", "t") + dec("D2", "u")
+	r.write(project.LogPath, log)
+	r.commit("main")
+
+	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+
+	if err != nil || len(got.Moved) != 0 || r.read(project.LogPath) != log {
+		t.Errorf("Renumber() on main with no remote = %+v, %v; want nothing moved and the log as it was", got, err)
+	}
+}
+
+func TestRenumberWhereGitNamesNoDefaultBranchSaysSo(t *testing.T) {
+	tests := []struct {
+		name   string
+		setup  [][]string // git commands making the remotes
+		branch string     // the branch the log is committed on; trunk where ""
+		want   *git.NoDefaultBranchError
+	}{
+		{"trunk alone, with no remote", [][]string{{"remote", "remove", "origin"}}, "", &git.NoDefaultBranchError{}},
+		{"trunk alone, with a remote holding no branch", nil, "", &git.NoDefaultBranchError{Remote: "origin"}},
+		{
+			"origin's HEAD naming a branch neither holds",
+			[][]string{{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"}},
+			"", &git.NoDefaultBranchError{Remote: "origin", Head: "develop"},
+		},
+		{
+			"a fork with two remotes, neither origin",
+			[][]string{{"remote", "rename", "origin", "upstream"}, {"remote", "add", "fork", "https://example.com/fork.git"}},
+			"", &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
+		},
+		{
+			"on main in a fork with two remotes, neither origin",
+			[][]string{{"remote", "rename", "origin", "upstream"}, {"remote", "add", "fork", "https://example.com/fork.git"}},
+			"main", &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			for _, args := range tt.setup {
+				r.git(args...)
+			}
+			r.git("checkout", "-q", "-B", cmp.Or(tt.branch, "trunk"))
+			r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+			r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
+			log := dec("D1", "t") + dec("D1", "u")
+			r.write(project.LogPath, log)
+			r.commit("trunk")
+
+			_, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+
+			if !reflect.DeepEqual(err, tt.want) || r.read(project.LogPath) != log {
+				t.Errorf("Renumber() with trunk alone = %#v; want %#v, and the log as it was", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestTheCommitRenumberMakesPassesTheCheck(t *testing.T) {
 	r, _ := rebased(t)
 	p := r.project()
@@ -258,6 +323,42 @@ func TestTheCommitRenumberMakesPassesTheCheck(t *testing.T) {
 	r.git("commit", "-q", "-m", "renumber")
 	if got, err := checker.Check(t.Context(), p, check.Commit("HEAD")); err != nil || got.Refused() {
 		t.Errorf("Check(commit HEAD) of the renumbering = %+v, %v; want no problems", got.Problems, err)
+	}
+}
+
+func TestABranchLineWhoseEvidenceMainDeletedIsReportedNotRefusedOnceRenumbered(t *testing.T) {
+	r := newRepo(t)
+	r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
+	r.write("src/x.go", "package x\n")
+	r.write(project.LogPath, dec("D1", "t"))
+	r.commit("main")
+	r.git("rm", "-q", "src/x.go")
+	mainLog := dec("D1", "t") + dec("D2", "main's")
+	r.write(project.LogPath, mainLog)
+	r.commit("main's D2, and src/x.go gone")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(project.LogPath, mainLog+dec("D2", "the branch's", "evidence", `["../src/x.go"]`))
+	r.commit("the branch's D2, naming src/x.go, rebased onto main")
+	p := r.project()
+	if _, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	r.commit("renumber")
+
+	gone := func(f check.Finding) bool {
+		return f.File == project.LogPath && f.Line == 3 && strings.HasPrefix(f.Text, "evidence ../src/x.go is not in ")
+	}
+	const zeros = "0000000000000000000000000000000000000000"
+	for _, s := range []check.Subject{
+		check.WorkingTree(), check.Index(), check.Commit("HEAD"),
+		check.Pushed("HEAD", check.Push{Remote: "origin", Ref: "refs/heads/feature", Tip: zeros}),
+	} {
+		got, err := check.Checker{Git: git.Exec{}}.Check(t.Context(), p, s)
+		if err != nil || got.Refused() || !slices.ContainsFunc(got.Reports, gone) {
+			t.Errorf("Check(%+v) = problems %+v, reports %+v, %v; want src/x.go reported, not refused", s, got.Problems, got.Reports, err)
+		}
 	}
 }
 
@@ -285,6 +386,48 @@ func TestRenumberAgainRepeatsItsMovesAndQuestionsUntilTheLogIsCommitted(t *testi
 	r.commit("renumber")
 	if got, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), p); err != nil || len(got.Moved) != 0 {
 		t.Errorf("Renumber() once the renumbering is committed = %+v, %v; want nothing moved", got, err)
+	}
+}
+
+func TestRenumberAgainAsksNoMoreAboutALineFixedSince(t *testing.T) {
+	r, _ := rebased(t)
+	p := r.project()
+	first, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write(productFile, strings.Replace(r.read(productFile), "(D2, D3)", "(D3, D4)", 1))
+
+	again, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), p)
+
+	want := slices.DeleteFunc(slices.Clone(first.Mentions), func(c renumber.Change) bool { return c.File == productFile })
+	if err != nil || !reflect.DeepEqual(again.Mentions, want) {
+		t.Errorf("Renumber() again, the page's line fixed = %+v, %v;\nwant every question but the page's: %+v", again.Mentions, err, want)
+	}
+}
+
+func TestRenumberAsksOnceOfAFileTwoPagesEntriesReach(t *testing.T) {
+	r := newRepo(t)
+	r.write(".ledger.toml", "format = 1\nowner = \"Lee\"\npages = [\"CLAUDE.md\", \"AGENTS.md\"]\n")
+	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
+	r.write("AGENTS.md", "# Agents\n")
+	if err := os.Symlink("AGENTS.md", filepath.Join(r.root, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+	mainLog := dec("D1", "t") + dec("D2", "main's")
+	r.write(project.LogPath, mainLog)
+	r.commit("main")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(project.LogPath, mainLog+dec("D2", "the branch's"))
+	r.write("AGENTS.md", "# Agents\n\n- The branch's point (D2).\n")
+	r.commit("the branch's D2")
+
+	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
+
+	want := []renumber.Change{{File: "AGENTS.md", Line: 3, Moved: []record.Renumbered{{From: "D2", To: "D3"}}}}
+	if err != nil || !reflect.DeepEqual(got.Mentions, want) {
+		t.Errorf("Renumber() = %+v, %v;\nwant one question, of AGENTS.md, the file holding the line: %+v", got.Mentions, err, want)
 	}
 }
 

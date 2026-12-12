@@ -3,13 +3,16 @@ package check
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -38,6 +41,39 @@ type locator struct{ root string }
 
 func (l locator) Locate(context.Context) (git.Checkout, error) {
 	return git.Checkout{TopLevel: l.root, CommonDir: filepath.Join(l.root, ".git")}, nil
+}
+
+func (locator) Holds(context.Context, string, string) (bool, error) { return false, nil }
+
+func (locator) BranchHolding(context.Context, string) (string, bool, error) { return "", false, nil }
+
+// mapTree is a map of files that lists every file it holds, as a tree a
+// check judges does.
+type mapTree struct{ fstest.MapFS }
+
+func (m mapTree) Files() []string { return slices.Sorted(maps.Keys(m.MapFS)) }
+
+func (m mapTree) Holds(p string) bool {
+	return slices.ContainsFunc(m.Files(), func(f string) bool { return p == "." || f == p || strings.HasPrefix(f, p+"/") })
+}
+
+func (mapTree) Links() []git.Link { return nil }
+
+func (mapTree) Target(p string) string { return p }
+
+// inCommit is what judge reads of tree, held as a commit of the project p
+// holds it.
+func inCommit(p project.Project, tree fstest.MapFS) subjectView {
+	mainHere := gittest.New().Stdout("remote", "").
+		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", "2222222222222222222222222222222222222222\n").
+		Stdout("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", "1111111111111111111111111111111111111111\n")
+	return subjectView{repo: git.Repo{Runner: mainHere}, tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p}
+}
+
+// midRebase is v with a rebase under way.
+func midRebase(v subjectView) subjectView {
+	v.rebasing = true
+	return v
 }
 
 // ledgerTree is a tree holding the log of these lines, the session file and

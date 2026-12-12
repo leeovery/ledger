@@ -3,7 +3,7 @@ package record
 import "fmt"
 
 // Reports are the research reports there are, by number: R6 exists where
-// .ledger/research/ holds a file whose name starts 06-.
+// .ledger/research/ holds a file named 06-, then anything.
 type Reports struct {
 	numbers map[int]bool
 }
@@ -32,14 +32,15 @@ type reference struct {
 // References are the problems with what the entry on line l names, judged on
 // the whole record, as an entry may name one made after it: each id in its
 // relies_on, related, part_of and sources, and the decisions an answer names,
-// exist, and are of a kind the field takes. An answer to a question for the
+// exist, and are of a kind the field takes. A research report is a file, so
+// whether it is there is Missing's to judge. An answer to a question for the
 // owner names only decisions the owner made or agreed, or is the owner's own
 // drop. What an agree names is judged in order, by Apply.
-func (s *State) References(l Line, reports Reports) []error {
+func (s *State) References(l Line) []error {
 	var problems []error
 	for _, ref := range s.references(l.Entry) {
 		for _, id := range ref.ids {
-			if err := s.refersTo(ref, id, reports); err != nil {
+			if err := s.refersTo(ref, id); err != nil {
 				problems = append(problems, l.refuse(err))
 			}
 		}
@@ -67,13 +68,10 @@ func (s *State) references(e Entry) []reference {
 }
 
 // refersTo is the problem with ref naming id, if there is one.
-func (s *State) refersTo(ref reference, id ID, reports Reports) error {
+func (s *State) refersTo(ref reference, id ID) error {
 	if id.Prefix() == ResearchPrefix {
 		if !ref.research {
 			return fmt.Errorf("%s %s, which is not %s", ref.what, id, ref.names())
-		}
-		if !reports.Has(id.Number()) {
-			return fmt.Errorf("%s %s, which has no report in research/", ref.what, id)
 		}
 		return nil
 	}

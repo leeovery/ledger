@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -109,7 +110,7 @@ func TestMigrateChangesOnlyTheFormatOfTheSettings(t *testing.T) {
 func TestMigrateHandsAMigrationOnlyThePartsItReads(t *testing.T) {
 	p := newProject(t, 2)
 	var handed []string
-	m := migrate.Migrator{Migrations: []migrate.Migration{{
+	m := migrate.Migrator{Git: gittest.New(), Migrations: []migrate.Migration{{
 		To:    2,
 		Reads: []migrate.Part{migrate.Sessions, migrate.Pages},
 		Apply: func(in migrate.Texts) (migrate.Texts, string, error) {
@@ -127,6 +128,39 @@ func TestMigrateHandsAMigrationOnlyThePartsItReads(t *testing.T) {
 	}
 	if got := read(t, p.Root, sessionFile); got != "# 1 Dec 2026\n\n## The iPad key\n\n## Later\n" {
 		t.Errorf("the session file reads %q, want the heading added", got)
+	}
+}
+
+func TestMigrateWritesAPageThatIsALinkThroughIt(t *testing.T) {
+	p := newProject(t, 2)
+	write(t, p.Root, settings.File, settings1+"pages = [\"CLAUDE.md\"]\n")
+	write(t, p.Root, "AGENTS.md", "# Agents (D1)\n")
+	if err := os.Symlink("AGENTS.md", filepath.Join(p.Root, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := project.Open(t.Context(), fakeRepo{checkout: git.Checkout{TopLevel: p.Root, CommonDir: filepath.Join(p.Root, ".git")}}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := gittest.New().Stdout("ls-files --cached --others --exclude-standard --full-name -z -- :(top,literal).ledger/product.md :(top,literal).ledger/plan.md :(top,literal).ledger/glossary.md :(top,literal)CLAUDE.md",
+		".ledger/product.md\x00CLAUDE.md\x00")
+	m := migrate.Migrator{Git: fake, Migrations: []migrate.Migration{{
+		To:    2,
+		Reads: []migrate.Part{migrate.Pages},
+		Apply: func(in migrate.Texts) (migrate.Texts, string, error) {
+			return migrate.Texts{"CLAUDE.md": bytes.ReplaceAll(in["CLAUDE.md"], []byte("D1"), []byte("D9"))}, "renamed D1", nil
+		},
+	}}}
+
+	if _, err := m.Migrate(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	if link, err := os.Readlink(filepath.Join(p.Root, "CLAUDE.md")); err != nil || link != "AGENTS.md" {
+		t.Errorf("CLAUDE.md links to %q, %v; want the link kept", link, err)
+	}
+	if got := read(t, p.Root, "AGENTS.md"); got != "# Agents (D9)\n" {
+		t.Errorf("AGENTS.md reads %q, want the page written through its link", got)
 	}
 }
 
@@ -227,7 +261,7 @@ func TestMigrateRefusesARecordNewerThanThisLedgerBeforeASettingItDoesNotKnow(t *
 
 	_, err := m.Migrate(t.Context(), p)
 
-	want := ".ledger.toml: the record is format 3, newer than this Ledger, which writes format 2, so it can be read but not written"
+	want := ".ledger.toml: the record is format 3, newer than this Ledger, which knows format 2 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it"
 	if fix := fixOf(err); err == nil || err.Error() != want || fix != "upgrade Ledger" {
 		t.Errorf("Migrate() error = %v, fix %q; want %q, fix %q", err, fix, want, "upgrade Ledger")
 	}
@@ -283,6 +317,10 @@ func TestTheShippedMigrationsReachTheFormatThisLedgerWrites(t *testing.T) {
 type fakeRepo struct{ checkout git.Checkout }
 
 func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.checkout, nil }
+
+func (fakeRepo) Holds(context.Context, string, string) (bool, error) { return false, nil }
+
+func (fakeRepo) BranchHolding(context.Context, string) (string, bool, error) { return "", false, nil }
 
 func write(t *testing.T, root, name, text string) {
 	t.Helper()

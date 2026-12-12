@@ -4,11 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/githooks"
 )
 
 const (
@@ -16,47 +16,24 @@ const (
 	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
 )
 
-func TestHooksAreReportedWhenNotTurnedOn(t *testing.T) {
-	const fix = "git config core.hooksPath .githooks turns them on"
-	unset := "git hooks aren't turned on: core.hooksPath is unset, so the hooks in .githooks/ never run; " + fix
-	husky := "git hooks aren't turned on: core.hooksPath is .husky, not .githooks; " + fix
+func TestHooksAreReportedInGithooksWords(t *testing.T) {
 	tests := []struct {
 		name  string
-		set   string            // core.hooksPath, "" for unset
-		hooks map[string]string // executable hooks, by their paths from the root
+		hooks []string // Ledger's hooks in git's own hooks folder, .git/hooks
 		want  []Finding
 	}{
-		{name: "turned on", set: ".githooks"},
-		{name: "turned on by the folder's whole path", set: "ROOT/.githooks"},
-		{name: "core.hooksPath unset", want: []Finding{{Text: unset}}},
-		{name: "core.hooksPath set elsewhere", set: ".husky", want: []Finding{{Text: husky}}},
+		{name: "turned on", hooks: []string{"pre-commit", "pre-merge-commit", "pre-push"}},
 		{
-			name: "husky's hooks calling ledger check", set: ".husky",
-			hooks: map[string]string{".husky/pre-commit": "npx lint-staged\nledger check --staged\n", ".husky/pre-push": "ledger check --commit HEAD\n"},
-		},
-		{
-			name:  "git's own hooks calling ledger check",
-			hooks: map[string]string{".git/hooks/pre-commit": "ledger check --staged\n", ".git/hooks/pre-push": "ledger check --commit HEAD\n"},
-		},
-		{
-			name: "husky's pre-commit alone calling ledger check", set: ".husky",
-			hooks: map[string]string{".husky/pre-commit": "ledger check --staged\n", ".husky/pre-push": "npm test\n"},
-			want:  []Finding{{Text: husky}},
+			name:  "pre-push missing",
+			hooks: []string{"pre-commit", "pre-merge-commit"},
+			want:  []Finding{{Text: "git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init"}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			fake := gittest.New()
-			if tt.set == "" {
-				fake.Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
-			} else {
-				set := replaceRoot(tt.set, root)
-				fake.Stdout(hooksPath, set+"\n").Stdout(hooksDir, filepath.Join(root, strings.TrimPrefix(set, root))+"\n")
-			}
-			for name, script := range tt.hooks {
-				writeHook(t, filepath.Join(root, name), script)
-			}
+			fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
+			writeLedgersHooks(t, root, tt.hooks...)
 
 			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
 
@@ -67,19 +44,24 @@ func TestHooksAreReportedWhenNotTurnedOn(t *testing.T) {
 	}
 }
 
-func replaceRoot(s, root string) string {
-	if rest, ok := strings.CutPrefix(s, "ROOT/"); ok {
-		return filepath.Join(root, rest)
+// writeLedgersHooks writes Ledger's hooks of the names into git's own hooks
+// folder, .git/hooks at root, calling a ledger that passes everything.
+func writeLedgersHooks(t *testing.T, root string, names ...string) {
+	t.Helper()
+	call := githooks.Call{Binary: filepath.Join(t.TempDir(), "ledger")}
+	writeFile(t, call.Binary, "#!/bin/sh\nexit 0\n")
+	for _, name := range names {
+		writeFile(t, filepath.Join(root, ".git", "hooks", name), call.Script(name))
 	}
-	return s
 }
 
-func writeHook(t *testing.T, path, script string) {
+// writeFile writes an executable file at path.
+func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	if err := os.WriteFile(path, []byte(text), githooks.Perm); err != nil {
 		t.Fatal(err)
 	}
 }

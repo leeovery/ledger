@@ -1,25 +1,193 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/check"
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
 )
-
-// errGuarded is an edit of the record's log, which only ledger add writes.
-var errGuarded = errors.New("the record is written only by ledger add: pipe the entry to it as one JSON object, and never edit " + project.LogPath)
 
 func newHookCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
-		Short: "Run what Ledger's Claude Code hooks run",
+		Short: "Run what Ledger's git and Claude Code hooks run",
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newSessionStartCommand(deps), newGuardCommand(deps))
+	cmd.AddCommand(newCommitHookCommand(deps, githooks.PreCommit), newCommitHookCommand(deps, githooks.PreMergeCommit))
+	cmd.AddCommand(newPrePushCommand(deps))
 	return cmd
+}
+
+// newCommitHookCommand is what git's hook of the name runs before a
+// commit, or a merge git makes itself, which skips pre-commit.
+func newCommitHookCommand(deps Deps, name string) *cobra.Command {
+	return &cobra.Command{
+		Use:   name,
+		Short: "Check what the next commit holds, as ledger check --staged does: what git's " + name + " hook runs",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := deps.Locate(cmd.Context())
+			if err != nil {
+				return err
+			}
+			refused, err := checkForHook(cmd, deps, p, check.Index())
+			if err != nil {
+				return err
+			}
+			if refused {
+				return shownError{errRefused}
+			}
+			return nil
+		},
+	}
+}
+
+func newPrePushCommand(deps Deps) *cobra.Command {
+	var lfs bool
+	cmd := &cobra.Command{
+		Use:   "pre-push REMOTE URL",
+		Short: "Check each commit a push sends, as git's pre-push hook gives them: what that hook runs",
+		Long: "Read git's pre-push lines on stdin, one for each ref the push sends, and check each commit pushed as ledger " +
+			"check --commit does, skipping refs deleted and tags of a tree or a blob, holding a tip of the default branch to " +
+			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused. Only tips are " +
+			"checked: a bad commit followed by one that mends it passes. It names each push that fails, on stderr, and exits " +
+			"1 if one does. With --lfs, once every tip passes, it runs git lfs pre-push REMOTE URL with the same lines on " +
+			"stdin, and exits as it does.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			lines, err := io.ReadAll(cmd.InOrStdin())
+			if err != nil {
+				return fmt.Errorf("read git's pre-push lines: %w", err)
+			}
+			p, err := deps.Locate(cmd.Context())
+			if err != nil {
+				return err
+			}
+			repo := p.Git(deps.Git)
+			tips, err := githooks.PushedTips(cmd.Context(), repo, bytes.NewReader(lines))
+			if err != nil {
+				return err
+			}
+			if err := checkPushed(cmd, deps, p, args[0], tips); err != nil || !lfs {
+				return err
+			}
+			return runLFSPrePush(cmd, deps, repo, args, lines)
+		},
+	}
+	cmd.Flags().BoolVar(&lfs, "lfs", false, "run git lfs pre-push once every tip passes, as the hook ledger init puts in place of Git LFS's does")
+	return cmd
+}
+
+// checkPushed checks each tip a push to remote sends, naming on stderr each
+// that fails, and refuses the push if one does.
+func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string, tips []githooks.RefUpdate) error {
+	if len(tips) == 0 {
+		return nil
+	}
+	held, err := check.HeldRef(cmd.Context(), p.Git(deps.Git), remote)
+	if err != nil {
+		return err
+	}
+	c := pushCheck{cmd: cmd, deps: deps, p: p, remote: remote, held: held, alone: make(map[string]bool)}
+	failed := false
+	for _, tip := range tips {
+		refused, err := c.refuses(tip)
+		if err != nil {
+			return err
+		}
+		if !refused {
+			continue
+		}
+		failed = true
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "pre-push: pushing %s (%s) to %s fails ledger check\n", tip.LocalRef, tip.LocalSHA, tip.RemoteRef); err != nil {
+			return err
+		}
+	}
+	if failed {
+		return shownError{errRefused}
+	}
+	return nil
+}
+
+// pushCheck checks the tips of one push to remote, whose held ref is held,
+// each commit whose check doesn't depend on the ref it's pushed to checked
+// once, however many refs push it.
+type pushCheck struct {
+	cmd          *cobra.Command
+	deps         Deps
+	p            project.Project
+	remote, held string
+	alone        map[string]bool // whether each commit checked alone was refused, by its id
+}
+
+// refuses reports whether the check refuses the tip.
+func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
+	push := check.Push{Remote: c.remote, Ref: tip.RemoteRef, Tip: tip.RemoteSHA}
+	if push.Held(c.held) {
+		return checkForHook(c.cmd, c.deps, c.p, check.Pushed(tip.LocalSHA, push))
+	}
+	if refused, seen := c.alone[tip.LocalSHA]; seen {
+		return refused, nil
+	}
+	refused, err := checkForHook(c.cmd, c.deps, c.p, check.Commit(tip.LocalSHA))
+	c.alone[tip.LocalSHA] = refused
+	return refused, err
+}
+
+// runLFSPrePush runs Git LFS's pre-push, as the hook it took the place of
+// did, with git's arguments and lines, its output the person's, and exits
+// as it does. Where git-lfs isn't on the PATH, it stops the push, as Git
+// LFS's own hook does.
+func runLFSPrePush(cmd *cobra.Command, deps Deps, repo git.Repo, args []string, lines []byte) error {
+	stopped := shownError{exitedError{what: "git lfs pre-push", code: 2}}
+	installed, err := repo.LFSInstalled(cmd.Context())
+	if err != nil {
+		return err
+	}
+	if !installed {
+		_, err := io.WriteString(cmd.ErrOrStderr(), "pre-push: this repository uses Git LFS, but git-lfs isn't installed, so the push stops "+
+			"rather than leave its objects behind; install git-lfs, or, where the repository no longer uses Git LFS, remove git's "+
+			"pre-push hook, then ledger init\n")
+		if err != nil {
+			return err
+		}
+		return stopped
+	}
+	code, err := deps.GitLFS.RunAttached(cmd.Context(), git.Attached{
+		Dir:    repo.Dir,
+		Args:   append([]string{"lfs", "pre-push"}, args...),
+		Stdin:  lines,
+		Stdout: cmd.OutOrStdout(),
+		Stderr: cmd.ErrOrStderr(),
+	})
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return shownError{exitedError{what: "git lfs pre-push", code: code}}
+	}
+	return nil
+}
+
+// checkForHook checks s, the index or a commit, in the project p, located,
+// prints what it found as ledger check does, on stderr, which git shows for
+// a push as for a commit, and reports whether it refused. Where there was
+// nothing to check, as on a branch from before Ledger, or in a repository
+// without it under a global hooks folder, it says nothing.
+func checkForHook(cmd *cobra.Command, deps Deps, p project.Project, s check.Subject) (bool, error) {
+	result, err := deps.Checker.Check(cmd.Context(), p, s)
+	if err != nil || result.Nothing {
+		return false, err
+	}
+	return result.Refused(), writeCheck(cmd.ErrOrStderr(), result)
 }
 
 func newSessionStartCommand(deps Deps) *cobra.Command {
@@ -41,16 +209,16 @@ func newGuardCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "guard",
 		Short: "Refuse a Claude Code tool that would write .ledger/record.jsonl, read from the hook's JSON on stdin",
-		Long: "Read Claude Code's PreToolUse JSON on stdin, and exit 2, saying to use ledger add, where the tool's file is a " +
-			".ledger/record.jsonl, unless it is being mended by hand: a rebase, merge, cherry-pick or revert under way in its " +
-			"repository, the log unmerged in the index, or the log not loading for a reason other than two entries with one id, " +
-			"which ledger renumber mends. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
+		Long: "Read Claude Code's PreToolUse JSON on stdin, and exit 2, saying to use ledger add, or to upgrade Ledger first for " +
+			"a record of a newer format, where the tool's file is a .ledger/record.jsonl, unless it is being mended by hand: a " +
+			"rebase, merge, cherry-pick or revert under way in its repository, the log unmerged in the index, or the log not " +
+			"loading for a reason other than two entries with one id, which ledger renumber mends. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Input it can't read guards nothing, so the guard's own trouble never blocks a tool.
 			input, _ := io.ReadAll(cmd.InOrStdin())
-			if deps.Guard.Blocks(cmd.Context(), input) {
-				return blockedError{errGuarded}
+			if err := deps.Guard.Refusal(cmd.Context(), input); err != nil {
+				return blockedError{err}
 			}
 			return nil
 		},

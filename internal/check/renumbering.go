@@ -11,9 +11,9 @@ import (
 
 // renumbering reports the working tree's log renumbered and not yet
 // committed, as renumber.Pending finds it: the ids moved, then each line
-// renumber asks about, so a question left unanswered still points back
-// until the renumbering is committed. The index and a commit report
-// nothing, as committing the index is what ends it.
+// renumber asks about, in HEAD's text, so a question left unanswered still
+// points back until the renumbering is committed. The index and a commit
+// report nothing, as committing the index is what ends it.
 func renumbering(ctx context.Context, repo git.Repo, v subjectView, l lineage, s Subject) ([]Finding, error) {
 	if s.FromGit() || l.base == nil {
 		return nil, nil
@@ -30,11 +30,15 @@ func renumbering(ctx context.Context, repo git.Repo, v subjectView, l lineage, s
 	if len(pending.Moved) == 0 {
 		return nil, nil
 	}
-	base, err := repo.CommitTree(ctx, l.base.commit, append([]string{project.SessionsDir}, v.p.Pages()...), func(string) bool { return true })
+	base, err := renumber.TextAt(ctx, repo, v.p, l.base.commit)
 	if err != nil {
 		return nil, err
 	}
-	questions, err := renumber.Questions(v.p, pending.Moved, v.tree, base)
+	head, err := renumber.TextAt(ctx, repo, v.p, v.tip)
+	if err != nil {
+		return nil, err
+	}
+	questions, err := renumber.Questions(v.p, pending.Moved, head, base)
 	if err != nil {
 		return nil, err
 	}

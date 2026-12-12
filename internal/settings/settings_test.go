@@ -60,7 +60,7 @@ func TestParseRefuses(t *testing.T) {
 		{
 			name: "a file with neither required setting",
 			text: "",
-			want: ".ledger.toml: format is missing: the record's format, 1 for now\n" +
+			want: ".ledger.toml: format is missing: the format the record is in, a whole number from 1, which ledger migrate moves on\n" +
 				".ledger.toml: owner is missing: whose agreement Claude's calls wait on",
 		},
 		{

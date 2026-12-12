@@ -41,8 +41,8 @@ func (s *State) matches(f Filter) ([]func(ID) bool, error) {
 		out = append(out, func(id ID) bool { return s.area[id] == f.Area })
 	}
 	if f.For != "" {
-		if !s.rules.knows(f.For) {
-			return nil, s.rules.unknown("for", f.For)
+		if _, err := s.rules.ParsePerson("for", string(f.For)); err != nil {
+			return nil, err
 		}
 		out = append(out, func(id ID) bool { return s.forWho[id] == f.For })
 	}
@@ -53,7 +53,7 @@ func (s *State) matches(f Filter) ([]func(ID) bool, error) {
 		out = append(out, s.Live)
 	}
 	if f.Unagreed {
-		out = append(out, s.unagreed)
+		out = append(out, s.Unagreed)
 	}
 	return out, nil
 }

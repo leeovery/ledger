@@ -1,9 +1,13 @@
 package cli_test
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/git"
 )
 
 func TestHookSessionStartPrintsWhatAgentPrints(t *testing.T) {
@@ -131,5 +135,289 @@ func TestHookGuard(t *testing.T) {
 				t.Errorf("ledger hook guard <<< %s = %d, stdout %q, stderr %q; want %d and %q", tt.stdin, code, stdout, stderr, tt.wantCode, tt.wantStderr)
 			}
 		})
+	}
+}
+
+// notAnID is what check adds to a citation of an id that doesn't exist.
+const notAnID = "; a word that only looks like an id, such as a quarter or a product's name, goes in a code span with what goes with it, " +
+	"such as `Q4 2027`, or in a fenced block, so it isn't read as one"
+
+func TestHookCommitHooksCheckWhatTheNextCommitHolds(t *testing.T) {
+	for _, hook := range []string{"pre-commit", "pre-merge-commit"} {
+		t.Run(hook, func(t *testing.T) {
+			l := newLedger(t)
+			noDefaultBranch(l.git.Index(map[string]string{
+				".ledger.toml":         "format = 1\nowner = \"Lee\"\n",
+				".ledger/record.jsonl": "",
+				".ledger/product.md":   "- A point (D8).\n",
+			}))
+
+			code, stdout, stderr := l.run(t.Context(), "", "hook", hook)
+
+			want := ".ledger/product.md:1: cites D8, which does not exist" + notAnID + "\n"
+			if code != 1 || stdout != "" || stderr != want {
+				t.Errorf("ledger hook %s = %d, stdout %q, stderr %q; want 1, nothing and %q", hook, code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+func TestGitHooksSaySilentlyThereIsNothingToCheck(t *testing.T) {
+	const before = "2222222222222222222222222222222222222222"
+	tests := []struct {
+		name  string
+		args  []string
+		stdin string
+	}{
+		{"pre-commit", []string{"hook", "pre-commit"}, ""},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, ""},
+		{"pre-push", []string{"hook", "pre-push", "origin", "https://example.com/shop.git"},
+			"refs/heads/old " + before + " refs/heads/old 0000000000000000000000000000000000000000\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			noDefaultBranch(l.git.Index(map[string]string{"README.md": "# Old\n"}).
+				Stdout("rev-parse --verify --quiet --end-of-options "+before+"^{commit}", before+"\n").
+				Tree(before, map[string]string{"README.md": "# Old\n"}))
+
+			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.args...)
+
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger %q, holding no .ledger.toml = %d, stdout %q, stderr %q; want 0 and nothing", tt.args, code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// pushed is a project whose commits good and bad git can read, bad's page
+// citing an entry that doesn't exist, with no default branch.
+func pushed(t *testing.T) (l *ledger, good, bad string) {
+	t.Helper()
+	good, bad = "1111111111111111111111111111111111111111", "bad0000000000000000000000000000000000000"
+	tree := func(cites string) map[string]string {
+		return map[string]string{
+			".ledger.toml":         "format = 1\nowner = \"Lee\"\n",
+			".ledger/record.jsonl": line("D1"),
+			sessionPath:            session,
+			".ledger/product.md":   "- A point (" + cites + ").\n",
+		}
+	}
+	l = newLedger(t)
+	noDefaultBranch(l.git.
+		Stdout("rev-parse --verify --quiet --end-of-options "+good+"^{commit}", good+"\n").Tree(good, tree("D1")).
+		Stdout("rev-parse --verify --quiet --end-of-options "+bad+"^{commit}", bad+"\n").Tree(bad, tree("D9")))
+	return l, good, bad
+}
+
+func TestHookPrePushChecksEachTipAndNamesTheOneThatFails(t *testing.T) {
+	l, good, bad := pushed(t)
+	const none = "0000000000000000000000000000000000000000"
+	stdin := "refs/heads/main " + good + " refs/heads/main " + none + "\n" +
+		"(delete) " + none + " refs/heads/gone " + good + "\n" +
+		"refs/heads/old " + bad + " refs/heads/feature " + none + "\n"
+
+	code, stdout, stderr := l.run(t.Context(), stdin, "hook", "pre-push", "--lfs", "origin", "https://example.com/shop.git")
+
+	want := ".ledger/product.md:1: cites D9, which does not exist" + notAnID + "\n" +
+		"pre-push: pushing refs/heads/old (" + bad + ") to refs/heads/feature fails ledger check\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger hook pre-push = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+	if len(l.lfs.ran) != 0 {
+		t.Errorf("ledger hook pre-push --lfs, refused, ran git %q; want Git LFS's pre-push not run", l.lfs.ran[0].Args)
+	}
+}
+
+func TestHookPrePushSkipsATagOfATreeOrABlob(t *testing.T) {
+	l, good, _ := pushed(t)
+	const tree = "4444444444444444444444444444444444444444"
+	l.git.Exit("rev-parse --verify --quiet --end-of-options "+tree+"^{commit}", 1)
+	stdin := "refs/tags/tree " + tree + " refs/tags/tree 0000000000000000000000000000000000000000\n" +
+		"refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
+
+	code, stdout, stderr := l.run(t.Context(), stdin, "hook", "pre-push", "origin", "https://example.com/shop.git")
+
+	if code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger hook pre-push with a tag of a tree = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+}
+
+func TestHookPrePushWithLFSRunsGitLFSsOnceEveryTipPasses(t *testing.T) {
+	tests := []struct {
+		name     string
+		code     int
+		wantCode int
+	}{
+		{"Git LFS's passing", 0, 0},
+		{"Git LFS's failing, its exit passed on", 2, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, good, _ := pushed(t)
+			l.lfs.code, l.lfs.stderr = tt.code, "Uploading LFS objects: 100% (1/1)\n"
+			l.git.Stdout("lfs version", "git-lfs/3.8.1\n")
+			stdin := "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
+
+			code, stdout, stderr := l.run(t.Context(), stdin, "hook", "pre-push", "--lfs", "origin", "https://example.com/shop.git")
+
+			if code != tt.wantCode || stdout != "" || stderr != l.lfs.stderr {
+				t.Errorf("ledger hook pre-push --lfs = %d, stdout %q, stderr %q; want %d, nothing and Git LFS's %q", code, stdout, stderr, tt.wantCode, l.lfs.stderr)
+			}
+			want := git.Attached{Dir: l.root, Args: []string{"lfs", "pre-push", "origin", "https://example.com/shop.git"}, Stdin: []byte(stdin)}
+			if len(l.lfs.ran) != 1 {
+				t.Fatalf("ledger hook pre-push --lfs ran Git LFS's %d times, want once", len(l.lfs.ran))
+			}
+			if got := l.lfs.ran[0]; got.Dir != want.Dir || !slices.Equal(got.Args, want.Args) || string(got.Stdin) != stdin {
+				t.Errorf("ledger hook pre-push --lfs ran git %q in %s, given %q; want %q in %s, given git's lines %q", got.Args, got.Dir, got.Stdin, want.Args, want.Dir, stdin)
+			}
+		})
+	}
+}
+
+func TestHookPrePushPassesWhereEveryTipDoes(t *testing.T) {
+	tests := []struct {
+		name  string
+		stdin func(good string) string
+	}{
+		{"a tip that passes", func(good string) string {
+			return "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
+		}},
+		{"nothing pushed", func(string) string { return "" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, good, _ := pushed(t)
+
+			code, stdout, stderr := l.run(t.Context(), tt.stdin(good), "hook", "pre-push", "origin", "https://example.com/shop.git")
+
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger hook pre-push, %s = %d, stdout %q, stderr %q; want 0 and nothing", tt.name, code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestHookPrePushRefusesWhatGitWouldNeverGiveIt(t *testing.T) {
+	tests := []struct {
+		name  string
+		stdin string
+		args  []string
+		code  int
+		want  string
+	}{
+		{"no remote", "", []string{"hook", "pre-push"}, 2, "ledger: accepts 2 arg(s), received 0\n"},
+		{"a line that isn't four fields", "refs/heads/main\n", []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}, 1,
+			"ledger: git's pre-push line \"refs/heads/main\" isn't a local ref, its commit, a remote ref and its commit\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, _, _ := pushed(t)
+
+			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.args...)
+
+			if code != tt.code || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger %q <<< %q = %d, stdout %q, stderr %q; want %d, nothing and %q", tt.args, tt.stdin, code, stdout, stderr, tt.code, tt.want)
+			}
+		})
+	}
+}
+
+func TestHookPrePushChecksACommitPushedToManyRefsOnce(t *testing.T) {
+	l, _, bad := pushed(t)
+	const none = "0000000000000000000000000000000000000000"
+	var stdin strings.Builder
+	for _, name := range []string{"a", "b", "c"} {
+		stdin.WriteString("refs/heads/" + name + " " + bad + " refs/heads/" + name + " " + none + "\n")
+	}
+
+	code, _, stderr := l.run(t.Context(), stdin.String(), "hook", "pre-push", "origin", "https://example.com/shop.git")
+
+	want := ".ledger/product.md:1: cites D9, which does not exist" + notAnID + "\n" +
+		"pre-push: pushing refs/heads/a (" + bad + ") to refs/heads/a fails ledger check\n" +
+		"pre-push: pushing refs/heads/b (" + bad + ") to refs/heads/b fails ledger check\n" +
+		"pre-push: pushing refs/heads/c (" + bad + ") to refs/heads/c fails ledger check\n"
+	if code != 1 || stderr != want {
+		t.Errorf("ledger hook pre-push of one commit to three refs = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+	listed := 0
+	for _, c := range l.git.Ran() {
+		if strings.HasPrefix(strings.Join(c.Args, " "), "ls-tree") && slices.Contains(c.Args, bad) {
+			listed++
+		}
+	}
+	if listed != 1 {
+		t.Errorf("ledger hook pre-push read the commit's tree %d times, want once", listed)
+	}
+}
+
+func TestHookPrePushWithLFSStopsWhereGitLFSIsntOnThePath(t *testing.T) {
+	l, good, _ := pushed(t)
+	l.git.Exit("lfs version", 1) // git: 'lfs' is not a git command
+	stdin := "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
+
+	code, stdout, stderr := l.run(t.Context(), stdin, "hook", "pre-push", "--lfs", "origin", "https://example.com/shop.git")
+
+	want := "pre-push: this repository uses Git LFS, but git-lfs isn't installed, so the push stops rather than leave its objects behind; " +
+		"install git-lfs, or, where the repository no longer uses Git LFS, remove git's pre-push hook, then ledger init\n"
+	if code != 2 || stdout != "" || stderr != want || len(l.lfs.ran) != 0 {
+		t.Errorf("ledger hook pre-push --lfs without git-lfs = %d, stdout %q, stderr %q, ran %d; want 2, nothing and %q", code, stdout, stderr, len(l.lfs.ran), want)
+	}
+}
+
+func TestAgentWhereGitHoldsTheSettingsTheWorkingTreeDoesnt(t *testing.T) {
+	const (
+		before = "# Where the record stands\n" +
+			"this branch is from before Ledger was set up: origin/main holds .ledger.toml, and this checkout doesn't\n" +
+			"fix: rebase onto origin/main, or merge it, rather than start a second record\n"
+		rebasing = "a rebase is under way: finish it, or abort it with git rebase --abort, then follow the fix above\n"
+		gone     = "# Where the record stands\n" +
+			".ledger.toml is gone from the working tree, though HEAD holds it\n" +
+			"fix: restore it with git restore .ledger.toml\n"
+	)
+	tests := []struct {
+		name     string
+		inHEAD   bool
+		rebasing bool
+		want     string
+	}{
+		{"on a branch from before Ledger", false, false, before},
+		{"on a branch from before Ledger, mid-rebase", false, true, before + rebasing},
+		{"with the settings deleted from the working tree", true, false, gone},
+	}
+	for _, tt := range tests {
+		for _, args := range [][]string{{"agent"}, {"hook", "session-start"}} {
+			t.Run(tt.name+", "+strings.Join(args, " "), func(t *testing.T) {
+				l := newLedger(t)
+				if err := os.Remove(filepath.Join(l.root, ".ledger.toml")); err != nil {
+					t.Fatal(err)
+				}
+				l.held, l.inHEAD = "origin/main", tt.inHEAD
+				if tt.rebasing {
+					write(t, filepath.Join(l.root, ".git", "rebase-merge", "head-name"), "refs/heads/old\n")
+				}
+
+				code, stdout, stderr := l.run(t.Context(), "", args...)
+
+				if code != 0 || stdout != tt.want || stderr != "" {
+					t.Errorf("ledger %s = %d, stdout %q, stderr %q; want 0 and %q", args, code, stdout, stderr, tt.want)
+				}
+			})
+		}
+	}
+}
+
+func TestEveryCommandButInitWithTheSettingsGoneFromTheWorkingTreeSaysToRestoreThem(t *testing.T) {
+	l := newLedger(t)
+	if err := os.Remove(filepath.Join(l.root, ".ledger.toml")); err != nil {
+		t.Fatal(err)
+	}
+	l.held, l.inHEAD = "origin/main", true
+
+	code, stdout, stderr := l.run(t.Context(), "", "overview")
+
+	want := "ledger: .ledger.toml is gone from the working tree, though HEAD holds it\nfix: restore it with git restore .ledger.toml\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger overview with .ledger.toml deleted = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
 }

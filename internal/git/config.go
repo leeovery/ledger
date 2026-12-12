@@ -14,13 +14,6 @@ func (r Repo) UserName(ctx context.Context) (string, bool, error) {
 	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
-// SetHooksPath sets core.hooksPath, the folder git runs hooks from, in the
-// repository's own config.
-func (r Repo) SetHooksPath(ctx context.Context, dir string) error {
-	_, err := r.git(ctx, "config", "--local", "core.hooksPath", dir)
-	return err
-}
-
 // HooksDir is the folder git runs hooks from, as a whole path: the one
 // core.hooksPath names, read as git reads it, from the home folder or the
 // checkout's root; or, where it is unset, git's own hooks folder.

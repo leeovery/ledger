@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -57,42 +58,62 @@ type Guard struct {
 	Format int
 }
 
-// Blocks reports whether a PreToolUse hook's input is a tool about to write
-// a record's log, which only ledger add writes. It lets the write through
-// where the log is being mended by hand in its repository. Input it can't
-// read, and a repository it can't look into, block nothing, so the guard's
-// own trouble never blocks a tool.
-func (g Guard) Blocks(ctx context.Context, input []byte) bool {
+// ErrAddOnly is why the guard refuses a write to the record's log.
+var ErrAddOnly = errors.New("the record is written only by ledger add: pipe the entry to it as one JSON object, and never edit " + project.LogPath)
+
+// Refusal is why the guard hook refuses a tool, where a PreToolUse hook's
+// input is a tool about to write a record's log, which only ledger add
+// writes: ErrAddOnly, or for a record of a newer format, to upgrade Ledger
+// first. It is nil where the guard lets the write through. Input it can't
+// read is refused nothing.
+func (g Guard) Refusal(ctx context.Context, input []byte) error {
 	log, ok := LogIn(input)
 	if !ok {
-		return false
+		return nil
 	}
-	mending, err := g.mending(ctx, filepath.Dir(filepath.Dir(log)))
-	return err == nil && !mending
+	through, newer := g.letsThrough(ctx, filepath.Dir(filepath.Dir(log)))
+	switch {
+	case through:
+		return nil
+	case newer > 0:
+		return fmt.Errorf("the record is written only by ledger add, never by editing %s, and it is format %d, newer than this Ledger, "+
+			"which can't add to it: upgrade Ledger, then use ledger add", project.LogPath, newer)
+	}
+	return ErrAddOnly
 }
 
-// mending reports whether the log of the repository at root is being
-// mended by hand: a rebase, a merge, a cherry-pick or a revert is under way,
-// the index holds the log unmerged, or the log doesn't load. A log that
-// fails on two entries with one id isn't, as ledger renumber mends that;
-// replaying stops at a log's first failure, so that's the one judged.
-func (g Guard) mending(ctx context.Context, root string) (bool, error) {
-	p, err := project.Open(ctx, git.Repo{Runner: g.Git, Dir: root}, g.Format)
+// letsThrough reports whether the guard lets a write to the log of the
+// repository at root through, and gives the record's format where it is
+// newer than this Ledger's, 0 where it isn't. It lets it through where the
+// log is being mended by hand: a rebase, a merge, a cherry-pick or a revert
+// is under way, the index holds the log unmerged, or the log doesn't load.
+// A log that fails on two entries with one id isn't, as ledger renumber
+// mends that; replaying stops at a log's first failure, so that's the one
+// judged. A record of a newer format, which only a newer Ledger reads, is
+// taken as one that loads. It lets it through, too, where it can't look
+// into the repository, so the guard's own trouble never blocks a tool.
+func (g Guard) letsThrough(ctx context.Context, root string) (through bool, newer int) {
+	at := git.Repo{Runner: g.Git, Dir: root}
+	p, err := project.Open(ctx, at, g.Format)
+	if n, isNewer := errors.AsType[*project.NewerFormatError](err); isNewer {
+		newer = n.Format
+		p, err = project.Locate(ctx, at, g.Format)
+	}
 	if err != nil {
-		return false, err
+		return true, 0
 	}
 	repo := p.Git(g.Git)
 	for _, under := range []func() (bool, error){
 		func() (bool, error) { return repo.Rebasing(ctx) },
 		func() (bool, error) { return anyOf(ctx, repo, "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD") },
 		func() (bool, error) { return unmerged(ctx, repo) },
-		func() (bool, error) { return broken(ctx, p), nil },
+		func() (bool, error) { return newer == 0 && broken(ctx, p), nil },
 	} {
 		if yes, err := under(); yes || err != nil {
-			return yes, err
+			return true, newer
 		}
 	}
-	return false, nil
+	return false, newer
 }
 
 // anyOf reports whether any of these refs resolves to a commit: each is one

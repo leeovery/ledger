@@ -15,23 +15,33 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
 const (
-	locate       = "rev-parse --path-format=absolute --show-toplevel --git-common-dir"
-	gitDirs      = "rev-parse --path-format=absolute --git-dir --git-common-dir"
-	userName     = "config --get user.name"
-	hooksPath    = "config --get core.hooksPath"
-	setHooksPath = "config --local core.hooksPath .githooks"
+	locate    = "rev-parse --path-format=absolute --show-toplevel --git-common-dir"
+	gitDirs   = "rev-parse --path-format=absolute --git-dir --git-common-dir"
+	userName  = "config --get user.name"
+	hooksPath = "config --get core.hooksPath"
+	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
+	remotes   = "remote"
+	// headHolds and branchTips are how git is asked whether HEAD, or a
+	// branch's tip, holds settings.
+	headHolds  = "rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml"
+	branchTips = "for-each-ref --format=%(objectname) %(refname) %(symref) refs/heads refs/remotes"
 )
 
 // repo is a repository's main checkout in a folder of its own, its git
-// faked: user.name Lee Overy, core.hooksPath unset.
+// faked: user.name Lee Overy, core.hooksPath unset, so git runs hooks from
+// .git/hooks, and no branch holding settings. A ledger is at binary, as
+// found on the PATH, and self, this ledger, is it.
 type repo struct {
-	root string
-	git  *gittest.Runner
+	root   string
+	git    *gittest.Runner
+	binary string
+	self   string
 }
 
 func newRepo(t *testing.T) repo {
@@ -46,13 +56,54 @@ func newRepo(t *testing.T) repo {
 		Stdout(gitDirs, gitDir+"\n"+gitDir+"\n").
 		Stdout(userName, "Lee Overy\n").
 		Exit(hooksPath, 1).
-		Stdout(setHooksPath, "")
-	return repo{root: root, git: fake}
+		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n").
+		Exit(headHolds, 1).Stdout(branchTips, "").
+		Stdout(lfsVersion, "git-lfs/3.8.1\n")
+	binary := fakeLedger(t)
+	return repo{root: root, git: fake, binary: binary, self: binary}
+}
+
+// lfsVersion is how git is asked whether git-lfs is installed.
+const lfsVersion = "lfs version"
+
+// fakeLedger is a ledger, executable, in a folder of its own.
+func fakeLedger(t *testing.T) string {
+	t.Helper()
+	at := filepath.Join(t.TempDir(), "ledger")
+	if err := os.WriteFile(at, []byte("#!/bin/sh\n"), githooks.Perm); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// verify is how git is asked whether ref names a commit.
+func verify(ref string) string {
+	return "rev-parse --verify --quiet --end-of-options " + ref + "^{commit}"
+}
+
+// onABranchFromBeforeLedger has git hold a local main, the default
+// branch, not checked out, whose commit holds .ledger.toml.
+func (r repo) onABranchFromBeforeLedger() {
+	const main = "1111111111111111111111111111111111111111"
+	r.git.Stdout(branchTips, main+" refs/heads/main \n").Stdout("cat-file --batch-check", "2222222222222222222222222222222222222222 blob 20\n").
+		Stdout(remotes, "").Stdout(verify("refs/heads/main"), main+"\n").Stdout("symbolic-ref --quiet HEAD", "refs/heads/old\n")
+}
+
+// hooksAt has git hold core.hooksPath as dir, a folder at the root.
+func (r repo) hooksAt(dir string) {
+	r.git.Stdout(hooksPath, dir+"\n").Stdout(hooksDir, filepath.Join(r.root, dir)+"\n")
+}
+
+// ledgersHook puts Ledger's own hook of the name in .git/hooks, calling
+// the ledger at binary.
+func (r repo) ledgersHook(t *testing.T, name, binary string) {
+	t.Helper()
+	r.gitHook(t, name, githooks.Call{Binary: binary}.Script(name))
 }
 
 func (r repo) init(t *testing.T, owner string) (setup.Report, error) {
 	t.Helper()
-	return setup.Initialiser{Git: r.git, Format: record.Format}.Init(t.Context(), owner)
+	return setup.Initialiser{Git: r.git, Format: record.Format, Binary: r.binary, Self: r.self}.Init(t.Context(), owner)
 }
 
 func (r repo) write(t *testing.T, name, text string) {
@@ -66,12 +117,41 @@ func (r repo) write(t *testing.T, name, text string) {
 	}
 }
 
-// hook puts an executable hook of git's own in .git/hooks.
-func (r repo) hook(t *testing.T, name string) {
+// setUp makes the repository one set up for Ledger, owned by Lee, its
+// record's folders there.
+func (r repo) setUp(t *testing.T) {
 	t.Helper()
-	r.write(t, ".git/hooks/"+name, "#!/bin/sh\n")
-	if err := os.Chmod(filepath.Join(r.root, ".git", "hooks", name), 0o755); err != nil {
+	r.write(t, ".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	for _, dir := range []string{".ledger/sessions", ".ledger/research"} {
+		if err := os.MkdirAll(filepath.Join(r.root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// gitHook puts an executable hook of the name in .git/hooks.
+func (r repo) gitHook(t *testing.T, name, script string) {
+	t.Helper()
+	r.write(t, ".git/hooks/"+name, script)
+	if err := os.Chmod(filepath.Join(r.root, ".git", "hooks", name), githooks.Perm); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// lfsNote is what init says where Ledger's pre-push takes in Git LFS's.
+const lfsNote = "; git lfs install will now say the pre-push hook already exists, which is expected"
+
+// lfsPrePush is the pre-push hook git lfs install writes, in git-lfs 3.8.1.
+const lfsPrePush = "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but 'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'pre-push' file in the hooks directory (set by 'core.hookspath'; usually '.git/hooks').\"; exit 2; }\ngit lfs pre-push \"$@\"\n"
+
+// setsNoConfig fails the test where init set anything in git's config,
+// core.hooksPath above all.
+func (r repo) setsNoConfig(t *testing.T) {
+	t.Helper()
+	for _, c := range r.ran() {
+		if strings.HasPrefix(c, "config --local") {
+			t.Errorf("Init() ran %q, want git's config left alone", c)
+		}
 	}
 }
 
@@ -93,8 +173,8 @@ func (r repo) ran() []string {
 	return out
 }
 
-// snapshot is every file and folder under the root but .git, each with its
-// mode and text.
+// snapshot is every file and folder under the root but those of .git
+// outside .git/hooks, each with its mode and text.
 func (r repo) snapshot(t *testing.T) map[string]string {
 	t.Helper()
 	out := make(map[string]string)
@@ -103,8 +183,15 @@ func (r repo) snapshot(t *testing.T) map[string]string {
 			return err
 		}
 		rel, _ := filepath.Rel(r.root, p) // p is under the root WalkDir was given
-		if rel == ".git" {
-			return fs.SkipDir
+		hooks := filepath.Join(".git", "hooks")
+		switch {
+		case rel == ".git":
+			return nil
+		case rel != hooks && strings.HasPrefix(rel, ".git"+string(filepath.Separator)) && !strings.HasPrefix(rel, hooks+string(filepath.Separator)):
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -137,7 +224,8 @@ func TestInitSetsUpAFreshRepository(t *testing.T) {
 	}
 	created := func(p string) setup.Step { return setup.Step{Path: p, Action: setup.ActionCreated} }
 	want := setup.Report{
-		Owner: "Lee",
+		Owner:  "Lee",
+		Binary: r.binary,
 		Steps: []setup.Step{
 			created(".ledger.toml"),
 			created(".ledger/record.jsonl"),
@@ -146,20 +234,17 @@ func TestInitSetsUpAFreshRepository(t *testing.T) {
 			created(".ledger/product.md"),
 			created(".ledger/plan.md"),
 			created(".ledger/glossary.md"),
-			created(".githooks/pre-commit"),
-			created(".githooks/pre-merge-commit"),
-			created(".githooks/pre-push"),
+			created(".git/hooks/pre-commit"),
+			created(".git/hooks/pre-merge-commit"),
+			created(".git/hooks/pre-push"),
 			created(".claude/settings.json"),
 			created("CLAUDE.md"),
 		},
-		HooksPath: setup.HooksPathSet,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Init() = %+v\nwant %+v", got, want)
 	}
-	if ran := r.ran(); !slices.Contains(ran, setHooksPath) {
-		t.Errorf("Init() ran %q, want core.hooksPath set", ran)
-	}
+	r.setsNoConfig(t)
 }
 
 func TestInitWritesEachFilesText(t *testing.T) {
@@ -179,7 +264,8 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		{"CLAUDE.md", "## The design record\n\nThe design record is kept with Ledger, in `.ledger/`.\n\n" +
 			"- `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.\n" +
 			"- Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.\n"},
-		{".githooks/pre-commit", "#!/bin/sh\n# Ledger: refuse a commit that breaks the design record.\nexec ledger check --staged\n"},
+		{".git/hooks/pre-commit", "#!/bin/sh\nexec '" + r.binary + "' hook pre-commit\n"},
+		{".git/hooks/pre-push", "#!/bin/sh\nexec '" + r.binary + "' hook pre-push \"$@\"\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -197,8 +283,8 @@ func TestInitMakesTheHooksExecutableAndTheFoldersEmpty(t *testing.T) {
 	}
 
 	for _, hook := range []string{"pre-commit", "pre-merge-commit", "pre-push"} {
-		if info, err := os.Stat(filepath.Join(r.root, ".githooks", hook)); err != nil || info.Mode().Perm() != 0o755 {
-			t.Errorf(".githooks/%s: %v, %v; want it executable", hook, info, err)
+		if info, err := os.Stat(filepath.Join(r.root, ".git", "hooks", hook)); err != nil || info.Mode().Perm() != 0o755 {
+			t.Errorf(".git/hooks/%s: %v, %v; want it executable", hook, info, err)
 		}
 	}
 	for _, dir := range []string{"sessions", "research"} {
@@ -208,31 +294,236 @@ func TestInitMakesTheHooksExecutableAndTheFoldersEmpty(t *testing.T) {
 	}
 }
 
-func TestInitLeavesCoreHooksPathUnsetWhereGitsOwnHooksWouldStop(t *testing.T) {
+func TestInitWritesLedgersHooksBesideGitsSamples(t *testing.T) {
 	r := newRepo(t)
-	r.hook(t, "pre-commit")
-	r.hook(t, "pre-push.sample")
-	r.write(t, ".git/hooks/pre-merge-commit", "#!/bin/sh\n") // not executable, so git never runs it
+	r.gitHook(t, "pre-commit.sample", "#!/bin/sh\n")
 
 	got, err := r.init(t, "")
 
-	if err != nil || got.HooksPath != setup.HooksPathLeftUnset || !slices.Equal(got.GitHooks, []string{"pre-commit"}) || got.GitHooksDir != ".git/hooks" {
-		t.Errorf("Init() = %v, %q in %q, %v; want core.hooksPath left unset, naming pre-commit in .git/hooks", got.HooksPath, got.GitHooks, got.GitHooksDir, err)
+	if err != nil || got.Steps[7] != (setup.Step{Path: ".git/hooks/pre-commit", Action: setup.ActionCreated}) || !got.Hooks.On() {
+		t.Errorf("Init() = %+v, %v; want .git/hooks/pre-commit created, and the hooks on", got, err)
 	}
-	if slices.Contains(r.ran(), setHooksPath) {
-		t.Errorf("Init() ran %q, want core.hooksPath left unset", r.ran())
+	if sample := r.read(t, ".git/hooks/pre-commit.sample"); sample != "#!/bin/sh\n" {
+		t.Errorf(".git/hooks/pre-commit.sample = %q, want it as it was", sample)
 	}
 }
 
-func TestInitSetsCoreHooksPathWhereGitsOwnHooksAreOnlySamples(t *testing.T) {
+func TestInitPutsLedgersPrePushInPlaceOfGitLFSs(t *testing.T) {
 	r := newRepo(t)
-	r.hook(t, "pre-commit.sample")
+	r.gitHook(t, "pre-push", lfsPrePush)
 
 	got, err := r.init(t, "")
 
-	if err != nil || got.HooksPath != setup.HooksPathSet || !slices.Contains(r.ran(), setHooksPath) {
-		t.Errorf("Init() = %v, %v, ran %q; want core.hooksPath set", got.HooksPath, err, r.ran())
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
 	}
+	want := setup.Step{Path: ".git/hooks/pre-push", Action: setup.ActionReplaced, Detail: "Git LFS's, with Ledger's, which runs Git LFS's once its check passes" + lfsNote}
+	if got.Steps[9] != want || !got.Hooks.On() {
+		t.Errorf("Init() = %+v, hooks %q; want %+v, and the hooks on", got.Steps[9], strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
+	}
+	if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push --lfs \"$@\"\n"; hook != want {
+		t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
+	}
+}
+
+func TestInitLeavesAHookOfThatNameAndSaysLedgerCantConfirmIt(t *testing.T) {
+	r := newRepo(t)
+	own := lfsPrePush + "make lint\n"
+	r.gitHook(t, "pre-push", own)
+
+	got, err := r.init(t, "")
+
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	want := []setup.Step{
+		{Path: ".git/hooks/pre-commit", Action: setup.ActionCreated},
+		{Path: ".git/hooks/pre-merge-commit", Action: setup.ActionCreated},
+		{Path: ".git/hooks/pre-push", Action: setup.ActionSkipped, Detail: "a hook of that name is already there, and isn't Ledger's"},
+	}
+	if steps := got.Steps[7:10]; !reflect.DeepEqual(steps, want) {
+		t.Errorf("Init() hooks' steps = %+v\nwant %+v", steps, want)
+	}
+	if hook := r.read(t, ".git/hooks/pre-push"); hook != own {
+		t.Errorf(".git/hooks/pre-push = %q, want the project's as it was", hook)
+	}
+	if wantReport := "Ledger can't confirm git's hooks check the record: .git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `'" + r.binary + "' hook pre-push"; !strings.HasPrefix(strings.Join(got.Hooks.InitReports(r.binary), "\n"), wantReport) {
+		t.Errorf("Init() hooks = %q, want it to open %q", strings.Join(got.Hooks.InitReports(r.binary), "\n"), wantReport)
+	}
+}
+
+func TestInitRewritesLedgersHooksThatCallAnotherLedger(t *testing.T) {
+	tests := []struct {
+		name   string
+		before string // the pre-push there, calling OLD
+		want   string // the pre-push after, calling NEW
+	}{
+		{"Ledger's pre-push", "#!/bin/sh\nexec 'OLD' hook pre-push \"$@\"\n", "#!/bin/sh\nexec 'NEW' hook pre-push \"$@\"\n"},
+		{"Ledger's pre-push running Git LFS's", "#!/bin/sh\nexec 'OLD' hook pre-push --lfs \"$@\"\n", "#!/bin/sh\nexec 'NEW' hook pre-push --lfs \"$@\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.setUp(t)
+			r.ledgersHook(t, "pre-commit", r.binary)
+			r.ledgersHook(t, "pre-merge-commit", r.binary)
+			old := "/usr/local/Cellar/ledger/0.1.0/bin/ledger"
+			r.gitHook(t, "pre-push", strings.ReplaceAll(tt.before, "OLD", old))
+
+			got, err := r.init(t, "")
+
+			want := []setup.Step{
+				{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
+				{Path: ".git/hooks/pre-merge-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
+				{Path: ".git/hooks/pre-push", Action: setup.ActionRewritten, Detail: "Ledger's, to call " + r.binary},
+			}
+			if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
+				t.Errorf("Init() = %+v, %v, hooks %q; want %+v, and the hooks on", got.Steps, err, strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
+			}
+			if hook, want := r.read(t, ".git/hooks/pre-push"), strings.ReplaceAll(tt.want, "NEW", r.binary); hook != want {
+				t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
+			}
+		})
+	}
+}
+
+func TestInitWritesLedgersHooksOnlyWhereTheLedgerOnThePathIsThisOne(t *testing.T) {
+	const (
+		none  = "ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing"
+		noFix = "put ledger on the PATH, then ledger init"
+		other = "the ledger first on the PATH is OTHER, not this one, SELF, so the git hooks init writes would run another, and it wrote nothing"
+		oFix  = "run ledger init as the ledger on the PATH, or put this one first on it"
+	)
+	tests := []struct {
+		name    string
+		onPath  string // the ledger on the PATH: "" for none, "other" for another, "link" for a link to this one
+		setUp   bool   // .ledger.toml there, with each of Ledger's hooks
+		lost    bool   // pre-commit, of those, calling a ledger that's gone
+		want    string
+		wantFix string
+	}{
+		{name: "none on the PATH", want: none, wantFix: noFix},
+		{name: "another first on the PATH", onPath: "other", want: other, wantFix: oFix},
+		{name: "none on the PATH, and a hook of Ledger's calling one that's gone", setUp: true, lost: true, want: none, wantFix: noFix},
+		{name: "a link on the PATH to this one", onPath: "link"},
+		{name: "none on the PATH, and Ledger's hooks there, calling one that is", setUp: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			if tt.setUp {
+				r.setUp(t)
+				for _, name := range githooks.Names() {
+					r.ledgersHook(t, name, r.binary)
+				}
+			}
+			if tt.lost {
+				r.ledgersHook(t, "pre-commit", "/nowhere/ledger")
+			}
+			switch tt.onPath {
+			case "":
+				r.binary = ""
+			case "other":
+				r.binary = fakeLedgerIn(t, r.root, "other")
+			case "link":
+				r.binary = linkTo(t, r.self, filepath.Join(r.root, "bin", "ledger"))
+			}
+			before := r.snapshot(t)
+
+			_, err := r.init(t, "")
+
+			want := strings.NewReplacer("OTHER", r.binary, "SELF", r.self).Replace(tt.want)
+			if tt.want == "" {
+				if err != nil {
+					t.Errorf("Init() error = %v, want none", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != want || fixOf(err) != tt.wantFix {
+				t.Errorf("Init() error = %v, fix %q; want %q, fix %q", err, fixOf(err), want, tt.wantFix)
+			}
+			if after := r.snapshot(t); !maps.Equal(after, before) {
+				t.Errorf("Init() refused, but wrote %v", after)
+			}
+		})
+	}
+}
+
+func TestInitWritesPrePushToRunGitLFSsWhereTheRepositoryUsesIt(t *testing.T) {
+	t.Run("in a fresh set-up", func(t *testing.T) {
+		r := newRepo(t)
+		r.write(t, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
+
+		got, err := r.init(t, "")
+
+		if err != nil || got.Steps[9] != (setup.Step{Path: ".git/hooks/pre-push", Action: setup.ActionCreated}) || !got.Hooks.On() {
+			t.Errorf("Init() = %+v, %v; want pre-push created, and the hooks on", got, err)
+		}
+		if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push --lfs \"$@\"\n"; hook != want {
+			t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
+		}
+	})
+	t.Run("where git-lfs isn't installed", func(t *testing.T) {
+		r := newRepo(t)
+		r.git.Exit(lfsVersion, 1)
+		r.write(t, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
+
+		got, err := r.init(t, "")
+
+		want := []string{
+			"git hooks: on, so ledger hook checks the record before each commit, merge and push",
+			"report: Git LFS is used here, but git-lfs isn't installed, so a push sends no LFS objects; install git-lfs, then run ledger init",
+		}
+		if lines := got.Hooks.InitLines(r.binary); err != nil || got.Steps[9] != (setup.Step{Path: ".git/hooks/pre-push", Action: setup.ActionCreated}) || !slices.Equal(lines, want) {
+			t.Errorf("Init() = %+v, %v, saying %q; want pre-push created, saying %q", got.Steps, err, lines, want)
+		}
+		if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push \"$@\"\n"; hook != want {
+			t.Errorf(".git/hooks/pre-push = %q, want the plain hook, %q", hook, want)
+		}
+	})
+	t.Run("where Git LFS came after Ledger", func(t *testing.T) {
+		r := newRepo(t)
+		r.setUp(t)
+		for _, name := range githooks.Names() {
+			r.ledgersHook(t, name, r.binary)
+		}
+		r.gitHook(t, "post-checkout", strings.ReplaceAll(lfsPrePush, "pre-push", "post-checkout"))
+
+		got, err := r.init(t, "")
+
+		want := setup.Step{Path: ".git/hooks/pre-push", Action: setup.ActionRewritten, Detail: "Ledger's, to run Git LFS's too" + lfsNote}
+		if err != nil || got.Steps[2] != want || !got.Hooks.On() {
+			t.Errorf("Init() = %+v, %v; want %+v, and the hooks on", got.Steps, err, want)
+		}
+		if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push --lfs \"$@\"\n"; hook != want {
+			t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
+		}
+	})
+}
+
+// fakeLedgerIn is a ledger, executable, in the folder name under root.
+func fakeLedgerIn(t *testing.T, root, name string) string {
+	t.Helper()
+	at := filepath.Join(root, name, "ledger")
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(at, []byte("#!/bin/sh\n"), githooks.Perm); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// linkTo is a link at at to target.
+func linkTo(t *testing.T, target, at string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, at); err != nil {
+		t.Fatal(err)
+	}
+	return at
 }
 
 // Not parallel: the umask is the process's.
@@ -245,7 +536,7 @@ func TestInitMakesItsFoldersOpenToReadWhateverTheUmask(t *testing.T) {
 		t.Fatalf("Init() error = %v", err)
 	}
 
-	for _, dir := range []string{".ledger", ".ledger/sessions", ".ledger/research", ".githooks", ".claude"} {
+	for _, dir := range []string{".ledger", ".ledger/sessions", ".ledger/research", ".git/hooks", ".claude"} {
 		if info, err := os.Stat(filepath.Join(r.root, dir)); err != nil || info.Mode().Perm() != 0o755 {
 			t.Errorf("%s: %v, %v; want it 0755", dir, info, err)
 		}
@@ -267,10 +558,8 @@ func TestInitTakesTheOwnerGivenOverGits(t *testing.T) {
 
 func TestInitLeavesWhatIsAlreadyThere(t *testing.T) {
 	r := newRepo(t)
-	r.write(t, ".githooks/pre-push", "#!/bin/sh\nmake test\n")
 	r.write(t, ".claude/settings.json", `{"model": "opus"}`)
 	r.write(t, "CLAUDE.md", "# Shop\n\nBuild with make.")
-	r.git.Stdout(hooksPath, ".husky\n")
 
 	got, err := r.init(t, "")
 
@@ -278,22 +567,41 @@ func TestInitLeavesWhatIsAlreadyThere(t *testing.T) {
 		t.Fatalf("Init() error = %v", err)
 	}
 	want := []setup.Step{
-		{Path: ".githooks/pre-push", Action: setup.ActionSkipped, Detail: "a hook of that name is already there, so Ledger's isn't installed"},
 		{Path: ".claude/settings.json", Action: setup.ActionMerged, Detail: "added Ledger's SessionStart and PreToolUse hooks"},
 		{Path: "CLAUDE.md", Action: setup.ActionAppended, Detail: "Ledger's section on the design record"},
 	}
-	if steps := got.Steps[9:]; !reflect.DeepEqual(steps, want) {
-		t.Errorf("Init() steps from the hooks on = %+v\nwant %+v", steps, want)
-	}
-	if got.HooksPath != setup.HooksPathElsewhere || got.HooksPathWas != ".husky" || slices.Contains(r.ran(), setHooksPath) {
-		t.Errorf("Init() hooks path = %v, was %q, ran %q; want .husky reported and left", got.HooksPath, got.HooksPathWas, r.ran())
-	}
-	if hook := r.read(t, ".githooks/pre-push"); hook != "#!/bin/sh\nmake test\n" {
-		t.Errorf(".githooks/pre-push = %q, want it as it was", hook)
+	if steps := got.Steps[10:]; !reflect.DeepEqual(steps, want) {
+		t.Errorf("Init() steps after the hooks = %+v\nwant %+v", steps, want)
 	}
 	if claude := r.read(t, "CLAUDE.md"); !strings.HasPrefix(claude, "# Shop\n\nBuild with make.\n\n## The design record\n\n") {
 		t.Errorf("CLAUDE.md = %q, want Ledger's section after a blank line", claude)
 	}
+}
+
+func TestInitWritesNoGitHooksWhereCoreHooksPathIsSet(t *testing.T) {
+	r := newRepo(t)
+	r.hooksAt(".husky/_")
+
+	got, err := r.init(t, "")
+
+	const wrote = "wrote no git hooks: core.hooksPath is .husky/_, where git runs the project's own"
+	if lines := got.Hooks.InitLines(r.binary); err != nil || len(lines) == 0 || lines[0] != wrote {
+		t.Fatalf("Init() = %q, %v; want it to open %q", lines, err, wrote)
+	}
+	for _, s := range got.Steps {
+		if strings.Contains(s.Path, "hooks/") || strings.HasPrefix(s.Path, ".husky") {
+			t.Errorf("Init() planned %s, want no git hook", s.Path)
+		}
+	}
+	for _, dir := range []string{".husky", ".git/hooks"} {
+		if _, err := os.Stat(filepath.Join(r.root, dir)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s after init: %v, want it never made", dir, err)
+		}
+	}
+	if got.Hooks.On() {
+		t.Errorf("Init() hooks on, want Ledger unable to confirm husky's")
+	}
+	r.setsNoConfig(t)
 }
 
 func TestInitAddsToALinkedFileThroughItsLink(t *testing.T) {
@@ -317,17 +625,17 @@ func TestInitAddsToALinkedFileThroughItsLink(t *testing.T) {
 
 func TestInitCountsALinkThatLeadsNowhereAsAHookThere(t *testing.T) {
 	r := newRepo(t)
-	if err := os.MkdirAll(filepath.Join(r.root, ".githooks"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(r.root, ".git", "hooks"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("../tools/pre-commit", filepath.Join(r.root, ".githooks", "pre-commit")); err != nil {
+	if err := os.Symlink("../../tools/pre-commit", filepath.Join(r.root, ".git", "hooks", "pre-commit")); err != nil {
 		t.Fatal(err)
 	}
 
 	got, err := r.init(t, "")
 
-	if err != nil || got.Steps[7].Path != ".githooks/pre-commit" || got.Steps[7].Action != setup.ActionSkipped {
-		t.Errorf("Init() = %+v, %v; want .githooks/pre-commit skipped", got.Steps, err)
+	if err != nil || got.Steps[7].Path != ".git/hooks/pre-commit" || got.Steps[7].Action != setup.ActionSkipped {
+		t.Errorf("Init() = %+v, %v; want .git/hooks/pre-commit skipped", got.Steps, err)
 	}
 }
 
@@ -342,77 +650,119 @@ func TestInitWritesNoSectionOrHooksTwice(t *testing.T) {
 	if err := os.Remove(filepath.Join(r.root, ".ledger.toml")); err != nil {
 		t.Fatal(err)
 	}
-	r.git.Stdout(hooksPath, ".githooks\n")
 	claude, settings := r.read(t, "CLAUDE.md"), r.read(t, ".claude/settings.json")
 
 	got, err := r.init(t, "")
 
-	if err != nil || got.HooksPath != setup.HooksPathKept {
-		t.Fatalf("Init() again = %+v, %v; want core.hooksPath kept", got, err)
+	if err != nil || !got.Hooks.On() {
+		t.Fatalf("Init() again = %+v, %v; want the hooks on", got, err)
 	}
 	for _, s := range got.Steps[7:] {
 		if s.Action != setup.ActionSkipped {
 			t.Errorf("Init() again: %s %v, want it skipped", s.Path, s.Action)
 		}
 	}
+	if s := got.Steps[7]; s.Detail != "Ledger's hook is already there" {
+		t.Errorf("Init() again: %s skipped as %q, want it Ledger's", s.Path, s.Detail)
+	}
 	if r.read(t, "CLAUDE.md") != claude || r.read(t, ".claude/settings.json") != settings {
 		t.Errorf("Init() again changed CLAUDE.md or the settings, want each as it was")
 	}
 }
 
-func TestInitReportsARepositoryAlreadySetUpAndWritesNothing(t *testing.T) {
+func TestInitInAFreshCloneWritesLedgersHooksAndTheFoldersGitDroppedAndNothingElse(t *testing.T) {
 	r := newRepo(t)
 	r.write(t, ".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+	r.write(t, ".ledger/record.jsonl", "")
+	r.write(t, ".ledger/sessions/2026-12-01.md", "# 1 Dec 2026\n")
+	r.ledgersHook(t, "pre-commit", r.binary)
 	before := r.snapshot(t)
 
 	got, err := r.init(t, "")
 
-	if err != nil || !reflect.DeepEqual(got, setup.Report{AlreadySetUp: true, HooksPath: setup.HooksPathSet}) {
-		t.Errorf("Init() = %+v, %v; want already set up, its hooks turned on", got, err)
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	want := setup.Report{
+		AlreadySetUp: true,
+		Binary:       r.binary,
+		Steps: []setup.Step{
+			{Path: ".ledger/research/", Action: setup.ActionCreated},
+			{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
+			{Path: ".git/hooks/pre-merge-commit", Action: setup.ActionCreated},
+			{Path: ".git/hooks/pre-push", Action: setup.ActionCreated},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Init() = %+v\nwant %+v", got, want)
+	}
+	after := r.snapshot(t)
+	for _, name := range []string{".git/hooks/pre-merge-commit", ".git/hooks/pre-push", ".ledger/research"} {
+		delete(after, filepath.FromSlash(name))
+	}
+	if !maps.Equal(after, before) {
+		t.Errorf("Init() wrote %v, want only the two missing hooks and the research folder, empty", after)
+	}
+	if entries, err := os.ReadDir(filepath.Join(r.root, ".ledger", "research")); err != nil || len(entries) != 0 {
+		t.Errorf(".ledger/research holds %v, %v; want it made, and empty", entries, err)
+	}
+	r.setsNoConfig(t)
+}
+
+func TestInitInARepositoryAlreadySetUpNamesAHookThatIsntLedgers(t *testing.T) {
+	r := newRepo(t)
+	r.setUp(t)
+	r.gitHook(t, "pre-commit", "#!/bin/sh\nmake lint\n")
+
+	got, err := r.init(t, "")
+
+	skipped := setup.Step{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "a hook of that name is already there, and isn't Ledger's"}
+	if err != nil || len(got.Steps) != 3 || got.Steps[0] != skipped {
+		t.Errorf("Init() steps = %+v, %v; want first %+v", got.Steps, err, skipped)
+	}
+	want := "Ledger can't confirm git's hooks check the record: .git/hooks/pre-commit isn't Ledger's; " +
+		"make .git/hooks/pre-commit run `'" + r.binary + "' hook pre-commit`, before anything else"
+	if strings.Join(got.Hooks.InitReports(r.binary), "\n") != want {
+		t.Errorf("Init() hooks = %q, want %q", strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
+	}
+}
+
+func TestInitInARepositoryAlreadySetUpWritesNoHooksWhereCoreHooksPathIsSet(t *testing.T) {
+	r := newRepo(t)
+	r.setUp(t)
+	r.hooksAt(".husky")
+	before := r.snapshot(t)
+
+	got, err := r.init(t, "")
+
+	if lines := got.Hooks.InitLines(r.binary); err != nil || len(got.Steps) != 0 || len(lines) == 0 || !strings.Contains(lines[0], "core.hooksPath is .husky,") {
+		t.Errorf("Init() = %+v, %v; want no steps, and .husky reported", got, err)
 	}
 	if after := r.snapshot(t); !maps.Equal(after, before) {
 		t.Errorf("Init() wrote %v, want nothing", after)
 	}
-	if !slices.Contains(r.ran(), setHooksPath) {
-		t.Errorf("Init() ran %q, want core.hooksPath set, as in a fresh clone", r.ran())
-	}
+	r.setsNoConfig(t)
 }
 
-func TestInitInARepositoryAlreadySetUpFollowsTheHooksRules(t *testing.T) {
-	tests := []struct {
-		name string
-		git  func(fake *gittest.Runner)
-		hook string // in git's own hooks folder
-		want setup.HooksPathChange
-	}{
-		{name: "hooks already on", git: func(fake *gittest.Runner) { fake.Stdout(hooksPath, ".githooks\n") }, want: setup.HooksPathKept},
-		{name: "core.hooksPath elsewhere", git: func(fake *gittest.Runner) { fake.Stdout(hooksPath, ".husky\n") }, want: setup.HooksPathElsewhere},
-		{name: "a hook of git's own", hook: "pre-commit", want: setup.HooksPathLeftUnset},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t)
-			r.write(t, ".ledger.toml", "format = 1\nowner = \"Lee\"\n")
-			if tt.git != nil {
-				tt.git(r.git)
-			}
-			if tt.hook != "" {
-				r.hook(t, tt.hook)
-			}
+func TestInitWritesNoGitHooksWhereCoreHooksPathIsEmpty(t *testing.T) {
+	r := newRepo(t)
+	r.git.Stdout(hooksPath, "\n")
 
-			got, err := r.init(t, "")
+	got, err := r.init(t, "")
 
-			if err != nil || !got.AlreadySetUp || got.HooksPath != tt.want || slices.Contains(r.ran(), setHooksPath) {
-				t.Errorf("Init() = %+v, %v, ran %q; want already set up, hooks %v, core.hooksPath not set", got, err, r.ran(), tt.want)
-			}
-		})
+	const want = "git hooks are off, so nothing checks the record before a commit or a push: core.hooksPath is empty, so git runs no hooks; " +
+		"unset it with git config --unset core.hooksPath, then run ledger init"
+	if err != nil || len(got.Steps) != 9 || strings.Join(got.Hooks.InitReports(r.binary), "\n") != want {
+		t.Errorf("Init() = %+v, %v; want no hooks written, and %q", got, err, want)
 	}
+	r.setsNoConfig(t)
 }
 
 func TestInitRefusesAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		name    string
 		files   map[string]string // written before init runs
+		dirs    []string          // folders made before init runs, empty
 		git     func(fake *gittest.Runner)
 		want    string
 		wantFix string
@@ -422,6 +772,25 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 			files:   map[string]string{".ledger/notes.md": "mine\n"},
 			want:    ".ledger/ is already at ROOT, with no .ledger.toml beside it, so it isn't Ledger's, and init writes nothing over it",
 			wantFix: "move .ledger/ aside, then ledger init",
+		},
+		{
+			name:    "a working tree whose settings are gone, though HEAD holds them",
+			git:     func(fake *gittest.Runner) { fake.Stdout(headHolds, "abc\n") },
+			want:    ".ledger.toml is gone from the working tree, though HEAD holds it",
+			wantFix: "restore it with git restore .ledger.toml",
+		},
+		{
+			name:    "a branch from before Ledger was set up on the default branch",
+			git:     func(fake *gittest.Runner) { repo{git: fake}.onABranchFromBeforeLedger() },
+			want:    "this branch is from before Ledger was set up: main holds .ledger.toml, and this checkout doesn't",
+			wantFix: "rebase onto main, or merge it, rather than start a second record",
+		},
+		{
+			name:    "a branch from before Ledger, an empty .ledger/research/ left over",
+			dirs:    []string{".ledger/research"},
+			git:     func(fake *gittest.Runner) { repo{git: fake}.onABranchFromBeforeLedger() },
+			want:    "this branch is from before Ledger was set up: main holds .ledger.toml, and this checkout doesn't",
+			wantFix: "rebase onto main, or merge it, rather than start a second record",
 		},
 		{
 			name:    "a linked worktree",
@@ -460,6 +829,11 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 			for name, text := range tt.files {
 				r.write(t, name, text)
 			}
+			for _, dir := range tt.dirs {
+				if err := os.MkdirAll(filepath.Join(r.root, dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tt.git != nil {
 				tt.git(r.git)
 			}
@@ -474,9 +848,7 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 			if after := r.snapshot(t); !maps.Equal(after, before) {
 				t.Errorf("Init() refused, but wrote %v", after)
 			}
-			if slices.Contains(r.ran(), setHooksPath) {
-				t.Errorf("Init() refused, but set core.hooksPath")
-			}
+			r.setsNoConfig(t)
 		})
 	}
 }
@@ -510,9 +882,7 @@ func TestInitThatFailsWhileWritingLeavesNothingWritten(t *testing.T) {
 	if after := r.snapshot(t); !maps.Equal(after, before) {
 		t.Errorf("Init() failed, but left %v", after)
 	}
-	if slices.Contains(r.ran(), setHooksPath) {
-		t.Errorf("Init() failed, but set core.hooksPath")
-	}
+	r.setsNoConfig(t)
 }
 
 func fixOf(err error) string {

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -29,6 +30,16 @@ type blockedError struct{ err error }
 
 func (e blockedError) Error() string { return e.err.Error() }
 func (e blockedError) Unwrap() error { return e.err }
+
+// exitedError is a command Ledger ran on another's behalf failing, having
+// said why itself: Ledger exits with its code, as the hook it stands in for
+// would have.
+type exitedError struct {
+	what string
+	code int
+}
+
+func (e exitedError) Error() string { return fmt.Sprintf("%s exited %d", e.what, e.code) }
 
 // Execute runs root on args, shows any error as the run asks, as JSON on
 // stdout with --json or as text on stderr, and returns the process's exit
@@ -74,8 +85,8 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 }
 
 // exitCode is the one mapping from a run's error to its exit code: 130 for
-// an interrupt, 2 for a usage error or a tool a hook blocks, 1 for any other
-// failure. kindOf words the same classes, read in the same order.
+// an interrupt, 2 for a usage error or a tool a hook blocks, the code of a
+// command run on another's behalf that failed, 1 for any other failure. kindOf words the same classes, read in the same order.
 func exitCode(err error) int {
 	if errors.Is(err, context.Canceled) {
 		return 130
@@ -85,6 +96,9 @@ func exitCode(err error) int {
 	}
 	if _, ok := errors.AsType[blockedError](err); ok {
 		return 2
+	}
+	if e, ok := errors.AsType[exitedError](err); ok {
+		return e.code
 	}
 	return 1
 }

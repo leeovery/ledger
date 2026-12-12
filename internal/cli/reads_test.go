@@ -104,8 +104,8 @@ func TestReadsRefuse(t *testing.T) {
 			"ledger: no entry is in area \"ipads\": the areas are hardware, ipad and keys\n"},
 		{"a kind there isn't", []string{"list", "task"}, 2,
 			"ledger: \"task\" is no kind of entry: decision, question, finding or experiment\n"},
-		{"someone the record doesn't know", []string{"list", "--for", "Bob"}, 1,
-			"ledger: for must be one of Lee, Claude or Dalia, not \"Bob\"\n"},
+		{"someone the record doesn't know", []string{"list", "--for", "Bob"}, 2,
+			"ledger: --for must be one of Lee, Claude or Dalia, not \"Bob\"\n"},
 		{"a status there isn't", []string{"list", "--status", "finished"}, 2,
 			"ledger: status must be one of planned, running, done or dropped, not \"finished\"\n"},
 		{"a search of no words", []string{"search", " "}, 2,
@@ -142,5 +142,17 @@ func TestReadsRefuseAsJSON(t *testing.T) {
 	want := `{"error":{"kind":"usage","message":"status must be one of planned, running, done or dropped, not \"finished\""}}` + "\n"
 	if code != 2 || stdout != want || stderr != "" {
 		t.Errorf("ledger list --status finished --json = %d, stdout %q, stderr %q; want 2, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
+func TestAreaWithNothingStandingSaysSo(t *testing.T) {
+	l := newLedger(t)
+	l.add(dec("area", q("old")), dec("replaces", `["D1"]`, "reason", q("changed-mind")))
+
+	code, stdout, stderr := l.run(t.Context(), "", "area", "old")
+
+	want := "nothing stands in area old: no decisions in force, no questions open, no findings in force, no experiments at any status\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger area old = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
 }

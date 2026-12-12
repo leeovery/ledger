@@ -70,8 +70,8 @@ type Reliant struct {
 
 // History is the entry id names, with what has happened to it.
 func (s *State) History(id ID) (History, error) {
-	if id.Prefix() == ResearchPrefix {
-		return History{}, fmt.Errorf("%s is a research report, in research/, not an entry", id)
+	if _, err := s.rules.Kinds.EntryOf(id); err != nil {
+		return History{}, err
 	}
 	if _, made := s.made[id]; !made {
 		return History{}, fmt.Errorf("%s: %w", id, ErrNoEntry)

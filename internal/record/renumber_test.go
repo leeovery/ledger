@@ -63,23 +63,25 @@ func TestRenumberedLeavesTheEntryItCameFromAlone(t *testing.T) {
 	}
 }
 
-func TestButForIDsMakesEntriesAlikeButForTheirIDsEqual(t *testing.T) {
+func TestButForIDsMakesEntriesOneUnderOneRenamingOfTheirOwnIDsEqual(t *testing.T) {
 	sc := DefaultKinds().Scanner()
+	own := func(id ID) bool { return slices.Contains([]ID{"D2", "D4", "D5", "Q1", "Q2"}, id) }
 	stale := Entry{Type: TypeDecision, ID: "D2", Title: "After D1", ReliesOn: []ID{"D1"}, Why: "Q1 asked.", Date: "2026-12-01"}
-	renumbered := Entry{Type: TypeDecision, ID: "D4", Title: "After D3", ReliesOn: []ID{"D3"}, Why: "Q2 asked.", Date: "2026-12-01"}
 	tests := []struct {
 		name  string
 		other Entry
 		same  bool
 	}{
-		{"the same but for every id", renumbered, true},
-		{"its words differ", Entry{Type: TypeDecision, ID: "D4", Title: "Before D3", ReliesOn: []ID{"D3"}, Why: "Q2 asked.", Date: "2026-12-01"}, false},
-		{"it relies on more", Entry{Type: TypeDecision, ID: "D4", Title: "After D3", ReliesOn: []ID{"D3", "D1"}, Why: "Q2 asked.", Date: "2026-12-01"}, false},
-		{"its date differs", Entry{Type: TypeDecision, ID: "D4", Title: "After D3", ReliesOn: []ID{"D3"}, Why: "Q2 asked.", Date: "2026-12-02"}, false},
+		{"its own ids renamed", Entry{Type: TypeDecision, ID: "D4", Title: "After D1", ReliesOn: []ID{"D1"}, Why: "Q2 asked.", Date: "2026-12-01"}, true},
+		{"another id it names differs", Entry{Type: TypeDecision, ID: "D4", Title: "After D3", ReliesOn: []ID{"D3"}, Why: "Q2 asked.", Date: "2026-12-01"}, false},
+		{"an own id where it names another", Entry{Type: TypeDecision, ID: "D4", Title: "After D5", ReliesOn: []ID{"D5"}, Why: "Q2 asked.", Date: "2026-12-01"}, false},
+		{"one own id for two of its own", Entry{Type: TypeDecision, ID: "D4", Title: "After D1", ReliesOn: []ID{"D1"}, Why: "D4 asked.", Date: "2026-12-01"}, false},
+		{"its words differ", Entry{Type: TypeDecision, ID: "D4", Title: "Before D1", ReliesOn: []ID{"D1"}, Why: "Q2 asked.", Date: "2026-12-01"}, false},
+		{"its date differs", Entry{Type: TypeDecision, ID: "D4", Title: "After D1", ReliesOn: []ID{"D1"}, Why: "Q2 asked.", Date: "2026-12-02"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := reflect.DeepEqual(stale.ButForIDs(sc), tt.other.ButForIDs(sc)); got != tt.same {
+			if got := reflect.DeepEqual(stale.ButForIDs(sc, own), tt.other.ButForIDs(sc, own)); got != tt.same {
 				t.Errorf("ButForIDs() of %+v and %+v equal = %v, want %v", stale, tt.other, got, tt.same)
 			}
 		})

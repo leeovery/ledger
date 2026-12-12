@@ -24,6 +24,19 @@ func FormatOf(text []byte) (int, bool) {
 	return w.Format, err == nil && meta.IsDefined("format")
 }
 
+// OwnerOf is the owner the text of .ledger.toml names, read alone, judging
+// no other setting: so a Ledger too old for the record still words what it
+// teaches for the owner. It is "" where the text names none.
+func OwnerOf(text []byte) string {
+	var w struct {
+		Owner string `toml:"owner"`
+	}
+	if _, err := toml.Decode(string(text), &w); err != nil {
+		return ""
+	}
+	return w.Owner
+}
+
 // SetFormat is text, the text of .ledger.toml, with format's value changed
 // to format and nothing else: comments, order, and every other setting kept
 // as written.

@@ -33,9 +33,12 @@ func newAddCommand(deps Deps) *cobra.Command {
 				return fmt.Errorf("read the entry from stdin: %w", err)
 			}
 			if len(bytes.TrimSpace(input)) == 0 {
-				return errNoInput
+				return usageError{errNoInput}
 			}
-			e, err := p.Adder(deps.Now).Add(cmd.Context(), input)
+			e, err := p.Adder(deps.Git, deps.Now).Add(cmd.Context(), input)
+			if errors.Is(err, record.ErrNotAnObject) {
+				return usageError{err}
+			}
 			if err != nil {
 				return err
 			}

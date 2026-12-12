@@ -1,109 +1,137 @@
 // Package githooks holds the git hooks Ledger installs, so the record is
-// checked before every commit, merge and push.
+// checked before every commit, merge and push, and says whether the hooks
+// git runs are those, and what to do where they aren't.
 package githooks
 
 import (
-	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/leeovery/ledger/internal/git"
 )
-
-// Dir is the folder at the repository's root the hooks are written to, and
-// core.hooksPath names.
-const Dir = ".githooks"
 
 // Perm is the hooks' permissions: git runs a hook only if it can execute it.
 const Perm fs.FileMode = 0o755
 
-// TurnedOn reports whether hooksPath, core.hooksPath as git holds it, is
-// Dir at the root of the checkout at root: absolute, or relative to root, as
-// git reads it.
-func TurnedOn(hooksPath, root string) bool {
-	if !filepath.IsAbs(hooksPath) {
-		hooksPath = filepath.Join(root, hooksPath)
-	}
-	return filepath.Clean(hooksPath) == filepath.Join(root, Dir)
+// The hooks Ledger installs, by name.
+const (
+	PreCommit      = "pre-commit"
+	PreMergeCommit = "pre-merge-commit"
+	PrePush        = "pre-push"
+)
+
+// Names are the hooks Ledger installs, in the order git runs them.
+func Names() []string {
+	return []string{PreCommit, PreMergeCommit, PrePush}
 }
 
-// On reports whether the git hooks of the repository, whose checkout's
-// root is repo.Dir, check the record: core.hooksPath is Dir at the root, or
-// the pre-commit and pre-push hooks git runs in their place, wherever
-// core.hooksPath puts them, each call ledger check.
-func On(ctx context.Context, repo git.Repo) (bool, error) {
-	hooksPath, set, err := repo.HooksPath(ctx)
-	if err != nil {
-		return false, err
-	}
-	if set && TurnedOn(hooksPath, repo.Dir) {
-		return true, nil
-	}
-	dir, err := repo.HooksDir(ctx)
-	if err != nil {
-		return false, err
-	}
-	return callsCheck(filepath.Join(dir, "pre-commit")) && callsCheck(filepath.Join(dir, "pre-push")), nil
+// Call is what one of Ledger's hooks runs: the ledger at Binary, and, for
+// pre-push alone, Git LFS's pre-push after Ledger's check passes.
+type Call struct {
+	Binary string // a whole path
+	LFS    bool
 }
 
-// callsCheck reports whether the hook at path is one git runs, a file it
-// can execute, that calls ledger check. A hook that can't be read calls
-// nothing.
-func callsCheck(path string) bool {
+// Script is Ledger's hook of the name making the call: one line after the
+// shebang, handing git's call to ledger hook, so the checks live in the
+// binary and an upgrade reaches every project.
+func (c Call) Script(name string) string {
+	return "#!/bin/sh\nexec " + quote(c.Binary) + " " + c.command(name) + "\n"
+}
+
+// command is what the hook of the name runs after the binary: ledger hook,
+// given what git gives the hook.
+func (c Call) command(name string) string {
+	switch {
+	case name == PrePush && c.LFS:
+		return `hook pre-push --lfs "$@"`
+	case name == PrePush:
+		return `hook pre-push "$@"`
+	}
+	return "hook " + name
+}
+
+// ParseHook reads the script of a hook of the name as one of Ledger's: the
+// call it makes, and whether it is Ledger's at all. It is Ledger's only as
+// Call.Script writes it, line for line, with any whole path to a binary
+// named ledger: a carriage return, a line joined to it or a line after it
+// may keep its line from running, or running with git's stdin.
+func ParseHook(name string, script []byte) (Call, bool) {
+	lines := strings.Split(strings.TrimSuffix(string(script), "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "#!/bin/sh" {
+		return Call{}, false
+	}
+	rest, ok := strings.CutPrefix(lines[1], "exec ")
+	if !ok {
+		return Call{}, false
+	}
+	binary, rest, ok := unquote(rest)
+	if !ok || !filepath.IsAbs(binary) || filepath.Base(binary) != "ledger" {
+		return Call{}, false
+	}
+	for _, c := range []Call{{Binary: binary}, {Binary: binary, LFS: true}} {
+		if rest == " "+c.command(name) {
+			return c, true
+		}
+	}
+	return Call{}, false
+}
+
+// quote is s as one shell word, in single quotes.
+func quote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// unquote reads the shell word quote writes from the start of s: the
+// string it quotes, and what follows it.
+func unquote(s string) (string, string, bool) {
+	rest, ok := strings.CutPrefix(s, "'")
+	if !ok {
+		return "", "", false
+	}
+	var word strings.Builder
+	for {
+		part, after, found := strings.Cut(rest, "'")
+		if !found {
+			return "", "", false
+		}
+		word.WriteString(part)
+		next, escaped := strings.CutPrefix(after, `\''`)
+		if !escaped {
+			return word.String(), after, true
+		}
+		word.WriteString("'")
+		rest = next
+	}
+}
+
+// IsLFSStock reports whether script is the hook of the name git lfs
+// install writes: a shebang, a line that stops where git-lfs isn't on the
+// PATH, its wording changing between versions, and git lfs running the
+// hook of the name.
+func IsLFSStock(name string, script []byte) bool {
+	lines := strings.Split(strings.TrimSuffix(string(script), "\n"), "\n")
+	return len(lines) == 3 &&
+		lines[0] == "#!/bin/sh" &&
+		strings.HasPrefix(lines[1], "command -v git-lfs >/dev/null 2>&1 || {") &&
+		strings.HasSuffix(lines[1], "exit 2; }") &&
+		lines[2] == "git lfs "+name+` "$@"`
+}
+
+// There reports whether anything is at path: a file, a folder, or a link,
+// even one that leads nowhere, which is there but isn't Ledger's.
+func There(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Runnable reports whether the file at path can be run: a file, through
+// any link, that is executable.
+func Runnable(path string) bool {
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return false
-	}
-	script, err := os.ReadFile(path)
-	return err == nil && strings.Contains(string(script), "ledger check")
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
-
-// Hook is one git hook: its file name in Dir, and its script.
-type Hook struct {
-	Name   string
-	Script string
-}
-
-// Hooks are the git hooks Ledger installs. pre-commit and pre-merge-commit
-// check what the commit will hold, and pre-push each tip it pushes.
-func Hooks() []Hook {
-	return []Hook{
-		{Name: "pre-commit", Script: preCommit},
-		{Name: "pre-merge-commit", Script: preMergeCommit},
-		{Name: "pre-push", Script: prePush},
-	}
-}
-
-const preCommit = `#!/bin/sh
-# Ledger: refuse a commit that breaks the design record.
-exec ledger check --staged
-`
-
-const preMergeCommit = `#!/bin/sh
-# Ledger: a merge git makes itself skips pre-commit, so the record is checked here too.
-exec ledger check --staged
-`
-
-// prePush reads git's lines on stdin, one for each ref pushed: its local
-// ref, its tip, the remote ref and the remote's tip. A tip of zeros is a ref
-// deleted, so there is nothing to check. The remote, its first argument,
-// and the remote's ref and tip let the check hold a pushed tip of the
-// default branch to what the remote held of it.
-const prePush = `#!/bin/sh
-# Ledger: rebases run no commit hooks, so each pushed tip is checked as it leaves.
-# Only tips: a bad commit followed by one that mends it passes.
-status=0
-while read -r local_ref local_sha remote_ref remote_sha; do
-	case "$local_sha" in
-	*[!0]*)
-		if ! ledger check --commit "$local_sha" --remote "$1" --remote-ref "$remote_ref" --remote-sha "$remote_sha"; then
-			echo "pre-push: $local_ref ($local_sha) fails ledger check" >&2
-			status=1
-		fi
-		;;
-	esac
-done
-exit $status
-`

@@ -139,3 +139,45 @@ func TestKindsParseRefusesAWordNamingNoKind(t *testing.T) {
 		t.Errorf("Parse(task) error = %v, want %q", err, want)
 	}
 }
+
+func TestKindsEntryOf(t *testing.T) {
+	tests := []struct {
+		id   ID
+		want string // the error; "" for the kind's name
+	}{
+		{"D4", ""},
+		{"E2", ""},
+		{"R6", "R6 is a research report, in research/, not an entry"},
+		{"X5", "X5 is no entry's id: an entry's id starts D, Q, F or E"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.id), func(t *testing.T) {
+			k, err := DefaultKinds().EntryOf(tt.id)
+
+			if tt.want == "" && (err != nil || k.Prefix != tt.id.Prefix()) {
+				t.Errorf("EntryOf(%s) = %+v, %v; want its kind", tt.id, k, err)
+			}
+			if tt.want != "" && (err == nil || err.Error() != tt.want) {
+				t.Errorf("EntryOf(%s) error = %v, want %q", tt.id, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestRulesParsePerson(t *testing.T) {
+	rules, err := NewRules("Lee", []Person{"Dalia"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"Lee", "Claude", "Dalia"} {
+		if got, err := rules.ParsePerson("--for", who); err != nil || got != Person(who) {
+			t.Errorf("ParsePerson(%q) = %q, %v; want them", who, got, err)
+		}
+	}
+
+	_, err = rules.ParsePerson("--for", "Natasha")
+
+	if want := `--for must be one of Lee, Claude or Dalia, not "Natasha"`; err == nil || err.Error() != want {
+		t.Errorf("ParsePerson(Natasha) error = %v, want %q", err, want)
+	}
+}

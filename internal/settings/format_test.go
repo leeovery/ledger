@@ -48,6 +48,25 @@ func TestSetFormatRefusesTextWithNoOneFormatLine(t *testing.T) {
 	}
 }
 
+func TestOwnerOfReadsTheOwnerAlonePastASettingItDoesNotKnow(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"beside a setting this Ledger doesn't know", "format = 3\nowner = \"Sam\"\nlenses = [\"x\"]\n", "Sam"},
+		{"with none named", "format = 3\n", ""},
+		{"in text that isn't TOML", "format = 3\nowner = \"Sam\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := OwnerOf([]byte(tt.text)); got != tt.want {
+				t.Errorf("OwnerOf(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFormatOfReadsTheFormatAlonePastASettingItDoesNotKnow(t *testing.T) {
 	text := []byte("format = 3\nowner = \"Lee\"\nlenses = [\"x\"]\n")
 

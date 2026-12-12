@@ -30,7 +30,7 @@ func history(l *ledger) {
 		entry("retag", "by", q("Lee"), "ids", `["E1","F1"]`, "area", q("keys"), "why", q("The keys are their own area now.")),
 		entry("retag", "by", q("Lee"), "ids", `["F1"]`, "area", q("hardware"), "why", q("It is about the keyboard.")),
 		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal too?")),
-		entry("answer", "by", q("Lee"), "said", q(said), "id", q("Q3"), "dropped", q("No one asked for one.")),
+		entry("answer", "by", q("Lee"), "said", q(said), "id", q("Q3"), "dropped", q("No one asked for one."), "origin", `{"from":"f8x"}`),
 		dec("by", q("Dalia"), "title", q("Dalia's own")),
 	)
 }
@@ -88,7 +88,8 @@ func TestShowSaysWhatItCannotShow(t *testing.T) {
 		want string
 	}{
 		{"an entry that doesn't exist", "D9", 1, "ledger: D9: no such entry\n"},
-		{"a research report", "R6", 1, "ledger: R6 is a research report, in research/, not an entry\n"},
+		{"a research report", "R6", 2, "ledger: R6 is a research report, in research/, not an entry\n"},
+		{"an id of no kind", "X5", 2, "ledger: X5 is no entry's id: an entry's id starts D, Q, F or E\n"},
 		{"what isn't an id", "Decision1", 2, "ledger: \"Decision1\" is not an id, such as D12\n"},
 	}
 	for _, tt := range tests {

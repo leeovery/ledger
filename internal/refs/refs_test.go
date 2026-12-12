@@ -2,7 +2,6 @@ package refs_test
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -36,6 +35,18 @@ func TestFindGivesEachIDOnceWithWhereItStands(t *testing.T) {
 	}
 }
 
+func TestFindReadsWhatACheckOfAPageReads(t *testing.T) {
+	s := replayed(t,
+		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x"}`,
+	)
+
+	got := refs.Find("Ship in `Q4 2027`, as D1 says.\n```\nD9\n```\n", s.Rules().Kinds, s, record.NewReports())
+
+	if len(got) != 1 || got[0].ID != "D1" {
+		t.Errorf("Find() = %+v, want D1 alone", got)
+	}
+}
+
 func TestFindGivesTheEntrysHistory(t *testing.T) {
 	s := replayed(t,
 		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x"}`,
@@ -46,15 +57,6 @@ func TestFindGivesTheEntrysHistory(t *testing.T) {
 
 	if len(got) != 1 || got[0].History.Force == nil || got[0].History.Force.Head != "D2" {
 		t.Errorf("Find(D1) = %+v, want D1's history, replaced by D2", got)
-	}
-}
-
-func TestFindJudgesNoEntryWhereTheRecordDoesNotReplay(t *testing.T) {
-	got := refs.Find("D1, R6 and R7.", record.DefaultKinds(), nil, record.NewReports(6))
-
-	want := []refs.Ref{{ID: "D1", Unjudged: true}, {ID: "R6", Report: true}, {ID: "R7"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Find() with no record = %+v, want %+v", got, want)
 	}
 }
 

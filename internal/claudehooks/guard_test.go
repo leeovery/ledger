@@ -1,6 +1,7 @@
 package claudehooks_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,17 +94,22 @@ func newGuarded(t *testing.T) guarded {
 
 func (g guarded) blocks(t *testing.T) bool {
 	t.Helper()
-	return claudehooks.Guard{Git: g.git, Format: record.Format}.Blocks(t.Context(), g.input)
+	return g.refusal(t) != nil
+}
+
+func (g guarded) refusal(t *testing.T) error {
+	t.Helper()
+	return claudehooks.Guard{Git: g.git, Format: record.Format}.Refusal(t.Context(), g.input)
 }
 
 func TestGuardBlocksAnEditOfALogThatLoads(t *testing.T) {
 	g := newGuarded(t)
 
-	if !g.blocks(t) {
-		t.Errorf("Blocks(an edit of the log, nothing under way) = false, want true")
+	if err := g.refusal(t); !errors.Is(err, claudehooks.ErrAddOnly) {
+		t.Errorf("Refusal(an edit of the log, nothing under way) = %v, want %v", err, claudehooks.ErrAddOnly)
 	}
 	if ran := g.git.Ran(); len(ran) == 0 || ran[0].Dir != g.root {
-		t.Errorf("Blocks() ran git %+v, want it run in the log's repository, %s", ran, g.root)
+		t.Errorf("Refusal() ran git %+v, want it run in the log's repository, %s", ran, g.root)
 	}
 }
 
@@ -139,7 +145,7 @@ func TestGuardLetsTheLogBeMendedByHand(t *testing.T) {
 			}
 
 			if g.blocks(t) {
-				t.Errorf("Blocks(an edit of the log, %s) = true, want the edit let through", tt.name)
+				t.Errorf("Refusal(an edit of the log, %s) = true, want the edit let through", tt.name)
 			}
 		})
 	}
@@ -150,7 +156,40 @@ func TestGuardBlocksAnEditOfALogWhoseOnlyFailureIsTwoEntriesWithOneID(t *testing
 	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), aDecision("D1")+aDecision("D1"))
 
 	if !g.blocks(t) {
-		t.Errorf("Blocks(an edit of a log with D1 twice) = false, want true: ledger renumber mends that")
+		t.Errorf("Refusal(an edit of a log with D1 twice) = false, want true: ledger renumber mends that")
+	}
+}
+
+func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
+	tests := []struct {
+		name     string
+		settings string
+	}{
+		{"its settings all ones this Ledger knows", "format = 2\nowner = \"Lee\"\n"},
+		{"a setting only a newer Ledger knows", "format = 2\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newGuarded(t)
+			write(t, filepath.Join(g.root, ".ledger.toml"), tt.settings)
+			write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), `{"type":"lens","id":"L1"}`+"\n")
+
+			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 2, newer than this Ledger, " +
+				"which can't add to it: upgrade Ledger, then use ledger add"
+			if err := g.refusal(t); err == nil || err.Error() != want {
+				t.Errorf("Refusal(an edit of a format 2 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
+			}
+		})
+	}
+}
+
+func TestGuardLetsANewerFormatsLogBeMendedDuringARebase(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
+	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
+
+	if g.blocks(t) {
+		t.Errorf("Refusal(an edit of a format 2 log mid-rebase) = true, want it let through")
 	}
 }
 
@@ -159,7 +198,7 @@ func TestGuardBlocksTheLogWhereAnotherFileIsUnmerged(t *testing.T) {
 	g.git.Stdout(unmerged, "100644 "+strings.TrimSuffix(aCommit, "\n")+" 2\t.ledger/product.md\x00")
 
 	if !g.blocks(t) {
-		t.Errorf("Blocks(an edit of the log, the product page unmerged) = false, want true")
+		t.Errorf("Refusal(an edit of the log, the product page unmerged) = false, want true")
 	}
 }
 
@@ -168,7 +207,7 @@ func TestGuardRunsNoGitForAFileThatIsntTheLog(t *testing.T) {
 	g.input = []byte(`{"cwd":"/work/shop","tool_name":"Edit","tool_input":{"file_path":".ledger/product.md"}}`)
 
 	if g.blocks(t) || len(g.git.Ran()) != 0 {
-		t.Errorf("Blocks(an edit of a page) = true, or ran git %+v; want it let through, asking nothing", g.git.Ran())
+		t.Errorf("Refusal(an edit of a page) = true, or ran git %+v; want it let through, asking nothing", g.git.Ran())
 	}
 }
 

@@ -1,5 +1,6 @@
-// Package markdown reads the headings of Markdown text, leaving out fenced
-// code, and gives each the slug a said or cites names it by.
+// Package markdown reads what Ledger needs of Markdown text: its headings
+// outside fenced code, each with the slug a said or cites names it by; its
+// lines outside fenced code; and a line's code spans.
 package markdown
 
 import (
@@ -26,7 +27,7 @@ func Headings(text string) []Heading {
 		found []Heading
 		chain []Heading
 	)
-	for n, line := range unfenced(text) {
+	for n, line := range Unfenced(text) {
 		level, words, ok := heading(line)
 		if !ok {
 			continue
@@ -82,10 +83,10 @@ func Lines(text string) iter.Seq2[int, string] {
 	}
 }
 
-// unfenced yields text's lines as Lines does, leaving out fenced code. A
+// Unfenced yields text's lines as Lines does, leaving out fenced code. A
 // fence opens on a run of three or more backticks or tildes, and closes on a
 // line holding only a run of the same character at least as long.
-func unfenced(text string) iter.Seq2[int, string] {
+func Unfenced(text string) iter.Seq2[int, string] {
 	return func(yield func(int, string) bool) {
 		open := ""
 		for n, line := range Lines(text) {
@@ -118,7 +119,8 @@ func fence(line string) (run, rest string, ok bool) {
 	return rest[:end], rest[end:], true
 }
 
-// heading reads line as an ATX heading: its level and its words.
+// heading reads line as an ATX heading: its level and its words, without a
+// closing run of #s.
 func heading(line string) (level int, words string, ok bool) {
 	rest := trimIndent(line)
 	level = len(rest) - len(strings.TrimLeft(rest, "#"))
@@ -129,7 +131,18 @@ func heading(line string) (level int, words string, ok bool) {
 	if rest != "" && rest[0] != ' ' && rest[0] != '\t' {
 		return 0, "", false
 	}
-	return level, strings.TrimSpace(rest), true
+	return level, strings.TrimSpace(withoutClosing(rest)), true
+}
+
+// withoutClosing is a heading's words, rest, without their closing run of
+// #s: a run that is all the words, or follows a space or a tab.
+func withoutClosing(rest string) string {
+	rest = strings.TrimRight(rest, " \t")
+	open := strings.TrimRight(rest, "#")
+	if open == rest || (open != "" && !strings.HasSuffix(open, " ") && !strings.HasSuffix(open, "\t")) {
+		return rest
+	}
+	return open
 }
 
 // trimIndent drops up to three leading spaces; a fourth makes the line

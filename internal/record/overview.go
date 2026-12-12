@@ -95,7 +95,7 @@ func (s *State) Waiting() Waiting {
 	return Waiting{
 		Owner:     owner,
 		Questions: s.histories(s.pick(func(id ID) bool { return s.Open(id) && s.For(id) == owner })),
-		Calls:     s.histories(s.pick(s.unagreed)),
+		Calls:     s.histories(s.pick(s.Unagreed)),
 		Affected:  s.Affected(),
 	}
 }

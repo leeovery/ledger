@@ -4,27 +4,35 @@ import (
 	"reflect"
 	"testing"
 	"testing/fstest"
+
+	"github.com/leeovery/ledger/internal/git/gittest"
 )
 
-// problems are what judge finds in tree for a project owned by Lee.
+// problems are what judge refuses in tree for a project owned by Lee.
 func problems(t *testing.T, tree fstest.MapFS) []Finding {
 	t.Helper()
-	j, err := judge(subjectView{tree: tree, p: newProject(t, leeOwns)})
+	return judgeAll(t, tree).problems
+}
+
+// judgeAll is what judge finds in tree for a project owned by Lee.
+func judgeAll(t *testing.T, tree fstest.MapFS) judged {
+	t.Helper()
+	j, err := judge(t.Context(), inCommit(newProject(t, leeOwns), tree))
 	if err != nil {
 		t.Fatalf("judge() error = %v", err)
 	}
-	return j.problems
+	return j
 }
 
 func TestJudgePassesASoundRecord(t *testing.T) {
 	tree := ledgerTree([]string{
-		dec("D1", "sources", `["R6"]`, "evidence", `["research/06-willow.md","../code/","~/data/x","/abs","https://example.com/x","../../outside"]`),
+		dec("D1", "sources", `["R6"]`, "evidence", `["research/06-willow.md","../code/","~/data/x","https://example.com/x"]`),
 		question("Q1", "relies_on", `["D1"]`),
 		change("answer", "id", q("Q1"), "decision", q("D1")),
 	}, "code/main.go", "package main\n")
 
-	if got := problems(t, tree); len(got) != 0 {
-		t.Errorf("judge() = %+v, want no problems", got)
+	if got := judgeAll(t, tree); len(got.problems) != 0 || len(got.reports) != 0 {
+		t.Errorf("judge() = problems %+v, reports %+v; want neither", got.problems, got.reports)
 	}
 }
 
@@ -50,12 +58,32 @@ func TestJudgePointsTwoEntriesWithOneIDToRenumber(t *testing.T) {
 	}
 }
 
+func TestJudgeSaysRenumberNeedsADefaultBranchWhereGitNamesNone(t *testing.T) {
+	v := inCommit(newProject(t, leeOwns), ledgerTree([]string{dec("D1"), dec("D2"), dec("D2")}))
+	v.repo.Runner = gittest.New().Stdout("remote", "fork\n").
+		Exit("symbolic-ref --quiet --short refs/remotes/fork/HEAD", 1).
+		Exit("rev-parse --verify --quiet --end-of-options refs/remotes/fork/main^{commit}", 1).
+		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
+		Exit("rev-parse --verify --quiet --end-of-options refs/remotes/fork/master^{commit}", 1).
+		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
+		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", "2222222222222222222222222222222222222222\n")
+
+	got, err := judge(t.Context(), v)
+
+	want := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2; after a rebase, ledger renumber gives the branch's own entries the next free ids; " +
+		"Ledger can't find the default branch, which renumber needs: it looked for fork's HEAD, main and master, on fork and in this clone, and found none; " +
+		"where this clone lacks the branch, fetch it with git fetch fork <branch>:refs/remotes/fork/<branch>, then name it with git remote set-head fork <branch>"}}
+	if err != nil || !reflect.DeepEqual(got.problems, want) || len(got.reports) != 0 {
+		t.Errorf("judge() = problems %+v, reports %+v, %v;\nwant %+v and no report", got.problems, got.reports, err, want)
+	}
+}
+
 func TestJudgeReportsTwoEntriesWithOneIDWhileARebaseIsUnderWay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1"), dec("D2"), dec("D2", "said", q("sessions/2026-12-01.md#nowhere"))})
+	tree := ledgerTree([]string{dec("D1"), dec("D2"), dec("D2", "said", q("nowhere"))})
 
-	got, err := judge(subjectView{tree: tree, p: newProject(t, leeOwns), rebasing: true})
+	got, err := judge(t.Context(), midRebase(inCommit(newProject(t, leeOwns), tree)))
 
-	wantProblems := []Finding{{File: logPath, Line: 3, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
+	wantProblems := []Finding{{File: logPath, Line: 3, Text: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "nowhere"`}}
 	wantReports := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2: a rebase is under way, and once it has finished, " +
 		"ledger renumber gives the branch's own entries the next free ids"}}
 	if err != nil || !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
@@ -66,7 +94,7 @@ func TestJudgeReportsTwoEntriesWithOneIDWhileARebaseIsUnderWay(t *testing.T) {
 func TestJudgeRefusesAReplayFailureThatIsNoDuplicateWhileARebaseIsUnderWay(t *testing.T) {
 	tree := ledgerTree([]string{dec("D1"), dec("D2", "replaces", `["D9"]`, "reason", q("new-fact"))})
 
-	got, err := judge(subjectView{tree: tree, p: newProject(t, leeOwns), rebasing: true})
+	got, err := judge(t.Context(), midRebase(inCommit(newProject(t, leeOwns), tree)))
 
 	if err != nil || len(got.problems) != 1 || got.problems[0].Line != 2 || len(got.reports) != 0 {
 		t.Errorf("judge() mid-rebase of a replace naming nothing = problems %+v, reports %+v, %v; want it refused on line 2",
@@ -81,7 +109,7 @@ func TestJudgeStopsAtTheFirstDuplicateWhileARebaseIsUnderWay(t *testing.T) {
 	tree := ledgerTree([]string{dec("D1"), dec("D2"), dec("D2"), dec("D3", "replaces", `["D9"]`, "reason", q("new-fact"))})
 	p := newProject(t, leeOwns)
 
-	mid, err := judge(subjectView{tree: tree, p: p, rebasing: true})
+	mid, err := judge(t.Context(), midRebase(inCommit(p, tree)))
 
 	wantReports := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2: a rebase is under way, and once it has finished, " +
 		"ledger renumber gives the branch's own entries the next free ids"}}
@@ -89,43 +117,50 @@ func TestJudgeStopsAtTheFirstDuplicateWhileARebaseIsUnderWay(t *testing.T) {
 		t.Errorf("judge() mid-rebase = problems %+v, reports %+v, %v; want none, and %+v", mid.problems, mid.reports, err, wantReports)
 	}
 	renumbered := ledgerTree([]string{dec("D1"), dec("D2"), dec("D3"), dec("D4", "replaces", `["D9"]`, "reason", q("new-fact"))})
-	if after, err := judge(subjectView{tree: renumbered, p: p}); err != nil || len(after.problems) != 1 || after.problems[0].Line != 4 {
+	if after, err := judge(t.Context(), inCommit(p, renumbered)); err != nil || len(after.problems) != 1 || after.problems[0].Line != 4 {
 		t.Errorf("judge() once renumbered = %+v, %v; want the replace naming nothing refused on line 4", after.problems, err)
 	}
 }
 
-func TestJudgeReportsEveryProblemWithWhatEntriesName(t *testing.T) {
+func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 	tree := ledgerTree([]string{
 		dec("D1", "said", q("sessions/2026-12-01.md#nowhere")),
 		dec("D2", "cites", `["sessions/2026-12-02.md#gold"]`, "evidence", `["research/99-nothing.md"]`),
 		question("Q1", "related", `["D9","R7"]`),
+		dec("D3", "cites", `["nowhere"]`, "evidence", `["/etc/hosts","../.git/HEAD"]`),
+		dec("D4", "said", q("product.md#product")),
 	})
 
-	got := problems(t, tree)
+	got := judgeAll(t, tree)
 
-	want := []Finding{
+	wantProblems := []Finding{
+		{File: logPath, Line: 4, Text: `cites must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "nowhere"`},
+		{File: logPath, Line: 5, Text: "said product.md#product, but product.md is not a session file, nor frozen in .ledger.toml"},
+		{File: logPath, Line: 3, Text: "related D9, which does not exist"},
+	}
+	wantReports := []Finding{
 		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`},
 		{File: logPath, Line: 2, Text: "cites sessions/2026-12-02.md#gold, but sessions/2026-12-02.md does not exist"},
-		{File: logPath, Line: 2, Text: "evidence research/99-nothing.md does not exist"},
-		{File: logPath, Line: 3, Text: "related D9, which does not exist"},
-		{File: logPath, Line: 3, Text: "related R7, which has no report in research/"},
+		{File: logPath, Line: 2, Text: "evidence research/99-nothing.md is not in this commit"},
+		{File: logPath, Line: 3, Text: "related R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md"},
+		{File: logPath, Line: 4, Text: "evidence /etc/hosts is outside the repository, so no commit can hold it"},
+		{File: logPath, Line: 4, Text: "evidence ../.git/HEAD is inside .git/, which no commit holds"},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
+	if !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
+		t.Errorf("judge() = problems\n%+v\nreports\n%+v\nwant\n%+v\nand\n%+v", got.problems, got.reports, wantProblems, wantReports)
 	}
 }
 
-func TestJudgeChecksWhereEntriesWereSaidEvenWhenTheRecordDoesNotReplay(t *testing.T) {
+func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
 	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), dec("D2", "by", q("Natasha"))})
 
-	got := problems(t, tree)
+	got := judgeAll(t, tree)
 
-	want := []Finding{
-		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`},
-		{File: logPath, Line: 2, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
+	wantProblems := []Finding{{File: logPath, Line: 2, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`}}
+	wantReports := []Finding{{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; ` +
+		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
+	if !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
+		t.Errorf("judge() = problems %+v,\nreports %+v;\nwant %+v\nand %+v", got.problems, got.reports, wantProblems, wantReports)
 	}
 }
 

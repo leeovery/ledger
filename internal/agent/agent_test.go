@@ -1,17 +1,56 @@
 package agent_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/agent"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 func TestPracticeNamesTheOwnerGiven(t *testing.T) {
-	got := agent.Practice("Sam")
+	got := agent.Practice("Sam", record.DefaultKinds())
 
-	if strings.Contains(got, "{owner}") || strings.Contains(got, "Lee") || !strings.Contains(got, "Sam is the owner") {
-		t.Errorf("Practice(Sam) leaves a placeholder, or names Lee, or not Sam the owner:\n%s", got)
+	if strings.Contains(got, "Lee") || !strings.Contains(got, "Sam is the owner") {
+		t.Errorf("Practice(Sam) names Lee, or not Sam the owner:\n%s", got)
+	}
+}
+
+func TestPracticeTakesTheRecordsWordsFromItsTables(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	if left := regexp.MustCompile(`\{[a-z]+\}`).FindAllString(got, -1); len(left) > 0 {
+		t.Errorf("Practice() leaves the placeholders %q", left)
+	}
+	var want []string
+	for _, k := range record.DefaultKinds().All() {
+		want = append(want, string(k.Prefix)+" "+k.Name+"s")
+	}
+	for _, r := range record.Reasons() {
+		want = append(want, string(r))
+	}
+	for _, k := range record.Knowns() {
+		want = append(want, string(k))
+	}
+	for _, st := range record.Statuses() {
+		want = append(want, string(st))
+	}
+	want = append(want, `" `+record.ClaudesCall+`" right after its id`)
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("Practice() never says %q", w)
+		}
+	}
+}
+
+func TestPracticeNamesSourcesAndEvidence(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{`draws on by naming it in "sources"`, `"evidence" names files, each a path from .ledger/`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
 	}
 }
 

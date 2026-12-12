@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,16 @@ func (w *world) state() *State {
 		w.t.Fatalf("Load() error = %v", err)
 	}
 	return s
+}
+
+// history is the history of id, an entry the record holds.
+func (w *world) history(s *State, id ID) History {
+	w.t.Helper()
+	h, err := s.History(id)
+	if err != nil {
+		w.t.Fatalf("History(%s) error = %v", id, err)
+	}
+	return h
 }
 
 // obj is an entry as JSON: a field's name and its value.
@@ -163,9 +174,12 @@ func (m *memoryLog) Append(_ context.Context, next func([]byte) ([]byte, error))
 // fakeFiles are files beside the log, by path, with frozen folders and
 // research reports.
 type fakeFiles struct {
-	text    map[string]string
-	frozen  []string
-	reports Reports
+	text       map[string]string // the files in .ledger/, by path from there
+	beyond     []string          // the files beyond .ledger/, by path from the repository's root
+	ignored    []string          // the files on disk git ignores, by path from the repository's root
+	frozen     []string
+	reports    Reports
+	unreported map[int]string // the report files the working tree holds but the subject lacks, by number
 }
 
 func (f *fakeFiles) Headings(p string) ([]markdown.Heading, error) {
@@ -186,3 +200,28 @@ func (f *fakeFiles) Frozen(p string) bool {
 }
 
 func (f *fakeFiles) Reports() (Reports, error) { return f.reports, nil }
+
+// Absent is why the subject, a working tree, lacks a file at p, a path from
+// the repository's root, or a folder holding one.
+func (f *fakeFiles) Absent(_ context.Context, p string) (Absence, error) {
+	names := slices.Clone(f.beyond)
+	for name := range f.text {
+		names = append(names, path.Join(Dir, name))
+	}
+	at := func(name string) bool { return name == p || strings.HasPrefix(name, p+"/") }
+	switch {
+	case slices.ContainsFunc(names, at):
+		return Absence{}, nil
+	case slices.ContainsFunc(f.ignored, at):
+		return Absence{Words: "is ignored by git, so no commit holds it"}, nil
+	}
+	return Absence{Words: "is not in the working tree", Nowhere: true}, nil
+}
+
+func (f *fakeFiles) Unreported(_ context.Context, n int) (string, Absence, error) {
+	file, ok := f.unreported[n]
+	if !ok {
+		return "", Absence{}, nil
+	}
+	return file, Absence{Words: "is not in the index: git add " + path.Join(Dir, file)}, nil
+}

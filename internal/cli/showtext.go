@@ -99,6 +99,9 @@ func writeAnswering(out *lines, a *record.Answering) {
 	} else {
 		out.event("answered", answer, strings.Join(ids(answer.Answered()), ", "))
 	}
+	if origin := a.Answer.Origin; len(origin) > 0 {
+		out.say("  origin: %s", origin)
+	}
 }
 
 func writeTrial(out *lines, t *record.Trial) {

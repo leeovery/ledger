@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -25,7 +26,8 @@ type Adder struct {
 // gives the entry today's date and, if it makes one, the next id of its kind,
 // replays the record with it, and appends it. It refuses the entry, and
 // writes nothing, if it breaks a rule, names an id that doesn't exist, or
-// says it was said or cites somewhere with no such heading.
+// names a heading, an evidence path or a research report that isn't there,
+// as Places and Missing find them.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 	e, err := entryFromInput(input, a.Rules.Kinds)
 	if err != nil {
@@ -50,7 +52,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err := state.Apply(l); err != nil {
 			return nil, err
 		}
-		if problems := append(state.References(l, reports), Locations(l, a.Files)...); len(problems) > 0 {
+		if problems := slices.Concat(state.References(l), Places(l, a.Files.Frozen), Missing(ctx, l, a.Files, reports)); len(problems) > 0 {
 			return nil, errors.Join(problems...)
 		}
 		line, err := encodeLine(e)
