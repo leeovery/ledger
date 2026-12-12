@@ -29,12 +29,12 @@ A project adds any other files it likes under `.ledger/`. Paths in `.ledger.toml
 format = 1                       # the record's format; migrate moves it on
 owner  = "Lee"                   # whose agreement Claude's calls wait on
 people = ["Dalia"]               # others who decide or answer; Claude is always one
-pages  = ["CLAUDE.md"]           # checked beyond .ledger/product.md, plan.md, glossary.md
+pages  = ["CLAUDE.md", "docs/*.md"] # checked beyond .ledger/product.md, plan.md, glossary.md
 frozen = [".ledger/history/"]    # files that never change once committed
 page_limit = 800                 # lines; a page past it is reported, never refused
 ```
 
-Only `format` and `owner` are required (D17, D25). The default branch comes from git: the remote is `origin`, else the only remote; the branch is that remote's `HEAD`, else `main`, else `master`, on the remote or locally. Its refs are the remote one and the local one of that name; the checks and `renumber` read them as their sections say. A repository is set up when `.ledger.toml` exists at its root (D31).
+Only `format` and `owner` are required (D17, D25). A `pages` entry is a path or a pattern (`*` within one folder), matched against the files of what's checked; it may name files under `.ledger/`, such as `.ledger/spec.md`, but not `.ledger.toml` or the log. An entry matching no file is refused by `check`, since it would turn the check off without a word. The default branch comes from git: the remote is `origin`, else the only remote; the branch is that remote's `HEAD`, else `main`, else `master`, on the remote or locally. Its refs are the remote one and the local one of that name; the checks and `renumber` read them as their sections say. A repository is set up when `.ledger.toml` exists at its root (D31).
 
 ## Entries
 
@@ -47,7 +47,7 @@ One JSON object a line, in the order made (D10). Kinds are a table in the code: 
 | F | finding | `finding` | `retag`; replaced by a later finding |
 | E | experiment | `experiment` | `progress`, `retag` |
 
-R ids are research reports: `R<n>` exists when `.ledger/research/` holds a file starting with the number, two digits or more.
+R ids are research reports: `R<n>` exists when `.ledger/research/` holds a file named with the number, two digits or more, then a hyphen: `01-survey.md` is R1.
 
 Every entry has `type`, `date` (the day it was added, `YYYY-MM-DD`) and `by`, which is the owner, Claude or one of `people`. Every entry but a retag has `said`. An entry that makes an id has `id` and `area`. Fields beyond those listed for its type are refused.
 
@@ -90,14 +90,14 @@ The rules replay checks, entry by entry:
 - text the record or a session file held, changed or removed: the log and each session file must open with what HEAD holds (the log, or with what `renumber` makes of it), and with what each of the default branch's refs holds, the remote one and the local one unless it is what's checked out, where that ref is part of the commit's history, or with the merge base where it isn't; during a merge, with what the branch being merged holds too, so a diverged merge is refused with the advice to rebase (D24); a file put back to the default branch's text isn't held to a HEAD that broke it;
 - a frozen file changed once committed;
 - a heading used twice in one session file;
-- a `said` or `cites` that names no heading, an `evidence` path in the repository that doesn't exist, a reference to nothing;
-- in the pages (the three defaults and `pages`): an id that doesn't exist, a decision or finding out of force, a question answered; a Claude's call without " (Claude's call)" right after its id, or after a code span holding the id alone, or that marker after an id that isn't one (the marker quoted in prose is fine); an id range, two ids of one kind joined by "to", "through", a dash or an ellipsis, or an id joined with no space to a bare number by a dash or an ellipsis.
+- on a line the commit adds to the log: a `said` or `cites` that names no heading, an `evidence` path that doesn't exist (relative to `.ledger/`, as every path in the record is), an R id with no report; `add` refuses the same, through the same code. A line already committed is held to its text: a file or heading it names that has since gone is reported, not refused, so deleting a file never blocks every later commit (D12);
+- in the pages (the three defaults and `pages`): an id that doesn't exist, a decision or finding out of force, a question answered; a Claude's call in force without " (Claude's call)" right after its id, or after a code span holding the id alone, or that marker after an id that isn't one (the marker quoted in prose is fine); an id range, two ids of one kind joined by "to", "through", a dash or an ellipsis, or an id joined with no space to a bare number by a dash or an ellipsis. Ids in a fenced code block, or in a code span holding more than the id, aren't read as citations: so a word that looks like an id but isn't, such as a quarter or a product name, goes in a code span with the word beside it, as the refusal says.
 
 A commit or an index holding no `.ledger.toml` has nothing to check, and passes, so pushing a branch from before Ledger was set up works; but where HEAD, or the default branch at its merge base, holds one, removing it is refused. The pre-push hook also holds a pushed tip of the default branch to what the remote held of it, so rewriting pushed history and forcing the push is refused.
 
 It reports, without failing: a page longer than `page_limit`; git hooks not turned on.
 
-The git hooks (`pre-commit` and `pre-merge-commit` run `ledger check --staged`; `pre-push` runs `ledger check --commit` on each pushed tip) live in `.githooks/`.
+Each git hook Ledger writes into `.githooks/` is one line, `ledger hook pre-commit`, `ledger hook pre-merge-commit` or `ledger hook pre-push "$@"`, so the checks live in the binary and an upgrade reaches every project: the first two run `check --staged`, and pre-push reads git's stdin and runs `check --commit` on each pushed tip, holding a pushed tip of the default branch to what the remote held. A project with hooks of its own (husky, lefthook, `.git/hooks/`) adds the same line to each. The hooks count as on where each of the three hooks git runs, in whatever folder git takes them from, calls `ledger hook`. One owner says whether they're on and what to do, and `init`, `check` and the summary use its words.
 
 ## Commands
 
@@ -114,7 +114,7 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 | `list [KIND] [--area A] [--open] [--for WHO] [--status S] [--unagreed]` | entries filtered |
 | `affected` | what's in force or open but relies on something since replaced |
 | `search WORDS` | entries in force or open whose text holds every word, any case; `--all` takes in the rest |
-| `refs [FILE]` | each id in a file, or stdin, with where it stands: in force, replaced by, answered by, dropped, its status, not found. Always exits 0 (D13) |
+| `refs [FILE]` | each id in a file, or stdin, with where it stands: in force, replaced by, answered by, dropped, its status, not found. Exits 0 whatever the ids' standing (D13); 2 for a FILE it can't read; 1 where the record can't be read |
 | `check [--staged \| --commit REV]` | as above |
 | `renumber` | once a rebase has finished, gives the branch's own entries the next free ids in the log, and prints each line of the pages and session files that mentions a moved id, to fix by hand (D24). Below |
 | `agent` | the summary and the practice (below) |
@@ -134,24 +134,24 @@ Design branches rebase onto the default branch, never merge (D24). Git runs no h
 3. The branch's own entries are the log's lines after the default branch's log, by position. In order, each takes the next free id of its kind; one already next keeps its id, so a second run changes nothing. Every mention of a moved id in the branch's own log lines, in id fields and prose, follows it: before the rebase the branch couldn't name the default branch's newer entries, so there it means the branch's own.
 4. It never rewrites a page or a session file, where a mention can't be told apart. It prints the branch's own lines, found by a line diff against the default branch, that mention a moved id, in the pages and the session files, asking whether each means the branch's entry. Claude fixes the pages by hand where it does; a session file's line stays as it is, and the moves are noted at the end of today's session file. Until the renumbering is committed, running `renumber` again repeats the moves and the questions, and `check` reports them.
 5. The result is a pure function of the default branch's log and HEAD's, which `check` also calls, to accept the commit that renumbers the log.
-6. Refused, writing nothing: two of the branch's own entries with one id; a log that doesn't open with the default branch's; and two of the branch's own entries that make ids and are the same but for their ids, the sign that a later rebase replayed an earlier renumbering. The advice for that: go back to before the rebase, squash the branch into one commit, and rebase again. A design branch is best rebased once, just before it lands.
+6. Refused, writing nothing: two of the branch's own entries with one id; a log that doesn't open with the default branch's; and two of the branch's own entries that make ids and are the same but for their ids, the sign that a later rebase replayed an earlier renumbering. "The same but for their ids" means one becomes the other under one mapping of the branch's own moved ids: the line's own id and its mentions of other branch entries; a mention of a default-branch id that differs makes them different entries. The advice for that: go back to before the rebase, squash the branch into one commit, and rebase again. A design branch is best rebased once, just before it lands.
 
 ## `init`
 
 In a repository's main checkout (D14, D31):
 
-1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0, turning the git hooks on as step 3 does if they're off, as in a fresh clone, and writing nothing else; otherwise a clash, exit 1, writing nothing.
+1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0, writing any of Ledger's git hooks that are missing and turning them on as step 3 does, as in a fresh clone, and writing nothing else; otherwise a clash, exit 1, writing nothing.
 2. Writes `.ledger.toml` with `format` and `owner` (from `--owner`, else the first word of git's `user.name`), `.ledger/record.jsonl` empty, `sessions/`, `research/`, and `product.md`, `plan.md`, `glossary.md` with a heading each.
-3. Writes the three git hooks into `.githooks/` where none of that name exists, says which it skipped, and sets `core.hooksPath` to `.githooks` if unset, unless `.git/hooks/` holds a hook of its own (not a `.sample`): then it leaves the path alone, names those hooks, and says what they should run.
+3. Writes the three git hooks into `.githooks/` where none of that name exists, says which it skipped and, where a skipped hook doesn't call `ledger hook`, the line to add to it, and sets `core.hooksPath` to `.githooks` if unset, unless `.git/hooks/` holds a hook of its own (not a `.sample`): then it leaves the path alone, names those hooks, and says what they should run.
 4. Adds to `.claude/settings.json`, merging, never replacing: a SessionStart hook for `startup`, `clear` and `compact` running `ledger hook session-start`, and a PreToolUse hook for `Edit|Write|MultiEdit|NotebookEdit` running `ledger hook guard`.
 5. Appends a short Ledger section to `CLAUDE.md`, creating it if missing: the record is kept with Ledger, `ledger agent` says how, and the session-start hook prints it.
 
 ## Claude's surface
 
-- `hook session-start` prints what `agent` prints (D14, D29).
+- `hook session-start` prints what `agent` prints (D14, D29), and nothing where Ledger isn't set up, so a project without it starts quietly.
 - `hook guard` reads the hook's JSON on stdin and exits 2, with a line saying to use `ledger add`, when the tool's file is the repository's `.ledger/record.jsonl`, unless the log is being mended: a rebase, merge, cherry-pick or revert under way, the log unmerged in the index, or the log not loading for a reason other than duplicate ids, which `renumber` mends; otherwise exits 0 silently.
 - `agent`, like the session-start hook, prints the practice even when the record doesn't load, with the error where the summary would be and, during a rebase, a line pointing to the practice's Branches part.
-- `agent` prints the summary, then the practice, together under about a page (D29). The summary: what to read first (`plan.md`, the latest session file); whether today's session file is started; whether the git hooks are off (they count as on where the hooks git runs call `ledger check`), and that `ledger init` turns them on; counts in force and running; what waits on the owner (open questions, Claude's calls not agreed, entries affected); the first ten open questions for the owner, id and text.
+- `agent` prints the summary, then the practice, together under about a page (D29). The summary: what to read first (`plan.md`, the latest session file); whether today's session file is started; whether the git hooks are off (as Checks says), and what to do; counts in force and running; what waits on the owner (open questions, Claude's calls not agreed, entries affected); the first ten open questions for the owner, id and text.
 - The practice is a text in the binary, so an upgrade reaches every project (D14). It says:
   - talk freely and record when something settles, not every turn; in the same sitting add the entry, update `product.md` and `plan.md`, and write today's session file; flush before a compaction;
   - a session file a day, sections named for what they cover, no heading twice, added to only at its end once committed; a change of mind is new text;
@@ -168,7 +168,7 @@ In a repository's main checkout (D14, D31):
 `format` in `.ledger.toml` names the record's format. Each migration is numbered, applies once, rewrites what it must in one step, and stops rather than half-apply (D8). The first release is format 1 and ships the mechanism with no migration:
 
 - `migrate` runs every step in memory, replays the result, then writes the changed files under the log's lock, changing only the `format` line of `.ledger.toml`, last.
-- Every writer checks the format under the log's lock. A newer format is named before any other setting is judged, so an older Ledger says to upgrade rather than failing on a setting it doesn't know.
+- Every writer checks the format under the log's lock. A newer format is named before any other setting is judged, so an older Ledger says to upgrade rather than failing on a setting it doesn't know. A record at a newer format is refused by every command, reads and `check` included, with the fix to upgrade Ledger, since this Ledger can't tell whether it reads it right; the summary says so before the practice, and the guard treats the log as healthy. A record at an older format reads as it is, and writers refuse it with the fix `ledger migrate`.
 - The session-start summary says when the record needs `ledger migrate`, or a newer Ledger.
 
 The first migration that rewrites existing text must add, before it ships:
