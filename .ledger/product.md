@@ -26,13 +26,15 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Design branches rebase onto main; `ledger renumber` gives a branch's own entries the next free ids after a rebase (D24).
 - No one-way doors: who made a decision is its `by` (D16).
 - `product.md` stays one line a point. An area that outgrows it gets a page of its own; the detail of what's built goes into specs; product-level documents, such as an architecture, are pages too (D48).
+- Each page has one job: `product.md` is the whole product as decided, an index; `plan.md` becomes `now.md`, one line per thread in flight, deleted when done; the glossary keeps one meaning a word (D55).
 - Decisions belong to the product and name no piece of work. A piece of work lives in Ledger only as its spec, which cites the decisions it draws on, written when the owner agrees to build or started earlier as a draft (D54).
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
 
 ## Specs
 
 - One spec per piece of work, in `.ledger/specs/`, checked as a page while it's live; once built it moves to `.ledger/specs/built/`, frozen and out of the citation check (D46).
-- A spec is signed off by a decision naming it and the commit it was agreed at: the owner's if the owner reviewed it, Claude's call if not. The review happens in a review surface, never in Ledger (D47).
+- A spec is signed off by a decision naming it and the commit it was agreed at: the owner's whenever the owner says to go ahead, read or not, saying which; Claude's call only when Claude goes ahead with no word. The review happens in a review surface, never in Ledger (D56).
+- `ledger show` and `ledger area` name the specs citing each entry; a decision built but uncited gets a note naming where (D57).
 
 ## Checks
 

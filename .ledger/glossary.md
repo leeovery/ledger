@@ -15,4 +15,4 @@ Ledger's own words, one meaning each.
 - **The setup guide:** what `ledger setup` prints for Claude: how to set a project up for the owner, check it and put faults right.
 - **The owner:** the person whose agreement Claude's calls wait on, named in `.ledger.toml` (D25).
 - **Spec:** what Claude builds from, for one piece of work, citing the decisions it rests on; what Ledger hands off once it's signed off (D45, D46).
-- **Sign-off:** the decision that names a spec and the commit it was agreed at; the owner's if the owner reviewed it, Claude's call if not (D47).
+- **Sign-off:** the decision that names a spec and the commit it was agreed at; the owner's whenever the owner says to go ahead, read or not, Claude's call only with no word (D56).
