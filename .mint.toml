@@ -16,7 +16,7 @@ diff_exclude = ['go.sum']
 # Tests and their golden files are the bulk of most changes' diffs, enough to
 # crowd the behaviour out of the notes.
 diff_exclude = [
-    'design/**',
+    '.ledger/**',
     '.claude/**',
     '.agntc/**',
     '.githooks/**',

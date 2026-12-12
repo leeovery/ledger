@@ -3,7 +3,7 @@
 ## Where we are
 
 - **Stage:** the build. The shape was settled on 11 Dec, and `spec.md` written from it; nothing is built yet.
-- **This record** runs on a copy of Fumi's script in `design/` until Ledger can record itself (D19).
+- **This record** is kept by Ledger itself in `.ledger/`, moved from Fumi's script on 12 Dec as D19 set out (F15).
 - **Next:** build from `spec.md` through the orchestrate skill. The foundations (#1), the reads (#2), the checks (#3), Claude's side (#4) and migrate (#5) are merged. Renumbering took five review rounds and ended bounded: it rewrites only the log and reports the rest (spec, Renumbering).
 - Claude's side (init, the hooks, agent) is merged (#4), after two hands-on reviews that ran the whole flow as Claude.
 - migrate is merged (#5). All five code slices are in.
@@ -12,9 +12,9 @@
 - The lessons of the docs work are in the readme-and-docs skill, at Lee's word (12 Dec): no screens without a human surface, never the clipped cadence, logos about the product and presented with care, reviewers split by method and across the set, runnable examples and one running example, product-owned words, every wording in troubleshooting, scratch rules for agents, and link titles checked by measure.py.
 - mint's config matches `mint setup` (12 Dec): only go.sum kept out of commit messages, the rest out of release notes alone, mint's defaults otherwise, Lee releases. Portal and Switchboard have the same exclusions and the old ./release stub; Lee takes them to a separate session.
 - `ledger setup` is merged as the guide alone (#11, 12 Dec, D44): #10, which grew a preview of init and bare-repository support Lee didn't ask for, was reverted whole. Setup is the guide's text in the binary, the not-set-up fix naming it, the README's prompt and a short doc.
-- Lee's other calls on 12 Dec: going public with this record as it is (D39); how projects move (D40); Nod takes in nod-ledger (D41); Folio finishes its build on Workflows (D42); how building fits beside Ledger is open (B4) and parked for a talk after setup lands; encrypting `.ledger/` parked for discussion.
+- Lee's other calls on 12 Dec: going public with this record as it is (D39); how projects move (D40); Nod takes in nod-ledger (D41); Folio finishes its build on Workflows (D42); how building fits beside Ledger is open (Q5) and parked for a talk after setup lands; encrypting `.ledger/` parked for discussion.
 - The code is complete, and release is set up through mint and press (#7; `press check` passes, `ledger --version` stamped by press). What's left, in order: the repository public, now the README, licence and docs are done with this design record as it is (D39); the first release, Lee's to run (press writes the formula into the tap as it publishes); `leeovery/tools/ledger` into kit's studio declarations and Homebrew trust list, and installed through kit; then `brew update && brew upgrade leeovery/tools/ledger` added to `.mint.toml`'s post-release hook, as mint, press and switchboard have it; then the move of this record, which needs the installed ledger on the PATH, since the hooks keep its full path.
-- The real move follows `design/bin/import_record.py`, the rehearsal's throwaway script, rehearsed twice: unset `core.hooksPath` and delete `.githooks/`; run `ledger init --owner Lee` with the installed ledger first on the PATH (the hooks keep its full path); run the script (compact JSON, since the log can't change once committed; B and C questions to Q in log order, old ids kept in `origin.was`; C questions get `"for": "Claude"`; D31's replacement gets a reason, was-wrong); `git mv` the sessions, research and pages into `.ledger/`, with `.ledger/spec.md` in `pages`; delete `design/`; rewrite CLAUDE.md (the map, the paths line, the hooks and script bullets, Recording, which `ledger agent` now covers) and plan.md's "where we are" in the same commit; commit `.claude/settings.json`. D19 ("recorded on Fumi's script until Ledger can record itself") is then done, and needs an entry saying so.
+- Released 0.1.0 on 12 Dec, installed on the studio through kit, and the release hook upgrades it after each release. This record then moved into `.ledger/` (F15).
 - **The old repository is renamed** to `leeovery/agentic-workflows`, and the projects that install it point at the new name (D2). This repository is `leeovery/ledger` on GitHub, private until it's complete.
 - **The sitrep board's session for this work** is sr-a57ryt.
 
@@ -37,4 +37,4 @@ Releasing comes after, with mint, and moving Ledger's own record into `.ledger/`
 1. **Shaping:** what Ledger is and isn't. Started 11 Dec.
 2. **The spec,** written by Claude for itself; Lee asked for no review.
 3. **The build,** orchestrated.
-4. **Moving projects across,** in order: Tempus, then Ferry and Fumi, then f8x and Nod, then the projects on old Ledger (D20). This record moves into `.ledger/` first, as the first test of the move (D19).
+4. **Moving projects across,** in order: Tempus, then Ferry and Fumi, then f8x and Nod, then the projects on old Ledger (D20). This record moved first, on 12 Dec, as the first test of the move (D19, F15).
