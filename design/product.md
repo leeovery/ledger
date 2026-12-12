@@ -35,13 +35,13 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 - `setup`, `init`, `migrate`; `add`, the only writer, under a lock; `overview`, `area`, `show`, `list`, `affected`, `search`, `refs`; `check`, `renumber`; `agent`, `agent close`, `hook` (D26).
 - `ledger refs` takes a file or piped text and says where each id in it stands, never blocking (D13).
-- `ledger setup` prints the guide Claude follows to set a project up for the owner, and changes nothing; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D38).
+- `ledger setup` prints the guide Claude follows to set a project up for the owner, and nothing else, looking at no repository; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D44).
 - Output is compact plain text, with `--json` on every read command (D28).
 
 ## How Claude learns it
 
-- The README gives one line to paste into Claude Code: install Ledger, then run `ledger setup` and follow it. The guide has Claude confirm the owner, run `ledger init`, check it worked, put any fault right with the owner, commit, say it's done, then run `ledger agent` and carry on with the conversation; the owner needn't learn any of it (D38).
-- A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D38).
+- The README gives one line to paste into Claude Code: install Ledger, then run `ledger setup` and follow it. The guide has Claude confirm the owner, run `ledger init`, check it worked, put any fault right with the owner, commit, say it's done, then run `ledger agent` and carry on with the conversation; the owner needn't learn any of it (D44).
+- A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D44).
 - The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, and the first ten open questions for the owner, all under about a page (D29).
 - `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).
 
