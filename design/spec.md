@@ -166,7 +166,7 @@ What can go wrong, each with what Claude sees and the fix, matching the troubles
 - a linked worktree: run from the main checkout;
 - `ledger` not on the PATH, or another program of that name first, as Homebrew core's unrelated `ledger` would be: install with `brew install leeovery/tools/ledger`, and put it first on the PATH;
 - a branch from before Ledger was set up, where git holds settings the working tree doesn't: bring the branch up to date with the default branch, then run setup again;
-- `core.hooksPath` set, or another hook of one of Ledger's names already there, as husky or lefthook leave: init writes none of Ledger's and prints the line each hook must run; with the owner's agreement, add the lines to the project's own hooks, then check again;
+- `core.hooksPath` set, or another hook of one of Ledger's names already there, as husky or lefthook leave: init leaves each such hook as it is, writing none of Ledger's in its place, and prints the line each must run; with the owner's agreement, add the lines to the project's own hooks, then check again;
 - a `.ledger/` that isn't Ledger's: init stops; ask the owner what to do with it, and move nothing alone;
 - Git LFS: init runs LFS from Ledger's pre-push; where the project takes LFS up later, run `ledger init` again;
 - git's hooks unconfirmed or off, as `ledger agent` reports them: follow what it says.
