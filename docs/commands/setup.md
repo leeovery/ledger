@@ -22,12 +22,12 @@ ledger setup | head -n 3
 ```
 
 ```text
-Setting Ledger up for the owner
+Setting up Ledger
 
-Follow these steps in order, with the owner.
+The person you're working with has asked you to set this project up with Ledger. Ledger keeps the project's design record: the decisions, questions, findings and experiments you settle together as you talk. Do the setting up for them. They don't need to learn Ledger's commands.
 ```
 
-The guide goes on with nine steps, then what to do if `ledger` is missing.
+The guide goes on with eleven numbered steps.
 
 ## Usage
 
@@ -41,7 +41,7 @@ ledger setup
 
 ## What the guide says
 
-The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and calls you "the owner". The nine steps come down to these. Claude:
+The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and you "the person you're working with". The steps come down to these. Claude:
 
 - confirms with you who the owner is;
 - asks you about any design the project already keeps elsewhere, and moves nothing in;
