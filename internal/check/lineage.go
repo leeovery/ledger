@@ -167,13 +167,14 @@ func defaultRefs(treeOf func(string) (git.Tree, error), bases []git.Branch, tip 
 // replaces it, so a pushed tip of the default branch keeps it, and pushed
 // history can't be rewritten; none for any other push, or none.
 func pushedRefs(ctx context.Context, repo git.Repo, treeOf func(string) (git.Tree, error), push *Push) ([]ref, error) {
-	if push == nil || strings.Trim(push.Tip, "0") == "" {
+	if push == nil {
 		return nil, nil
 	}
-	name, err := repo.DefaultNameOn(ctx, push.Remote)
-	if err != nil || push.Ref != "refs/heads/"+name {
+	held, err := HeldRef(ctx, repo, push.Remote)
+	if err != nil || !push.Held(held) {
 		return nil, err
 	}
+	name := strings.TrimPrefix(held, "refs/heads/")
 	commit, ok, err := repo.Commit(ctx, push.Tip)
 	if err != nil {
 		return nil, err
@@ -274,6 +275,47 @@ func keeps(tree fs.FS, l lineage, s settings.Settings) ([]Finding, error) {
 		}
 	}
 	return problems, nil
+}
+
+// blankLines are the problems of the subject's log, in tree, having a blank
+// line: the log is one JSON object a line. A blank line a ref of the
+// lineage holds at the same line is committed, and can't be taken out, so
+// only a new one is refused.
+func blankLines(tree fs.FS, l lineage) ([]Finding, error) {
+	now, err := read(tree, project.LogPath)
+	if err != nil || !now.ok {
+		return nil, err
+	}
+	committed := make(map[int]bool)
+	for _, rf := range l.refs {
+		old, err := read(rf.tree, project.LogPath)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range blanks(old.data) {
+			committed[n] = true
+		}
+	}
+	var problems []Finding
+	for _, n := range blanks(now.data) {
+		if !committed[n] {
+			problems = append(problems, Finding{File: project.LogPath, Line: n, Text: "a blank line: the log is one JSON object a line, so take it out"})
+		}
+	}
+	return problems, nil
+}
+
+// blanks are the lines of log, from 1, that hold nothing but white space.
+func blanks(log []byte) []int {
+	var found []int
+	n := 0
+	for line := range bytes.Lines(log) {
+		n++
+		if len(bytes.TrimSpace(line)) == 0 {
+			found = append(found, n)
+		}
+	}
+	return found
 }
 
 // heldFiles are the held files any ref holds, the log first, then the rest

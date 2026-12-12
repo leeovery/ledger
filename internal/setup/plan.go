@@ -47,33 +47,31 @@ const dirPerm fs.FileMode = 0o755
 
 // plan is every write init makes, decided before the first.
 type plan struct {
-	root   string
-	gitDir string   // the git folder every worktree shares
-	dirs   []string // folders to make, outermost first
-	files  []atomicfile.File
-	// settings is .ledger.toml, put in place after every other file: a
-	// repository holding it is set up, so an init that fails before it can
-	// run again.
+	root      string
+	hooksCall binary         // the ledger Ledger's git hooks call
+	place     githooks.Place // where git runs hooks from, found by gitHooks
+	dirs      []string       // folders to make, outermost first
+	files     []atomicfile.File
+	// settings is .ledger.toml, where init writes it, put in place after
+	// every other file: a repository holding it is set up, so an init that
+	// fails before it can run again.
 	settings atomicfile.File
 	report   Report
 }
 
 // planFor plans setting proj up for owner: what it writes, and what it
 // leaves as it was.
-func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner string) (plan, error) {
-	p := plan{root: proj.Root, gitDir: proj.GitDir(), report: Report{Owner: owner}}
+func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner string, ledger binary) (plan, error) {
+	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Owner: owner, Binary: ledger.path}}
 	err := p.ledger(owner, proj.Writes())
 	if err == nil {
-		err = p.gitHooks()
+		err = p.gitHooks(ctx, repo)
 	}
 	if err == nil {
 		err = p.claudeSettings()
 	}
 	if err == nil {
 		err = p.claudeInstructions()
-	}
-	if err == nil {
-		err = p.hooksPath(ctx, repo)
 	}
 	if err != nil {
 		return plan{}, err
@@ -92,11 +90,36 @@ func (p *plan) ledger(owner string, format int) error {
 	p.report.Steps = append(p.report.Steps, Step{Path: settings.File, Action: ActionCreated})
 	p.dirs = append(p.dirs, p.at(project.Dir))
 	p.create(project.LogPath, []byte{}, filePerm)
-	for _, dir := range []string{"sessions", "research"} {
-		p.folder(path.Join(project.Dir, dir))
+	for _, dir := range recordFolders() {
+		p.folder(dir)
 	}
 	for _, page := range project.CurrentPicture() {
 		p.create(page, []byte(pageText(page)), filePerm)
+	}
+	return nil
+}
+
+// recordFolders are the folders the record keeps its files in, from the
+// root: the session files' and the research reports'.
+func recordFolders() []string {
+	return []string{project.SessionsDir, path.Join(project.Dir, "research")}
+}
+
+// missingFolders plans the record's folders that aren't there, as in a
+// clone, where git keeps no empty folder.
+func (p *plan) missingFolders() error {
+	for _, dir := range recordFolders() {
+		there, err := p.exists(dir)
+		if err != nil {
+			return err
+		}
+		if there {
+			continue
+		}
+		if err := p.ensureFolder(p.at(project.Dir)); err != nil {
+			return err
+		}
+		p.folder(dir)
 	}
 	return nil
 }
@@ -113,24 +136,129 @@ func pageText(page string) string {
 	return text
 }
 
-// gitHooks plans each git hook where no hook of its name is there.
-func (p *plan) gitHooks() error {
-	for _, h := range githooks.Hooks() {
-		name := path.Join(githooks.Dir, h.Name)
-		there, err := p.exists(name)
+// gitHooks plans Ledger's git hooks in git's own hooks folder, as hookPlan
+// says, calling p.hooksCall, pre-push running Git LFS's where the
+// repository uses it and git-lfs is installed. Where core.hooksPath is set,
+// git runs the project's own hooks, so it plans none. Where a hook must be
+// written but p.hooksCall can't be called, it refuses.
+func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
+	place, err := githooks.Locate(ctx, repo)
+	if err != nil {
+		return err
+	}
+	p.place = place
+	if !place.Ledgers() {
+		return nil
+	}
+	for _, name := range githooks.Names() {
+		at := filepath.Join(place.Dir, name)
+		call, step, err := hookPlan(name, at, p.hooksCall.path, place.LFS && place.LFSInstalled)
 		if err != nil {
 			return err
 		}
-		if there {
-			p.skip(name, "a hook of that name is already there, so Ledger's isn't installed")
+		if step.Action == ActionSkipped {
+			p.skip(place.Shown(at), step.Detail)
 			continue
 		}
-		if err := p.ensureFolder(githooks.Dir); err != nil {
+		if call.Binary == "" {
+			return p.hooksCall.unusable
+		}
+		if err := p.ensureFolder(place.Dir); err != nil {
 			return err
 		}
-		p.create(name, []byte(h.Script), githooks.Perm)
+		p.change(place.Shown(at), atomicfile.File{Path: at, Data: []byte(call.Script(name)), Perm: githooks.Perm}, step)
 	}
 	return nil
+}
+
+// lfsNote is what init adds where Ledger's pre-push takes in Git LFS's.
+const lfsNote = "; git lfs install will now say the pre-push hook already exists, which is expected"
+
+// hookPlan is what init does with the hook of the name at the path at,
+// for Ledger's hooks to call the ledger at binary, "" where none can be
+// called, and pre-push to run Git LFS's where lfs says it must: the call to
+// write, and the step. It writes Ledger's where none is
+// there; Ledger's again where it calls another ledger, or one that isn't
+// there, or pre-push must take in Git LFS's; and Ledger's in place of Git
+// LFS's stock pre-push, running it, so a push stops where git-lfs isn't
+// installed as LFS's own stops it. It skips any other, saying whether it is
+// Ledger's.
+// A hook that can't be read isn't Ledger's.
+func hookPlan(name, at, binary string, lfs bool) (githooks.Call, Step, error) {
+	lfs = lfs && name == githooks.PrePush
+	there, err := githooks.There(at)
+	if err != nil {
+		return githooks.Call{}, Step{}, err
+	}
+	if !there {
+		return githooks.Call{Binary: binary, LFS: lfs}, Step{Action: ActionCreated}, nil
+	}
+	script, _ := os.ReadFile(at) // a hook that can't be read reads as nothing, which isn't Ledger's
+	if call, ledgers := githooks.ParseHook(name, script); ledgers {
+		return rewritePlan(call, binary, lfs)
+	}
+	if name == githooks.PrePush && githooks.IsLFSStock(name, script) {
+		return githooks.Call{Binary: binary, LFS: true}, Step{Action: ActionReplaced, Detail: "Git LFS's, with Ledger's, which runs Git LFS's once its check passes" + lfsNote}, nil
+	}
+	return githooks.Call{}, Step{Action: ActionSkipped, Detail: "a hook of that name is already there, and isn't Ledger's"}, nil
+}
+
+// rewritePlan is what init does with Ledger's own hook making call: write
+// it again, calling binary, where it calls another ledger, or one that
+// isn't there, or, lfs being set, doesn't run Git LFS's; else leave it.
+func rewritePlan(call githooks.Call, binary string, lfs bool) (githooks.Call, Step, error) {
+	moved := binary != "" && call.Binary != binary
+	lost := !githooks.Runnable(call.Binary)
+	lfsAdded := lfs && !call.LFS
+	if !moved && !lost && !lfsAdded {
+		return call, Step{Action: ActionSkipped, Detail: "Ledger's hook is already there"}, nil
+	}
+	var why []string
+	if moved || lost {
+		why = append(why, "to call "+binary)
+	}
+	if lfsAdded {
+		why = append(why, "to run Git LFS's too")
+	}
+	detail := "Ledger's, " + strings.Join(why, " and ")
+	if lfsAdded {
+		detail += lfsNote
+	}
+	return githooks.Call{Binary: binary, LFS: call.LFS || lfsAdded}, Step{Action: ActionRewritten, Detail: detail}, nil
+}
+
+// binary is the ledger Ledger's git hooks call: path, the first on the
+// PATH, where it is this ledger; else "", and why it can't be called.
+type binary struct {
+	path     string
+	unusable error
+}
+
+// hookLedger is the ledger Ledger's git hooks call: the first on the PATH,
+// at onPath, as the PATH gives it, where it is this ledger, at self, their
+// links resolved. A hook calling another would run another ledger's checks.
+func hookLedger(onPath, self string) binary {
+	if onPath == "" {
+		return binary{unusable: &refusedError{
+			why: "ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing",
+			fix: "put ledger on the PATH, then ledger init",
+		}}
+	}
+	if resolved(onPath) != resolved(self) {
+		return binary{unusable: &refusedError{
+			why: fmt.Sprintf("the ledger first on the PATH is %s, not this one, %s, so the git hooks init writes would run another, and it wrote nothing", onPath, self),
+			fix: "run ledger init as the ledger on the PATH, or put this one first on it",
+		}}
+	}
+	return binary{path: onPath}
+}
+
+// resolved is path with its links resolved, or path where they can't be.
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }
 
 // claudeSettings plans Ledger's Claude Code hooks, merged into the
@@ -150,7 +278,7 @@ func (p *plan) claudeSettings() error {
 	}
 	switch {
 	case !f.there:
-		if err := p.ensureFolder(path.Dir(name)); err != nil {
+		if err := p.ensureFolder(p.at(path.Dir(name))); err != nil {
 			return err
 		}
 		p.create(name, text, filePerm)
@@ -204,71 +332,16 @@ func appended(text []byte, section string) []byte {
 	return append(out, section...)
 }
 
-// hooksPath plans core.hooksPath: set to .githooks where it is unset, and
-// left where it names a folder already, or where git's own hooks folder
-// holds hooks that setting it would stop.
-func (p *plan) hooksPath(ctx context.Context, repo git.Repo) error {
-	was, set, err := repo.HooksPath(ctx)
-	if err != nil {
-		return err
-	}
-	var own []string
-	if !set {
-		if own, err = p.gitsOwnHooks(); err != nil {
-			return err
-		}
-	}
-	switch {
-	case len(own) > 0:
-		p.report.HooksPath, p.report.GitHooks, p.report.GitHooksDir = HooksPathLeftUnset, own, p.shown(filepath.Join(p.gitDir, "hooks"))
-	case !set:
-		p.report.HooksPath = HooksPathSet
-	case githooks.TurnedOn(was, p.root):
-		p.report.HooksPath = HooksPathKept
-	default:
-		p.report.HooksPath, p.report.HooksPathWas = HooksPathElsewhere, was
-	}
-	return nil
-}
-
-// gitsOwnHooks are the hooks in git's own hooks folder, by name: each file
-// there git can run, but its samples.
-func (p *plan) gitsOwnHooks() ([]string, error) {
-	dir := filepath.Join(p.gitDir, "hooks")
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var hooks []string
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".sample") {
-			continue
-		}
-		info, err := os.Stat(filepath.Join(dir, e.Name()))
-		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			hooks = append(hooks, e.Name())
-		}
-	}
-	return hooks, nil
-}
-
-// shown is a path on disk as the report gives it: from the root, where it
-// is inside it.
-func (p *plan) shown(at string) string {
-	rel, err := filepath.Rel(p.root, at)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return at
-	}
-	return filepath.ToSlash(rel)
-}
-
 // exists reports whether anything is at name, from the root: a file, a
 // folder, or a link, even one that leads nowhere.
 func (p *plan) exists(name string) (bool, error) {
-	_, err := os.Lstat(p.at(name))
+	return existsAt(p.at(name))
+}
+
+// existsAt reports whether anything is at the path at: a file, a folder, or
+// a link, even one that leads nowhere.
+func existsAt(at string) (bool, error) {
+	_, err := os.Lstat(at)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -317,10 +390,9 @@ func (p *plan) read(name string) (current, error) {
 	return current{there: true, text: text, at: at, perm: info.Mode().Perm()}, nil
 }
 
-// ensureFolder plans the folder at name, from the root, where it isn't
-// there and isn't planned already.
-func (p *plan) ensureFolder(name string) error {
-	full := p.at(name)
+// ensureFolder plans the folder at the path full, where it isn't there and
+// isn't planned already.
+func (p *plan) ensureFolder(full string) error {
 	if slices.Contains(p.dirs, full) {
 		return nil
 	}
@@ -380,8 +452,11 @@ func (p *plan) write() error {
 }
 
 // writes are the planned files, in the order they are put in place:
-// .ledger.toml last.
+// .ledger.toml last, where init writes it.
 func (p *plan) writes() []atomicfile.File {
+	if p.settings.Path == "" {
+		return slices.Clone(p.files)
+	}
 	return append(slices.Clone(p.files), p.settings)
 }
 

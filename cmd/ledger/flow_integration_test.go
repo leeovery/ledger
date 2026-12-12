@@ -16,12 +16,10 @@ import (
 	"github.com/leeovery/ledger/internal/githooks"
 )
 
-// runAsLedger, set in the environment, has this test binary run as ledger,
-// for the git hooks to call.
-const runAsLedger = "LEDGER_TEST_RUN_AS_LEDGER"
-
+// TestMain runs this test binary as ledger where it is run by that name,
+// through the link isolate puts on the PATH, as git's hooks run it.
 func TestMain(m *testing.M) {
-	if os.Getenv(runAsLedger) == "1" {
+	if filepath.Base(os.Args[0]) == "ledger" {
 		os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
@@ -49,18 +47,8 @@ func newFlow(t *testing.T) *flow {
 // name remote.
 func newFlowOn(t *testing.T, branch, remote string) *flow {
 	t.Helper()
-	isolate(t)
+	call := githooks.Call{Binary: isolate(t)}
 	t.Setenv("GIT_EDITOR", "true")
-	bin := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	shim := "#!/bin/sh\n" + runAsLedger + "=1 exec '" + self + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ledger"), []byte(shim), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -68,13 +56,13 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 	f := &flow{t: t, root: root, remote: filepath.Join(t.TempDir(), "origin.git")}
 	f.git("init", "-q", "--bare", f.remote)
 	f.git("init", "-q", "-b", branch)
-	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}, {"core.hooksPath", githooks.Dir}} {
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
 		f.git("config", kv[0], kv[1])
 	}
 	f.git("remote", "add", remote, f.remote)
-	for _, h := range githooks.Hooks() {
-		write(t, filepath.Join(root, githooks.Dir, h.Name), h.Script)
-		if err := os.Chmod(filepath.Join(root, githooks.Dir, h.Name), githooks.Perm); err != nil {
+	for _, name := range githooks.Names() {
+		write(t, filepath.Join(root, ".git", "hooks", name), call.Script(name))
+		if err := os.Chmod(filepath.Join(root, ".git", "hooks", name), githooks.Perm); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -495,6 +483,19 @@ func TestPushingABranchAndATagFromBeforeLedgerPasses(t *testing.T) {
 	}
 }
 
+func TestPushingATagOfATreeOrABlobPasses(t *testing.T) {
+	f := newFlow(t)
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.git("push", "-q", "origin", "main")
+	f.git("tag", "-a", "-m", "the tree", "tree", "HEAD^{tree}")
+	f.git("tag", "-a", "-m", "the settings", "blob", "HEAD:.ledger.toml")
+
+	if out, err := f.gitMay("push", "-q", "origin", "tree", "blob"); err != nil {
+		t.Errorf("git push of tags of a tree and a blob = %v, %q; want them passed", err, out)
+	}
+}
+
 func TestOnMainAFetchBetweenRenumberingAndCommittingChangesNothing(t *testing.T) {
 	f := onMainBehindWhatWasPushed(t)
 	_, _ = f.gitMay("pull", "-q", "--rebase", "origin", "main") // stops on the log's conflict, as it means to
@@ -553,8 +554,9 @@ func TestForcePushingRewrittenHistoryOfMainIsRefused(t *testing.T) {
 
 	out, err := f.gitMay("push", "-q", "--force", "origin", "main")
 
-	if err == nil || !strings.Contains(out, "changes what origin/main holds") {
-		t.Errorf("git push --force of main's rewritten history = %v, %q; want the pre-push hook to refuse it", err, out)
+	named := "pre-push: pushing refs/heads/main (" + strings.TrimSpace(f.git("rev-parse", "HEAD")) + ") to refs/heads/main fails ledger check"
+	if err == nil || !strings.Contains(out, "changes what origin/main holds") || !strings.Contains(out, named) {
+		t.Errorf("git push --force of main's rewritten history = %v, %q; want the pre-push hook to refuse it, saying %q", err, out, named)
 	}
 	if got := f.pushedLog(); got != pushed {
 		t.Errorf("the remote's log reads\n%s\nwant it as pushed\n%s", got, pushed)
@@ -612,5 +614,27 @@ func TestOnMasterWithARemoteNamedUpstreamWhatWasPushedIsHeld(t *testing.T) {
 	}
 	if out, err := f.gitMay("push", "-q", "upstream", "master"); err == nil || !strings.Contains(out, "changes what upstream/master holds") {
 		t.Errorf("git push = %v, %q; want the pre-push hook to refuse it", err, out)
+	}
+}
+
+func TestForcePushingMainBackToBeforeLedgerIsRefused(t *testing.T) {
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, "README.md"), "# Shop\n")
+	f.git("add", "README.md")
+	f.git("commit", "-q", "-m", "code from before Ledger", "--no-verify")
+	before := strings.TrimSpace(f.git("rev-parse", "HEAD"))
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.git("push", "-q", "origin", "main")
+	pushed := f.pushedLog()
+	f.git("reset", "-q", "--hard", before)
+
+	out, err := f.gitMay("push", "-q", "--force", "origin", "main")
+
+	if err == nil || !strings.Contains(out, ".ledger.toml: removed, though origin/main holds it") {
+		t.Errorf("git push --force of main back to before Ledger = %v, %q; want the pre-push hook to refuse it", err, out)
+	}
+	if got := f.pushedLog(); got != pushed {
+		t.Errorf("the remote's log reads\n%s\nwant it as pushed\n%s", got, pushed)
 	}
 }

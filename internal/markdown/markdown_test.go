@@ -101,6 +101,12 @@ func TestHeadingsReadOnlyATXHeadings(t *testing.T) {
 		{"not hashes joined to a word", "#hashtag", nil},
 		{"not four spaces of indent", "    # Code", nil},
 		{"not a hash mid-line", "a # b", nil},
+		{"a closing run of hashes left out", "## Billing ##", []string{"1 billing"}},
+		{"a closing run of any length, spaces after it", "## Billing #####  ", []string{"1 billing"}},
+		{"a closing run after a tab", "## Billing\t#", []string{"1 billing"}},
+		{"a closing run that is all the words", "### ###", []string{"1 "}},
+		{"hashes joined to the last word kept", "# Ledger#2", []string{"1 ledger2"}},
+		{"hashes joined to the last word, then a closing run", "# Ledger#2 #", []string{"1 ledger2"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

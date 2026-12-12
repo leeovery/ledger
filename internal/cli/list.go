@@ -8,9 +8,8 @@ import (
 
 func newListCommand(deps Deps) *cobra.Command {
 	var (
-		asJSON         bool
-		area, who, st  string
-		live, unagreed bool
+		asJSON bool
+		flags  listFlags
 	)
 	cmd := &cobra.Command{
 		Use:   "list [KIND]",
@@ -19,22 +18,15 @@ func newListCommand(deps Deps) *cobra.Command {
 			"Filters combine: each one given narrows the list.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			f := record.Filter{Area: record.Area(area), Live: live, For: record.Person(who), Unagreed: unagreed}
-			if len(args) == 1 {
-				kind, err := record.DefaultKinds().Parse(args[0])
-				if err != nil {
-					return usageError{err}
-				}
-				f.Kind = kind.Prefix
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
 			}
-			if st != "" {
-				status, err := record.ParseStatus(st)
-				if err != nil {
-					return usageError{err}
-				}
-				f.Status = status
+			f, err := listFilter(p.Rules(), flags, args)
+			if err != nil {
+				return usageError{err}
 			}
-			state, err := loadRecord(cmd, deps)
+			state, err := p.Loader().Load(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -55,11 +47,46 @@ func newListCommand(deps Deps) *cobra.Command {
 			return out.err
 		},
 	}
-	cmd.Flags().StringVar(&area, "area", "", "only entries in this area")
-	cmd.Flags().BoolVar(&live, "open", false, "only what's in force or open: decisions and findings in force, open questions, experiments planned or running")
-	cmd.Flags().StringVar(&who, "for", "", "only questions this person answers")
-	cmd.Flags().StringVar(&st, "status", "", "only experiments with this status: planned, running, done or dropped")
-	cmd.Flags().BoolVar(&unagreed, "unagreed", false, "only Claude's calls in force that the owner hasn't agreed")
+	cmd.Flags().StringVar(&flags.area, "area", "", "only entries in this area")
+	cmd.Flags().BoolVar(&flags.live, "open", false, "only what's in force or open: decisions and findings in force, open questions, experiments planned or running")
+	cmd.Flags().StringVar(&flags.who, "for", "", "only questions this person answers")
+	cmd.Flags().StringVar(&flags.status, "status", "", "only experiments with this status: planned, running, done or dropped")
+	cmd.Flags().BoolVar(&flags.unagreed, "unagreed", false, "only Claude's calls in force that the owner hasn't agreed")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the entries as JSON")
 	return cmd
+}
+
+// listFlags are list's filters as given.
+type listFlags struct {
+	area, who, status string
+	live, unagreed    bool
+}
+
+// listFilter reads list's KIND and flags into the filter they ask for, by
+// the project's rules: a kind of its entries, a status, and one of its
+// people.
+func listFilter(rules record.Rules, flags listFlags, args []string) (record.Filter, error) {
+	f := record.Filter{Area: record.Area(flags.area), Live: flags.live, Unagreed: flags.unagreed}
+	if len(args) == 1 {
+		kind, err := rules.Kinds.Parse(args[0])
+		if err != nil {
+			return record.Filter{}, err
+		}
+		f.Kind = kind.Prefix
+	}
+	if flags.status != "" {
+		status, err := record.ParseStatus(flags.status)
+		if err != nil {
+			return record.Filter{}, err
+		}
+		f.Status = status
+	}
+	if flags.who != "" {
+		who, err := rules.ParsePerson("--for", flags.who)
+		if err != nil {
+			return record.Filter{}, err
+		}
+		f.For = who
+	}
+	return f, nil
 }

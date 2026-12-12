@@ -7,10 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -44,9 +47,12 @@ func newRepo(t *testing.T, toml string) *repo {
 	r := &repo{t: t, root: root}
 	r.git("init", "-q", "-b", "main")
 	r.git("remote", "add", "origin", t.TempDir()) // its refs are set by hand, as a fetch would
-	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}, {"commit.gpgsign", "false"}, {"core.hooksPath", ".githooks"}} {
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}, {"commit.gpgsign", "false"}} {
 		r.git("config", kv[0], kv[1])
 	}
+	// The hooks' ledger passes everything: these tests judge each commit by
+	// calling Check themselves.
+	writeLedgersHooks(t, root, githooks.PreCommit, githooks.PreMergeCommit, githooks.PrePush)
 	r.write(".ledger.toml", toml)
 	r.write(sessionPath, session)
 	r.write(logPath, "")
@@ -189,19 +195,19 @@ func TestStagedCheckReadsTheIndexNotTheWorkingTree(t *testing.T) {
 	}
 }
 
-func TestStagedCheckRefusesWhatIsStagedAlone(t *testing.T) {
+func TestStagedCheckJudgesWhatIsStagedAlone(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.write(logPath, dec("D1"))
 	r.commit()
 	r.write(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n")
 	r.stage(logPath, r.read(logPath)+dec("D2", "said", q("sessions/2026-12-02.md#gold")))
+	gone := Finding{File: logPath, Line: 2, Text: "said sessions/2026-12-02.md#gold, but sessions/2026-12-02.md does not exist"}
 
-	if got := r.problems(WorkingTree()); len(got) != 0 {
-		t.Errorf("Check(working tree) = %+v, want no problems", got)
+	if got := r.check(WorkingTree()); got.Refused() || slices.Contains(got.Reports, gone) {
+		t.Errorf("Check(working tree) = problems %+v, reports %+v; want neither naming the session file", got.Problems, got.Reports)
 	}
-	want := []Finding{{File: logPath, Line: 2, Text: "said sessions/2026-12-02.md#gold, but sessions/2026-12-02.md does not exist"}}
-	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(index) with the session file unstaged = %+v, want %+v", got, want)
+	if got := r.check(Index()); got.Refused() || !slices.Contains(got.Reports, gone) {
+		t.Errorf("Check(index) with the session file unstaged = problems %+v, reports %+v; want %+v reported", got.Problems, got.Reports, gone)
 	}
 }
 
@@ -304,7 +310,8 @@ func TestACommitIsCheckedByItsOwnTree(t *testing.T) {
 
 	want := []Finding{
 		{File: logPath, Line: 1, Text: mainBroke},
-		{File: product, Line: 1, Text: "cites D9, which does not exist"},
+		{File: product, Line: 1, Text: "cites D9, which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
+			"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(commit HEAD) = %+v, want %+v", got, want)
@@ -358,7 +365,7 @@ func TestASubjectHoldingNoSettingsHasNothingToCheck(t *testing.T) {
 	for s, what := range map[Subject]string{Index(): "the index", Commit("HEAD"): "commit HEAD"} {
 		got, err := Checker{Git: git.Exec{}}.Check(t.Context(), p, s)
 
-		want := Result{Reports: []Finding{{Text: "nothing to check: " + what + " holds no .ledger.toml"}}}
+		want := Result{Reports: []Finding{{Text: "nothing to check: " + what + " holds no .ledger.toml"}}, Nothing: true}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("Check(%s), holding no settings, the working tree's unreadable = %+v, %v; want %+v", what, got, err, want)
 		}
@@ -493,8 +500,8 @@ func TestARepositoryWithNoDefaultBranchKeepsHEADAlone(t *testing.T) {
 	r.commit()
 
 	r.stage(logPath, r.read(logPath)+dec("D2"))
-	if got := r.problems(Index()); len(got) != 0 {
-		t.Errorf("Check(index) = %+v, want no problems", got)
+	if got := r.check(Index()); len(got.Problems) != 0 || len(got.Reports) != 0 {
+		t.Errorf("Check(index) = %+v; want nothing found, and nothing said of the default branch", got)
 	}
 }
 
@@ -660,26 +667,349 @@ func TestEvidenceIsJudgedAsTheSubjectHoldsIt(t *testing.T) {
 	r.git("add", "-A")
 	r.git("rm", "-q", "--cached", "pipeline/E1/data.json")
 
+	if got := r.check(WorkingTree()); slices.ContainsFunc(got.Reports, func(f Finding) bool { return f.File == logPath }) {
+		t.Errorf("Check(working tree) = reports %+v, want none of the log", got.Reports)
+	}
+	want := []Finding{
+		{File: logPath, Line: 1, Text: "evidence ../pipeline/E1/data.json is not in the index: git add pipeline/E1/data.json"},
+		{File: logPath, Line: 1, Text: "evidence ../pipeline/E1/ is not in the index: git add pipeline/E1"},
+	}
+	got := r.check(Index())
+	if got.Refused() || !slices.Contains(got.Reports, want[0]) || !slices.Contains(got.Reports, want[1]) {
+		t.Errorf("Check(index) = problems %+v, reports %+v; want none, and %+v among the reports", got.Problems, got.Reports, want)
+	}
+}
+
+func TestAFileTheLogNamesCanGoWithoutBlockingACommit(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write("src/a.go", "package a\n")
+	committed := dec("D1", "evidence", `["../src/a.go"]`)
+	r.write(logPath, committed)
+	r.commit()
+	r.shareAsMain()
+	r.git("rm", "-q", "src/a.go")
+	gone := func(line int, where string) Finding {
+		return Finding{File: logPath, Line: line, Text: "evidence ../src/a.go is not in " + where}
+	}
+
+	for s, where := range map[Subject]string{WorkingTree(): "the working tree", Index(): "the index"} {
+		if got := r.check(s); got.Refused() || !slices.Contains(got.Reports, gone(1, where)) {
+			t.Errorf("Check(%+v) once src/a.go is gone = problems %+v, reports %+v; want it reported, not refused", s, got.Problems, got.Reports)
+		}
+	}
+	r.commit()
+	if got := r.check(Commit("HEAD")); got.Refused() || !slices.Contains(got.Reports, gone(1, "this commit")) {
+		t.Errorf("Check(commit HEAD) deleting src/a.go = problems %+v, reports %+v; want it reported, not refused", got.Problems, got.Reports)
+	}
+	r.stage(logPath, committed+dec("D2", "evidence", `["../src/a.go"]`))
+	if got := r.check(Index()); got.Refused() || !slices.Contains(got.Reports, gone(2, "the index")) {
+		t.Errorf("Check(index) adding a line naming src/a.go, gone = problems %+v, reports %+v; want it reported, not refused", got.Problems, got.Reports)
+	}
+}
+
+func TestTheIndexSaysWhyItLacksWhatTheLogNames(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(".gitignore", "data/\n")
+	r.write("notes/b2.txt", "b2\n")
+	r.write("src/b.go", "package b\n")
+	if err := os.Symlink("src/b.go", filepath.Join(r.root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	r.commit()
+	r.stage(logPath, dec("D1", "evidence", `["../src/a.go","notes/b2.txt","../data/big.csv","../link","../.git/HEAD","/etc/hosts"]`, "sources", `["R7"]`))
+	r.write("src/a.go", "package a\n")
+	r.write("data/big.csv", "1,2\n")
+	r.write(".ledger/research/07-survey.md", "# Survey\n")
+
+	got := r.check(Index())
+
+	reported := func(text string) Finding { return Finding{File: logPath, Line: 1, Text: text} }
+	want := []Finding{
+		reported("evidence ../src/a.go is not in the index: git add src/a.go"),
+		reported("evidence notes/b2.txt is not in the index: a path in the record is read from .ledger/, so this names .ledger/notes/b2.txt; " +
+			"the repository's notes/b2.txt is ../notes/b2.txt from there"),
+		reported("evidence ../data/big.csv is ignored by git, so no commit holds it"),
+		reported("evidence ../.git/HEAD is inside .git/, which no commit holds"),
+		reported("evidence /etc/hosts is outside the repository, so no commit can hold it"),
+		reported("sources R7, whose report research/07-survey.md is not in the index: git add .ledger/research/07-survey.md"),
+	}
+	var ofTheLog []Finding
+	for _, f := range got.Reports {
+		if f.File == logPath {
+			ofTheLog = append(ofTheLog, f)
+		}
+	}
+	if got.Refused() || !sameFindings(ofTheLog, want) {
+		t.Errorf("Check(index) = problems %+v, reports of the log\n%+v\nwant none, and\n%+v: the link, in the index, is held", got.Problems, ofTheLog, want)
+	}
+}
+
+func TestEvidenceInsideASubmoduleIsHeldWhereTheSubmoduleIs(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	lib := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(lib, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "docs", "README.md"), []byte("# Lib\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"add", "-A"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "lib"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = lib
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %q in the submodule's repository: %v\n%s", args, err, out)
+		}
+	}
+	r.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib")
+	inside := `["../vendor/lib/docs/README.md"]`
+	r.write(logPath, dec("D1", "evidence", inside))
+	r.commit()
+	r.shareAsMain()
+
+	added, err := r.project().Adder(git.Exec{}, time.Now).Add(t.Context(),
+		[]byte(`{"type":"decision","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x","evidence":`+inside+`}`))
+	if err != nil {
+		t.Fatalf("Add(evidence inside a submodule) = %v, want it taken", err)
+	}
+	r.commit()
+	for _, s := range []Subject{
+		WorkingTree(), Index(), Commit("HEAD"), Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: "0000000000000000000000000000000000000000"}),
+	} {
+		got, err := Checker{Git: git.Exec{}}.Check(t.Context(), r.project(), s)
+		names := slices.ContainsFunc(got.Reports, func(f Finding) bool { return strings.Contains(f.Text, "vendor") })
+		if err != nil || got.Refused() || names {
+			t.Errorf("Check(%+v) with %s's evidence inside a submodule = problems %+v, reports %+v, %v; want nothing said of it",
+				s, added.ID, got.Problems, got.Reports, err)
+		}
+	}
+}
+
+func TestAPlaceNotASessionFileNorFrozenIsRefused(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.commit()
+	r.stage(logPath, dec("D1", "said", q("product.md#product")))
+
+	want := []Finding{{File: logPath, Line: 1, Text: "said product.md#product, but product.md is not a session file, nor frozen in .ledger.toml"}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of a said in a page = %+v, want %+v", got, want)
+	}
+}
+
+func TestAPagesEntryNamingAFileGitIgnoresSaysSo(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"notes.md\"]\n")
+	r.write(".gitignore", "notes.md\n")
+	r.write("notes.md", "- Nothing cited.\n")
+	r.commit()
+
+	want := []Finding{{File: ".ledger.toml", Text: `pages entry "notes.md" is ignored by git, so no commit holds it`}}
+	for _, s := range []Subject{WorkingTree(), Index()} {
+		if got := r.problems(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("Check(%+v) = %+v, want %+v", s, got, want)
+		}
+	}
+}
+
+func TestPagesAreMatchedAgainstWhatTheSubjectHolds(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"docs/*.md\", \"*.md\", \".ledger/spec.md\"]\n")
+	r.write("docs/a.md", "- (D9)\n")
+	r.write("README.md", "- (D8)\n")
+	r.write(".ledger/spec.md", "- (D7)\n")
+	r.commit()
+	r.write("docs/a.md", "- Nothing cited.\n")
+	r.write("README.md", "")
+	r.write(".ledger/spec.md", "")
+
+	want := []Finding{
+		{File: "docs/a.md", Line: 1, Text: "cites D9" + missingID},
+		{File: "README.md", Line: 1, Text: "cites D8" + missingID},
+		{File: ".ledger/spec.md", Line: 1, Text: "cites D7" + missingID},
+	}
+	for _, s := range []Subject{Index(), Commit("HEAD")} {
+		if got := r.problems(s); !sameFindings(got, want) {
+			t.Errorf("Check(%+v) = %+v, want %+v", s, got, want)
+		}
+	}
 	if got := r.problems(WorkingTree()); len(got) != 0 {
 		t.Errorf("Check(working tree) = %+v, want no problems", got)
 	}
-	want := []Finding{
-		{File: logPath, Line: 1, Text: "evidence ../pipeline/E1/data.json does not exist"},
-		{File: logPath, Line: 1, Text: "evidence ../pipeline/E1/ does not exist"},
+	r.git("rm", "-q", "-r", "--cached", "docs")
+	want = []Finding{
+		{File: ".ledger.toml", Text: `pages entry "docs/*.md" matches no file in the index, though it matches docs/a.md in the working tree: git add docs/a.md`},
+		want[1], want[2],
 	}
-	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(index) = %+v, want %+v", got, want)
+	if got := r.problems(Index()); !sameFindings(got, want) {
+		t.Errorf("Check(index) with docs/ unstaged = %+v, want %+v", got, want)
 	}
+	if err := os.RemoveAll(filepath.Join(r.root, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	want[0].Text = `pages entry "docs/*.md" matches no file, so it checks nothing: name a file there is, or take the entry out`
+	if got := r.problems(Index()); !sameFindings(got, want) {
+		t.Errorf("Check(index) with docs/ gone = %+v, want %+v", got, want)
+	}
+}
+
+func TestTheWorkingTreeAndTheIndexMatchPagesAgainstTheFilesGitSees(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"docs/*.md\", \"*/notes.md\"]\n")
+	r.write(".gitignore", "docs/draft.md\n.cache/\n")
+	r.write("docs/a.md", "- Nothing cited.\n")
+	r.commit()
+	r.write("docs/draft.md", "- (D9)\n")
+	r.write(".cache/notes.md", "- (D8)\n")
+
+	for _, s := range []Subject{WorkingTree(), Index()} {
+		if got := r.problems(s); len(got) != 1 || got[0].Text != `pages entry "*/notes.md" matches no file, so it checks nothing: name a file there is, or take the entry out` {
+			t.Errorf("Check(%+v) = %+v, want only */notes.md refused as matching nothing: ignored files are no pages", s, got)
+		}
+	}
+	r.write("docs/b.md", "- (D7)\n")
+	want := Finding{File: "docs/b.md", Line: 1, Text: "cites D7" + missingID}
+	if got := r.problems(WorkingTree()); !slices.Contains(got, want) {
+		t.Errorf("Check(working tree) with docs/b.md untracked = %+v, want %+v among them", got, want)
+	}
+}
+
+// missingID is what a page citing an id that doesn't exist is told, after
+// the id.
+const missingID = ", which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
+	"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one"
+
+// sameFindings reports whether got holds the findings of want, in any order.
+func sameFindings(got, want []Finding) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			return false
+		}
+	}
+	return true
 }
 
 func TestCheckReportsHooksNotTurnedOn(t *testing.T) {
 	r := newRepo(t, leeOwns)
-	r.git("config", "--unset", "core.hooksPath")
+	if err := os.Remove(filepath.Join(r.root, ".git", "hooks", "pre-push")); err != nil {
+		t.Fatal(err)
+	}
 
 	got := r.check(WorkingTree())
 
-	want := []Finding{{Text: "git hooks aren't turned on: core.hooksPath is unset, so the hooks in .githooks/ never run; git config core.hooksPath .githooks turns them on"}}
+	want := []Finding{{Text: "git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init"}}
 	if len(got.Problems) != 0 || !reflect.DeepEqual(got.Reports, want) {
 		t.Errorf("Check() = %+v, want only the report %+v", got, want)
+	}
+}
+
+// citesD9 is what a check says of a page's line citing D9, which doesn't
+// exist.
+const citesD9 = "cites D9, which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
+	"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one"
+
+// eachSubject checks r's working tree, its index, then, committing it,
+// HEAD, each found as want says.
+func eachSubject(t *testing.T, r *repo, want Result) {
+	t.Helper()
+	for name, s := range map[string]Subject{"the working tree": WorkingTree(), "the index": Index()} {
+		if got := r.check(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("Check(%s) = %+v,\nwant %+v", name, got, want)
+		}
+	}
+	r.git("commit", "-q", "--no-verify", "-m", "x")
+	if got := r.check(Commit("HEAD")); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(commit HEAD) = %+v,\nwant %+v", got, want)
+	}
+}
+
+func (r *repo) link(link, target string) {
+	r.t.Helper()
+	if err := os.Symlink(target, filepath.Join(r.root, link)); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestAPageThatIsALinkIsCheckedThroughItInEachSubject(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"CLAUDE.md\"]\n")
+	r.write(logPath, dec("D1"))
+	r.write("AGENTS.md", "# Agents\n\n- Rests on D9.\n")
+	r.link("CLAUDE.md", "AGENTS.md")
+	r.git("add", "-A")
+
+	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}})
+}
+
+func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"CLAUDE.md\", \"*.md\"]\n")
+	r.write(logPath, dec("D1"))
+	r.write("AGENTS.md", "# Agents\n\n- Rests on D9.\n")
+	r.link("CLAUDE.md", "AGENTS.md")
+	r.link("GEMINI.md", "CLAUDE.md")
+	r.git("add", "-A")
+
+	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}})
+}
+
+func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarget(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"OUT.md\", \"DIR.md\", \"GONE.md\", \"ALSO.md\"]\n")
+	r.write(logPath, dec("D1"))
+	r.link("OUT.md", "../outside.md")
+	r.link("DIR.md", ".ledger")
+	r.link("GONE.md", "nowhere.md")
+	r.link("ALSO.md", "nowhere.md")
+	r.git("add", "-A")
+
+	eachSubject(t, r, Result{Reports: []Finding{
+		{File: "OUT.md", Text: "links to ../outside.md, outside the repository, so it isn't checked"},
+		{File: "DIR.md", Text: "links to .ledger, a folder, so it isn't checked"},
+		{File: "GONE.md", Text: "links to nowhere.md, which isn't there, so it isn't checked"},
+	}})
+}
+
+func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"CLAUDE.md\", \"SHARED.md\", \"LINKED.md\"]\n")
+	r.write(logPath, dec("D1"))
+	r.write("AGENTS.md", "# Agents\n")
+	r.link("CLAUDE.md", "AGENTS.md")
+	r.write("real/notes.md", "# Notes\n")
+	r.link("docs", "real")
+	r.link("LINKED.md", "docs/notes.md")
+	r.write("shared/AGENTS.md", "# Shared\n")
+	r.git("-C", "shared", "init", "-q")
+	r.git("-C", "shared", "add", "-A")
+	r.git("-C", "shared", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "shared")
+	r.link("SHARED.md", "shared/AGENTS.md")
+	r.git("add", "-A")
+	r.git("rm", "-q", "--cached", "AGENTS.md")
+
+	through := Finding{File: "LINKED.md", Text: "links to docs/notes.md, through a linked folder, so it isn't checked"}
+	inside := Finding{File: "SHARED.md", Text: "links to shared/AGENTS.md, inside a submodule, so it isn't checked"}
+	if got := r.check(WorkingTree()); !reflect.DeepEqual(got, Result{Reports: []Finding{inside, through}}) {
+		t.Errorf("Check(the working tree) = %+v, want AGENTS.md read through the link, and the others reported", got)
+	}
+	want := Result{Reports: []Finding{{File: "CLAUDE.md", Text: "links to AGENTS.md, which isn't in the index, so it isn't checked"}, inside, through}}
+	if got := r.check(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(the index) = %+v,\nwant %+v", got, want)
+	}
+}
+
+func TestABlankLineInTheLogIsRefusedUntilItIsCommitted(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(logPath, dec("D1")+"\n"+dec("D2"))
+
+	want := []Finding{{File: logPath, Line: 2, Text: "a blank line: the log is one JSON object a line, so take it out"}}
+	for name, s := range map[string]Subject{"the working tree": WorkingTree(), "the index": Index()} {
+		r.git("add", "-A")
+		if got := r.problems(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("Check(%s) = %+v, want %+v", name, got, want)
+		}
+	}
+	r.git("commit", "-q", "--no-verify", "-m", "x")
+	r.write(logPath, r.read(logPath)+dec("D3"))
+	if got := r.problems(WorkingTree()); len(got) != 0 {
+		t.Errorf("Check(the working tree) once the blank line is committed = %+v, want it kept, as committed text is", got)
 	}
 }

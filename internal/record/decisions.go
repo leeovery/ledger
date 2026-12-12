@@ -20,10 +20,20 @@ func (s *State) ensureDecision(e Entry) error {
 		return err
 	}
 	if s.claudesCall(e) && (len(e.Replaces) > 0 || len(e.Updates) > 0) {
-		return fmt.Errorf("a call of Claude's own can't replace or update a decision until %s agrees it; give the ids it rests on as relies_on",
-			s.rules.Owner)
+		return claudesReplacing(e, s.rules.Owner)
 	}
 	return nil
+}
+
+// claudesReplacing is the refusal of a call of Claude's own that replaces
+// or updates a decision, saying to give what it rests on as relies_on,
+// where it gives none.
+func claudesReplacing(e Entry, owner Person) error {
+	refused := fmt.Sprintf("a call of Claude's own can't replace or update a decision until %s agrees it", owner)
+	if len(e.ReliesOn) > 0 {
+		return errors.New(refused)
+	}
+	return errors.New(refused + "; give the ids it rests on as relies_on")
 }
 
 // ensureReplacing holds an entry's replaces to the rules: each names an

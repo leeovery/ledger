@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +28,8 @@ func newAgentCommand(deps Deps) *cobra.Command {
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off, what is in force and running, and what waits on the owner, with the first ten of their open " +
 			"questions. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
-			"add takes. Where the record doesn't load, it says why in place of where it stands, and still prints the practice. " +
+			"add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
+			"where it stands, and still prints the practice. " +
 			"The session-start hook prints the same.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -43,25 +45,34 @@ func newAgentCommand(deps Deps) *cobra.Command {
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
 // the settings don't, there's no owner to word the practice for, so it says
-// why alone. Where the record's format isn't the one this Ledger writes, it
-// says so, and what to do. Its error is a folder not set up for Ledger, or a failure to
-// ask git or to write.
+// why alone. Where the record's format is newer than this Ledger knows, it
+// says so in place of where the record stands, then prints the practice;
+// where it is older, it says so after. Where git holds settings the
+// working tree doesn't, it says so, and what to do, alone. Its error is a folder not set up for
+// Ledger, or a failure to ask git or to write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	out := &lines{w: deps.Out}
 	p, err := deps.Open(ctx)
+	newer, isNewer := errors.AsType[*project.NewerFormatError](err)
 	switch {
 	case errors.Is(err, project.ErrNotSetUp):
 		return err
+	case errors.Is(err, project.ErrSettingsElsewhere):
+		return writeSettingsElsewhere(ctx, out, deps, err)
+	case isNewer:
+		writeInstead(out, newer)
+		writePractice(out, cmp.Or(newer.Owner, "the owner"), record.DefaultKinds())
+		return out.err
 	case err != nil:
 		writeUnreadable(out, err)
 		return out.err
 	}
 	repo := p.Git(deps.Git)
-	on, err := githooks.On(ctx, repo)
+	hooks, err := githooks.Read(ctx, repo)
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, !on)
+	st, err := readStanding(ctx, p, hooks.Reports())
 	if err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
@@ -69,12 +80,37 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeStanding(out, st, record.DateOf(deps.Now()))
 	}
 	writeFormat(out, p)
-	writePractice(out, p.Settings.Owner)
+	writePractice(out, p.Settings.Owner, p.Rules().Kinds)
 	return out.err
 }
 
-// writeFormat says, where the record's format isn't the one this Ledger
-// writes, that it can't be written, and what to do: migrate it, or upgrade.
+// writeSettingsElsewhere says where the record stands in a checkout whose
+// working tree holds no settings, though git does, as on a branch from
+// before Ledger was set up: there's no record here to mend, but the
+// checkout to bring up to it. Mid-rebase, it says so too.
+func writeSettingsElsewhere(ctx context.Context, out *lines, deps Deps, elsewhere error) error {
+	writeInstead(out, elsewhere)
+	p, err := deps.Locate(ctx)
+	if err != nil {
+		return err
+	}
+	if rebasing, err := p.Git(deps.Git).Rebasing(ctx); err == nil && rebasing {
+		out.say("a rebase is under way: finish it, or abort it with git rebase --abort, then follow the fix above")
+	}
+	return out.err
+}
+
+// writeInstead says, where the summary would be, why the record can't be
+// summed up from here, and what to do: the record at a format newer than
+// this Ledger knows, or the settings in git but not in the working tree.
+func writeInstead(out *lines, err error) {
+	out.say("# Where the record stands")
+	out.say("%s", messageOf(err))
+	out.say("fix: %s", fixOf(err))
+}
+
+// writeFormat says, where the record's format is older than the one this
+// Ledger writes, that it can't be written until it's migrated, and how.
 func writeFormat(out *lines, p project.Project) {
 	if err := p.Writable(); err != nil {
 		out.say("%s", messageOf(err))
@@ -92,16 +128,17 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 }
 
 // standingView is what the summary shows: the record replayed, the days
-// with a session file, and whether the git hooks are off.
+// with a session file, and what's wrong with git's hooks or the default
+// branch, a line each.
 type standingView struct {
-	state    *record.State
-	days     []record.Date
-	hooksOff bool
+	state   *record.State
+	days    []record.Date
+	reports []string
 }
 
 // readStanding replays the project's record, and finds the days with a
-// session file; hooksOff is whether the git hooks are off.
-func readStanding(ctx context.Context, p project.Project, hooksOff bool) (standingView, error) {
+// session file; reports are what's wrong with git's hooks or the default branch.
+func readStanding(ctx context.Context, p project.Project, reports []string) (standingView, error) {
 	state, err := p.Loader().Load(ctx)
 	if err != nil {
 		return standingView{}, err
@@ -110,7 +147,7 @@ func readStanding(ctx context.Context, p project.Project, hooksOff bool) (standi
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{state: state, days: days, hooksOff: hooksOff}, nil
+	return standingView{state: state, days: days, reports: reports}, nil
 }
 
 // writeUnreadable says, where the summary would be, that the record or its
@@ -124,11 +161,11 @@ func writeUnreadable(out *lines, err error) {
 	}
 }
 
-// writePractice prints the practice, worded for the owner, after a blank
-// line.
-func writePractice(out *lines, owner string) {
+// writePractice prints the practice, worded for the owner and the kinds of
+// entry, after a blank line.
+func writePractice(out *lines, owner string, kinds record.Kinds) {
 	out.say("")
-	out.say("%s", strings.TrimSuffix(agent.Practice(owner), "\n"))
+	out.say("%s", strings.TrimSuffix(agent.Practice(owner, kinds), "\n"))
 }
 
 // writeStanding shows where the record stands for a session starting on
@@ -145,8 +182,8 @@ func writeStanding(out *lines, st standingView, today record.Date) {
 		started = "started"
 	}
 	out.say("today's session file: %s, %s", project.SessionFile(today), started)
-	if st.hooksOff {
-		out.say("git hooks: off, so nothing checks the record before a commit or a push; ledger init turns them on, or says what to do")
+	for _, report := range st.reports {
+		out.say("%s", report)
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)

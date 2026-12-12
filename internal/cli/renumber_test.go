@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,15 +17,16 @@ const (
 
 // rebased is a project rebased onto origin/main, which added D2 and a point
 // on the product page; the branch added its own D2 and D3, the second
-// relying on the first, and a point citing them. It gives the log
-// origin/main holds.
+// relying on the first, and a point citing them, all committed. It gives
+// the log origin/main holds.
 func rebased(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l := newLedger(t)
 	mainLog := line("D1") + line("D2", "title", q("main's"))
 	log := mainLog + line("D2", "title", q("the branch's"), "relies_on", `["D1"]`) + line("D3", "title", q("after it"), "relies_on", `["D2"]`)
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), log)
-	write(t, filepath.Join(l.root, ".ledger", "product.md"), mainsPoint+"- The branch's point (D2, D3).\n")
+	page := mainsPoint + "- The branch's point (D2, D3).\n"
+	write(t, filepath.Join(l.root, ".ledger", "product.md"), page)
 	l.git.Stdout(headCommit, branchTip+"\n").
 		Stdout("remote", "origin\n").
 		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
@@ -32,8 +34,20 @@ func rebased(t *testing.T) (*ledger, string) {
 		Exit(verify("refs/heads/main"), 1).
 		Stdout("merge-base --end-of-options "+branchTip+" "+mainTip, mainTip+"\n").
 		Tree(mainTip, map[string]string{".ledger/record.jsonl": mainLog, ".ledger/product.md": mainsPoint, sessionPath: session}).
-		Tree(branchTip, map[string]string{".ledger/record.jsonl": log})
+		Tree(branchTip, map[string]string{".ledger/record.jsonl": log, ".ledger/product.md": page, sessionPath: session})
 	return l, mainLog
+}
+
+func TestRenumberAsksAboutNoLineWrittenSinceHEAD(t *testing.T) {
+	l, _ := rebased(t)
+	sessionFile := filepath.Join(l.root, filepath.FromSlash(sessionPath))
+	write(t, sessionFile, session+"\nD2 from the branch is now D3.\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "renumber")
+
+	if code != 0 || stderr != "" || strings.Contains(stdout, sessionPath) {
+		t.Errorf("ledger renumber, a note of the moves written since HEAD = %d, stdout %q, stderr %q; want 0 and no question about the note", code, stdout, stderr)
+	}
 }
 
 func TestRenumberPrintsEachIDMovedThenEachLineRewritten(t *testing.T) {
@@ -155,13 +169,38 @@ func TestRenumberRefusesWhileARebaseIsUnderWay(t *testing.T) {
 	}
 }
 
-func TestRenumberFailsWithNoDefaultBranch(t *testing.T) {
+func TestRenumberOnTheDefaultBranchWithNoRemoteHasNothingToRenumber(t *testing.T) {
 	l := newLedger(t)
-	noDefaultBranch(l.git.Stdout(headCommit, branchTip+"\n"))
+	l.add(dec(), dec())
+	l.git.Stdout(headCommit, branchTip+"\n").
+		Stdout("remote", "").
+		Stdout(verify("refs/heads/main"), branchTip+"\n").
+		Stdout("symbolic-ref --quiet HEAD", "refs/heads/main\n")
+	before := snapshot(t, l.root)
 
 	code, stdout, stderr := l.run(t.Context(), "", "renumber")
 
-	want := "ledger: HEAD shares no history with the default branch, main, so there is nothing to renumber against\n"
+	want := "nothing to renumber: each of the branch's own entries takes the next free id already\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger renumber on main with no remote = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+	if after := snapshot(t, l.root); !maps.Equal(after, before) {
+		t.Errorf("ledger renumber on main with no remote changed the files")
+	}
+}
+
+func TestRenumberFailsWhereHEADSharesNoHistoryWithTheDefaultBranch(t *testing.T) {
+	l := newLedger(t)
+	l.git.Stdout(headCommit, branchTip+"\n").
+		Stdout("remote", "origin\n").
+		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
+		Stdout(verify("refs/remotes/origin/main"), mainTip+"\n").
+		Exit(verify("refs/heads/main"), 1).
+		Exit("merge-base --end-of-options "+branchTip+" "+mainTip, 1)
+
+	code, stdout, stderr := l.run(t.Context(), "", "renumber")
+
+	want := "ledger: HEAD shares no history with the default branch, origin/main, so there is nothing to renumber against\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger renumber = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
 	}

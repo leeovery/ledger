@@ -1,7 +1,6 @@
 package git_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -9,9 +8,8 @@ import (
 )
 
 const (
-	userName     = "config --get user.name"
-	setHooksPath = "config --local core.hooksPath .githooks"
-	gitDirs      = "rev-parse --path-format=absolute --git-dir --git-common-dir"
+	userName = "config --get user.name"
+	gitDirs  = "rev-parse --path-format=absolute --git-dir --git-common-dir"
 )
 
 func TestUserName(t *testing.T) {
@@ -32,16 +30,6 @@ func TestUserName(t *testing.T) {
 				t.Errorf("UserName() = %q, %v, %v; want %q, %v", got, ok, err, tt.want, tt.wantOK)
 			}
 		})
-	}
-}
-
-func TestSetHooksPathSetsItInTheRepositorysOwnConfig(t *testing.T) {
-	fake := gittest.New().Stdout(setHooksPath, "")
-
-	err := git.Repo{Runner: fake, Dir: "/work/shop"}.SetHooksPath(t.Context(), ".githooks")
-
-	if ran, want := ran(fake), []string{"/work/shop: " + setHooksPath}; err != nil || !slices.Equal(ran, want) {
-		t.Errorf("SetHooksPath(.githooks) ran %q, %v; want %q", ran, err, want)
 	}
 }
 

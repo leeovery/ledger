@@ -1,12 +1,13 @@
 package check
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
-	"strings"
+	"slices"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -19,47 +20,56 @@ type judged struct {
 }
 
 // judge judges the record as the subject holds it: the log replays; each
-// entry's said, cites and evidence are there, and what it names exists; no
-// session file uses a heading twice; and each page cites only what is in
-// force or open. It reports a page past the settings' page_limit, and, while
-// a rebase is under way, two entries with one id, which renumber gives ids
-// of their own once it has finished.
-func judge(v subjectView) (judged, error) {
-	ledger, err := fs.Sub(v.tree, project.Dir)
-	if err != nil {
-		return judged{}, err
-	}
-	files := project.NewFiles(ledger, v.p.Settings)
-	pages, err := readPages(v.tree, v.p.Pages())
+// entry's said and cites are in a place's form, naming a session file or a
+// frozen one, and the ids it names exist; no session file uses a heading
+// twice; and each page cites only what is in force or open. It reports a
+// heading, an evidence path or a research report the log names that the
+// subject lacks, which add refuses as a line is written, but a file deleted
+// or a rebase can make true of any line; a page past the settings'
+// page_limit; and, while a rebase is under way, two entries with one id,
+// which renumber gives ids of their own once it has finished. Where it
+// refuses them, and git names no default branch, it says renumber needs
+// one, and how to name it.
+func judge(ctx context.Context, v subjectView) (judged, error) {
+	files := project.NewFiles(v.tree, v.p.Settings, v.holdings)
+	pages, err := readPages(ctx, v.tree, v.holdings, v.p.Pages())
 	if err != nil {
 		return judged{}, err
 	}
 	var j judged
-	j.reports = pageLengths(pages, v.p.Settings.PageLimit)
+	j.problems = pages.problems
+	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings.PageLimit)...)
 	headings, err := sessionHeadings(v.tree)
 	if err != nil {
 		return judged{}, err
 	}
-	state, reports, l, err := judgeLog(v.tree, files, v.p.Rules())
+	state, reports, l, err := judgeLog(ctx, v.tree, files, v.p.Rules())
 	if err != nil {
 		return judged{}, err
 	}
+	j.reports = append(j.reports, l.missing...)
 	if l.clash != nil && v.rebasing {
 		j.reports = append(j.reports, l.clash.waits)
 	} else if l.clash != nil {
-		l.problems = append(l.problems, l.clash.refused)
+		refused, err := needingDefaultBranch(ctx, v.repo, l.clash.refused)
+		if err != nil {
+			return judged{}, err
+		}
+		l.problems = append(l.problems, refused)
 	}
-	j.problems = append(l.problems, headings...)
+	j.problems = slices.Concat(j.problems, l.problems, headings)
 	if state != nil {
-		j.problems = append(j.problems, citations(pages, state, reports)...)
+		j.problems = append(j.problems, citations(pages.read, state, reports)...)
 	}
 	return j, nil
 }
 
-// logJudged is what judging the log found: its problems, and apart from
-// them, two entries with one id, which a rebase under way makes.
+// logJudged is what judging the log found: its problems; what it names
+// beside the log that the subject lacks; and apart from them, two entries
+// with one id, which a rebase under way makes.
 type logJudged struct {
 	problems []Finding
+	missing  []Finding
 	clash    *clash
 }
 
@@ -71,7 +81,7 @@ type clash struct {
 
 // judgeLog judges the log and what its entries name. It gives the record
 // replayed, or nil where it doesn't replay, and the research reports.
-func judgeLog(tree fs.FS, files project.Files, rules record.Rules) (*record.State, record.Reports, logJudged, error) {
+func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record.Rules) (*record.State, record.Reports, logJudged, error) {
 	log, err := read(tree, project.LogPath)
 	if err != nil {
 		return nil, record.Reports{}, logJudged{}, err
@@ -80,23 +90,36 @@ func judgeLog(tree fs.FS, files project.Files, rules record.Rules) (*record.Stat
 	if err != nil {
 		return nil, record.Reports{}, logJudged{problems: logProblems(err)}, nil
 	}
+	reports, err := files.Reports()
+	if err != nil {
+		return nil, record.Reports{}, logJudged{}, err
+	}
 	var j logJudged
 	for _, l := range lines {
-		j.problems = append(j.problems, logProblems(record.Locations(l, files)...)...)
-		j.problems = append(j.problems, evidence(tree, l)...)
+		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
+		j.missing = append(j.missing, logProblems(record.Missing(ctx, l, files, reports)...)...)
 	}
 	state, err := record.Replay(lines, rules)
 	if err != nil {
 		return nil, record.Reports{}, j.unreplayed(err), nil
 	}
-	reports, err := files.Reports()
-	if err != nil {
-		return nil, record.Reports{}, logJudged{}, err
-	}
 	for _, l := range lines {
-		j.problems = append(j.problems, logProblems(state.References(l, reports)...)...)
+		j.problems = append(j.problems, logProblems(state.References(l)...)...)
 	}
 	return state, reports, j, nil
+}
+
+// needingDefaultBranch is the refusal of two entries with one id, which
+// renumber mends, saying, where git names no default branch, that renumber
+// needs one, what Ledger looked for, and how to name it.
+func needingDefaultBranch(ctx context.Context, repo git.Repo, refused Finding) (Finding, error) {
+	err := repo.EnsureDefaultBranch(ctx)
+	none, ok := errors.AsType[*git.NoDefaultBranchError](err)
+	if !ok {
+		return refused, err
+	}
+	refused.Text += "; Ledger can't find the default branch, which renumber needs: " + none.Why() + "; " + none.Fix()
+	return refused, nil
 }
 
 // unreplayed is j with why the log doesn't replay: two entries with one id
@@ -126,38 +149,6 @@ func logProblems(errs ...error) []Finding {
 		}
 	}
 	return out
-}
-
-// evidence are the problems with the evidence the entry on line l gives: each
-// path in the repository is there. A path from the home folder, an absolute
-// one, a web address or one climbing out of the repository is outside it,
-// and isn't checked.
-func evidence(tree fs.FS, l record.Line) []Finding {
-	var problems []Finding
-	for _, e := range l.Entry.Evidence {
-		p, ok := inRepository(e)
-		if !ok {
-			continue
-		}
-		_, err := fs.Stat(tree, p)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			problems = append(problems, Finding{File: project.LogPath, Line: l.Num, Text: fmt.Sprintf("evidence %s does not exist", e)})
-		case err != nil:
-			problems = append(problems, Finding{File: project.LogPath, Line: l.Num, Text: fmt.Sprintf("evidence %s can't be read: %v", e, err)})
-		}
-	}
-	return problems
-}
-
-// inRepository is evidence's path from the repository's root, read from
-// .ledger/, and whether it is in the repository.
-func inRepository(e string) (string, bool) {
-	if e == "" || strings.HasPrefix(e, "~") || path.IsAbs(e) || strings.Contains(e, "://") {
-		return "", false
-	}
-	p := path.Join(project.Dir, e)
-	return p, p != ".." && !strings.HasPrefix(p, "../")
 }
 
 // sessionHeadings are the headings each session file uses twice: a said

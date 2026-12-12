@@ -36,8 +36,17 @@ type Deps struct {
 	Initialiser setup.Initialiser
 	Guard       claudehooks.Guard
 	// Git runs git, for a command that asks it something no operation owns.
-	Git      git.Runner
+	Git git.Runner
+	// GitLFS runs Git LFS's commands that git's hooks hand on, such as git
+	// lfs pre-push, with their output the person's.
+	GitLFS   GitLFS
 	Migrator migrate.Migrator
+}
+
+// GitLFS runs Git LFS's commands: a run of git attached to the person's
+// streams, giving the code it exited with.
+type GitLFS interface {
+	RunAttached(ctx context.Context, cmd git.Attached) (int, error)
 }
 
 // NewRootCommand builds the command tree.

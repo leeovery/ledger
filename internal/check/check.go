@@ -19,9 +19,10 @@ import (
 
 // Finding is one thing a check found: where, and what.
 type Finding struct {
-	File string // from the repository's root; "" where it is about no one file
-	Line int    // from 1; 0 for the file as a whole
-	Text string
+	File    string // from the repository's root; "" where it is about no one file
+	Line    int    // from 1; 0 for the file as a whole
+	Through string // the page, a link, File was read through as a page; "" where File is the page
+	Text    string
 }
 
 // Result is what a check found: problems, which refuse, and reports, which
@@ -29,6 +30,9 @@ type Finding struct {
 type Result struct {
 	Problems []Finding
 	Reports  []Finding
+	// Nothing is a subject holding no settings, and nothing keeping them:
+	// there was nothing to check, which the one report says.
+	Nothing bool
 }
 
 // Refused reports whether the check found a problem.
@@ -46,6 +50,21 @@ type Subject struct {
 // where it holds none.
 type Push struct {
 	Remote, Ref, Tip string
+}
+
+// HeldRef is the ref on remote, by name or URL, that a push is held at:
+// the default branch's there.
+func HeldRef(ctx context.Context, repo git.Repo, remote string) (string, error) {
+	name, err := repo.DefaultNameOn(ctx, remote)
+	return "refs/heads/" + name, err
+}
+
+// Held reports whether a check of a commit pushed as p holds it to what
+// the remote held: where p replaces the remote's held, the ref HeldRef
+// gives, and the remote holds a commit there. A check of any other push is
+// the check of its commit alone, as Commit gives it.
+func (p Push) Held(held string) bool {
+	return p.Ref == held && strings.Trim(p.Tip, "0") != ""
 }
 
 // WorkingTree is the checkout's files as they are.
@@ -78,10 +97,13 @@ type Checker struct {
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
 // when their removal is the one problem. Otherwise it finds every problem
-// there is, and reports a page past the settings' page_limit, the working
-// tree's log renumbered and not yet committed, and git hooks not turned on. While a rebase is under way, it reports two entries with
-// one id rather than refusing them. Its error is a failure to look, never a
-// problem found.
+// there is, and reports a page past the settings' page_limit, a heading, an
+// evidence path or a research report the log names that isn't there, the
+// working tree's log renumbered and not yet committed, and git hooks not
+// turned on. Where git names no default branch, it says so only in
+// refusing two entries with one id, which renumber needs one to mend. While a rebase is under way, it reports two entries with one id
+// rather than refusing them. Its error is a failure to look, never a problem
+// found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -111,7 +133,11 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	judged, err := judge(v)
+	blank, err := blankLines(v.tree, held)
+	if err != nil {
+		return Result{}, err
+	}
+	judged, err := judge(ctx, v)
 	if err != nil {
 		return Result{}, err
 	}
@@ -124,7 +150,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		return Result{}, err
 	}
 	return Result{
-		Problems: slices.Concat(kept, judged.problems),
+		Problems: slices.Concat(kept, blank, judged.problems),
 		Reports:  slices.Concat(judged.reports, renumbered, hooks),
 	}, nil
 }
@@ -139,7 +165,7 @@ func unset(v subjectView, held lineage) (Result, error) {
 	if removed != nil {
 		return Result{Problems: []Finding{*removed}}, nil
 	}
-	return Result{Reports: []Finding{{Text: fmt.Sprintf("nothing to check: %s holds no %s", v.what, settings.File)}}}, nil
+	return Result{Reports: []Finding{{Text: fmt.Sprintf("nothing to check: %s holds no %s", v.what, settings.File)}}, Nothing: true}, nil
 }
 
 func inConflict(paths []string) Finding {
@@ -152,7 +178,9 @@ func inConflict(paths []string) Finding {
 // tree and the index, where there is one, and the commit itself for a
 // commit. The working tree and the index may be in a rebase under way.
 type subjectView struct {
-	tree     fs.FS
+	repo     git.Repo
+	tree     project.Tree
+	holdings project.Holdings // what the subject holds, and why not
 	p        project.Project
 	tip      string
 	what     string // the subject, as a finding names it
@@ -162,9 +190,11 @@ type subjectView struct {
 // view is the subject's view, and whether it holds settings. The index and
 // a commit are read from git, and only what a check reads: .ledger.toml and
 // .ledger/, then the pages, the frozen files and the evidence beyond it
-// their settings and log name.
+// their settings and log name. The working tree is read from disk, what it
+// holds being what git sees there, as the index's is what it lists.
 func view(ctx context.Context, repo git.Repo, p project.Project, s Subject) (subjectView, bool, error) {
 	v, ok, err := filesOf(ctx, repo, p, s)
+	v.repo = repo
 	if err != nil || !ok || s.isCommit() {
 		return v, ok, err
 	}
@@ -175,7 +205,14 @@ func view(ctx context.Context, repo git.Repo, p project.Project, s Subject) (sub
 func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (subjectView, bool, error) {
 	if !s.FromGit() {
 		head, _, err := repo.Commit(ctx, "HEAD")
-		return subjectView{tree: p.WorkingTree(), p: p, tip: head, what: "the working tree"}, true, err
+		if err != nil {
+			return subjectView{}, false, err
+		}
+		tree, err := p.SeenWorkingTree(ctx, repo.Runner, append([]string{project.Dir}, beyondLedger(p.WorkingTree(), p)...), looked(p.WorkingTree(), p))
+		if err != nil {
+			return subjectView{}, false, err
+		}
+		return subjectView{tree: tree, holdings: p.WorkingHoldings(repo.Runner, tree), p: p, tip: head, what: "the working tree"}, true, nil
 	}
 	src, err := sourceOf(ctx, repo, s)
 	if err != nil {
@@ -194,7 +231,12 @@ func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (
 	if err != nil {
 		return subjectView{}, false, err
 	}
-	return subjectView{tree: ledger.Join(beyond), p: sp, tip: src.tip, what: src.what}, true, nil
+	tree := ledger.Join(beyond)
+	holdings := sp.CommitHoldings(tree)
+	if s.index {
+		holdings = sp.IndexHoldings(repo.Runner, tree)
+	}
+	return subjectView{tree: tree, holdings: holdings, p: sp, tip: src.tip, what: src.what}, true, nil
 }
 
 // source is where the index's or a commit's files are listed from: list
@@ -226,14 +268,16 @@ func sourceOf(ctx context.Context, repo git.Repo, s Subject) (source, error) {
 	return source{list: list, tip: id, what: "commit " + s.rev}, nil
 }
 
-// beyondLedger are the paths beyond .ledger/ a check reads: the pages and
-// frozen files the settings name, and the evidence the log names.
+// beyondLedger are the paths beyond .ledger/ a check reads: where the pages
+// and frozen files the settings name lie, and the evidence the log names.
 func beyondLedger(ledger fs.FS, p project.Project) []string {
-	return project.OutsideDir(slices.Concat(p.Pages(), p.Settings.Frozen, evidencePaths(ledger, p.Rules().Kinds)))
+	return project.OutsideDir(slices.Concat(p.Pages().Under(), p.Settings.Frozen, evidencePaths(ledger, p.Rules().Kinds)))
 }
 
-// evidencePaths are the paths in the repository the log's evidence names;
-// none where the log can't be read.
+// evidencePaths are where to list what the log's evidence names, and where
+// each would lie read from the repository's root, which a report of it
+// missing offers: the folder at the root each lies in, so a submodule it
+// lies inside is listed too. None where the log can't be read.
 func evidencePaths(tree fs.FS, ks record.Kinds) []string {
 	log, err := fs.ReadFile(tree, project.LogPath)
 	if err != nil {
@@ -246,12 +290,26 @@ func evidencePaths(tree fs.FS, ks record.Kinds) []string {
 	var paths []string
 	for _, l := range lines {
 		for _, e := range l.Entry.Evidence {
-			if p, ok := inRepository(e); ok {
-				paths = append(paths, p)
+			for _, at := range []func(string) (string, bool){record.EvidencePath, record.FromRoot} {
+				if p, ok := at(e); ok {
+					paths = append(paths, project.Listed(p))
+				}
 			}
 		}
 	}
 	return paths
+}
+
+// looked are the files a check of the working tree looks at on disk, ledger
+// being where it reads the log: those it reads, as checked says, and any
+// under the frozen files' paths or the evidence's. A file that lies only
+// under the pages' folders, and is no page, it takes as git lists it.
+func looked(ledger fs.FS, p project.Project) func(string) bool {
+	read := checked(p)
+	others := project.OutsideDir(slices.Concat(p.Settings.Frozen, evidencePaths(ledger, p.Rules().Kinds)))
+	return func(f string) bool {
+		return read(f) || slices.ContainsFunc(others, func(o string) bool { return o == "." || f == o || strings.HasPrefix(f, o+"/") })
+	}
 }
 
 // checked is whether a file is one a check reads: in .ledger/, a page, or
@@ -259,6 +317,6 @@ func evidencePaths(tree fs.FS, ks record.Kinds) []string {
 func checked(p project.Project) func(string) bool {
 	pages := p.Pages()
 	return func(f string) bool {
-		return strings.HasPrefix(f, project.Dir+"/") || slices.Contains(pages, f) || p.Settings.Freezes(f)
+		return strings.HasPrefix(f, project.Dir+"/") || pages.Holds(f) || p.Settings.Freezes(f)
 	}
 }

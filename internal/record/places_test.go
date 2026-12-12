@@ -36,8 +36,8 @@ func TestASaidOrCitesNamesAHeadingThatIsThere(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := placesWorld(t)
 
-			if problems := Locations(Line{Entry: Entry{Said: tt.said}}, w.files); len(problems) > 0 {
-				t.Errorf("Locations(said %s) = %v, want none", tt.said, problems)
+			if problems := Missing(t.Context(), Line{Entry: Entry{Said: tt.said}}, w.files, w.files.reports); len(problems) > 0 {
+				t.Errorf("Missing(said %s) = %v, want none", tt.said, problems)
 			}
 		})
 	}
@@ -144,11 +144,13 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := placesWorld(t)
 
-			problems := Locations(Line{Num: 4, Entry: Entry{Said: tt.said}}, w.files)
+			l := Line{Num: 4, Entry: Entry{Said: tt.said}}
+
+			problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...)
 
 			want := ".ledger/record.jsonl:4: " + tt.want
 			if len(problems) != 1 || problems[0].Error() != want {
-				t.Errorf("Locations(said %s) = %v,\nwant [%s]", tt.said, problems, want)
+				t.Errorf("Places and Missing(said %s) = %v,\nwant [%s]", tt.said, problems, want)
 			}
 		})
 	}
@@ -169,19 +171,122 @@ const (
 
 func TestEachCitesIsCheckedAsASaidIs(t *testing.T) {
 	w := placesWorld(t)
-	e := Entry{Said: said, Cites: []string{frozenLog + "other-route/decision", "sessions/2026-12-01.md#nothing", "elsewhere#x"}}
+	l := Line{Entry: Entry{Said: said, Cites: []string{frozenLog + "other-route/decision", "sessions/2026-12-01.md#nothing", "elsewhere#x"}}}
 
-	var got []string
-	for _, err := range Locations(Line{Entry: e}, w.files) {
-		got = append(got, err.Error())
-	}
+	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
 
 	want := []string{
-		`new entry: cites sessions/2026-12-01.md#nothing, but sessions/2026-12-01.md has no heading "nothing"` + sessionHeadings,
 		"new entry: cites elsewhere#x, but elsewhere is not a session file, nor frozen in .ledger.toml",
+		`new entry: cites sessions/2026-12-01.md#nothing, but sessions/2026-12-01.md has no heading "nothing"` + sessionHeadings,
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("Locations() = %q,\nwant %q", got, want)
+		t.Errorf("Places and Missing() = %q,\nwant %q", got, want)
+	}
+}
+
+func TestMissingNamesEvidenceAndReportsThatAreNotThere(t *testing.T) {
+	w := placesWorld(t)
+	w.files.ignored = []string{"data/big.csv"}
+	e := Entry{
+		Evidence: []string{
+			"sessions/2026-12-01.md", "history", "src/main.go", "../src/main.go", "~/notes.md", "/etc/hosts", "https://example.com/x",
+			"../../outside.md", "../.git/HEAD", "../data/big.csv",
+		},
+		Sources: []ID{"R6", "R7"},
+		Related: []ID{"D1", "R12"},
+	}
+
+	got := errorTexts(Missing(t.Context(), Line{Num: 3, Entry: e}, w.files, w.files.reports))
+
+	const at = ".ledger/record.jsonl:3: "
+	want := []string{
+		at + "evidence src/main.go is not in the working tree",
+		at + "evidence ../src/main.go is not in the working tree",
+		at + "evidence /etc/hosts is outside the repository, so no commit can hold it",
+		at + "evidence ../../outside.md is outside the repository, so no commit can hold it",
+		at + "evidence ../.git/HEAD is inside .git/, which no commit holds",
+		at + "evidence ../data/big.csv is ignored by git, so no commit holds it",
+		at + "sources R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md",
+		at + "related R12, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 12-survey.md",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Missing() = %q,\nwant %q", got, want)
+	}
+}
+
+func TestMissingEvidenceNamesThePathFromLedgerToWhatTheRootHolds(t *testing.T) {
+	w := placesWorld(t)
+	w.files.beyond = []string{"notes/b2.txt"}
+	w.files.text["sessions/2026-12-12.md"] = "# 12 Dec\n"
+	l := Line{Num: 3, Entry: Entry{Evidence: []string{"notes/b2.txt", ".ledger/sessions/2026-12-12.md", "notes/b3.txt"}}}
+
+	got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports))
+
+	const at = ".ledger/record.jsonl:3: "
+	want := []string{
+		at + "evidence notes/b2.txt is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/notes/b2.txt; " +
+			"the repository's notes/b2.txt is ../notes/b2.txt from there",
+		at + "evidence .ledger/sessions/2026-12-12.md is not in the working tree: a path in the record is read from .ledger/, " +
+			"so this names .ledger/.ledger/sessions/2026-12-12.md; the repository's .ledger/sessions/2026-12-12.md is sessions/2026-12-12.md from there",
+		at + "evidence notes/b3.txt is not in the working tree",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Missing() = %q,\nwant %q", got, want)
+	}
+}
+
+func TestMissingSaysWhereAReportTheSubjectLacksIs(t *testing.T) {
+	w := placesWorld(t)
+	w.files.unreported = map[int]string{7: "research/07-survey.md"}
+
+	got := errorTexts(Missing(t.Context(), Line{Entry: Entry{Sources: []ID{"R7"}}}, w.files, w.files.reports))
+
+	want := []string{"new entry: sources R7, whose report research/07-survey.md is not in the index: git add .ledger/research/07-survey.md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Missing() = %q, want %q", got, want)
+	}
+}
+
+func TestAPlacesFormAndFileArePlaces(t *testing.T) {
+	w := placesWorld(t)
+	l := Line{Num: 2, Entry: Entry{Said: "sessions/2026-12-01.md", Cites: []string{"sessions/2026-12-01.md#nowhere", "nowhere", "product.md#product"}}}
+
+	places, missing := Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)
+
+	form := func(field, s string) string {
+		return fmt.Sprintf(".ledger/record.jsonl:2: %s must be %s, not %q", field, placeForm, s)
+	}
+	want := []string{
+		form("said", l.Entry.Said), form("cites", "nowhere"),
+		".ledger/record.jsonl:2: cites product.md#product, but product.md is not a session file, nor frozen in .ledger.toml",
+	}
+	if !slices.Equal(errorTexts(places), want) {
+		t.Errorf("Places() = %q, want %q", errorTexts(places), want)
+	}
+	if len(missing) != 1 || !strings.Contains(missing[0].Error(), `has no heading "nowhere"`) {
+		t.Errorf("Missing() = %v, want only the cites naming no heading", missing)
+	}
+}
+
+func errorTexts(errs []error) []string {
+	texts := make([]string, len(errs))
+	for i, err := range errs {
+		texts[i] = err.Error()
+	}
+	return texts
+}
+
+func TestAddRefusesEvidenceThatIsNotThere(t *testing.T) {
+	w := newWorld(t)
+
+	_, err := w.add(finding("evidence", ids("src/main.go")))
+
+	want := "new entry: evidence src/main.go is not in the working tree"
+	if err == nil || err.Error() != want {
+		t.Errorf("add(evidence from the root) error = %v, want %q", err, want)
+	}
+	if len(w.log.text) != 0 {
+		t.Errorf("a refused add wrote %q", w.log.text)
 	}
 }
 
@@ -212,10 +317,10 @@ func TestAMissingHeadingListsAtMostThirtyOfTheFilesHeadings(t *testing.T) {
 	}
 	w.files.text["sessions/2026-12-01.md"] = text.String()
 
-	problems := Locations(Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files)
+	problems := Missing(t.Context(), Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files, w.files.reports)
 
 	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `"Part 30" (part-30), and 2 more`) {
-		t.Errorf("Locations(said a heading a file of 32 hasn't) = %v, want thirty listed, and 2 more", problems)
+		t.Errorf("Missing(said a heading a file of 32 hasn't) = %v, want thirty listed, and 2 more", problems)
 	}
 }
 
@@ -223,9 +328,9 @@ func TestAMissingHeadingInAFileWithNoneSaysSo(t *testing.T) {
 	w := newWorld(t)
 	w.files.text["sessions/2026-12-01.md"] = "No headings.\n"
 
-	problems := Locations(Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files)
+	problems := Missing(t.Context(), Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files, w.files.reports)
 
 	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `has no heading "nowhere"; it has no headings`) {
-		t.Errorf("Locations(said a heading of a file with none) = %v", problems)
+		t.Errorf("Missing(said a heading of a file with none) = %v", problems)
 	}
 }

@@ -39,7 +39,7 @@ func troubled(t *testing.T) *ledger {
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"),
 		line("D1")+line("D2", "said", q("sessions/2026-12-01.md#nowhere")))
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), "- A point (D9).\n- Another (D1).\n- A third.\n")
-	l.git.Exit(hooksPath, 1)
+	l.removeHooks()
 	return l
 }
 
@@ -85,18 +85,18 @@ func TestCheckReportsWithoutFailing(t *testing.T) {
 		{
 			name: "as text",
 			args: []string{"check"},
-			want: "report: git hooks aren't turned on: core.hooksPath is unset, so the hooks in .githooks/ never run; git config core.hooksPath .githooks turns them on\n",
+			want: "report: git hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init\n",
 		},
 		{
 			name: "as JSON",
 			args: []string{"check", "--json"},
-			want: `{"problems":[],"reports":[{"message":"git hooks aren't turned on: core.hooksPath is unset, so the hooks in .githooks/ never run; git config core.hooksPath .githooks turns them on"}]}` + "\n",
+			want: `{"problems":[],"reports":[{"message":"git hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init"}]}` + "\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
-			l.git.Exit(hooksPath, 1)
+			l.removeHooks()
 
 			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 
@@ -137,7 +137,8 @@ func TestCheckJudgesWhatItsFlagsName(t *testing.T) {
 
 			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 
-			want := ".ledger/product.md:1: cites " + tt.want + ", which does not exist\n"
+			want := ".ledger/product.md:1: cites " + tt.want + ", which does not exist; a word that only looks like an id, " +
+				"such as a quarter or a product's name, goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one\n"
 			if code != 1 || stdout != want || stderr != "" {
 				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 1, %q and nothing", tt.args, code, stdout, stderr, want)
 			}
@@ -162,7 +163,8 @@ func TestCheckOfTheIndexOrACommitReadsTheSettingsItHoldsAlone(t *testing.T) {
 		code  int
 		want  string
 	}{
-		{"the index, by its own settings", []string{"check", "--staged"}, setUp, 1, ".ledger/product.md:1: cites D8, which does not exist\n"},
+		{"the index, by its own settings", []string{"check", "--staged"}, setUp, 1, ".ledger/product.md:1: cites D8, which does not exist; " +
+			"a word that only looks like an id, such as a quarter or a product's name, goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one\n"},
 		{"an index holding none", []string{"check", "--staged"}, map[string]string{"README.md": "# Old\n"}, 0,
 			"report: nothing to check: the index holds no .ledger.toml\n"},
 		{"a commit holding none", []string{"check", "--commit", "v0"}, setUp, 0, "report: nothing to check: commit v0 holds no .ledger.toml\n"},
@@ -196,8 +198,6 @@ func TestCheckSaysWhatItCannotCheck(t *testing.T) {
 		{"a commit not named", []string{"check", "--commit="}, 2, "ledger: --commit takes a revision, such as HEAD\n"},
 		{"a commit that doesn't exist", []string{"check", "--commit", "nowhere"}, 1, "ledger: --commit nowhere names no commit\n"},
 		{"an argument", []string{"check", "HEAD"}, 2, "ledger: unknown command \"HEAD\" for \"ledger check\"\n"},
-		{"a push with no commit", []string{"check", "--staged", "--remote", "origin"}, 2,
-			"ledger: --remote, --remote-ref and --remote-sha go with --commit, as the pre-push hook gives them\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

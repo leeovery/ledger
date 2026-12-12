@@ -1,35 +1,136 @@
 package check
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/markdown"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // page is one of the pages a check holds to the record, as the subject holds
-// it.
+// it: the file holding its text, and the page, a link, it was read through,
+// where it was.
 type page struct {
-	path string
-	text string
+	path    string
+	through string
+	text    string
 }
 
-// readPages are the pages the subject holds, in order; a page it lacks is
-// left out.
-func readPages(tree fs.FS, paths []string) ([]page, error) {
-	var pages []page
-	for _, p := range paths {
-		t, err := read(tree, p)
+// finding is a finding on the page's line, from 1, or the page as a whole
+// for 0.
+func (p page) finding(line int, text string) Finding {
+	return Finding{File: p.path, Line: line, Through: p.through, Text: text}
+}
+
+// subjectPages are the pages the subject holds, read; a problem for each
+// entry of the settings' pages that matches no file there; and a report of
+// each file a page that is a link leads to that isn't followed, which isn't
+// checked.
+type subjectPages struct {
+	read     []page
+	problems []Finding
+	reports  []Finding
+}
+
+// readPages are the pages the subject, tree, holds, in order, and a
+// problem for each entry that matches none of them, saying why as its
+// holdings tell; and a report of each target a page that is a link leads
+// to and isn't followed, once however many pages lead there.
+func readPages(ctx context.Context, tree project.Tree, h project.Holdings, pages project.Pages) (subjectPages, error) {
+	var sp subjectPages
+	for _, p := range pages.In(tree) {
+		data, err := fs.ReadFile(tree, p)
 		if err != nil {
-			return nil, err
+			return subjectPages{}, err
 		}
-		if t.ok {
-			pages = append(pages, page{path: p, text: string(t.data)})
+		pg := page{path: tree.Target(p), text: string(data)}
+		if pg.path != p {
+			pg.through = p
+		}
+		sp.read = append(sp.read, pg)
+	}
+	reported := make(map[git.Link]bool)
+	for _, l := range pages.Links(tree) {
+		target := git.Link{Target: l.Target, Leads: l.Leads}
+		if reported[target] {
+			continue
+		}
+		reported[target] = true
+		report, err := linkReport(h, l)
+		if err != nil {
+			return subjectPages{}, err
+		}
+		sp.reports = append(sp.reports, report)
+	}
+	none := pages.Unmatched(tree)
+	if len(none) == 0 {
+		return sp, nil
+	}
+	beside, err := h.Beside(ctx, pages.Under())
+	if err != nil {
+		return subjectPages{}, err
+	}
+	for _, e := range none {
+		text, err := unmatched(ctx, h, beside, e)
+		if err != nil {
+			return subjectPages{}, err
+		}
+		sp.problems = append(sp.problems, Finding{File: settings.File, Text: text})
+	}
+	return sp, nil
+}
+
+// linkReport is the report of the page l, a link that isn't followed to a
+// file the subject lists, saying where it leads: out of the repository, to
+// a folder, on past git.MaxLinks links, or to a path the subject doesn't
+// list, which its holdings word from the disk alone. A link never refuses.
+func linkReport(h project.Holdings, l git.Link) (Finding, error) {
+	where := ""
+	switch l.Leads {
+	case git.LeadsOutside:
+		where = "outside the repository"
+	case git.LeadsToFolder:
+		where = "a folder"
+	case git.LeadsOn:
+		return Finding{File: l.Path, Text: fmt.Sprintf("leads through more than %d links, so it isn't checked", git.MaxLinks)}, nil
+	case git.LeadsUnlisted:
+		var err error
+		if where, err = h.Unlisted(l.Target); err != nil {
+			return Finding{}, err
 		}
 	}
-	return pages, nil
+	return Finding{File: l.Path, Text: fmt.Sprintf("links to %s, %s, so it isn't checked", l.Target, where)}, nil
+}
+
+// unmatched words a pages entry that matches no file the subject holds:
+// one the index lacks that matches files beside it, in the working tree,
+// is to be added; one naming a path git ignores, or that holds nothing it
+// would commit, says so; any other matches nothing at all.
+func unmatched(ctx context.Context, h project.Holdings, beside project.Tree, e string) (string, error) {
+	if beside != nil {
+		if files := project.Matching(e, beside); len(files) > 0 {
+			return fmt.Sprintf("pages entry %q matches no file in the index, though it matches %s in the working tree: git add %s",
+				e, strings.Join(files, ", "), strings.Join(files, " ")), nil
+		}
+	}
+	if !strings.Contains(e, "*") {
+		why, err := h.Absent(ctx, e)
+		if err != nil {
+			return "", err
+		}
+		if !why.Held() && !why.Nowhere {
+			return fmt.Sprintf("pages entry %q %s", e, why.Words), nil
+		}
+	}
+	return fmt.Sprintf("pages entry %q matches no file, so it checks nothing: name a file there is, or take the entry out", e), nil
 }
 
 // pageLengths report each page longer than limit lines.
@@ -41,68 +142,67 @@ func pageLengths(pages []page, limit int) []Finding {
 			n++
 		}
 		if n > limit {
-			reports = append(reports, Finding{File: p.path, Text: fmt.Sprintf("%d lines, past the page_limit of %d", n, limit)})
+			reports = append(reports, p.finding(0, fmt.Sprintf("%d lines, past the page_limit of %d", n, limit)))
 		}
 	}
 	return reports
 }
 
-// marks are the marker of Claude's call as a page writes it, right after an
-// id, with either apostrophe.
-var marks = []string{" " + record.ClaudesCall, " " + strings.ReplaceAll(record.ClaudesCall, "'", "’")}
+// marker is the marker of Claude's call as a refusal quotes it, after an id.
+var marker = " " + record.ClaudesCall
 
-// citations are the problems with what the pages cite. Each id names an
-// entry or report that exists; a decision or finding is in force; a question
-// is open. A Claude's call has the marker right after its id, or after a
-// code span holding the id alone, and no other id has it. No page names a
-// range of ids.
+// citations are the problems with what the pages cite, as record's Cites
+// reads them. Each id names an entry or report that exists; a decision or
+// finding is in force; a question is open. A Claude's call in force is
+// marked, and no id but a Claude's call is. No page names a range of ids.
 func citations(pages []page, state *record.State, reports record.Reports) []Finding {
-	c := citing{state: state, reports: reports, sc: state.Rules().Kinds.Scanner()}
+	c := citing{state: state, reports: reports}
+	sc := state.Rules().Kinds.Scanner()
 	var problems []Finding
 	for _, p := range pages {
-		for n, line := range markdown.Lines(p.text) {
-			for _, text := range c.line(line) {
-				problems = append(problems, Finding{File: p.path, Line: n, Text: text})
+		var found []Finding
+		cited := sc.Cites(p.text)
+		for _, r := range cited.Ranges {
+			found = append(found, p.finding(r.Line, fmt.Sprintf("names the range %q: name each id, so the check sees it", r.Text)))
+		}
+		for _, ct := range cited.Citations {
+			for _, text := range c.problems(ct) {
+				found = append(found, p.finding(ct.Line, text))
 			}
 		}
+		slices.SortStableFunc(found, func(a, b Finding) int { return cmp.Compare(a.Line, b.Line) })
+		problems = append(problems, found...)
 	}
 	return problems
 }
 
-// citing judges a page's lines against the record.
+// citing judges what a page cites against the record.
 type citing struct {
 	state   *record.State
 	reports record.Reports
-	sc      record.Scanner
 }
 
-// line are the problems with one line of a page.
-func (c citing) line(line string) []string {
-	var problems []string
-	for _, r := range c.sc.Ranges(line) {
-		problems = append(problems, fmt.Sprintf("names the range %q: name each id, so the check sees it", r.Text))
-	}
-	for _, m := range c.sc.Mentions(line) {
-		if problem := c.standing(m.ID); problem != "" {
-			problems = append(problems, problem)
-		}
-		if problem := c.marking(line, m); problem != "" {
-			problems = append(problems, problem)
+// problems are the problems with one citation: how the id stands, and how
+// it is marked.
+func (c citing) problems(ct record.Citation) []string {
+	var found []string
+	for _, problem := range []string{c.standing(ct.ID), c.marking(ct.ID, ct.Marked)} {
+		if problem != "" {
+			found = append(found, problem)
 		}
 	}
-	return problems
+	return found
 }
 
-// marking is the problem with how the line marks the id m, if there is one:
-// a Claude's call without the marker, or the marker after an id that isn't
-// one. The marker after no id is prose, and fine.
-func (c citing) marking(line string, m record.Mention) string {
-	marked, claudes := markedAfter(line, m), c.state.ClaudesCall(m.ID)
+// marking is the problem with how id is marked, if there is one: a Claude's
+// call in force without the marker, or the marker after an id that isn't
+// Claude's call. The marker after no id is prose, and fine.
+func (c citing) marking(id record.ID, marked bool) string {
 	switch {
-	case marked && !claudes:
-		return fmt.Sprintf("marks %s as Claude's call, but it isn't one", m.ID)
-	case !marked && claudes:
-		return fmt.Sprintf("cites %s, Claude's call, without %q right after it", m.ID, marks[0])
+	case marked && !c.state.ClaudesCall(id):
+		return fmt.Sprintf("marks %s as Claude's call, but it isn't one", id)
+	case !marked && c.state.Unagreed(id):
+		return fmt.Sprintf("cites %s, Claude's call, without %q right after it", id, marker)
 	}
 	return ""
 }
@@ -112,13 +212,14 @@ func (c citing) marking(line string, m record.Mention) string {
 func (c citing) standing(id record.ID) string {
 	if id.Prefix() == record.ResearchPrefix {
 		if !c.reports.Has(id.Number()) {
-			return fmt.Sprintf("cites %s, which has no report in research/", id)
+			return "cites " + record.ReportMissing(id)
 		}
 		return ""
 	}
 	h, err := c.state.History(id)
 	if err != nil {
-		return fmt.Sprintf("cites %s, which does not exist", id)
+		return fmt.Sprintf("cites %s, which does not exist; a word that only looks like an id, such as a quarter or a product's name, "+
+			"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one", id)
 	}
 	if f := h.Force; f != nil && !f.InForce {
 		return fmt.Sprintf("cites %s, which is out of force: cite %s, which stands in its place", id, f.Head)
@@ -138,21 +239,4 @@ func joinIDs(list []record.ID) string {
 		words[i] = string(id)
 	}
 	return strings.Join(words, ", ")
-}
-
-// markedAfter reports whether the marker of Claude's call follows the
-// mention m: right after the id, or after a code span holding the id alone.
-func markedAfter(line string, m record.Mention) bool {
-	end := m.End
-	if ticks := len(line[m.End:]) - len(strings.TrimLeft(line[m.End:], "`")); ticks > 0 {
-		if strings.HasSuffix(line[:m.Start], line[m.End:m.End+ticks]) {
-			end += ticks
-		}
-	}
-	for _, mark := range marks {
-		if strings.HasPrefix(line[end:], mark) {
-			return true
-		}
-	}
-	return false
 }

@@ -21,11 +21,12 @@ func newCheckCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check [--staged | --commit REV]",
 		Short: "Check the record, its session files and its pages",
-		Long: "Check the record: the log replays, nothing committed is changed or removed, each said and cites names a heading, " +
-			"each id named exists, and the pages cite only what is in force or open. It checks the working tree; with --staged, " +
-			"what the next commit holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds " +
-			"none. It prints each problem and exits 1 if there is one, and reports a page past page_limit and git hooks not " +
-			"turned on without failing.",
+		Long: "Check the record: the log replays, nothing committed is changed or removed, each id named exists, and the " +
+			"pages cite only what is in force or open. It checks the working tree; with --staged, what the next commit " +
+			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. It prints " +
+			"each problem and exits 1 if there is one, and reports without failing a page past page_limit, a heading, an " +
+			"evidence path or a research report the log names that isn't there, which ledger add refuses as a line is " +
+			"written, and git hooks not turned on.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags.commitGiven = cmd.Flags().Changed("commit")
@@ -62,14 +63,6 @@ func newCheckCommand(deps Deps) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.staged, "staged", false, "check what the next commit holds")
 	cmd.Flags().StringVar(&flags.commit, "commit", "", "check what the commit REV holds")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the problems and reports as JSON")
-	// What git's pre-push hook gives for the push a --commit goes in, for
-	// the hook alone.
-	cmd.Flags().StringVar(&flags.push.Remote, "remote", "", "the remote the commit is pushed to")
-	cmd.Flags().StringVar(&flags.push.Ref, "remote-ref", "", "the ref there it is pushed to")
-	cmd.Flags().StringVar(&flags.push.Tip, "remote-sha", "", "the commit the remote holds at that ref now")
-	for _, name := range []string{"remote", "remote-ref", "remote-sha"} {
-		_ = cmd.Flags().MarkHidden(name) // each is declared just above
-	}
 	return cmd
 }
 
@@ -78,7 +71,6 @@ type checkFlags struct {
 	staged      bool
 	commit      string
 	commitGiven bool
-	push        check.Push
 }
 
 // subject is what the flags ask the check to judge.
@@ -88,10 +80,6 @@ func (f checkFlags) subject() (check.Subject, error) {
 		return check.Subject{}, errors.New("check takes --staged or --commit, not both")
 	case f.commitGiven && f.commit == "":
 		return check.Subject{}, errors.New("--commit takes a revision, such as HEAD")
-	case f.push != check.Push{} && !f.commitGiven:
-		return check.Subject{}, errors.New("--remote, --remote-ref and --remote-sha go with --commit, as the pre-push hook gives them")
-	case f.push != check.Push{}:
-		return check.Pushed(f.commit, f.push), nil
 	case f.commitGiven:
 		return check.Commit(f.commit), nil
 	case f.staged:
@@ -113,16 +101,20 @@ func writeCheck(w io.Writer, r check.Result) error {
 	return out.err
 }
 
-// findingText is a finding as file:line: what, leaving out the parts it
-// lacks.
+// findingText is a finding as "file:line, through page: what", leaving
+// out the parts it lacks.
 func findingText(f check.Finding) string {
+	where := f.File
 	switch {
 	case f.File == "":
 		return f.Text
-	case f.Line == 0:
-		return fmt.Sprintf("%s: %s", f.File, f.Text)
+	case f.Line > 0:
+		where = fmt.Sprintf("%s:%d", f.File, f.Line)
 	}
-	return fmt.Sprintf("%s:%d: %s", f.File, f.Line, f.Text)
+	if f.Through != "" {
+		where += ", through " + f.Through
+	}
+	return where + ": " + f.Text
 }
 
 // CheckResult is what ledger check --json shows: the problems, which refuse,
@@ -133,10 +125,12 @@ type CheckResult struct {
 }
 
 // CheckFinding is one thing a check found: the file, from the repository's
-// root, and its line, where it has them, and what.
+// root, its line, and the page, a link, it was read through, where it has
+// them, and what.
 type CheckFinding struct {
 	File    string `json:"file,omitempty"`
 	Line    int    `json:"line,omitzero"`
+	Through string `json:"through,omitempty"`
 	Message string `json:"message"`
 }
 
@@ -148,7 +142,7 @@ func checkResult(r check.Result) CheckResult {
 func checkFindings(list []check.Finding) []CheckFinding {
 	out := make([]CheckFinding, len(list))
 	for i, f := range list {
-		out[i] = CheckFinding{File: f.File, Line: f.Line, Message: f.Text}
+		out[i] = CheckFinding{File: f.File, Line: f.Line, Through: f.Through, Message: f.Text}
 	}
 	return out
 }

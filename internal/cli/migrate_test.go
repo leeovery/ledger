@@ -32,7 +32,7 @@ func olderRecord(t *testing.T) *ledger {
 	l := newLedger(t)
 	l.add(dec())
 	l.writes = 3
-	l.migrator = migrate.Migrator{Migrations: []migrate.Migration{
+	l.migrator = migrate.Migrator{Git: l.git, Migrations: []migrate.Migration{
 		retitle(2, "t", "two"),
 		retitle(3, "two", "three"),
 	}}
@@ -108,7 +108,7 @@ func TestMigrateRefusesARecordNewerThanThisLedger(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
-	want := "ledger: .ledger.toml: the record is format 2, newer than this Ledger, which writes format 1, so it can be read but not written\n" +
+	want := "ledger: .ledger.toml: the record is format 2, newer than this Ledger, which knows format 1 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\n" +
 		"fix: upgrade Ledger\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
@@ -142,7 +142,7 @@ func TestRenumberRefusesARecordNewerThanThisLedger(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "renumber")
 
-	want := "ledger: .ledger.toml: the record is format 2, newer than this Ledger, which writes format 1, so it can be read but not written\n" +
+	want := "ledger: .ledger.toml: the record is format 2, newer than this Ledger, which knows format 1 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\n" +
 		"fix: upgrade Ledger\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger renumber = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
@@ -159,7 +159,7 @@ func TestRenumberRefusesARecordOlderThanThisLedger(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "renumber")
 
-	want := "ledger: .ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written\n" +
+	want := "ledger: .ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated\n" +
 		"fix: ledger migrate\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger renumber = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
@@ -183,32 +183,39 @@ func TestAddRefusesARecordOlderThanThisLedger(t *testing.T) {
 	}
 }
 
-func TestHookSessionStartSaysWhenTheRecordIsAtAnotherFormat(t *testing.T) {
+func TestHookSessionStartSaysWhenTheRecordIsOlder(t *testing.T) {
+	l := newLedger(t)
+	l.writes = 2
+
+	code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
+
+	want := "\naffected: none\n.ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated\n" +
+		"fix: ledger migrate\n\n# How to keep the record\n"
+	if code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+		t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0, holding %q", code, stdout, stderr, want)
+	}
+}
+
+func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePractice(t *testing.T) {
 	tests := []struct {
 		name     string
-		writes   int
 		settings string
-		want     string
+		owner    string
 	}{
-		{
-			name: "older", writes: 2, settings: "format = 1\nowner = \"Lee\"\n",
-			want: "\n.ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written\nfix: ledger migrate\n",
-		},
-		{
-			name: "newer", writes: 1, settings: "format = 2\nowner = \"Lee\"\n",
-			want: "\n.ledger.toml: the record is format 2, newer than this Ledger, which writes format 1, so it can be read but not written\nfix: upgrade Ledger\n",
-		},
+		{"its settings all ones this Ledger knows", "format = 2\nowner = \"Sam\"\n", "Sam"},
+		{"a setting only a newer Ledger knows", "format = 2\nowner = \"Sam\"\nlenses = [\"x\"]\n", "Sam"},
+		{"no owner this Ledger can read", "format = 2\nkeeper = \"Sam\"\n", "the owner"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
-			l.writes = tt.writes
 			write(t, filepath.Join(l.root, ".ledger.toml"), tt.settings)
 
 			code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
-			if code != 0 || !strings.Contains(stdout, tt.want) || stderr != "" {
-				t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0, holding %q", code, stdout, stderr, tt.want)
+			want := "# Where the record stands\n.ledger.toml: the record is format 2, newer than this Ledger, which knows format 1 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n\n# How to keep the record\n"
+			if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, tt.owner+" is the owner") || stderr != "" {
+				t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0, opening %q, %s the owner", code, stdout, stderr, want, tt.owner)
 			}
 		})
 	}

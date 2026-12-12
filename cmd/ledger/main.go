@@ -6,7 +6,9 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec" //nolint:depguard // for LookPath alone, finding the ledger git's hooks call; git still runs through internal/git
 	"os/signal"
+	"path/filepath"
 	"time"
 
 	"github.com/leeovery/ledger/internal/check"
@@ -26,7 +28,9 @@ func main() {
 
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
-// interrupted. Ledger reads nothing from the environment.
+// interrupted. Ledger reads no setting of its own from the environment, but
+// the PATH, where init finds the ledger its git hooks call; the git it runs
+// inherits it, as git reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
@@ -41,14 +45,35 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		ReadFile:    os.ReadFile,
 		Checker:     check.Checker{Git: git.Exec{}},
 		Renumberer:  renumber.Renumberer{Git: git.Exec{}},
-		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes},
+		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: onPath(), Self: self()},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},
-		Migrator:    migrate.Migrator{Migrations: migrate.Migrations()},
+		GitLFS:      git.Exec{},
+		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrate.Migrations()},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	return cli.Execute(ctx, root, args, stdout, stderr)
+}
+
+// self is this ledger's own path; "" where the system can't say.
+func self() string {
+	at, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return at
+}
+
+// onPath is the ledger on the PATH, by the whole path the PATH gives it, so
+// a Homebrew install is its stable link rather than one version's folder;
+// "" where none is, or only through a relative folder.
+func onPath() string {
+	at, err := exec.LookPath("ledger")
+	if err != nil || !filepath.IsAbs(at) {
+		return ""
+	}
+	return at
 }

@@ -2,7 +2,6 @@ package cli_test
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,43 +46,25 @@ func TestAgentListsEveryOpenQuestionWhenTenOrFewer(t *testing.T) {
 	}
 }
 
-func TestAgentSaysWhenTheGitHooksAreOff(t *testing.T) {
-	const calls = "#!/bin/sh\nledger check --staged\n"
-	tests := []struct {
-		name      string
-		hooksPath string            // "" for unset
-		hooks     map[string]string // executable hooks, by their paths from the root
-		wantOff   bool
-	}{
-		{name: "unset, as in a fresh clone", wantOff: true},
-		{name: "set elsewhere", hooksPath: ".husky\n", wantOff: true},
-		{name: "set to .githooks", hooksPath: ".githooks\n"},
-		{name: "set elsewhere, its hooks calling ledger check", hooksPath: ".husky\n", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": calls}},
-		{name: "unset, git's own hooks calling ledger check", hooks: map[string]string{".git/hooks/pre-commit": calls, ".git/hooks/pre-push": calls}},
-		{name: "unset, git's own pre-push not calling it", hooks: map[string]string{".git/hooks/pre-commit": calls, ".git/hooks/pre-push": "#!/bin/sh\n"}, wantOff: true},
+func TestAgentSaysTheGitHooksAreOffInGithooksWords(t *testing.T) {
+	l := newLedger(t)
+	l.removeHooks()
+
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	want := "\ngit hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init\n"
+	if !strings.Contains(stdout, want) {
+		t.Errorf("ledger agent in a fresh clone:\n%s\nwant the line %q", stdout, want)
 	}
-	const off = "git hooks: off, so nothing checks the record before a commit or a push; ledger init turns them on, or says what to do\n"
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			l := newLedger(t)
-			if tt.hooksPath == "" {
-				l.git.Exit(hooksPath, 1)
-			} else {
-				l.git.Stdout(hooksPath, tt.hooksPath).Stdout(hooksDir, filepath.Join(l.root, strings.TrimSpace(tt.hooksPath))+"\n")
-			}
-			for name, script := range tt.hooks {
-				write(t, filepath.Join(l.root, name), script)
-				if err := os.Chmod(filepath.Join(l.root, name), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
+}
 
-			_, stdout, _ := l.run(t.Context(), "", "agent")
+func TestAgentSaysNothingOfGitHooksThatAreOn(t *testing.T) {
+	l := newLedger(t)
 
-			if got := strings.Contains(stdout, off); got != tt.wantOff {
-				t.Errorf("ledger agent with core.hooksPath %q says the hooks are off: %v, want %v\n%s", tt.hooksPath, got, tt.wantOff, stdout)
-			}
-		})
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	if strings.Contains(stdout, "git hooks are off") {
+		t.Errorf("ledger agent with the hooks on:\n%s\nwant nothing said of them", stdout)
 	}
 }
 
@@ -198,5 +179,24 @@ func TestAgentCloseRefuses(t *testing.T) {
 				t.Errorf("ledger %s = %d, stdout %q, stderr %q; want %d and %q", strings.Join(tt.args, " "), code, stdout, stderr, tt.wantCode, tt.want)
 			}
 		})
+	}
+}
+
+func TestCheckAndAgentEachSayTheyCantConfirmTheProjectsOwnHooks(t *testing.T) {
+	l := newLedger(t)
+	l.git.Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(l.root, ".husky")+"\n")
+	for _, name := range []string{"pre-commit", "pre-merge-commit", "pre-push"} {
+		write(t, filepath.Join(l.root, ".husky", name), "npx lint-staged\nledger hook "+name+"\n")
+	}
+
+	_, checkOut, _ := l.run(t.Context(), "", "check")
+	_, agentOut, _ := l.run(t.Context(), "", "agent")
+
+	const report = "Ledger can't confirm git's hooks check the record: core.hooksPath is .husky; ledger init says what each must run\n"
+	if !strings.Contains(checkOut, report) {
+		t.Errorf("ledger check with husky's hooks = %q, want it to say %q", checkOut, report)
+	}
+	if !strings.Contains(agentOut, "\n"+report) {
+		t.Errorf("ledger agent with husky's hooks:\n%s\nwant it to say %q", agentOut, report)
 	}
 }

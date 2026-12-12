@@ -69,8 +69,7 @@ func TestRefsExitsZeroWhateverItFinds(t *testing.T) {
 	}
 }
 
-func TestRefsNamesEachIDAsNotJudgedWhereTheRecordDoesNotReplay(t *testing.T) {
-	const unjudged = "not judged: the record doesn't replay"
+func TestRefsFailsWhereTheRecordCannotBeRead(t *testing.T) {
 	tests := []struct {
 		name   string
 		log    string
@@ -84,38 +83,33 @@ func TestRefsNamesEachIDAsNotJudgedWhereTheRecordDoesNotReplay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
 			write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), tt.log)
-			write(t, filepath.Join(l.root, ".ledger", "research", "06-willow.md"), "# Willow\n")
 
 			code, stdout, stderr := l.run(t.Context(), "D1, R6 and Q9", "refs")
 
-			want := "D1 " + unjudged + "\nR6 research report\nQ9 " + unjudged + "\n"
-			if code != 0 || stdout != want || stderr != tt.stderr {
-				t.Errorf("ledger refs = %d, stdout %q, stderr %q; want 0, %q and %q", code, stdout, stderr, want, tt.stderr)
+			if code != 1 || stdout != "" || stderr != tt.stderr {
+				t.Errorf("ledger refs = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, tt.stderr)
 			}
 		})
 	}
 }
 
-func TestRefsFailsOnlyWhereItCannotRead(t *testing.T) {
+func TestRefsCallsAFileItCannotReadAUsageError(t *testing.T) {
 	tests := []struct {
-		name  string
-		setup func(l *ledger)
-		args  []string
-		code  int
-		want  string
+		name string
+		args []string
+		want string
 	}{
-		{"a file that isn't there", func(*ledger) {}, []string{"refs", "nope.md"}, 1, "ledger: open nope.md: no such file or directory\n"},
-		{"two files", func(*ledger) {}, []string{"refs", "a.md", "b.md"}, 2, "ledger: accepts at most 1 arg(s), received 2\n"},
+		{"a file that isn't there", []string{"refs", "nope.md"}, "ledger: open nope.md: no such file or directory\n"},
+		{"two files", []string{"refs", "a.md", "b.md"}, "ledger: accepts at most 1 arg(s), received 2\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
-			tt.setup(l)
 
 			code, stdout, stderr := l.run(t.Context(), "D1", tt.args...)
 
-			if code != tt.code || stdout != "" || stderr != tt.want {
-				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want %d, nothing and %q", tt.args, code, stdout, stderr, tt.code, tt.want)
+			if code != 2 || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 2, nothing and %q", tt.args, code, stdout, stderr, tt.want)
 			}
 		})
 	}

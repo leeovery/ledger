@@ -19,21 +19,20 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// Report is what init did: each file it wrote or left, in order, and what
-// became of core.hooksPath.
+// Report is what init did: each file it wrote or left, in order, and git's
+// hooks as they are now, which say why it wrote none where it wrote none.
 type Report struct {
 	// AlreadySetUp is a repository whose root already holds .ledger.toml:
-	// init wrote nothing, and the rest of the report is empty.
+	// init wrote no file but Ledger's git hooks that were missing or out of
+	// date, made only the record's folders git dropped as empty, and the
+	// owner is empty.
 	AlreadySetUp bool
 	Owner        string
 	Steps        []Step
-	HooksPath    HooksPathChange
-	HooksPathWas string // core.hooksPath before init, where it was set
-	// GitHooks are the hooks git's own hooks folder holds, which setting
-	// core.hooksPath would stop: in GitHooksDir, from the repository's root
-	// where it is inside it.
-	GitHooks    []string
-	GitHooksDir string
+	Hooks        githooks.Status // whether git's hooks check the record once init is done
+	// Binary is the ledger Ledger's git hooks call, as the PATH gives it;
+	// "" where it can't be this one.
+	Binary string
 }
 
 // Step is one file or folder init wrote, or left as it was.
@@ -48,23 +47,13 @@ type Action int
 
 // What init does with a file.
 const (
-	ActionUnknown  Action = iota
-	ActionCreated         // it wasn't there
-	ActionMerged          // Ledger's part added to what was there
-	ActionAppended        // Ledger's part added at its end
-	ActionSkipped         // left as it was
-)
-
-// HooksPathChange is what init did with core.hooksPath.
-type HooksPathChange int
-
-// What init does with core.hooksPath.
-const (
-	HooksPathUnknown   HooksPathChange = iota
-	HooksPathSet                       // it was unset, and init set it to .githooks
-	HooksPathKept                      // it was .githooks already
-	HooksPathElsewhere                 // it names another folder, which init left, so Ledger's git hooks don't run
-	HooksPathLeftUnset                 // it was unset, with hooks in git's own folder that setting it would stop, so init left it
+	ActionUnknown   Action = iota
+	ActionCreated          // it wasn't there
+	ActionMerged           // Ledger's part added to what was there
+	ActionAppended         // Ledger's part added at its end
+	ActionSkipped          // left as it was
+	ActionReplaced         // another's put aside for Ledger's, which runs it
+	ActionRewritten        // Ledger's, written again to call the ledger on the PATH now
 )
 
 // refusedError is a repository init won't set up, and what to do about it.
@@ -79,36 +68,40 @@ func (e *refusedError) Error() string { return e.why }
 func (e *refusedError) Fix() string { return e.fix }
 
 // Initialiser sets up the repository the working folder is in, for a
-// Ledger that writes the record's format Format.
+// Ledger that writes the record's format Format, whose git hooks call the
+// ledger at Binary, the first on the PATH, as the PATH gives it; "" where
+// none is on it. Self is this ledger's own path: the hooks are written only
+// where Binary is it.
 type Initialiser struct {
 	Git    git.Runner
 	Format int
+	Binary string
+	Self   string
 }
 
 // Init sets the repository up for Ledger, owned by owner, or where owner is
 // "" by the first word of git's user.name. It refuses a linked worktree, a
 // .ledger/ that isn't Ledger's, and a repository with no owner to name, and
-// writes nothing where it refuses or fails before its writes. Every file is
-// planned before the first is written, then all are written together, so a
-// file it can't merge into leaves nothing written. A repository already set
+// writes nothing where it refuses or fails before its writes. Where git
+// holds settings the working tree doesn't, as on a branch from before
+// Ledger was set up, it refuses rather than start a second record. Every
+// file is planned before the first is written, then all are written
+// together, so a file it can't merge into leaves nothing written. A repository already set
 // up, as a fresh clone is, is reported so, and gets only its git hooks
-// turned on where they're off.
+// mended, as mendHooks says.
 func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	proj, err := project.Locate(ctx, git.Repo{Runner: in.Git}, in.Format)
 	if err != nil {
 		return Report{}, err
 	}
 	repo := proj.Git(in.Git)
-	set, err := setUp(proj)
+	ledger := hookLedger(in.Binary, in.Self)
+	set, err := setUp(ctx, repo, proj)
 	if err != nil {
 		return Report{}, err
 	}
 	if set {
-		p := plan{root: proj.Root, gitDir: proj.GitDir(), report: Report{AlreadySetUp: true}}
-		if err := p.hooksPath(ctx, repo); err != nil {
-			return Report{}, err
-		}
-		return p.report, turnHooksOn(ctx, repo, p.report)
+		return mendHooks(ctx, repo, proj.Root, ledger)
 	}
 	if err := ensureMainCheckout(ctx, repo); err != nil {
 		return Report{}, err
@@ -117,36 +110,47 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	p, err := planFor(ctx, repo, proj, owner)
+	p, err := planFor(ctx, repo, proj, owner, ledger)
 	if err != nil {
 		return Report{}, err
 	}
 	if err := p.write(); err != nil {
 		return Report{}, err
 	}
-	if err := turnHooksOn(ctx, repo, p.report); err != nil {
-		return Report{}, fmt.Errorf("every file is written, but %w", err)
-	}
+	p.report.Hooks = p.place.Status()
 	return p.report, nil
 }
 
-// turnHooksOn sets core.hooksPath to .githooks, where the report says to.
-func turnHooksOn(ctx context.Context, repo git.Repo, r Report) error {
-	if r.HooksPath != HooksPathSet {
-		return nil
+// mendHooks writes Ledger's git hooks that are missing or out of date, as a
+// fresh init does, in a repository already set up, such as a fresh clone,
+// calling ledger, and makes the record's folders git dropped as empty. It
+// writes no other file.
+func mendHooks(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
+	p := plan{root: root, hooksCall: ledger, report: Report{AlreadySetUp: true, Binary: ledger.path}}
+	if err := p.missingFolders(); err != nil {
+		return Report{}, err
 	}
-	if err := repo.SetHooksPath(ctx, githooks.Dir); err != nil {
-		return fmt.Errorf("core.hooksPath isn't set, so the git hooks don't run: %w", err)
+	if err := p.gitHooks(ctx, repo); err != nil {
+		return Report{}, err
 	}
-	return nil
+	if err := p.write(); err != nil {
+		return Report{}, err
+	}
+	p.report.Hooks = p.place.Status()
+	return p.report, nil
 }
 
 // setUp reports whether the repository is set up already. It refuses a
-// .ledger/ with no settings beside it, which isn't Ledger's.
-func setUp(p project.Project) (bool, error) {
+// working tree without settings where git holds them, as on a branch from
+// before Ledger was set up, and then a .ledger/ with no settings beside it,
+// which isn't Ledger's.
+func setUp(ctx context.Context, repo git.Repo, p project.Project) (bool, error) {
 	set, err := p.SetUp()
 	if set || err != nil {
 		return set, err
+	}
+	if err := project.EnsureSettingsHere(ctx, repo); err != nil {
+		return false, err
 	}
 	_, err = os.Lstat(filepath.Join(p.Root, project.Dir))
 	switch {
@@ -161,8 +165,8 @@ func setUp(p project.Project) (bool, error) {
 	}
 }
 
-// ensureMainCheckout refuses a linked worktree: the settings, the hooks and
-// core.hooksPath belong to the repository, so init runs where it lives.
+// ensureMainCheckout refuses a linked worktree: the settings and the git
+// hooks belong to the repository, so init runs where it lives.
 func ensureMainCheckout(ctx context.Context, repo git.Repo) error {
 	linked, err := repo.Linked(ctx)
 	if err != nil {

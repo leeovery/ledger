@@ -59,6 +59,15 @@ func (r Rules) knows(p Person) bool {
 	return slices.Contains(r.everyone(), p)
 }
 
+// ParsePerson reads who as someone who decides or answers: the owner,
+// Claude or one of the people. field names what gave it, in the refusal.
+func (r Rules) ParsePerson(field, who string) (Person, error) {
+	if p := Person(who); r.knows(p) {
+		return p, nil
+	}
+	return "", r.unknown(field, Person(who))
+}
+
 // unknown is the error for a field naming someone the rules don't know.
 func (r Rules) unknown(field string, p Person) error {
 	names := make([]string, 0, len(r.everyone()))

@@ -3,10 +3,12 @@
 package git_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -71,11 +73,9 @@ func TestConfigInARealRepository(t *testing.T) {
 	if got, ok, err := r.UserName(t.Context()); err != nil || !ok || got != "Lee Overy" {
 		t.Errorf("UserName() = %q, %v, %v; want Lee Overy", got, ok, err)
 	}
-	if err := r.SetHooksPath(t.Context(), ".githooks"); err != nil {
-		t.Fatalf("SetHooksPath() error = %v", err)
-	}
-	if got, ok, err := r.HooksPath(t.Context()); err != nil || !ok || got != ".githooks" {
-		t.Errorf("HooksPath() after SetHooksPath(.githooks) = %q, %v, %v; want .githooks", got, ok, err)
+	runGit(t, repo, "config", "core.hooksPath", ".husky/_")
+	if got, ok, err := r.HooksPath(t.Context()); err != nil || !ok || got != ".husky/_" {
+		t.Errorf("HooksPath() = %q, %v, %v; want .husky/_", got, ok, err)
 	}
 }
 
@@ -272,6 +272,60 @@ func TestTreesInARealRepository(t *testing.T) {
 	}
 }
 
+func TestTreesOfTheRootListTheWholeRepository(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: filepath.Join(repo, "sub")}
+	writeFile(t, filepath.Join(repo, "a.md"), "a\n")
+	writeFile(t, filepath.Join(repo, "sub", "b.md"), "b\n")
+	commitAll(t, repo, "one")
+	everything := func(string) bool { return true }
+
+	index, err := r.IndexTree(t.Context(), []string{"."}, everything)
+	if err != nil {
+		t.Fatalf("IndexTree(.) error = %v", err)
+	}
+	commit, err := r.CommitTree(t.Context(), commitOf(t, r, "HEAD"), []string{"."}, everything)
+	if err != nil {
+		t.Fatalf("CommitTree(.) error = %v", err)
+	}
+
+	for name, tree := range map[string]git.Tree{"the index": index, "HEAD": commit} {
+		a, aErr := fs.ReadFile(tree, "a.md")
+		b, bErr := fs.ReadFile(tree, "sub/b.md")
+		if string(a) != "a\n" || string(b) != "b\n" || aErr != nil || bErr != nil {
+			t.Errorf("%s of ., from a subfolder, holds a.md %q, %v and sub/b.md %q, %v; want both", name, a, aErr, b, bErr)
+		}
+	}
+}
+
+func TestWorkingFilesAreWhatGitSeesInTheWorkingTree(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: filepath.Join(repo, "sub")}
+	writeFile(t, filepath.Join(repo, ".gitignore"), "ignored.md\n.cache/\n")
+	writeFile(t, filepath.Join(repo, "docs", "tracked.md"), "t\n")
+	writeFile(t, filepath.Join(repo, "docs", "gone.md"), "g\n")
+	commitAll(t, repo, "one")
+	writeFile(t, filepath.Join(repo, "docs", "new.md"), "n\n")
+	writeFile(t, filepath.Join(repo, "docs", "ignored.md"), "i\n")
+	writeFile(t, filepath.Join(repo, ".cache", "notes.md"), "c\n")
+	writeFile(t, filepath.Join(repo, "sub", "b.md"), "b\n")
+	if err := os.Remove(filepath.Join(repo, "docs", "gone.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := r.WorkingFiles(t.Context(), []string{"docs", ".cache", "sub"})
+
+	want := []string{"docs/gone.md", "docs/new.md", "docs/tracked.md", "sub/b.md"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("WorkingFiles() from a subfolder = %q, %v; want %q: tracked, deleted or not, and untracked but not ignored", got, err, want)
+	}
+	for p, want := range map[string]bool{"docs/ignored.md": true, ".cache": true, "docs/tracked.md": false, "docs/new.md": false} {
+		if got, err := r.Ignored(t.Context(), p); got != want || err != nil {
+			t.Errorf("Ignored(%s) = %v, %v; want %v", p, got, err, want)
+		}
+	}
+}
+
 func commitAll(t *testing.T, dir, message string) {
 	t.Helper()
 	runGit(t, dir, "add", "-A")
@@ -362,4 +416,148 @@ func evalDir(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return filepath.Join(dir, filepath.Base(path))
+}
+
+func TestBranchHoldingInARealRepository(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	ctx := t.Context()
+	if got, err := r.Holds(ctx, "HEAD", ".ledger.toml"); err != nil || got {
+		t.Errorf("Holds(HEAD) before any commit = %v, %v; want false", got, err)
+	}
+	runGit(t, repo, "checkout", "-q", "-b", "develop")
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	runGit(t, repo, "branch", "-q", "old")
+	writeFile(t, filepath.Join(repo, "sub", ".ledger.toml"), "format = 1\n")
+	commitAll(t, repo, "nested")
+	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || ok {
+		t.Errorf("BranchHolding() with the file only in a folder = %q, %v, %v; want none at the root", got, ok, err)
+	}
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 1\n")
+	commitAll(t, repo, "set up")
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGit(t, repo, "init", "-q", "--bare", "-b", "develop", origin)
+	runGit(t, repo, "remote", "add", "origin", origin)
+	runGit(t, repo, "push", "-q", "origin", "develop")
+	runGit(t, repo, "checkout", "-q", "old")
+
+	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "develop" {
+		t.Errorf("BranchHolding() on a branch from before = %q, %v, %v; want develop", got, ok, err)
+	}
+	if err := r.EnsureDefaultBranch(ctx); err == nil || err.Error() != (&git.NoDefaultBranchError{Remote: "origin"}).Error() {
+		t.Errorf("EnsureDefaultBranch() with origin holding develop alone, its HEAD unset = %v; want origin's HEAD unset", err)
+	}
+	runGit(t, repo, "remote", "set-head", "origin", "--auto")
+	if err := r.EnsureDefaultBranch(ctx); err != nil {
+		t.Errorf("EnsureDefaultBranch() once origin's HEAD is set = %v; want it found", err)
+	}
+	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "origin/develop" {
+		t.Errorf("BranchHolding() once origin's HEAD names develop = %q, %v, %v; want origin/develop", got, ok, err)
+	}
+}
+
+func TestRunAttachedHandsGitItsStdinAndPassesOnItsOutputAndExit(t *testing.T) {
+	repo := realRepo(t)
+	var stdout, stderr bytes.Buffer
+
+	code, err := git.Exec{}.RunAttached(t.Context(), git.Attached{
+		Dir: repo, Args: []string{"hash-object", "--stdin"}, Stdin: []byte("text\n"), Stdout: &stdout, Stderr: &stderr,
+	})
+
+	if err != nil || code != 0 || stdout.String() != "8e27be7d6154a1f68ea9160ef0e18691d20560dc\n" {
+		t.Errorf("RunAttached(hash-object) = %d, %v, printing %q; want 0 and the blob's id", code, err, stdout.String())
+	}
+	stderr.Reset()
+	code, err = git.Exec{}.RunAttached(t.Context(), git.Attached{Dir: repo, Args: []string{"cat-file", "-e", "nothing"}, Stdout: &stdout, Stderr: &stderr})
+	if err != nil || code != 128 || stderr.Len() == 0 {
+		t.Errorf("RunAttached(cat-file of nothing) = %d, %v, saying %q; want git's 128 and its words", code, err, stderr.String())
+	}
+}
+
+func TestTreesFollowLinksToAFileInTheRepositoryAndSayWhereOthersLead(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, "AGENTS.md"), "# Agents\n")
+	writeFile(t, filepath.Join(repo, "docs", "guide.md"), "# Guide\n")
+	links := map[string]string{
+		"CLAUDE.md":  "AGENTS.md",
+		"docs/up.md": "../AGENTS.md",
+		"chain.md":   "CLAUDE.md", // on to AGENTS.md through CLAUDE.md
+		"out.md":     "../outside.md",
+		"abs.md":     "/etc/hosts",
+		"dir":        "docs",
+		"gone.md":    "nowhere.md",
+		"loop.md":    "loop2.md",
+		"loop2.md":   "loop.md",
+	}
+	for link, target := range links {
+		if err := os.Symlink(target, filepath.Join(repo, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(t, repo, "add", "-A")
+	commitAll(t, repo, "links")
+	all := func(string) bool { return true }
+	paths := []string{"CLAUDE.md", "docs", "chain.md", "out.md", "abs.md", "dir", "gone.md", "loop.md"}
+	trees := map[string]func() (git.Tree, error){
+		"the index": func() (git.Tree, error) { return r.IndexTree(t.Context(), paths, all) },
+		"a commit":  func() (git.Tree, error) { return r.CommitTree(t.Context(), "HEAD", paths, all) },
+	}
+	wantLinks := []git.Link{
+		{Path: "abs.md", Target: "/etc/hosts", Leads: git.LeadsOutside},
+		{Path: "dir", Target: "docs", Leads: git.LeadsToFolder},
+		{Path: "gone.md", Target: "nowhere.md", Leads: git.LeadsUnlisted},
+		{Path: "loop.md", Target: "loop.md", Leads: git.LeadsOn},
+		{Path: "out.md", Target: "../outside.md", Leads: git.LeadsOutside},
+	}
+	for name, tree := range trees {
+		t.Run(name, func(t *testing.T) {
+			tree, err := tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tree.Files(); !slices.Equal(got, []string{"CLAUDE.md", "chain.md", "docs/guide.md", "docs/up.md"}) {
+				t.Errorf("Files() = %q, want the links to AGENTS.md as files", got)
+			}
+			for _, link := range []string{"CLAUDE.md", "chain.md", "docs/up.md"} {
+				if got, err := fs.ReadFile(tree, link); err != nil || string(got) != "# Agents\n" || tree.Target(link) != "AGENTS.md" {
+					t.Errorf("ReadFile(%s) = %q, %v, target %q; want AGENTS.md's text, and AGENTS.md", link, got, err, tree.Target(link))
+				}
+			}
+			if got := tree.Target("docs/guide.md"); got != "docs/guide.md" {
+				t.Errorf("Target(docs/guide.md) = %q, want the file itself", got)
+			}
+			if got := tree.Links(); !reflect.DeepEqual(got, wantLinks) {
+				t.Errorf("Links() = %+v,\nwant %+v", got, wantLinks)
+			}
+			if !tree.Holds("out.md") || !tree.Holds("dir") {
+				t.Errorf("Holds(out.md, dir) = false, want links held though not followed")
+			}
+		})
+	}
+}
+
+func TestLFSInstalledIsGitFindingGitLFS(t *testing.T) {
+	r := git.Repo{Runner: git.Exec{}, Dir: realRepo(t)}
+	gitAt, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(gitAt, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	if installed, err := r.LFSInstalled(t.Context()); err != nil || installed {
+		t.Errorf("LFSInstalled() with no git-lfs on the PATH = %t, %v; want false", installed, err)
+	}
+	writeFile(t, filepath.Join(bin, "git-lfs"), "#!/bin/sh\necho git-lfs/3.8.1\n")
+	if err := os.Chmod(filepath.Join(bin, "git-lfs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if installed, err := r.LFSInstalled(t.Context()); err != nil || !installed {
+		t.Errorf("LFSInstalled() with git-lfs on the PATH = %t, %v; want true", installed, err)
+	}
 }

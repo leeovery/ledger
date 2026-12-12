@@ -233,7 +233,7 @@ func TestAnAnswerIsJudgedByWhoTheQuestionWasForWhenItCame(t *testing.T) {
 
 			var got []string
 			for _, l := range s.Lines() {
-				for _, err := range s.References(l, w.files.reports) {
+				for _, err := range s.References(l) {
 					got = append(got, err.Error())
 				}
 			}
@@ -264,8 +264,8 @@ func TestExperimentsMoveForwardOnly(t *testing.T) {
 			w.must(designed())
 			w.must(tt.moves...)
 
-			if got := w.state().Status("E1"); got != tt.want {
-				t.Errorf("after %d moves, Status(E1) = %s, want %s", len(tt.moves), got, tt.want)
+			if got := w.history(w.state(), "E1").Trial.Status; got != tt.want {
+				t.Errorf("after %d moves, E1's status = %s, want %s", len(tt.moves), got, tt.want)
 			}
 		})
 	}
@@ -287,8 +287,8 @@ func TestReplacingTakesAnEntryOutOfForceAndUpdatingDoesNot(t *testing.T) {
 			t.Errorf("InForce(%s) = %v, want %v", id, got[id], want[id])
 		}
 	}
-	if s.Head("D1") != "D3" || !slices.Equal(s.UpdatedBy("D4"), []ID{"D5"}) {
-		t.Errorf("Head(D1) = %s and UpdatedBy(D4) = %v, want D3 and [D5]", s.Head("D1"), s.UpdatedBy("D4"))
+	if updaters := w.history(s, "D4").Force.UpdatedBy; s.Head("D1") != "D3" || !slices.Equal(updaters, []Updater{{ID: "D5", Head: "D5"}}) {
+		t.Errorf("Head(D1) = %s and D4 updated by %v, want D3 and D5", s.Head("D1"), updaters)
 	}
 }
 
@@ -297,8 +297,9 @@ func TestRelyingTakesNothingOutOfForce(t *testing.T) {
 	w.must(dec(), dec("by", "Claude", "relies_on", ids("D1")), finding("relies_on", ids("D1")), question("relies_on", ids("D1")))
 	s := w.state()
 
-	if !s.InForce("D1") || !slices.Equal(s.ReliedOnBy("D1"), []ID{"D2", "F1", "Q1"}) {
-		t.Errorf("InForce(D1) = %v, ReliedOnBy(D1) = %v; want in force, relied on by [D2 F1 Q1]", s.InForce("D1"), s.ReliedOnBy("D1"))
+	want := []Reliant{{ID: "D2", ClaudesCall: true}, {ID: "F1"}, {ID: "Q1"}}
+	if reliants := w.history(s, "D1").ReliedOnBy; !s.InForce("D1") || !slices.Equal(reliants, want) {
+		t.Errorf("InForce(D1) = %v, D1 relied on by %v; want in force, relied on by %v", s.InForce("D1"), reliants, want)
 	}
 }
 
@@ -308,8 +309,8 @@ func TestRetagMovesIDsOfEveryKindAtOnce(t *testing.T) {
 	s := w.state()
 
 	for _, id := range []ID{"D1", "Q1", "F1", "E1"} {
-		if got := s.Area(id); got != "engine" {
-			t.Errorf("Area(%s) = %q, want engine", id, got)
+		if got := w.history(s, id).Area; got != "engine" {
+			t.Errorf("%s's area = %q, want engine", id, got)
 		}
 	}
 }

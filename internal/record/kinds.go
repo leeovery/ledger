@@ -76,7 +76,24 @@ func (ks Kinds) Parse(word string) (Kind, error) {
 		for i, k := range ks.table {
 			words[i] = k.Name
 		}
-		return Kind{}, fmt.Errorf("%q is no kind of entry: %s", word, orList(words))
+		return Kind{}, fmt.Errorf("%q is no kind of entry: %s", word, OrList(words))
+	}
+	return k, nil
+}
+
+// EntryOf is the kind of entry id names, refusing an id that names no
+// entry: a research report's, or one whose prefix no kind takes.
+func (ks Kinds) EntryOf(id ID) (Kind, error) {
+	if id.Prefix() == ResearchPrefix {
+		return Kind{}, fmt.Errorf("%s is a research report, in research/, not an entry", id)
+	}
+	k, ok := ks.Of(id)
+	if !ok {
+		prefixes := make([]string, len(ks.table))
+		for i, k := range ks.table {
+			prefixes[i] = string(k.Prefix)
+		}
+		return Kind{}, fmt.Errorf("%s is no entry's id: an entry's id starts %s", id, OrList(prefixes))
 	}
 	return k, nil
 }
@@ -112,5 +129,5 @@ func names(kinds []Kind) string {
 	for i, k := range kinds {
 		words[i] = article(k.Name)
 	}
-	return orList(words)
+	return OrList(words)
 }

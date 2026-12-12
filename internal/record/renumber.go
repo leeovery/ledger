@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 )
 
 // Renumbered is an id, and the id it takes instead.
@@ -40,14 +41,24 @@ func (e Entry) Renumbered(to map[ID]ID, sc Scanner) (Entry, []ID) {
 	})
 }
 
-// idMask stands in for every id in ButForIDs.
-const idMask ID = "#"
-
-// ButForIDs is e with every id it names, in every field that names ids and
-// wherever its words mention one, its own among them, made the same: two
-// entries alike but for their ids are equal once each is made this.
-func (e Entry) ButForIDs(sc Scanner) Entry {
-	masked, _ := e.mapIDs(sc, func(ID) (ID, bool) { return idMask, true })
+// ButForIDs is e with each id own holds, wherever e names it, in the fields
+// that name ids and in its words, its own id among them, put as where e
+// first names it among them: first, second, and so on. Two entries become
+// one another under one renaming of the ids own holds exactly where each is
+// the same made this, while any other id they name must be the same id.
+func (e Entry) ButForIDs(sc Scanner, own func(ID) bool) Entry {
+	order := make(map[ID]ID)
+	masked, _ := e.mapIDs(sc, func(id ID) (ID, bool) {
+		if !own(id) {
+			return id, false
+		}
+		if _, seen := order[id]; !seen {
+			// A stand-in starts with a NUL, which no id holds and no one writes,
+			// so it matches nothing but a stand-in.
+			order[id] = ID("\x00" + strconv.Itoa(len(order)+1))
+		}
+		return order[id], true
+	})
 	return masked
 }
 

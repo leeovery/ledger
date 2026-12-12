@@ -41,9 +41,9 @@ func (s *State) shown(k Kind, id ID) bool {
 	return k.Stands == StandingStatus || s.Live(id)
 }
 
-// unagreed reports whether id is Claude's call still in force, so waits on
-// the owner's agreement.
-func (s *State) unagreed(id ID) bool {
+// Unagreed reports whether id is Claude's call still in force, so waits on
+// the owner's agreement, and a page citing it marks it.
+func (s *State) Unagreed(id ID) bool {
 	return s.InForce(id) && s.ClaudesCall(id)
 }
 

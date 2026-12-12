@@ -2,6 +2,9 @@ package gittest_test
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -30,5 +33,24 @@ func TestSeededTreesReadBackAsGitWouldGiveThem(t *testing.T) {
 	}
 	if got, err := fs.ReadFile(commit, "other.md"); err != nil || string(got) != "other\n" {
 		t.Errorf("the commit's other.md = %q, %v; want %q", got, err, "other\n")
+	}
+}
+
+func TestTheWorkingTreeListsTheFilesOnDiskButGits(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{".git/HEAD", "docs/a.md", "docs/old/b.md", "README.md"} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := git.Repo{Runner: gittest.New(), Dir: dir}.WorkingFiles(t.Context(), []string{"docs", ".git"})
+
+	if want := []string{"docs/a.md", "docs/old/b.md"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("WorkingFiles(docs, .git) = %q, %v; want %q", got, err, want)
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +22,9 @@ import (
 // and records each it was asked to run, with its folder and what it was
 // piped. A tree or an index seeded with Tree or Index answers git's listing
 // of it, limited to the paths asked for, and git cat-file --batch by the
-// blobs piped to it, as git does.
+// blobs piped to it, as git does. Git's listing of the working tree, unless
+// seeded, lists every file and link on disk under the command's folder but
+// .git/, as git does where nothing is ignored.
 type Runner struct {
 	mu      sync.Mutex
 	answers map[string]answer
@@ -36,10 +40,11 @@ type answer struct {
 }
 
 const (
-	lsTree   = "ls-tree -r --full-tree -z --end-of-options "
-	lsIndex  = "ls-files --stage --full-name -z --"
-	catBatch = "cat-file --batch"
-	topLevel = ":(top,literal)"
+	lsTree    = "ls-tree -r --full-tree -z --end-of-options "
+	lsIndex   = "ls-files --stage --full-name -z --"
+	lsWorking = "ls-files --cached --others --exclude-standard --full-name -z --"
+	catBatch  = "cat-file --batch"
+	topLevel  = ":(top,literal)"
 )
 
 // New is a runner with nothing seeded.
@@ -108,24 +113,23 @@ func (f *Runner) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
 	if a, ok := f.answers[args]; ok {
 		return a.res, a.err
 	}
-	if out, ok := f.seeded(args, cmd.Stdin); ok {
+	if out, ok := f.seeded(args, cmd); ok {
 		return git.Result{Stdout: []byte(out)}, nil
 	}
 	return git.Result{}, fmt.Errorf("fake git: nothing seeded for %q", args)
 }
 
-// seeded is what git prints for args from the trees, the index and the
-// blobs seeded, and whether they answer it.
-func (f *Runner) seeded(args string, stdin []byte) (string, bool) {
+// seeded is what git prints for args, run as cmd, from the trees, the
+// index and the blobs seeded, or the working tree, and whether they answer
+// it.
+func (f *Runner) seeded(args string, cmd git.Command) (string, bool) {
 	switch {
 	case args == catBatch:
-		return f.batch(stdin)
+		return f.batch(cmd.Stdin)
 	case strings.HasPrefix(args, lsIndex) && f.index != nil:
-		var paths []string
-		for p := range strings.FieldsSeq(strings.TrimPrefix(args, lsIndex)) {
-			paths = append(paths, strings.TrimPrefix(p, topLevel))
-		}
-		return listing(f.index, paths, "100644 %s 0\t%s\x00"), true
+		return listing(f.index, pathspecs(args, lsIndex), "100644 %s 0\t%s\x00"), true
+	case strings.HasPrefix(args, lsWorking):
+		return working(cmd.Dir, pathspecs(args, lsWorking))
 	case strings.HasPrefix(args, lsTree):
 		fields := strings.Fields(strings.TrimPrefix(args, lsTree))
 		files, ok := f.trees[fields[0]]
@@ -134,19 +138,52 @@ func (f *Runner) seeded(args string, stdin []byte) (string, bool) {
 	return "", false
 }
 
+// pathspecs are the paths a listing's arguments, args, name after its
+// command, cmd.
+func pathspecs(args, cmd string) []string {
+	var paths []string
+	for p := range strings.FieldsSeq(strings.TrimPrefix(args, cmd)) {
+		paths = append(paths, strings.TrimPrefix(p, topLevel))
+	}
+	return paths
+}
+
 // listing lists the files under paths, or all where there are none, each
 // by format given its blob's id and path.
 func listing(files map[string]string, paths []string, format string) string {
 	var out strings.Builder
 	for _, p := range slices.Sorted(maps.Keys(files)) {
-		if len(paths) == 0 || slices.ContainsFunc(paths, func(under string) bool {
-			under = strings.TrimSuffix(under, "/")
-			return p == under || strings.HasPrefix(p, under+"/")
-		}) {
+		if under(p, paths) {
 			fmt.Fprintf(&out, format, blobID(files[p]), p)
 		}
 	}
 	return out.String()
+}
+
+// under reports whether p lies under any of paths, or there are none.
+func under(p string, paths []string) bool {
+	return len(paths) == 0 || slices.ContainsFunc(paths, func(at string) bool {
+		at = strings.TrimSuffix(at, "/")
+		return at == "" || at == "." || p == at || strings.HasPrefix(p, at+"/")
+	})
+}
+
+// working is git's listing of the files and links on disk under dir, but
+// .git/, that lie under paths, and whether it could read them.
+func working(dir string, paths []string) (string, bool) {
+	var out strings.Builder
+	err := fs.WalkDir(os.DirFS(dir), ".", func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && p == ".git":
+			return fs.SkipDir
+		case (d.Type().IsRegular() || d.Type()&fs.ModeSymlink != 0) && under(p, paths):
+			fmt.Fprintf(&out, "%s\x00", p)
+		}
+		return nil
+	})
+	return out.String(), err == nil
 }
 
 // batch is git cat-file --batch's answer to the blob ids piped to it.

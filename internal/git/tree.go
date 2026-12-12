@@ -21,10 +21,15 @@ var errNotRead = errors.New("its tree was made without reading it")
 // Tree is the files the index or a commit holds, as an fs.FS whose paths
 // start at the repository's root. Every regular file listed is there; those
 // read when the tree was made can be opened and read, and reading any other
-// fails. Links and submodules are left out.
+// fails. A link Follow follows to a regular file the tree lists is there as
+// that file; other links, and submodules, are left out of the fs.FS, but
+// Holds counts them, and Links says where each such link leads.
 type Tree struct {
-	files map[string]treeFile
-	dirs  map[string]map[string]bool // each folder's children, true for a folder
+	files   map[string]treeFile
+	dirs    map[string]map[string]bool // each folder's children, true for a folder
+	held    map[string]bool            // every path listed, files, links and submodules, true for a submodule
+	links   map[string]Link            // the links listed that lead to no file, by their paths
+	through map[string]string          // the file each link listed as one leads to, by the link's path
 }
 
 type treeFile struct {
@@ -37,74 +42,300 @@ type blob struct {
 	path, id string
 }
 
-// IndexTree is the files under paths, each from the repository's root, that
-// the index holds: what the next commit holds. It reads those want accepts.
+// IndexTree is the files under paths, each from the repository's root, "."
+// for all of it, that the index holds: what the next commit holds. It reads
+// those want accepts. A link to a file in the index is listed as that file,
+// as Tree says.
 func (r Repo) IndexTree(ctx context.Context, paths []string, want func(path string) bool) (Tree, error) {
-	if len(paths) == 0 {
-		return newTree(), nil
-	}
-	args := []string{"ls-files", "--stage", "--full-name", "-z", "--"}
-	for _, p := range paths {
-		args = append(args, ":(top,literal)"+p)
-	}
-	out, err := r.git(ctx, args...)
-	if err != nil {
-		return Tree{}, err
-	}
-	var listed []blob
-	for _, e := range entries(out) {
-		// mode, blob, stage: an unmerged path's stages are left out
-		if len(e.meta) == 3 && e.meta[2] == "0" && regular(e.meta[0]) {
-			listed = append(listed, blob{path: e.path, id: e.meta[1]})
-		}
-	}
-	return r.tree(ctx, listed, want)
+	return r.listedTree(ctx, func(paths []string) (listing, error) { return r.indexListing(ctx, paths) }, paths, want)
 }
 
-// CommitTree is the files under paths, each from the repository's root, that
-// the commit holds. It reads those want accepts.
-func (r Repo) CommitTree(ctx context.Context, commit string, paths []string, want func(path string) bool) (Tree, error) {
+// listing is what git listed under some paths: the regular files, the
+// links, and every other path listed, links and submodules, true for a
+// submodule.
+type listing struct {
+	files, links []blob
+	others       map[string]bool
+}
+
+// indexListing is what the index holds under paths.
+func (r Repo) indexListing(ctx context.Context, paths []string) (listing, error) {
+	out, err := r.git(ctx, append([]string{"ls-files", "--stage", "--full-name", "-z", "--"}, pathspecs(paths)...)...)
+	if err != nil {
+		return listing{}, err
+	}
+	l := listing{others: make(map[string]bool)}
+	for _, e := range entries(out) {
+		// mode, blob, stage: an unmerged path's stages are left out
+		if len(e.meta) == 3 && e.meta[2] == "0" {
+			l.add(e.meta[0], e.meta[1], e.path)
+		}
+	}
+	return l, nil
+}
+
+// add puts a path listed, of the mode and blob, where it belongs.
+func (l *listing) add(mode, id, p string) {
+	switch mode {
+	case "100644", "100755":
+		l.files = append(l.files, blob{path: p, id: id})
+		return
+	case symlink:
+		l.links = append(l.links, blob{path: p, id: id})
+	}
+	l.others[p] = mode == gitlink
+}
+
+// listedTree is the tree of what list lists under paths, reading those
+// want accepts, each link followed as Follow says, through what list lists.
+func (r Repo) listedTree(ctx context.Context, list func(paths []string) (listing, error), paths []string, want func(path string) bool) (Tree, error) {
 	if len(paths) == 0 {
 		return newTree(), nil
 	}
-	out, err := r.git(ctx, append([]string{"ls-tree", "-r", "--full-tree", "-z", "--end-of-options", commit}, paths...)...)
+	l, err := list(paths)
 	if err != nil {
 		return Tree{}, err
 	}
-	var listed []blob
-	for _, e := range entries(out) {
-		// mode, type, blob
-		if len(e.meta) == 3 && e.meta[1] == "blob" && regular(e.meta[0]) {
-			listed = append(listed, blob{path: e.path, id: e.meta[2]})
+	look := &listLookup{r: r, list: list, ids: byPath(l.links)}
+	links := make([]string, len(l.links))
+	for i, b := range l.links {
+		links[i] = b.path
+	}
+	f, err := Follow(ctx, links, look)
+	if err != nil {
+		return Tree{}, err
+	}
+	files := l.files
+	for link, target := range f.Through {
+		files = append(files, blob{path: link, id: look.ids[target]})
+	}
+	t, err := r.tree(ctx, files, l.others, want)
+	if err != nil {
+		return Tree{}, err
+	}
+	t.through = f.Through
+	for _, link := range f.Links {
+		t.links[link.Path] = link
+	}
+	return t, nil
+}
+
+// listLookup is a Lookup of what list lists, noting the blob of each file
+// and link it has listed, by path.
+type listLookup struct {
+	r    Repo
+	list func(paths []string) (listing, error)
+	ids  map[string]string
+}
+
+func (l *listLookup) Look(_ context.Context, paths []string) (map[string]Entry, error) {
+	listed, err := l.list(paths)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(l.ids, byPath(listed.files))
+	maps.Copy(l.ids, byPath(listed.links))
+	files, links := byPath(listed.files), byPath(listed.links)
+	entries := make(map[string]Entry)
+	for _, p := range paths {
+		switch {
+		case files[p] != "":
+			entries[p] = EntryFile
+		case links[p] != "":
+			entries[p] = EntryLink
+		case listed.holdsUnder(p):
+			entries[p] = EntryFolder
 		}
 	}
-	return r.tree(ctx, listed, want)
+	return entries, nil
+}
+
+func (l *listLookup) Readlink(ctx context.Context, paths []string) (map[string]string, error) {
+	ids := make([]string, len(paths))
+	for i, p := range paths {
+		ids[i] = l.ids[p]
+	}
+	data, err := l.r.blobs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	targets := make(map[string]string, len(paths))
+	for _, p := range paths {
+		targets[p] = string(data[l.ids[p]])
+	}
+	return targets, nil
+}
+
+// byPath are blobs' ids, by their paths.
+func byPath(blobs []blob) map[string]string {
+	ids := make(map[string]string, len(blobs))
+	for _, b := range blobs {
+		ids[b.path] = b.id
+	}
+	return ids
+}
+
+// holdsUnder reports whether the listing holds a submodule at p, or
+// anything under it: p is a folder.
+func (l listing) holdsUnder(p string) bool {
+	if l.others[p] {
+		return true
+	}
+	under := func(q string) bool { return strings.HasPrefix(q, p+"/") }
+	for _, b := range slices.Concat(l.files, l.links) {
+		if under(b.path) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(slices.Collect(maps.Keys(l.others)), under)
+}
+
+// WorkingFiles are the files under paths, each from the repository's root,
+// "." for all of it, that git sees in the working tree: those it tracks,
+// links and submodules among them, and those it doesn't that it doesn't
+// ignore, each once, in order. A file it tracks that has since been deleted
+// is listed still.
+func (r Repo) WorkingFiles(ctx context.Context, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out, err := r.git(ctx, append([]string{"ls-files", "--cached", "--others", "--exclude-standard", "--full-name", "-z", "--"}, pathspecs(paths)...)...)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for f := range bytes.SplitSeq(out, []byte{0}) {
+		if len(f) > 0 {
+			files = append(files, strings.TrimSuffix(string(f), "/")) // a repository inside, not tracked, ends in /
+		}
+	}
+	slices.Sort(files)
+	return slices.Compact(files), nil // an unmerged file is listed once for each side
+}
+
+// Ignored reports whether git ignores the path p, from the repository's
+// root, in the working tree: a file it tracks never is.
+func (r Repo) Ignored(ctx context.Context, p string) (bool, error) {
+	_, ignored, err := r.query(ctx, "check-ignore", "--quiet", "--", ":(top)"+p) // it takes no literal pathspec
+	return ignored, err
+}
+
+// pathspecs are paths, each from the repository's root, "." for all of it,
+// as git's literal pathspecs from the top.
+func pathspecs(paths []string) []string {
+	specs := make([]string, len(paths))
+	for i, p := range paths {
+		if p == "." {
+			p = "" // a literal pathspec names the root by nothing
+		}
+		specs[i] = ":(top,literal)" + p
+	}
+	return specs
+}
+
+// Files are the paths of the files t holds, in order.
+func (t Tree) Files() []string {
+	return slices.Sorted(maps.Keys(t.files))
+}
+
+// CommitTree is the files under paths, each from the repository's root, "."
+// for all of it, that the commit holds. It reads those want accepts. A link
+// to a file in the commit is listed as that file, as Tree says.
+func (r Repo) CommitTree(ctx context.Context, commit string, paths []string, want func(path string) bool) (Tree, error) {
+	return r.listedTree(ctx, func(paths []string) (listing, error) { return r.commitListing(ctx, commit, paths) }, paths, want)
+}
+
+// commitListing is what the commit holds under paths.
+func (r Repo) commitListing(ctx context.Context, commit string, paths []string) (listing, error) {
+	out, err := r.git(ctx, append([]string{"ls-tree", "-r", "--full-tree", "-z", "--end-of-options", commit}, paths...)...)
+	if err != nil {
+		return listing{}, err
+	}
+	l := listing{others: make(map[string]bool)}
+	for _, e := range entries(out) {
+		// mode, type, blob
+		if len(e.meta) == 3 {
+			l.add(e.meta[0], e.meta[2], e.path)
+		}
+	}
+	return l, nil
 }
 
 // Join is the files t holds and those o holds, as one tree; a file both
-// hold is o's.
+// hold is o's, unless only t read it.
 func (t Tree) Join(o Tree) Tree {
 	joined := newTree()
 	for _, from := range []Tree{t, o} {
+		maps.Copy(joined.links, from.links)
+		maps.Copy(joined.through, from.through)
 		for p, f := range from.files {
+			if had, ok := joined.files[p]; ok && had.read && !f.read {
+				continue
+			}
 			joined.files[p] = f
 			joined.addParents(p)
 		}
+		maps.Copy(joined.held, from.held)
 	}
 	return joined
 }
 
+// Holds reports whether t holds a file, a link or a submodule at p, a path
+// from the repository's root, or a folder holding one, as Holds judges.
+func (t Tree) Holds(p string) bool {
+	return Holds(t.held, p)
+}
+
+// Holds reports whether held, every path a tree lists, true for a
+// submodule, holds p, a path from the repository's root: a file, a link or
+// a submodule at it, or a folder holding one. A path inside a submodule is
+// held where the submodule is, as git can't look inside it from here.
+func Holds(held map[string]bool, p string) bool {
+	if _, ok := held[p]; ok || p == "." && len(held) > 0 {
+		return true
+	}
+	for h, submodule := range held {
+		if strings.HasPrefix(h, p+"/") || submodule && strings.HasPrefix(p, h+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Links are the links t lists that lead to no file it holds, by path.
+func (t Tree) Links() []Link {
+	return slices.SortedFunc(maps.Values(t.links), func(a, b Link) int { return strings.Compare(a.Path, b.Path) })
+}
+
+// Target is the path of the file t holds at p: where the link at p leads,
+// or p itself where it isn't a link.
+func (t Tree) Target(p string) string {
+	if to, ok := t.through[p]; ok {
+		return to
+	}
+	return p
+}
+
 func newTree() Tree {
-	return Tree{files: make(map[string]treeFile), dirs: map[string]map[string]bool{".": {}}}
+	return Tree{
+		files:   make(map[string]treeFile),
+		dirs:    map[string]map[string]bool{".": {}},
+		held:    make(map[string]bool),
+		links:   make(map[string]Link),
+		through: make(map[string]string),
+	}
 }
 
-// regular reports whether a listing's mode is a file's, not a link's or a
-// submodule's.
-func regular(mode string) bool {
-	return mode == "100644" || mode == "100755"
-}
+// gitlink is a submodule's mode in a listing, and symlink a link's.
+const (
+	gitlink = "160000"
+	symlink = "120000"
+)
 
-func (r Repo) tree(ctx context.Context, listed []blob, want func(path string) bool) (Tree, error) {
+// tree is the tree of the regular files listed, reading those want
+// accepts, and holding others too, the links and submodules listed, true
+// for a submodule.
+func (r Repo) tree(ctx context.Context, listed []blob, others map[string]bool, want func(path string) bool) (Tree, error) {
 	var ids []string
 	for _, b := range listed {
 		if want(b.path) {
@@ -129,8 +360,10 @@ func (r Repo) tree(ctx context.Context, listed []blob, want func(path string) bo
 			f = treeFile{data: d, read: true}
 		}
 		t.files[b.path] = f
+		t.held[b.path] = false
 		t.addParents(b.path)
 	}
+	maps.Copy(t.held, others)
 	return t, nil
 }
 

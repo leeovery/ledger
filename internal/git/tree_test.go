@@ -61,8 +61,9 @@ func TestTreeReadsTheFilesItWantsInOneRun(t *testing.T) {
 			}
 			ran := fake.Ran()
 			wantStdin := logBlob + "\nd368bb5bcfaf7f9529f5dc0751fce526efdf93b6\n"
-			if last := ran[len(ran)-1]; len(ran) != 2 || string(last.Stdin) != wantStdin {
-				t.Errorf("tree ran %d commands, the last piped %q; want 2, the last piped %q", len(ran), last.Stdin, wantStdin)
+			// the listing, then the link's target, then the files wanted
+			if last := ran[len(ran)-1]; len(ran) != 3 || string(last.Stdin) != wantStdin {
+				t.Errorf("tree ran %d commands, the last piped %q; want 3, the last piped %q", len(ran), last.Stdin, wantStdin)
 			}
 		})
 	}
@@ -267,5 +268,108 @@ func TestJoinHoldsWhatEachTreeHolds(t *testing.T) {
 	}
 	if _, err := fs.Stat(joined, "docs/a.md"); err != nil {
 		t.Errorf("the joined tree doesn't hold docs/a.md: %v", err)
+	}
+}
+
+func TestJoinKeepsAFileOnlyOneTreeRead(t *testing.T) {
+	fake := gittest.New().Tree(headCommit, map[string]string{".ledger/record.jsonl": "{}\n", "docs/a.md": "# A\n"})
+	repo := git.Repo{Runner: fake}
+	ledgerTree, err := repo.CommitTree(t.Context(), headCommit, ledger, inLedger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	everything, err := repo.CommitTree(t.Context(), headCommit, []string{"."}, func(p string) bool { return p == "docs/a.md" })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	joined := ledgerTree.Join(everything)
+
+	if data, err := fs.ReadFile(joined, ".ledger/record.jsonl"); err != nil || string(data) != "{}\n" {
+		t.Errorf("the joined tree's log, read by the first tree alone = %q, %v; want it read", data, err)
+	}
+	if data, err := fs.ReadFile(joined, "docs/a.md"); err != nil || string(data) != "# A\n" {
+		t.Errorf("the joined tree's docs/a.md, read by the second = %q, %v; want it read", data, err)
+	}
+}
+
+func TestWorkingFilesAreWhatGitListsEachOnceInOrder(t *testing.T) {
+	fake := gittest.New().Stdout("ls-files --cached --others --exclude-standard --full-name -z -- :(top,literal) :(top,literal)docs",
+		"docs/b.md\x00a.md\x00docs/b.md\x00")
+
+	got, err := git.Repo{Runner: fake}.WorkingFiles(t.Context(), []string{".", "docs"})
+
+	if want := []string{"a.md", "docs/b.md"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("WorkingFiles(., docs) = %q, %v; want %q: an unmerged file is listed once for each side", got, err, want)
+	}
+}
+
+func TestTreeFilesAreTheFilesItHoldsInOrder(t *testing.T) {
+	fake := gittest.New().Tree(headCommit, map[string]string{"docs/b.md": "b\n", "a.md": "a\n"})
+	tree, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headCommit, []string{"."}, func(string) bool { return false })
+
+	if want := []string{"a.md", "docs/b.md"}; err != nil || !slices.Equal(tree.Files(), want) {
+		t.Errorf("Files() = %q, %v; want %q", tree.Files(), err, want)
+	}
+}
+
+func TestTreesHoldLinksSubmodulesAndWhatLiesInsideThemButListOnlyFiles(t *testing.T) {
+	const (
+		blobID   = "b37cc2ff11fba8dc077a10ebbc0aaca38093e9ab"
+		commitID = "d368bb5bcfaf7f9529f5dc0751fce526efdf93b6"
+	)
+	listings := map[string]struct {
+		args, out string
+		tree      func(git.Repo) (git.Tree, error)
+	}{
+		"a commit": {
+			args: "ls-tree -r --full-tree -z --end-of-options " + headCommit + " .",
+			out:  "100644 blob " + blobID + "\ta.md\x00120000 blob " + blobID + "\tlink\x00160000 commit " + commitID + "\tvendor/lib\x00",
+			tree: func(r git.Repo) (git.Tree, error) {
+				return r.CommitTree(t.Context(), headCommit, []string{"."}, func(string) bool { return false })
+			},
+		},
+		"the index": {
+			args: "ls-files --stage --full-name -z -- :(top,literal)",
+			out:  "100644 " + blobID + " 0\ta.md\x00120000 " + blobID + " 0\tlink\x00160000 " + commitID + " 0\tvendor/lib\x00",
+			tree: func(r git.Repo) (git.Tree, error) {
+				return r.IndexTree(t.Context(), []string{"."}, func(string) bool { return false })
+			},
+		},
+	}
+	for name, l := range listings {
+		t.Run(name, func(t *testing.T) {
+			fake := gittest.New().Stdout(l.args, l.out).Stdout(catBatch, blobID+" blob 10\n../outside\n") // the link leads out of the repository
+			tree, err := l.tree(git.Repo{Runner: fake})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, p := range []string{"a.md", "link", "vendor/lib", "vendor", ".", "vendor/lib/docs/README.md"} {
+				if !tree.Holds(p) {
+					t.Errorf("Holds(%s) = false, want true: a path inside a submodule is held where the submodule is", p)
+				}
+			}
+			for _, p := range []string{"nowhere", "link/x", "a.md/x", "vendor/library"} {
+				if tree.Holds(p) {
+					t.Errorf("Holds(%s) = true, want false", p)
+				}
+			}
+			if got := tree.Files(); !slices.Equal(got, []string{"a.md"}) {
+				t.Errorf("Files() = %q, want a.md alone", got)
+			}
+		})
+	}
+}
+
+func TestIgnoredAsksGit(t *testing.T) {
+	fake := gittest.New().Stdout("check-ignore --quiet -- :(top)data/big.csv", "").Exit("check-ignore --quiet -- :(top)src/a.go", 1)
+	r := git.Repo{Runner: fake}
+
+	big, bigErr := r.Ignored(t.Context(), "data/big.csv")
+	src, srcErr := r.Ignored(t.Context(), "src/a.go")
+
+	if !big || src || bigErr != nil || srcErr != nil {
+		t.Errorf("Ignored(data/big.csv) = %v, %v and Ignored(src/a.go) = %v, %v; want true then false", big, bigErr, src, srcErr)
 	}
 }

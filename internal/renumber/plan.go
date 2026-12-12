@@ -139,16 +139,24 @@ func moves(in Input, own []record.Line) (mapping, error) {
 }
 
 // made are the ids the branch's own entries make, in order. Two entries that
-// make ids and are the same but for them, or that make one id, are refused.
+// make ids and are the same but for them, or that make one id, are refused:
+// the same but for their ids, one becoming the other under one renaming of
+// the branch's own ids, which a mention of another id can't follow.
 func (m mapping) made(own []record.Line, ks record.Kinds) ([]record.ID, error) {
+	var making []record.Line
+	ownIDs := make(map[record.ID]bool)
+	for _, l := range own {
+		if _, ok := ks.MadeBy(l.Entry.Type); ok {
+			making = append(making, l)
+			ownIDs[l.Entry.ID] = true
+		}
+	}
+	isOwn := func(id record.ID) bool { return ownIDs[id] }
 	var ids []record.ID
 	byID := make(map[record.ID]int)
 	byShape := make(map[string]int)
-	for _, l := range own {
-		if _, ok := ks.MadeBy(l.Entry.Type); !ok {
-			continue
-		}
-		shape, err := record.Encode(l.Entry.ButForIDs(m.sc))
+	for _, l := range making {
+		shape, err := record.Encode(l.Entry.ButForIDs(m.sc, isOwn))
 		if err != nil {
 			return nil, err
 		}

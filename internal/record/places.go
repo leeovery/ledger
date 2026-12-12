@@ -1,9 +1,11 @@
 package record
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"path"
 	"regexp"
 	"slices"
@@ -13,17 +15,38 @@ import (
 	"github.com/leeovery/ledger/internal/markdown"
 )
 
-// Files are the files beside the log that entries name, their paths
-// relative to .ledger/: session and frozen files by their headings, and the
-// research reports.
+// Files are the files beside the log that entries name: session and frozen
+// files by their headings, the research reports, and evidence.
 type Files interface {
-	// Headings are the file's headings outside fenced code, in order. A file
-	// that isn't there is fs.ErrNotExist.
+	// Headings are the headings outside fenced code, in order, of the file at
+	// path, a path from .ledger/. A file that isn't there is fs.ErrNotExist.
 	Headings(path string) ([]markdown.Heading, error)
-	// Frozen reports whether the file never changes once committed.
+	// Frozen reports whether the file at path, from .ledger/, never changes
+	// once committed.
 	Frozen(path string) bool
+	// Reports are the research reports research/ holds.
 	Reports() (Reports, error)
+	// Absent is why the subject, the working tree, the index or a commit,
+	// lacks a file, a link, a submodule, or a folder holding one, at path, a
+	// path from the repository's root; the zero Absence where it holds one.
+	Absent(ctx context.Context, path string) (Absence, error)
+	// Unreported is the file, a path from .ledger/, that the working tree
+	// holds for research report n where the subject holds none, and why the
+	// subject lacks it; "" where the working tree holds none either.
+	Unreported(ctx context.Context, n int) (string, Absence, error)
 }
+
+// Absence is why a subject lacks a path the record names: Words, as the
+// subject says it, such as "is not in the index: git add src/a.go"; and
+// Nowhere where nothing is at the path at all, so the path may be given
+// wrongly. The zero Absence is a path the subject holds.
+type Absence struct {
+	Words   string
+	Nowhere bool
+}
+
+// Held reports whether the subject holds the path.
+func (a Absence) Held() bool { return a.Words == "" }
 
 // Place is where a said or a cites points: a heading in a session file, or
 // a heading path in a frozen file.
@@ -100,31 +123,198 @@ func insideLedger(p string) bool {
 	return !path.IsAbs(p) && path.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../")
 }
 
-// Locations are the problems with where the entry on line l says it was said
-// and what it cites: each names a heading that is there.
-func Locations(l Line, files Files) []error {
-	var problems []error
-	if l.Entry.Said != "" {
-		if err := locate("said", l.Entry.Said, files); err != nil {
-			problems = append(problems, l.refuse(err))
+// Places are the problems with how the entry on line l writes its said and
+// cites: each must be in a place's form, naming a session file's heading,
+// or a heading in a file frozen names. They are the line's own text and the
+// settings, so they hold wherever the line is; whether the place is there
+// is Missing's.
+func Places(l Line, frozen func(path string) bool) []error {
+	var found []error
+	for field, s := range l.Entry.places() {
+		p, session, ok := parsePlace(s)
+		switch {
+		case !ok:
+			found = append(found, l.refuse(fmt.Errorf("%s must be %s, not %q", field, placeForm, s)))
+		case !session && !frozen(p.File):
+			found = append(found, l.refuse(fmt.Errorf("%s %s, but %s is not a session file, nor frozen in .ledger.toml", field, s, p.File)))
 		}
 	}
-	for _, c := range l.Entry.Cites {
-		if err := locate("cites", c, files); err != nil {
-			problems = append(problems, l.refuse(err))
-		}
-	}
-	return problems
+	return found
 }
 
-// locate is the problem with a said or cites, if there is one.
+// places are the entry's said, then each of its cites, by field.
+func (e Entry) places() iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		if e.Said != "" && !yield("said", e.Said) {
+			return
+		}
+		for _, c := range e.Cites {
+			if !yield("cites", c) {
+				return
+			}
+		}
+	}
+}
+
+// Missing are the problems with what the entry on line l names beside the
+// log: a said or cites that Places takes naming no heading; evidence that
+// is no path a commit can hold, or one the subject lacks; a research report
+// with no file. Add refuses each, when the line is written; a check reports
+// them on any line, as a file named may since have gone.
+func Missing(ctx context.Context, l Line, files Files, reports Reports) []error {
+	var found []error
+	note := func(err error) {
+		if err != nil {
+			found = append(found, l.refuse(err))
+		}
+	}
+	e := l.Entry
+	for field, s := range e.places() {
+		note(locate(field, s, files))
+	}
+	for _, ev := range e.Evidence {
+		note(present(ctx, ev, files))
+	}
+	for _, list := range e.idLists() {
+		for _, id := range *list.ids {
+			if id.Prefix() == ResearchPrefix && !reports.Has(id.Number()) {
+				note(unreported(ctx, list.field, id, files))
+			}
+		}
+	}
+	return found
+}
+
+// unreported is the problem with a research report the field names that
+// the subject has no file for: one the working tree holds but the subject
+// lacks, or none anywhere.
+func unreported(ctx context.Context, field string, id ID, files Files) error {
+	file, why, err := files.Unreported(ctx, id.Number())
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s %s: %w", field, id, err)
+	case file == "" || why.Held():
+		return fmt.Errorf("%s %s", field, ReportMissing(id))
+	}
+	return fmt.Errorf("%s %s, whose report %s %s", field, id, file, why.Words)
+}
+
+// ReportMissing words a research report's id that names no file in
+// research/, after the field or the verb that names it.
+func ReportMissing(id ID) string {
+	return fmt.Sprintf("%s, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as %02d-survey.md",
+		id, id.Number())
+}
+
+// site is where evidence lies.
+type site int
+
+const (
+	elsewhere   site = iota // a web address, or a path from the home folder, kept out of the repository on purpose
+	outsideRepo             // outside the repository: absolute, or climbing out of it
+	inGitDir                // inside .git/
+	inRepo
+)
+
+// evidenceSite is the path from the repository's root that evidence, a
+// path from .ledger/, names, and where it lies.
+func evidenceSite(evidence string) (string, site) {
+	switch {
+	case strings.Contains(evidence, "://") || strings.HasPrefix(evidence, "~"):
+		return "", elsewhere
+	case evidence == "" || path.IsAbs(evidence):
+		return "", outsideRepo
+	}
+	return inRepository(path.Join(Dir, evidence))
+}
+
+// inRepository is where p, a cleaned path from the repository's root, lies.
+func inRepository(p string) (string, site) {
+	switch {
+	case p == ".." || strings.HasPrefix(p, "../"):
+		return "", outsideRepo
+	case p == ".git" || strings.HasPrefix(p, ".git/"):
+		return p, inGitDir
+	}
+	return p, inRepo
+}
+
+// EvidencePath is the path from the repository's root that evidence, a path
+// from .ledger/, names, and whether it is one a commit can hold, so one
+// that is looked for.
+func EvidencePath(evidence string) (string, bool) {
+	p, at := evidenceSite(evidence)
+	return p, at == inRepo
+}
+
+// FromRoot is the path evidence names read from the repository's root, not
+// from .ledger/, as a path given wrongly is, and whether it is one a commit
+// can hold.
+func FromRoot(evidence string) (string, bool) {
+	if _, at := evidenceSite(evidence); at == elsewhere || at == outsideRepo {
+		return "", false
+	}
+	p, at := inRepository(path.Clean(evidence))
+	return p, at == inRepo && p != "."
+}
+
+// present is the problem with evidence, if there is one: it is no path a
+// commit can hold, or the subject lacks it. Where nothing is at the path,
+// but the subject holds what is where it would be read from the
+// repository's root, it says so, with the path from .ledger/ to that.
+func present(ctx context.Context, evidence string, files Files) error {
+	p, at := evidenceSite(evidence)
+	switch at {
+	case elsewhere:
+		return nil
+	case outsideRepo:
+		return fmt.Errorf("evidence %s is outside the repository, so no commit can hold it", evidence)
+	case inGitDir:
+		return fmt.Errorf("evidence %s is inside .git/, which no commit holds", evidence)
+	case inRepo:
+	}
+	why, err := files.Absent(ctx, p)
+	if err != nil {
+		return fmt.Errorf("evidence %s can't be read: %w", evidence, err)
+	}
+	if why.Held() {
+		return nil
+	}
+	meant, err := meantFromRoot(ctx, evidence, p, files)
+	switch {
+	case err != nil:
+		return fmt.Errorf("evidence %s can't be read: %w", evidence, err)
+	case why.Nowhere && meant != "":
+		return fmt.Errorf("evidence %s %s: a path in the record is read from %s/, so this names %s; the repository's %s is %s from there",
+			evidence, why.Words, Dir, p, path.Clean(evidence), meant)
+	}
+	return fmt.Errorf("evidence %s %s", evidence, why.Words)
+}
+
+// meantFromRoot is the path from .ledger/ to what the subject holds where
+// evidence, naming p, is read from the repository's root instead; "" where
+// it holds nothing there.
+func meantFromRoot(ctx context.Context, evidence, p string, files Files) (string, error) {
+	root, ok := FromRoot(evidence)
+	if !ok || root == p {
+		return "", nil
+	}
+	why, err := files.Absent(ctx, root)
+	if err != nil || !why.Held() {
+		return "", err
+	}
+	if rest, inLedger := strings.CutPrefix(root, Dir+"/"); inLedger {
+		return rest, nil
+	}
+	return path.Join("..", root), nil
+}
+
+// locate is the problem with what a said or cites names, if there is one;
+// none where Places refuses it.
 func locate(field, s string, files Files) error {
 	p, session, ok := parsePlace(s)
-	if !ok {
-		return fmt.Errorf("%s must be %s, not %q", field, placeForm, s)
-	}
-	if !session && !files.Frozen(p.File) {
-		return fmt.Errorf("%s %s, but %s is not a session file, nor frozen in .ledger.toml", field, s, p.File)
+	if !ok || !session && !files.Frozen(p.File) {
+		return nil
 	}
 	headings, err := files.Headings(p.File)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -100,8 +100,29 @@ func complete(t Type, ks Kinds, filled map[string]bool, excused ...string) error
 	return nil
 }
 
+// ErrNotAnObject is returned, wrapped, for text that isn't one JSON object,
+// as an entry is.
+var ErrNotAnObject = errors.New("not one JSON object")
+
+// objectError is text that isn't one JSON object: what is wrong with it,
+// matching ErrNotAnObject.
+type objectError struct{ err error }
+
+func (e *objectError) Error() string   { return e.err.Error() }
+func (e *objectError) Unwrap() []error { return []error{ErrNotAnObject, e.err} }
+
 // objectMembers are the members of the one JSON object data holds, by name.
+// Text that isn't one is an *objectError.
 func objectMembers(data []byte) (map[string]jsontext.Value, error) {
+	members, err := readObject(data)
+	if err != nil {
+		return nil, &objectError{err: err}
+	}
+	return members, nil
+}
+
+// readObject reads the members of the one JSON object data holds.
+func readObject(data []byte) (map[string]jsontext.Value, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	tok, err := dec.ReadToken()
 	if err != nil {

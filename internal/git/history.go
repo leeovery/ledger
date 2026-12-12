@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -40,17 +41,23 @@ type DefaultBranch struct {
 // DefaultBranch is the branch work joins, and its refs. The local branch of
 // its name counts only where it isn't what's checked out: on the default
 // branch itself, the local branch is HEAD, and what was pushed is the
-// remote one.
+// remote one. Where there are remotes but none is the one work is shared
+// through, none of its refs is known: a local main may be far behind the
+// remote work joins.
 func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
-	remote, err := r.defaultRemote(ctx)
+	remotes, err := r.remotes(ctx)
 	if err != nil {
 		return DefaultBranch{}, err
 	}
+	remote := pickRemote(remotes)
 	name, err := r.defaultName(ctx, remote)
 	if err != nil {
 		return DefaultBranch{}, err
 	}
 	d := DefaultBranch{Name: name}
+	if unpicked(remote, remotes) {
+		return d, nil
+	}
 	if remote != "" {
 		commit, ok, err := r.Commit(ctx, "refs/remotes/"+remote+"/"+name)
 		if err != nil {
@@ -73,19 +80,22 @@ func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
 	return d, nil
 }
 
-// defaultRemote is the remote work is shared through: origin, else the only
-// remote; none where there is neither.
-func (r Repo) defaultRemote(ctx context.Context) (string, error) {
-	remotes, err := r.remotes(ctx)
+// pickRemote is the remote among remotes work is shared through: origin,
+// else the only remote; none where there is neither.
+func pickRemote(remotes []string) string {
 	switch {
-	case err != nil:
-		return "", err
 	case slices.Contains(remotes, "origin"):
-		return "origin", nil
+		return "origin"
 	case len(remotes) == 1:
-		return remotes[0], nil
+		return remotes[0]
 	}
-	return "", nil
+	return ""
+}
+
+// unpicked reports whether there are remotes, but remote, the one picked
+// from them, is none: no remote is the one work is shared through.
+func unpicked(remote string, remotes []string) bool {
+	return remote == "" && len(remotes) > 0
 }
 
 // remotes are the remotes this clone knows, by name.
@@ -201,6 +211,170 @@ func (r Repo) MergeBase(ctx context.Context, a, b string) (string, bool, error) 
 		return "", false, err
 	}
 	return strings.TrimSpace(string(out)), true, nil
+}
+
+// Holds reports whether the commit rev names holds a file at path, from
+// the root. A rev naming no commit, such as HEAD before the first, holds
+// nothing.
+func (r Repo) Holds(ctx context.Context, rev, path string) (bool, error) {
+	_, ok, err := r.query(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+":"+path)
+	return ok, err
+}
+
+// BranchHolding is a branch, local or remote, by its short name, whose tip
+// holds a file at path, from the root, and whether any does: the default
+// branch where one of its refs does, else the first by name, local
+// branches before remote ones.
+func (r Repo) BranchHolding(ctx context.Context, path string) (string, bool, error) {
+	holding, err := r.branchesHolding(ctx, path)
+	if err != nil || len(holding) == 0 {
+		return "", false, err
+	}
+	d, err := r.DefaultBranch(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	for _, ref := range d.Refs {
+		if slices.Contains(holding, ref.Name) {
+			return ref.Name, true, nil
+		}
+	}
+	return holding[0], true, nil
+}
+
+// branchesHolding are the branches, local then remote, by their short
+// names, whose tips hold a file at path, asked of git in one run however
+// many there are. A remote's HEAD, which names another of its branches,
+// is skipped.
+func (r Repo) branchesHolding(ctx context.Context, path string) ([]string, error) {
+	out, err := r.git(ctx, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	var asks strings.Builder
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		names = append(names, strings.TrimPrefix(strings.TrimPrefix(fields[1], "refs/heads/"), "refs/remotes/"))
+		asks.WriteString(fields[0] + ":" + path + "\n")
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	found, err := r.gitWith(ctx, []byte(asks.String()), "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	var holding []string
+	answers := strings.Split(strings.TrimSuffix(string(found), "\n"), "\n")
+	if len(answers) != len(names) {
+		return nil, fmt.Errorf("git cat-file --batch-check answered %d of %d branches", len(answers), len(names))
+	}
+	for i, answer := range answers {
+		if !strings.HasSuffix(answer, " missing") {
+			holding = append(holding, names[i])
+		}
+	}
+	return holding, nil
+}
+
+// NoDefaultBranchError is a repository where git names no default branch,
+// though there are commits: no branch the remote's HEAD names, and no main
+// or master, on the remote or in this clone; or remotes, none of them the
+// one work is shared through. It says what Ledger looked for.
+type NoDefaultBranchError struct {
+	Remote  string   // the remote read; "" where none is
+	Head    string   // the branch Remote's HEAD names, where it names one neither holds
+	Remotes []string // the remotes, where there are many and none is origin, so none is read
+}
+
+func (e *NoDefaultBranchError) Error() string {
+	return "Ledger can't find the default branch: " + e.Why()
+}
+
+// Why is why git names no default branch: what Ledger looked for.
+func (e *NoDefaultBranchError) Why() string {
+	why := "there's no remote, and no main or master in this clone"
+	switch {
+	case e.Head != "":
+		why = e.Remote + "'s HEAD names " + e.Head + ", which neither " + e.Remote + " nor this clone holds"
+	case e.Remote != "":
+		why = "it looked for " + e.Remote + "'s HEAD, main and master, on " + e.Remote + " and in this clone, and found none"
+	case len(e.Remotes) > 0:
+		why = "it reads origin's HEAD, or the only remote's, and of " + strings.Join(e.Remotes, ", ") + " none is origin"
+	}
+	return why
+}
+
+// Fix is what names the default branch: the remote it's on, where none is
+// read, then the branch, fetched first where the clone lacks it.
+func (e *NoDefaultBranchError) Fix() string {
+	switch {
+	case e.Remote != "":
+		return nameBranch(e.Remote)
+	case len(e.Remotes) > 0:
+		return "name the remote the work is shared through origin, with git remote rename <remote> origin; then " + nameBranch("origin")
+	}
+	return "add the remote the work is shared through, with git remote add <remote> <url>; then " + nameBranch("<remote>")
+}
+
+// nameBranch is how the default branch on remote is named: fetched first
+// where this clone lacks it.
+func nameBranch(remote string) string {
+	return "where this clone lacks the branch, fetch it with git fetch " + remote + " <branch>:refs/remotes/" + remote + "/<branch>, " +
+		"then name it with git remote set-head " + remote + " <branch>"
+}
+
+// EnsureDefaultBranch refuses a repository where git names no default
+// branch, as NoDefaultBranchError says; where there's nothing committed
+// yet, there's nothing to need one.
+func (r Repo) EnsureDefaultBranch(ctx context.Context) error {
+	if _, ok, err := r.Commit(ctx, "HEAD"); err != nil || !ok {
+		return err
+	}
+	remotes, err := r.remotes(ctx)
+	if err != nil {
+		return err
+	}
+	remote := pickRemote(remotes)
+	if unpicked(remote, remotes) {
+		return &NoDefaultBranchError{Remotes: remotes}
+	}
+	name, err := r.defaultName(ctx, remote)
+	if err != nil {
+		return err
+	}
+	refs := []string{"refs/heads/" + name}
+	if remote != "" {
+		refs = append(refs, "refs/remotes/"+remote+"/"+name)
+	}
+	for _, ref := range refs {
+		if _, ok, err := r.Commit(ctx, ref); err != nil || ok {
+			return err
+		}
+	}
+	none := &NoDefaultBranchError{Remote: remote}
+	if remote == "" {
+		return none
+	}
+	_, set, err := r.query(ctx, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
+	if err != nil {
+		return err
+	}
+	if set {
+		none.Head = name
+	}
+	return none
+}
+
+// LFSInstalled reports whether git can run git lfs: git-lfs is installed
+// where git finds it.
+func (r Repo) LFSInstalled(ctx context.Context) (bool, error) {
+	_, ok, err := r.query(ctx, "lfs", "version")
+	return ok, err
 }
 
 // Unmerged are the paths the index holds unmerged, in a conflict, each once,

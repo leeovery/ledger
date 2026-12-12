@@ -2,7 +2,9 @@ package renumber
 
 import (
 	"reflect"
+	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -72,5 +74,29 @@ func TestMoves(t *testing.T) {
 
 	if want := "D2 is now D3, D3 is now D4"; got != want {
 		t.Errorf("Moves() = %q, want %q", got, want)
+	}
+}
+
+func TestStillThereAsksOnlyAboutLinesTheWorkingTreeHoldsAsOftenAsHEAD(t *testing.T) {
+	head := Texts{productPath: []byte("- Twice (D2).\n- Twice (D2).\n- Last (D2).")}
+	asked := []Change{{File: productPath, Line: 1}, {File: productPath, Line: 2}, {File: productPath, Line: 3}}
+	tests := []struct {
+		name string
+		now  fstest.MapFS
+		want []Change
+	}{
+		{"unchanged", fstest.MapFS{productPath: {Data: head[productPath]}}, asked},
+		{"the last line given an ending since", fstest.MapFS{productPath: {Data: []byte("- Twice (D2).\n- Twice (D2).\n- Last (D2).\n")}}, asked},
+		{"one of two copies fixed", fstest.MapFS{productPath: {Data: []byte("- Twice (D3).\n- Twice (D2).\n- Last (D2).")}}, asked[2:]},
+		{"the page gone", fstest.MapFS{}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := stillThere(slices.Clone(asked), head, tt.now)
+
+			if !slices.EqualFunc(got, tt.want, func(a, b Change) bool { return reflect.DeepEqual(a, b) }) {
+				t.Errorf("stillThere() = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

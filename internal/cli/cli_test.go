@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -30,13 +32,19 @@ const said = "sessions/2026-12-01.md#the-ipad-key"
 
 // ledger is a project set up for Ledger in a folder of its own, its owner
 // Lee, with a session file and research report R6. Its git has no commit
-// yet, no conflict and no rebase under way, and its hooks turned on. Its
-// Ledger writes the format this one does, with the migrations it ships,
-// unless a test sets its own.
+// yet, no conflict and no rebase under way, and Ledger's hooks turned on,
+// calling the ledger at binary, the one on the PATH. Its Ledger writes the
+// format this one does, with the migrations it ships, unless a test sets
+// its own. Where held is set, the branch of that name holds settings, and
+// where inHEAD is, HEAD does. Git LFS is lfs.
 type ledger struct {
 	t        *testing.T
 	root     string
 	git      *gittest.Runner
+	binary   string
+	held     string
+	inHEAD   bool
+	lfs      *fakeLFS
 	writes   int
 	migrator migrate.Migrator
 }
@@ -48,16 +56,18 @@ func newLedger(t *testing.T) *ledger {
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	binary := fakeLedger(t)
+	writeLedgersHooks(t, root, binary)
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
-		Stdout(hooksPath, ".githooks\n").
+		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
+		Stdout("remote", "").
+		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
+		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
-	return &ledger{t: t, root: root, git: fake, writes: record.Format, migrator: migrate.Migrator{Migrations: migrate.Migrations()}}
+	return &ledger{t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format, migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()}}
 }
 
 const (
@@ -71,7 +81,7 @@ const (
 func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code int, stdout, stderr string) {
 	l.t.Helper()
 	var out, errOut bytes.Buffer
-	repo := fakeRepo{checkout: git.Checkout{TopLevel: l.root, CommonDir: filepath.Join(l.root, ".git")}}
+	repo := fakeRepo{checkout: git.Checkout{TopLevel: l.root, CommonDir: filepath.Join(l.root, ".git")}, held: l.held, inHEAD: l.inHEAD}
 	deps := cli.Deps{
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
@@ -80,9 +90,10 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
 		Checker:     check.Checker{Git: l.git},
 		Renumberer:  renumber.Renumberer{Git: l.git},
-		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes},
+		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary},
 		Guard:       claudehooks.Guard{Git: l.git, Format: l.writes},
 		Git:         l.git,
+		GitLFS:      l.lfs,
 		Migrator:    l.migrator,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
@@ -128,13 +139,70 @@ func dec(fields ...string) string {
 	return entry("decision", append([]string{"by", q("Lee"), "said", q(said), "area", q("ipad"), "title", q("t"), "text", q("x")}, fields...)...)
 }
 
-// fakeRepo is git finding the checkout, or failing to.
+// fakeRepo is git finding the checkout, or failing to; and HEAD holding
+// settings where inHEAD is set, and the branch held, where set.
 type fakeRepo struct {
 	checkout git.Checkout
 	err      error
+	held     string
+	inHEAD   bool
 }
 
 func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.checkout, f.err }
+
+func (f fakeRepo) Holds(context.Context, string, string) (bool, error) { return f.inHEAD, nil }
+
+func (f fakeRepo) BranchHolding(context.Context, string) (string, bool, error) {
+	return f.held, f.held != "", nil
+}
+
+// fakeLFS is git lfs pre-push, noting what it was run with and read, then
+// printing on stderr and exiting as told.
+type fakeLFS struct {
+	ran    []git.Attached
+	stderr string
+	code   int
+}
+
+func (f *fakeLFS) RunAttached(_ context.Context, a git.Attached) (int, error) {
+	f.ran = append(f.ran, a)
+	if _, err := io.WriteString(a.Stderr, f.stderr); err != nil {
+		return 0, err
+	}
+	return f.code, nil
+}
+
+// fakeLedger is a ledger, executable, in a folder of its own.
+func fakeLedger(t *testing.T) string {
+	t.Helper()
+	at := filepath.Join(t.TempDir(), "ledger")
+	write(t, at, "#!/bin/sh\n")
+	if err := os.Chmod(at, githooks.Perm); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// removeHooks takes Ledger's git hooks away, as in a fresh clone.
+func (l *ledger) removeHooks() {
+	l.t.Helper()
+	if err := os.RemoveAll(filepath.Join(l.root, ".git", "hooks")); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// writeLedgersHooks writes Ledger's git hooks into git's own hooks folder,
+// .git/hooks at root.
+func writeLedgersHooks(t *testing.T, root, binary string) {
+	t.Helper()
+	for _, name := range githooks.Names() {
+		path := filepath.Join(root, ".git", "hooks", name)
+		write(t, path, githooks.Call{Binary: binary}.Script(name))
+		if err := os.Chmod(path, githooks.Perm); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 // write puts text in the file at path, making its folders.
 func write(t *testing.T, path, text string) {

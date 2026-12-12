@@ -14,13 +14,13 @@ func article(noun string) string {
 // Dalia".
 func oneOf(names []string) string {
 	if len(names) > 2 {
-		return "one of " + orList(names)
+		return "one of " + OrList(names)
 	}
-	return orList(names)
+	return OrList(names)
 }
 
-// orList words items as alternatives: "a", "a or b", "a, b or c".
-func orList(items []string) string {
+// OrList words items as alternatives: "a", "a or b", "a, b or c".
+func OrList(items []string) string {
 	return joinLast(items, " or ")
 }
 

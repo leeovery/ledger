@@ -1,9 +1,8 @@
 package githooks_test
 
 import (
-	"cmp"
 	"errors"
-	"io/fs"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,139 +10,192 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/leeovery/ledger/internal/git"
-	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
 )
 
-// fakeLedger is a ledger on the PATH that notes each command line it is
-// run with, and fails one naming a commit that starts bad.
+// fakeLedger is a ledger on the PATH that notes the command line it is run
+// with, then what it reads on stdin, and exits with $LEDGER_EXIT.
 const fakeLedger = `#!/bin/sh
-echo "$*" >> "$LEDGER_RAN"
-case "$*" in
-*--commit\ bad*) exit 1 ;;
-esac
+echo "$*" > "$LEDGER_RAN"
+cat >> "$LEDGER_RAN"
+exit "${LEDGER_EXIT:-0}"
 `
 
-const (
-	good    = "1111111111111111111111111111111111111111"
-	bad     = "bad0000000000000000000000000000000000000"
-	deleted = "0000000000000000000000000000000000000000"
-)
+const pushLine = "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main 0000000000000000000000000000000000000000\n"
 
-func TestEachHookRunsTheCheckItIsFor(t *testing.T) {
+func TestEachHookHandsGitsCallToTheLedgerAtItsPath(t *testing.T) {
 	tests := []struct {
 		hook  string
+		lfs   bool
 		stdin string
-		want  []string
+		want  string
 	}{
-		{"pre-commit", "", []string{"check --staged"}},
-		{"pre-merge-commit", "", []string{"check --staged"}},
-		{
-			"pre-push",
-			"refs/heads/main " + good + " refs/heads/main " + deleted + "\n" +
-				"refs/heads/gone " + deleted + " refs/heads/gone " + good + "\n" +
-				"refs/heads/main " + good + " refs/heads/trunk " + bad + "\n",
-			[]string{
-				"check --commit " + good + " --remote origin --remote-ref refs/heads/main --remote-sha " + deleted,
-				"check --commit " + good + " --remote origin --remote-ref refs/heads/trunk --remote-sha " + bad,
-			},
-		},
+		{"pre-commit", false, "", "hook pre-commit\n"},
+		{"pre-merge-commit", false, "", "hook pre-merge-commit\n"},
+		{"pre-push", false, pushLine, "hook pre-push origin https://example.com/x.git\n" + pushLine},
+		{"pre-push", true, pushLine, "hook pre-push --lfs origin https://example.com/x.git\n" + pushLine},
 	}
 	for _, tt := range tests {
-		t.Run(tt.hook, func(t *testing.T) {
-			ran, code, _ := runHook(t, tt.hook, tt.stdin)
+		t.Run(fmt.Sprintf("%s, LFS %v", tt.hook, tt.lfs), func(t *testing.T) {
+			ran, code := runHook(t, tt.hook, tt.lfs, tt.stdin, "0")
 
-			if code != 0 || !slices.Equal(ran, tt.want) {
-				t.Errorf("%s ran ledger %q and exited %d; want %q and 0", tt.hook, ran, code, tt.want)
+			if code != 0 || ran != tt.want {
+				t.Errorf("%s ran ledger as %q and exited %d; want %q and 0", tt.hook, ran, code, tt.want)
 			}
 		})
 	}
 }
 
-func TestPrePushChecksEveryTipAndNamesTheOneThatFails(t *testing.T) {
-	stdin := "refs/heads/feature " + bad + " refs/heads/feature " + deleted + "\n" +
-		"refs/heads/main " + good + " refs/heads/main " + deleted + "\n"
-
-	ran, code, stderr := runHook(t, "pre-push", stdin)
-
-	want := []string{
-		"check --commit " + bad + " --remote origin --remote-ref refs/heads/feature --remote-sha " + deleted,
-		"check --commit " + good + " --remote origin --remote-ref refs/heads/main --remote-sha " + deleted,
-	}
-	if code != 1 || !slices.Equal(ran, want) {
-		t.Errorf("pre-push ran ledger %q and exited %d; want %q and 1", ran, code, want)
-	}
-	if wantErr := "pre-push: refs/heads/feature (" + bad + ") fails ledger check\n"; stderr != wantErr {
-		t.Errorf("pre-push said %q, want %q", stderr, wantErr)
-	}
-}
-
-func TestACommitHookFailsAsTheCheckDoes(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "bin")
-	writeScript(t, filepath.Join(bin, "ledger"), "#!/bin/sh\nexit 1\n")
-
-	code, _ := run(t, dir, bin, "pre-commit", "")
-
-	if code != 1 {
-		t.Errorf("pre-commit with a failing check exited %d, want 1", code)
+func TestAHookFailsAsLedgerHookDoes(t *testing.T) {
+	for _, name := range githooks.Names() {
+		t.Run(name, func(t *testing.T) {
+			if _, code := runHook(t, name, false, "", "3"); code != 3 {
+				t.Errorf("%s with ledger hook exiting 3 exited %d, want 3", name, code)
+			}
+		})
 	}
 }
 
 func TestHooksAreEachNamedOnce(t *testing.T) {
-	var names []string
-	for _, h := range githooks.Hooks() {
-		names = append(names, h.Name)
-	}
-
-	if want := []string{"pre-commit", "pre-merge-commit", "pre-push"}; !slices.Equal(names, want) {
-		t.Errorf("Hooks() are %q, want %q", names, want)
+	if want := []string{"pre-commit", "pre-merge-commit", "pre-push"}; !slices.Equal(githooks.Names(), want) {
+		t.Errorf("Names() are %q, want %q", githooks.Names(), want)
 	}
 }
 
-// runHook runs the hook with the fake ledger first on the PATH, giving what
-// it ran ledger with, its exit code and what it said on stderr.
-func runHook(t *testing.T, name, stdin string) (ran []string, code int, stderr string) {
-	t.Helper()
+func TestParseHook(t *testing.T) {
+	const bin = "/opt/homebrew/bin/ledger"
+	tests := []struct {
+		name   string
+		hook   string
+		script string
+		want   githooks.Call
+		ok     bool
+	}{
+		{"Ledger's pre-commit as init writes it", "pre-commit", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-commit\n", githooks.Call{Binary: bin}, true},
+		{"Ledger's pre-push", "pre-push", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-push \"$@\"\n", githooks.Call{Binary: bin}, true},
+		{"Ledger's pre-push running Git LFS's", "pre-push", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-push --lfs \"$@\"\n", githooks.Call{Binary: bin, LFS: true}, true},
+		{"any whole path to a ledger", "pre-commit", "#!/bin/sh\nexec '/home/dalia/go/bin/ledger' hook pre-commit\n", githooks.Call{Binary: "/home/dalia/go/bin/ledger"}, true},
+		{"a path with a quote in it", "pre-commit", "#!/bin/sh\nexec '/tmp/it'\\''s/ledger' hook pre-commit\n", githooks.Call{Binary: "/tmp/it's/ledger"}, true},
+		{"no final newline", "pre-commit", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-commit", githooks.Call{Binary: bin}, true},
+		{"--lfs on a hook other than pre-push", "pre-commit", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-commit --lfs\n", githooks.Call{}, false},
+		{"a carriage return", "pre-commit", "#!/bin/sh\r\nexec '/opt/homebrew/bin/ledger' hook pre-commit\r\n", githooks.Call{}, false},
+		{"a line joined to it", "pre-commit", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-commit; make lint\n", githooks.Call{}, false},
+		{"a line after it", "pre-commit", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-commit\nmake lint\n", githooks.Call{}, false},
+		{"a line before it", "pre-commit", "#!/bin/sh\nmake lint\nexec '/opt/homebrew/bin/ledger' hook pre-commit\n", githooks.Call{}, false},
+		{"a binary not named ledger", "pre-commit", "#!/bin/sh\nexec '/usr/bin/true' hook pre-commit\n", githooks.Call{}, false},
+		{"a relative path", "pre-commit", "#!/bin/sh\nexec 'bin/ledger' hook pre-commit\n", githooks.Call{}, false},
+		{"the path unquoted", "pre-commit", "#!/bin/sh\nexec /opt/homebrew/bin/ledger hook pre-commit\n", githooks.Call{}, false},
+		{"ledger by the PATH", "pre-commit", "#!/bin/sh\nexec ledger hook pre-commit\n", githooks.Call{}, false},
+		{"Ledger's pre-commit, read as pre-push", "pre-push", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-commit\n", githooks.Call{}, false},
+		{"pre-push without git's arguments", "pre-push", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-push\n", githooks.Call{}, false},
+		{"Ledger's old script", "pre-commit", "#!/bin/sh\nexec ledger check --staged\n", githooks.Call{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := githooks.ParseHook(tt.hook, []byte(tt.script))
+			if got != tt.want || ok != tt.ok {
+				t.Errorf("ParseHook(%s, %q) = %+v, %v; want %+v, %v", tt.hook, tt.script, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestEachHookParsesAsTheCallThatWroteIt(t *testing.T) {
+	for _, call := range []githooks.Call{{Binary: "/opt/homebrew/bin/ledger"}, {Binary: "/a b/it's/ledger", LFS: true}} {
+		for _, name := range githooks.Names() {
+			t.Run(name+" calling "+call.Binary, func(t *testing.T) {
+				want := call
+				want.LFS = call.LFS && name == githooks.PrePush
+				script := githooks.Call{Binary: call.Binary, LFS: want.LFS}.Script(name)
+				if got, ok := githooks.ParseHook(name, []byte(script)); got != want || !ok {
+					t.Errorf("ParseHook(%s, %q) = %+v, %v; want %+v, true", name, script, got, ok, want)
+				}
+			})
+		}
+	}
+}
+
+func TestIsLFSStock(t *testing.T) {
+	// As git lfs install wrote it, in git-lfs 3.8.1.
+	const stock = "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but 'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'pre-push' file in the hooks directory (set by 'core.hookspath'; usually '.git/hooks').\"; exit 2; }\ngit lfs pre-push \"$@\"\n"
+	tests := []struct {
+		name   string
+		hook   string
+		script string
+		want   bool
+	}{
+		{"as git lfs install writes it", "pre-push", stock, true},
+		{"an older version's wording", "pre-push", "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { echo >&2 \"\\nThis repository is configured for Git LFS but 'git-lfs' was not found on your path.\\n\"; exit 2; }\ngit lfs pre-push \"$@\"\n", true},
+		{"with a line added", "pre-push", stock + "make lint\n", false},
+		{"read as another hook", "post-merge", stock, false},
+		{"Git LFS's post-merge", "post-merge", strings.ReplaceAll(stock, "pre-push", "post-merge"), true},
+		{"running another command", "pre-push", strings.Replace(stock, "git lfs pre-push", "git lfs post-merge", 1), false},
+		{"Ledger's", "pre-push", "#!/bin/sh\nexec '/opt/homebrew/bin/ledger' hook pre-push \"$@\"\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := githooks.IsLFSStock(tt.hook, []byte(tt.script)); got != tt.want {
+				t.Errorf("IsLFSStock(%s, %q) = %v, want %v", tt.hook, tt.script, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestThere(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "bin")
-	writeScript(t, filepath.Join(bin, "ledger"), fakeLedger)
-	code, stderr = run(t, dir, bin, name, stdin)
-	data, err := os.ReadFile(filepath.Join(dir, "ran"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	file := filepath.Join(dir, "file")
+	writeScript(t, file, "")
+	dangling := filepath.Join(dir, "dangling")
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), dangling); err != nil {
 		t.Fatal(err)
 	}
-	for line := range strings.Lines(string(data)) {
-		ran = append(ran, strings.TrimSuffix(line, "\n"))
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"a file", file, true},
+		{"a link that leads nowhere", dangling, true},
+		{"nothing", filepath.Join(dir, "nothing"), false},
 	}
-	return ran, code, stderr
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := githooks.There(tt.path)
+			if err != nil || got != tt.want {
+				t.Errorf("There(%s) = %v, %v; want %v, nil", tt.path, got, err, tt.want)
+			}
+		})
+	}
 }
 
-// run writes the hook named name to dir and runs it as git runs a push's,
-// with bin first on the PATH, giving its exit code and what it said on
-// stderr.
-func run(t *testing.T, dir, bin, name, stdin string) (int, string) {
+// runHook runs Ledger's hook of the name, calling a fake ledger at a path
+// that needs quoting and isn't on the PATH, as git runs a push's, the fake
+// exiting with exit; it gives what ledger was run with and read, and the
+// hook's exit code.
+func runHook(t *testing.T, name string, lfs bool, stdin, exit string) (ran string, code int) {
 	t.Helper()
-	i := slices.IndexFunc(githooks.Hooks(), func(h githooks.Hook) bool { return h.Name == name })
-	if i < 0 {
-		t.Fatalf("no hook %s", name)
-	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "it's here", "ledger")
+	writeScript(t, bin, fakeLedger)
 	hook := filepath.Join(dir, name)
-	writeScript(t, hook, githooks.Hooks()[i].Script)
+	writeScript(t, hook, githooks.Call{Binary: bin, LFS: lfs}.Script(name))
 	cmd := exec.CommandContext(t.Context(), hook, "origin", "https://example.com/x.git") // pre-push's remote and URL; the rest take none
-	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "LEDGER_RAN=" + filepath.Join(dir, "ran")}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LEDGER_RAN=" + filepath.Join(dir, "ran"), "LEDGER_EXIT=" + exit}
 	cmd.Stdin = strings.NewReader(stdin)
-	var errOut strings.Builder
-	cmd.Stderr = &errOut
-	err := cmd.Run()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return exit.ExitCode(), errOut.String()
+	if name != githooks.PrePush {
+		cmd.Args = cmd.Args[:1]
 	}
-	if err != nil {
+	err := cmd.Run()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		code = exitErr.ExitCode()
+	} else if err != nil {
 		t.Fatalf("run %s: %v", name, err)
 	}
-	return 0, errOut.String()
+	data, err := os.ReadFile(filepath.Join(dir, "ran"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), code
 }
 
 func writeScript(t *testing.T, path, text string) {
@@ -153,82 +205,5 @@ func writeScript(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), githooks.Perm); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestTurnedOn(t *testing.T) {
-	tests := []struct {
-		hooksPath string
-		want      bool
-	}{
-		{".githooks", true},
-		{"./.githooks/", true},
-		{"/work/shop/.githooks", true},
-		{"hooks/../.githooks", true},
-		{".git/hooks", false},
-		{"/work/other/.githooks", false},
-		{"sub/.githooks", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.hooksPath, func(t *testing.T) {
-			if got := githooks.TurnedOn(tt.hooksPath, "/work/shop"); got != tt.want {
-				t.Errorf("TurnedOn(%q, /work/shop) = %v, want %v", tt.hooksPath, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOn(t *testing.T) {
-	const calls = "#!/bin/sh\nledger check --staged\n"
-	tests := []struct {
-		name  string
-		set   string            // core.hooksPath; "" for unset
-		dir   string            // the folder git runs hooks from, from the root
-		hooks map[string]string // by their paths from the root
-		mode  os.FileMode
-		want  bool
-	}{
-		{name: "core.hooksPath at Ledger's hooks", set: ".githooks", want: true},
-		{name: "core.hooksPath unset, and git's own hooks absent", dir: ".git/hooks"},
-		{name: "git's own hooks calling ledger check", dir: ".git/hooks", hooks: map[string]string{".git/hooks/pre-commit": calls, ".git/hooks/pre-push": calls}, want: true},
-		{name: "husky's hooks calling ledger check", set: ".husky", dir: ".husky", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": calls}, want: true},
-		{name: "a global folder's hooks calling ledger check", set: "~/hooks", dir: "home/hooks", hooks: map[string]string{"home/hooks/pre-commit": calls, "home/hooks/pre-push": calls}, want: true},
-		{name: "husky's pre-push not calling it", set: ".husky", dir: ".husky", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": "#!/bin/sh\nnpm test\n"}},
-		{name: "hooks git can't run", set: ".husky", dir: ".husky", hooks: map[string]string{".husky/pre-commit": calls, ".husky/pre-push": calls}, mode: 0o644},
-		{name: "git's own hooks while core.hooksPath is elsewhere", set: ".husky", dir: ".husky", hooks: map[string]string{".git/hooks/pre-commit": calls, ".git/hooks/pre-push": calls}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			root := t.TempDir()
-			fake := gittest.New().Stdout("rev-parse --path-format=absolute --git-path hooks", filepath.Join(root, tt.dir)+"\n")
-			if tt.set == "" {
-				fake.Exit("config --get core.hooksPath", 1)
-			} else {
-				fake.Stdout("config --get core.hooksPath", tt.set+"\n")
-			}
-			for name, script := range tt.hooks {
-				path := filepath.Join(root, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(script), cmp.Or(tt.mode, 0o755)); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			got, err := githooks.On(t.Context(), git.Repo{Runner: fake, Dir: root})
-
-			if err != nil || got != tt.want {
-				t.Errorf("On(core.hooksPath %q) = %v, %v; want %v", tt.set, got, err, tt.want)
-			}
-		})
-	}
-}
-
-func TestOnFailsWhereGitDoes(t *testing.T) {
-	fake := gittest.New().Exit("config --get core.hooksPath", 1).Exit("rev-parse --path-format=absolute --git-path hooks", 128)
-
-	if _, err := githooks.On(t.Context(), git.Repo{Runner: fake, Dir: t.TempDir()}); err == nil {
-		t.Errorf("On() where git can't say where its hooks are = nil error, want git's")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -52,6 +53,34 @@ func (Exec) Run(ctx context.Context, c Command) (Result, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}, err
+}
+
+// Attached is one run of git whose output is the person's to read, such as
+// git lfs pre-push's progress: stdin piped, and what it prints going
+// straight to Stdout and Stderr as it comes.
+type Attached struct {
+	Dir            string // "" for the process's own folder
+	Args           []string
+	Stdin          []byte
+	Stdout, Stderr io.Writer
+}
+
+// RunAttached runs git attached, in the environment as it is, so a
+// credential helper or a prompt works as it would from the shell. Its error
+// is git not running at all; a git that ran and failed gives its exit code.
+func (Exec) RunAttached(ctx context.Context, a Attached) (int, error) {
+	cmd := exec.CommandContext(ctx, "git", a.Args...)
+	cmd.Dir = a.Dir
+	cmd.Stdin = bytes.NewReader(a.Stdin)
+	cmd.Stdout, cmd.Stderr = a.Stdout, a.Stderr
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exit.ExitCode(), nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("git %s: %w", strings.Join(a.Args, " "), err)
+	}
+	return 0, nil
 }
 
 // Repo is the checkout git finds from Dir.

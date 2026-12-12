@@ -3,6 +3,7 @@ package record
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -104,4 +105,29 @@ func diffLines(want, got string) string {
 		}
 	}
 	return b.String()
+}
+
+func TestTextThatIsNotOneJSONObjectMatchesErrNotAnObject(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"not JSON", "decision"},
+		{"cut short", `{"type":"decision"`},
+		{"a list", `["decision"]`},
+		{"two objects", `{"type":"note"} {"type":"note"}`},
+		{"a name given twice", `{"type":"note","type":"note"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseLog([]byte(tt.text+"\n"), DefaultKinds())
+
+			if !errors.Is(err, ErrNotAnObject) {
+				t.Errorf("ParseLog(%q) error = %v, want it to match ErrNotAnObject", tt.text, err)
+			}
+		})
+	}
+	if _, err := ParseLog([]byte(`{"type":"lens"}`+"\n"), DefaultKinds()); err == nil || errors.Is(err, ErrNotAnObject) {
+		t.Errorf("ParseLog(an object of no type) error = %v, want a refusal that isn't ErrNotAnObject", err)
+	}
 }

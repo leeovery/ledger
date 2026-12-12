@@ -23,6 +23,9 @@ func newShowCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if _, err := p.Rules().Kinds.EntryOf(id); err != nil {
+				return usageError{err}
+			}
 			state, err := p.Loader().Load(cmd.Context())
 			if err != nil {
 				return err
