@@ -12,6 +12,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // These run the real git, in repositories of their own with no config but
@@ -127,7 +128,7 @@ func (r *repo) check(s Subject) Result {
 // project is the project the repository is, by its working tree's settings.
 func (r *repo) project() project.Project {
 	r.t.Helper()
-	p, err := project.Open(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root})
+	p, err := project.Open(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -313,7 +314,7 @@ func TestACommitIsCheckedByItsOwnTree(t *testing.T) {
 func TestCheckOfACommitThatDoesNotExistFails(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.commit()
-	p, err := project.Open(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root})
+	p, err := project.Open(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +350,7 @@ func TestASubjectHoldingNoSettingsHasNothingToCheck(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.git("commit", "-q", "--allow-empty", "-m", "before Ledger", "--no-verify")
 	r.write(".ledger.toml", "not = [toml\n")
-	p, err := project.Locate(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root})
+	p, err := project.Locate(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +372,7 @@ func TestRemovingTheSettingsIsRefusedWhereWhatIsKeptHoldsThem(t *testing.T) {
 	r.shareAsMain()
 	r.git("rm", "-q", "--cached", ".ledger.toml")
 	r.stage(logPath, dec("D1", "title", q("changed")))
-	p, err := project.Locate(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root})
+	p, err := project.Locate(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}

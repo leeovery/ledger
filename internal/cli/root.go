@@ -12,6 +12,7 @@ import (
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/renumber"
 	"github.com/leeovery/ledger/internal/setup"
@@ -35,7 +36,8 @@ type Deps struct {
 	Initialiser setup.Initialiser
 	Guard       claudehooks.Guard
 	// Git runs git, for a command that asks it something no operation owns.
-	Git git.Runner
+	Git      git.Runner
+	Migrator migrate.Migrator
 }
 
 // NewRootCommand builds the command tree.
@@ -59,6 +61,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newRefsCommand(deps))
 	root.AddCommand(newRenumberCommand(deps))
 	root.AddCommand(newInitCommand(deps))
+	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps))
 	root.AddCommand(newHookCommand(deps))
 	return root

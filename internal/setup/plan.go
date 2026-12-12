@@ -16,7 +16,6 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
-	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
@@ -63,7 +62,7 @@ type plan struct {
 // leaves as it was.
 func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner string) (plan, error) {
 	p := plan{root: proj.Root, gitDir: proj.GitDir(), report: Report{Owner: owner}}
-	err := p.ledger(owner)
+	err := p.ledger(owner, proj.Writes())
 	if err == nil {
 		err = p.gitHooks()
 	}
@@ -82,10 +81,10 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 	return p, nil
 }
 
-// ledger plans the settings, the record's folder, its empty log, its
-// folders and its three pages.
-func (p *plan) ledger(owner string) error {
-	text, err := settings.Encode(settings.Settings{Format: record.Format, Owner: owner, PageLimit: settings.DefaultPageLimit})
+// ledger plans the settings, at format, the record's folder, its empty log,
+// its folders and its three pages.
+func (p *plan) ledger(owner string, format int) error {
+	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner, PageLimit: settings.DefaultPageLimit})
 	if err != nil {
 		return err
 	}

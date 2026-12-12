@@ -90,7 +90,7 @@ func (r *repo) commit(message string) {
 
 func (r *repo) project() project.Project {
 	r.t.Helper()
-	p, err := project.Open(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root})
+	p, err := project.Open(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
 	if err != nil {
 		r.t.Fatal(err)
 	}

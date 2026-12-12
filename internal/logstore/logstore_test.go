@@ -133,6 +133,78 @@ func TestRewriteWaitsForAnAppend(t *testing.T) {
 	})
 }
 
+func TestAnAppendWaitsWhileTheLockIsHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newStore(t)
+		write(t, s.Path, "one\n")
+		held, release := make(chan struct{}), make(chan struct{})
+		go func() {
+			_ = s.Hold(t.Context(), func() error {
+				close(held)
+				<-release
+				return os.WriteFile(s.Path, []byte("held\n"), 0o644)
+			})
+		}()
+		<-held
+		go func() {
+			synctest.Wait()
+			close(release)
+		}()
+
+		var seen string
+		err := s.Append(t.Context(), func(log []byte) ([]byte, error) {
+			seen = string(log)
+			return []byte("two\n"), nil
+		})
+
+		if err != nil || seen != "held\n" {
+			t.Errorf("Append() while Hold ran = %v, handed %q; want nil and what was written under the hold", err, seen)
+		}
+	})
+}
+
+func TestAGuardThatFailsUnderTheLockStopsTheWrite(t *testing.T) {
+	s := newStore(t)
+	write(t, s.Path, "one\n")
+	refused := errors.New("refused")
+	held := false
+	s.Guard = func() error {
+		held = heldElsewhere(t, s)
+		return refused
+	}
+
+	err := s.Append(t.Context(), func([]byte) ([]byte, error) { return []byte("two\n"), nil })
+
+	if !errors.Is(err, refused) || !held {
+		t.Errorf("Append() with a guard that refuses = %v, asked under the lock %t; want its error, asked under the lock", err, held)
+	}
+	if got := read(t, s.Path); got != "one\n" {
+		t.Errorf("the log reads %q after a refused guard, want it as it was", got)
+	}
+}
+
+// heldElsewhere reports whether another writer finds s's lock taken.
+func heldElsewhere(t *testing.T, s Store) bool {
+	t.Helper()
+	other := Store{Path: s.Path, Lock: s.Lock, Wait: time.Millisecond}
+	err := other.Hold(t.Context(), func() error { return nil })
+	return errors.Is(err, ErrLocked)
+}
+
+func TestHoldGivesBackWhatItsWorkReturned(t *testing.T) {
+	s := newStore(t)
+	failed := errors.New("failed")
+
+	err := s.Hold(t.Context(), func() error { return failed })
+
+	if !errors.Is(err, failed) {
+		t.Errorf("Hold() of work that failed = %v, want its error", err)
+	}
+	if err := s.Hold(t.Context(), func() error { return nil }); err != nil {
+		t.Errorf("Hold() after a failed hold = %v, want the lock let go", err)
+	}
+}
+
 func TestAppendGivesUpOnALockHeldTooLong(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newStore(t)

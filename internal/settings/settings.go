@@ -6,9 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -78,16 +76,6 @@ func Encode(s Settings) ([]byte, error) {
 		return nil, fmt.Errorf("encode %s: %w", File, err)
 	}
 	return buf.Bytes(), nil
-}
-
-// Load reads the settings in the repository at root. Where there is no
-// settings file, the error matches fs.ErrNotExist.
-func Load(root string) (Settings, error) {
-	text, err := os.ReadFile(filepath.Join(root, File))
-	if err != nil {
-		return Settings{}, fmt.Errorf("read settings: %w", err)
-	}
-	return Parse(text)
 }
 
 // Parse reads settings from the text of .ledger.toml, refusing a setting it

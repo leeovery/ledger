@@ -33,6 +33,21 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	}
 }
 
+func TestMigrateInARealRepositoryAtTheFirstFormatHasNothingToMove(t *testing.T) {
+	isolate(t)
+	root := t.TempDir()
+	gitIn(t, root, "init", "--quiet")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\n")
+	t.Chdir(root)
+
+	code, stdout, stderr := ledger(t, "", "migrate")
+
+	want := "nothing to migrate: the record is format 1, the format this Ledger writes\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
 func TestRunOutsideARealRepository(t *testing.T) {
 	isolate(t)
 	dir := t.TempDir()

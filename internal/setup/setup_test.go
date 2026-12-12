@@ -15,6 +15,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
@@ -51,7 +52,7 @@ func newRepo(t *testing.T) repo {
 
 func (r repo) init(t *testing.T, owner string) (setup.Report, error) {
 	t.Helper()
-	return setup.Initialiser{Git: r.git}.Init(t.Context(), owner)
+	return setup.Initialiser{Git: r.git, Format: record.Format}.Init(t.Context(), owner)
 }
 
 func (r repo) write(t *testing.T, name, text string) {
