@@ -4,9 +4,9 @@
 
 - **Stage:** the build. The shape was settled on 11 Dec, and `spec.md` written from it; nothing is built yet.
 - **This record** runs on a copy of Fumi's script in `design/` until Ledger can record itself (D19).
-- **Next:** build from `spec.md` through the orchestrate skill. The foundations (#1), the reads (#2) and the checks (#3) are merged. Renumbering took five review rounds and ended bounded: it rewrites only the log and reports the rest (spec, Renumbering).
-- Claude's side (init, the hooks, agent) is on the agent branch `worktree-agent-a04baca1bd9967358`, rebased onto main and in a fix round from a hands-on review (the guard letting a conflicted log be mended, renumber reporting only the branch's own page lines, init turning hooks on in a clone, the practice's Branches section). Then the full suite, its pull request, and the merge.
-- migrate is on `worktree-agent-a0c8a987570962fa7`, built on Claude's side, in a fix round (only the `format` line rewritten, the guard under the lock, a newer format named first). It rebases onto main once Claude's side merges. What the first real migration must add is in the spec, Formats over time.
+- **Next:** build from `spec.md` through the orchestrate skill. The foundations (#1), the reads (#2), the checks (#3) and Claude's side (#4) are merged. Renumbering took five review rounds and ended bounded: it rewrites only the log and reports the rest (spec, Renumbering).
+- Claude's side (init, the hooks, agent) is merged (#4), after two hands-on reviews that ran the whole flow as Claude.
+- migrate is on `worktree-agent-a0c8a987570962fa7`, built on Claude's side, fixed after review, and rebasing onto main. After it merges: a final review of the whole build, then the README. What the first real migration must add is in the spec, Formats over time.
 - The README waits on Lee's pick of a tagline (three put to him on 12 Dec, the first recommended: "A design record that Claude Code keeps for you."), with the outline, the docs pages, a logo in Paper and a VHS hero proposed. Whether the public repository keeps this design record, which names Lee's other projects, is parked. Each slice merges once reviewed, at Claude's call.
 - **The old repository is renamed** to `leeovery/agentic-workflows`, and the projects that install it point at the new name (D2). This repository is `leeovery/ledger` on GitHub, private until it's complete.
 - **The sitrep board's session for this work** is sr-a57ryt.
