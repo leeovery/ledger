@@ -49,6 +49,15 @@ Paths inside the record and the design documents are relative to `design/`.
 - Build through the orchestrate skill, from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
 - Pull requests: Lee (11 Dec, merging the first): "merge and keep going. either merge as you go or stack. its your call". Claude merges each build pull request once it's reviewed, the full suite has passed and it's marked ready, then pulls main and cleans up.
 
+## Releasing with mint
+
+This repo releases with mint: `./release` runs `mint release` with the
+flags you pass. Run `mint agent release` before releasing or suggesting a
+release, and `mint agent` for mint's other guides.
+
+The person releases this repo. When changes worth releasing have landed, say so and hand over
+the release command. Release only when the person asks you to.
+
 ## Writing the design
 
 - British English, plain, no em dashes. One idea a sentence; three or more items make a list. Invent nothing; say when something is unknown.

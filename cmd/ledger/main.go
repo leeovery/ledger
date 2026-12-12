@@ -22,6 +22,9 @@ import (
 	"github.com/leeovery/ledger/internal/setup"
 )
 
+// version is set by the release build, with -ldflags "-X main.version=…".
+var version = "dev"
+
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
@@ -38,6 +41,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	repo := git.Repo{Runner: git.Exec{}}
 	writes := record.Format // the record's format this Ledger writes, given to all that read or write it
 	deps := cli.Deps{
+		Version:     version,
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, writes) },
 		Now:         time.Now,
