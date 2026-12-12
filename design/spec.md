@@ -143,7 +143,7 @@ In a repository's main checkout (D14, D31):
 
 1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0, writing any of Ledger's git hooks that are missing as step 3 does, as in a fresh clone, and writing nothing else; otherwise a clash, exit 1, writing nothing.
 2. Writes `.ledger.toml` with `format` and `owner` (from `--owner`, else the first word of git's `user.name`), `.ledger/record.jsonl` empty, `sessions/`, `research/`, and `product.md`, `plan.md`, `glossary.md` with a heading each.
-3. Where `core.hooksPath` is unset, writes the three git hooks into git's hooks folder where none of that name exists; it says which it skipped, and where any hook isn't Ledger's, prints what Checks says each must run. Where `core.hooksPath` is set, it writes none and prints the same.
+3. Where it would write a git hook, it first finds `ledger` on the `PATH` and checks it is this Ledger, links resolved; where none is found, or another program is first, it refuses and writes nothing, since the hooks would have nothing right to call. Where `core.hooksPath` is unset, it writes the three git hooks into git's hooks folder where none of that name exists; it says which it skipped, and where any hook isn't Ledger's, prints what Checks says each must run. Where `core.hooksPath` is set, it writes none and prints the same.
 4. Adds to `.claude/settings.json`, merging, never replacing: a SessionStart hook for `startup`, `clear` and `compact` running `ledger hook session-start`, and a PreToolUse hook for `Edit|Write|MultiEdit|NotebookEdit` running `ledger hook guard`.
 5. Appends a short Ledger section to `CLAUDE.md`, creating it if missing: the record is kept with Ledger, `ledger agent` says how, and the session-start hook prints it.
 
