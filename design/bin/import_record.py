@@ -93,7 +93,7 @@ def main(repo):
     os.makedirs(dest, exist_ok=True)
     with open(os.path.join(dest, 'record.jsonl'), 'w', encoding='utf-8') as f:
         for e in out:
-            f.write(json.dumps(e, ensure_ascii=False) + '\n')
+            f.write(json.dumps(e, ensure_ascii=False, separators=(',', ':')) + '\n')
 
     # Move the files with git, replacing init's empty ones.
     def git(*a):
