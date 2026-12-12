@@ -125,7 +125,7 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 
 "In force or open", in `search` and in `list --open`, means a decision or finding in force, a question open, or an experiment planned or running.
 
-Outside a set-up repository, every command but `init` says the project isn't set up; on a branch from before Ledger was set up on the default branch, it says that instead, with the advice to rebase onto or merge the default branch, and `init` refuses there rather than start a second record.
+Outside a set-up repository, every command but `setup`, `init` and `hook` says the project isn't set up, with `ledger setup` as the fix; on a branch from before Ledger was set up on another branch, it says that instead, naming that branch, with the advice to rebase onto or merge it, and `init` refuses there rather than start a second record.
 
 ## Renumbering
 
