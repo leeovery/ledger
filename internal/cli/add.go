@@ -28,10 +28,6 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			adder, err := p.Adder(deps.Now)
-			if err != nil {
-				return err
-			}
 			input, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return fmt.Errorf("read the entry from stdin: %w", err)
@@ -39,7 +35,7 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if len(bytes.TrimSpace(input)) == 0 {
 				return errNoInput
 			}
-			e, err := adder.Add(cmd.Context(), input)
+			e, err := p.Adder(deps.Now).Add(cmd.Context(), input)
 			if err != nil {
 				return err
 			}

@@ -2,9 +2,6 @@ package settings
 
 import (
 	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -118,27 +115,6 @@ func TestParseRefusesTextThatIsNotTOML(t *testing.T) {
 
 	if _, ok := errors.AsType[toml.ParseError](err); !ok {
 		t.Errorf("Parse(not TOML) error = %v, want a toml.ParseError", err)
-	}
-}
-
-func TestLoadReadsTheFileAtTheRoot(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, File), []byte("format = 1\nowner = \"Lee\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := Load(root)
-
-	if err != nil || got.Owner != "Lee" {
-		t.Errorf("Load(%s) = %+v, %v; want owner Lee", root, got, err)
-	}
-}
-
-func TestLoadSaysWhenThereIsNoFile(t *testing.T) {
-	_, err := Load(t.TempDir())
-
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("Load(empty dir) error = %v, want fs.ErrNotExist", err)
 	}
 }
 

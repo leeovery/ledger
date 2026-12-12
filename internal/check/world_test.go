@@ -11,6 +11,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 const said = "sessions/2026-12-01.md#the-ipad-key"
@@ -23,7 +24,7 @@ func newProject(t *testing.T, toml string) project.Project {
 	if err := os.WriteFile(filepath.Join(root, ".ledger.toml"), []byte(toml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p, err := project.Open(t.Context(), locator{root: root})
+	p, err := project.Open(t.Context(), locator{root: root}, record.Format)
 	if err != nil {
 		t.Fatalf("project.Open() error = %v", err)
 	}

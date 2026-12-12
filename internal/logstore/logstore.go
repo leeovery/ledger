@@ -23,6 +23,9 @@ type Store struct {
 	Path string
 	Lock string        // a file every writer of the log locks, from reading to appending
 	Wait time.Duration // how long Append waits for another writer; zero: ten seconds
+	// Guard, where set, is asked under the lock, before the log is read:
+	// its error stops the write, and nothing is written.
+	Guard func() error
 }
 
 // Read is the log's text. A log not yet written reads as empty.
@@ -58,27 +61,41 @@ func (s Store) Append(ctx context.Context, next func(log []byte) ([]byte, error)
 // holds the lock from reading the log to writing it, so no writer builds on
 // text another is replacing. The log is replaced whole, and only where its
 // text changes. If next fails, nothing is written.
-func (s Store) Rewrite(ctx context.Context, next func(log []byte) ([]byte, error)) (err error) {
+func (s Store) Rewrite(ctx context.Context, next func(log []byte) ([]byte, error)) error {
+	return s.Hold(ctx, func() error {
+		log, err := s.Read(ctx)
+		if err != nil {
+			return err
+		}
+		text, err := next(bytes.Clone(log))
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(text, log) {
+			return nil
+		}
+		if err := atomicfile.Write(s.Path, text, s.mode()); err != nil {
+			return fmt.Errorf("write the record: %w", err)
+		}
+		return nil
+	})
+}
+
+// Hold runs fn holding the lock, once the guard, if any, passes under it, so
+// no other writer of the log runs while it does: for a writer that replaces
+// the log together with other files.
+func (s Store) Hold(ctx context.Context, fn func() error) (err error) {
 	unlock, err := lock(ctx, s.Lock, cmp.Or(s.Wait, defaultWait))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	log, err := s.Read(ctx)
-	if err != nil {
-		return err
+	if s.Guard != nil {
+		if err := s.Guard(); err != nil {
+			return err
+		}
 	}
-	text, err := next(bytes.Clone(log))
-	if err != nil {
-		return err
-	}
-	if bytes.Equal(text, log) {
-		return nil
-	}
-	if err := atomicfile.Write(s.Path, text, s.mode()); err != nil {
-		return fmt.Errorf("write the record: %w", err)
-	}
-	return nil
+	return fn()
 }
 
 // mode keeps the log's own permissions, or gives a new one the usual.

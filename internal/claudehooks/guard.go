@@ -50,9 +50,11 @@ func LogIn(input []byte) (string, bool) {
 	return p, slashed == log || strings.HasSuffix(slashed, "/"+log)
 }
 
-// Guard decides whether the guard hook blocks a tool.
+// Guard decides whether the guard hook blocks a tool, for a Ledger that
+// writes the record's format Format.
 type Guard struct {
-	Git git.Runner
+	Git    git.Runner
+	Format int
 }
 
 // Blocks reports whether a PreToolUse hook's input is a tool about to write
@@ -75,7 +77,7 @@ func (g Guard) Blocks(ctx context.Context, input []byte) bool {
 // fails on two entries with one id isn't, as ledger renumber mends that;
 // replaying stops at a log's first failure, so that's the one judged.
 func (g Guard) mending(ctx context.Context, root string) (bool, error) {
-	p, err := project.Open(ctx, git.Repo{Runner: g.Git, Dir: root})
+	p, err := project.Open(ctx, git.Repo{Runner: g.Git, Dir: root}, g.Format)
 	if err != nil {
 		return false, err
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 func TestLogIn(t *testing.T) {
@@ -92,7 +93,7 @@ func newGuarded(t *testing.T) guarded {
 
 func (g guarded) blocks(t *testing.T) bool {
 	t.Helper()
-	return claudehooks.Guard{Git: g.git}.Blocks(t.Context(), g.input)
+	return claudehooks.Guard{Git: g.git, Format: record.Format}.Blocks(t.Context(), g.input)
 }
 
 func TestGuardBlocksAnEditOfALogThatLoads(t *testing.T) {

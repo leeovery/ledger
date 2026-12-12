@@ -34,8 +34,9 @@ type Renumberer struct {
 // renumbering of HEAD's not yet committed, it finds that again, as Pending
 // does, so its moves and questions stand until they're committed. It runs
 // once a rebase has finished, and refuses while one is under way. It holds
-// the log's lock from reading the log to writing it; where nothing moves, it
-// writes nothing.
+// the log's lock from reading the log to writing it, and refuses, under it,
+// where the record's format isn't the one this Ledger writes; where nothing
+// moves, it writes nothing.
 func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, error) {
 	repo := p.Git(r.Git)
 	rebasing, err := repo.Rebasing(ctx)
@@ -65,7 +66,7 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 		return Result{}, err
 	}
 	var result Result
-	err = p.Log().Rewrite(ctx, func(log []byte) ([]byte, error) {
+	err = p.Writer().Rewrite(ctx, func(log []byte) ([]byte, error) {
 		in := Input{Rules: p.Rules(), Branch: base.Name, BaseLog: baseLog, Log: log}
 		planned, err := Plan(in)
 		if err != nil {

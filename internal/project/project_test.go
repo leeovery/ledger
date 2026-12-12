@@ -22,7 +22,7 @@ const said = "sessions/2026-12-01.md#the-ipad-key"
 func TestOpenReadsTheProjectAtTheCheckoutsRoot(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Dalia\"\npeople = [\"Lee\"]\n")
 
-	p, err := Open(t.Context(), repoAt(root))
+	p, err := Open(t.Context(), repoAt(root), record.Format)
 
 	if err != nil || p.Root != root || p.Rules().Owner != "Dalia" || !slices.Equal(p.Rules().People, []record.Person{"Lee"}) {
 		t.Errorf("Open() = %+v, %v; want the project at %s, owned by Dalia", p, err, root)
@@ -52,7 +52,7 @@ func TestOpenSaysWhenTheProjectIsNotSetUp(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Open(t.Context(), tt.repo)
+			_, err := Open(t.Context(), tt.repo, record.Format)
 
 			if !errors.Is(err, ErrNotSetUp) || err.Error() != tt.want || fixOf(err) != tt.wantFix {
 				t.Errorf("Open() error = %v, want ErrNotSetUp saying %q, fixed by %q", err, tt.want, tt.wantFix)
@@ -72,7 +72,7 @@ func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Open(t.Context(), repoAt(newProject(t, tt.settings)))
+			_, err := Open(t.Context(), repoAt(newProject(t, tt.settings)), record.Format)
 
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("Open() error = %v, want %q", err, tt.want)
@@ -82,7 +82,7 @@ func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
 }
 
 func TestAsReadsTheSettingsTheTreeHolds(t *testing.T) {
-	p, err := Open(t.Context(), repoAt(newProject(t, "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")))
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")), record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestAsSaysWhereTheTreeHoldsNoSettings(t *testing.T) {
 }
 
 func TestAsRefusesSettingsItCannotUse(t *testing.T) {
-	_, ok, err := Project{}.As(fstest.MapFS{settings.File: {Data: []byte("format = 1\n")}}, "commit v1")
+	_, ok, err := Project{writes: record.Format}.As(fstest.MapFS{settings.File: {Data: []byte("format = 1\n")}}, "commit v1")
 
 	want := "commit v1: .ledger.toml: owner is missing: whose agreement Claude's calls wait on"
 	if ok || err == nil || err.Error() != want {
@@ -115,12 +115,12 @@ func TestAsRefusesSettingsItCannotUse(t *testing.T) {
 func TestLocateReadsNoSettings(t *testing.T) {
 	root := newProject(t, "not = [toml\n")
 
-	p, err := Locate(t.Context(), repoAt(root))
+	p, err := Locate(t.Context(), repoAt(root), record.Format)
 
 	if err != nil || p.Root != root {
 		t.Errorf("Locate() with settings that don't parse = %+v, %v; want the checkout at %s", p, err, root)
 	}
-	if _, err := Locate(t.Context(), fakeRepo{err: git.ErrNoCheckout}); !errors.Is(err, ErrNotSetUp) {
+	if _, err := Locate(t.Context(), fakeRepo{err: git.ErrNoCheckout}, record.Format); !errors.Is(err, ErrNotSetUp) {
 		t.Errorf("Locate() outside a repository error = %v, want ErrNotSetUp", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestOutsideDirIsEachPathBeyondLedgerOnce(t *testing.T) {
 func TestOpenPassesOnWhatGitSaid(t *testing.T) {
 	failed := errors.New("git rev-parse: fatal: bad object")
 
-	_, err := Open(t.Context(), fakeRepo{err: failed})
+	_, err := Open(t.Context(), fakeRepo{err: failed}, record.Format)
 
 	if !errors.Is(err, failed) || errors.Is(err, ErrNotSetUp) {
 		t.Errorf("Open() error = %v, want %v, not ErrNotSetUp", err, failed)
@@ -167,7 +167,7 @@ func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
 	shared := t.TempDir()
 
-	p, err := Open(t.Context(), fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: shared}})
+	p, err := Open(t.Context(), fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: shared}}, record.Format)
 
 	if err != nil || p.Log().Lock != filepath.Join(shared, "ledger.lock") || p.Log().Path != filepath.Join(root, ".ledger", "record.jsonl") {
 		t.Errorf("Open().Log() = %+v, %v; want the log in %s/.ledger, its lock in %s", p.Log(), err, root, shared)
@@ -176,16 +176,16 @@ func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
 
 func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
-	p, err := Open(t.Context(), repoAt(root))
+	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := Open(t.Context(), repoAt(root)) // a second session in the checkout
+	other, err := Open(t.Context(), repoAt(root), record.Format) // a second session in the checkout
 	if err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
-	for _, adder := range []record.Adder{mustAdder(t, p), mustAdder(t, other), mustAdder(t, p), mustAdder(t, other)} {
+	for _, adder := range []record.Adder{p.Adder(fixedNow), other.Adder(fixedNow), p.Adder(fixedNow), other.Adder(fixedNow)} {
 		wg.Go(func() {
 			if _, err := adder.Add(t.Context(), []byte(decision)); err != nil {
 				t.Errorf("Add() error = %v", err)
@@ -207,14 +207,14 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 func TestAddChecksSaidAndSourcesAgainstTheFilesInLedger(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\n")
 	write(t, filepath.Join(root, ".ledger", "history", "old.md"), "# Old\n\n## Decision\n")
-	p, err := Open(t.Context(), repoAt(root))
+	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := `{"type":"decision","by":"Lee","said":"history/old.md#old/decision","area":"a","title":"t","text":"x",` +
 		`"sources":["R6","R7"],"cites":["sessions/2026-12-01.md#nowhere"]}`
 
-	_, err = mustAdder(t, p).Add(t.Context(), []byte(input))
+	_, err = p.Adder(fixedNow).Add(t.Context(), []byte(input))
 
 	want := "new entry: sources R7, which has no report in research/\n" +
 		`new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
@@ -227,23 +227,23 @@ func TestARecordOfAnotherFormatIsReadButNotWritten(t *testing.T) {
 	root := newProject(t, "format = 2\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"),
 		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x"}`+"\n")
-	p, err := Open(t.Context(), repoAt(root))
+	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = p.Adder(fixedNow)
+	_, err = p.Adder(fixedNow).Add(t.Context(), []byte(decision))
 
 	want := ".ledger.toml: the record is format 2, newer than this Ledger, which writes format 1, so it can be read but not written"
 	if fix := fixOf(err); err == nil || err.Error() != want || fix != "upgrade Ledger" {
-		t.Errorf("Adder() error = %v, fix %q; want %q, fix %q", err, fix, want, "upgrade Ledger")
+		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, want, "upgrade Ledger")
 	}
 	if s, err := p.Loader().Load(t.Context()); err != nil || len(s.Lines()) != 1 {
 		t.Errorf("Load() = %v; want the record read", err)
 	}
 }
 
-func TestWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
+func TestFormatWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
 	tests := []struct {
 		name    string
 		format  int
@@ -264,21 +264,90 @@ func TestWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := writable(tt.format, tt.writes)
+			err := FormatWritable(tt.format, tt.writes)
 
 			if fix := fixOf(err); err == nil || err.Error() != tt.want || fix != tt.wantFix {
-				t.Errorf("writable(%d, %d) = %v, fix %q; want %q, fix %q", tt.format, tt.writes, err, fix, tt.want, tt.wantFix)
+				t.Errorf("FormatWritable(%d, %d) = %v, fix %q; want %q, fix %q", tt.format, tt.writes, err, fix, tt.want, tt.wantFix)
 			}
 		})
 	}
-	if err := writable(2, 2); err != nil {
-		t.Errorf("writable(2, 2) = %v, want nil", err)
+	if err := FormatWritable(2, 2); err != nil {
+		t.Errorf("FormatWritable(2, 2) = %v, want nil", err)
+	}
+}
+
+func TestWriterReadsTheFormatAgainUnderTheLock(t *testing.T) {
+	tests := []struct {
+		name    string
+		format  string
+		wantFix string
+	}{
+		{"moved on by a newer Ledger since the project was opened", "format = 3", "upgrade Ledger"},
+		{"put back to an older format since the project was opened", "format = 1", "ledger migrate"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := newProject(t, "format = 2\nowner = \"Lee\"\n")
+			p, err := Open(t.Context(), repoAt(root), 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(root, ".ledger.toml"), tt.format+"\nowner = \"Lee\"\n")
+
+			err = p.Writer().Append(t.Context(), func([]byte) ([]byte, error) { return []byte("written\n"), nil })
+
+			if fix := fixOf(err); err == nil || fix != tt.wantFix {
+				t.Errorf("Writer().Append() after %s = %v, fix %q; want refused, fix %q", tt.format, err, fix, tt.wantFix)
+			}
+			if got, err := os.ReadFile(filepath.Join(root, ".ledger", "record.jsonl")); err != nil || len(got) != 0 {
+				t.Errorf("the log reads %q after a refused write, want it empty", got)
+			}
+		})
+	}
+}
+
+func TestOpenNamesANewerFormatBeforeASettingItDoesNotKnow(t *testing.T) {
+	root := newProject(t, "format = 2\nowner = \"Lee\"\nlenses = [\"a setting only format 2 knows\"]\n")
+
+	_, err := Open(t.Context(), repoAt(root), 1)
+
+	want := ".ledger.toml: the record is format 2, newer than this Ledger, which writes format 1, so it can be read but not written"
+	if fix := fixOf(err); err == nil || err.Error() != want || fix != "upgrade Ledger" {
+		t.Errorf("Open() error = %v, fix %q; want %q, fix %q", err, fix, want, "upgrade Ledger")
+	}
+}
+
+func TestAsNamesANewerFormatBeforeASettingItDoesNotKnow(t *testing.T) {
+	p, err := Locate(t.Context(), repoAt(t.TempDir()), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := fstest.MapFS{settings.File: {Data: []byte("format = 2\nowner = \"Lee\"\nlenses = [\"x\"]\n")}}
+
+	_, _, err = p.As(tree, "the index")
+
+	if fixOf(err) != "upgrade Ledger" {
+		t.Errorf("As() of newer settings with a setting this Ledger doesn't know = %v, want the fix to upgrade Ledger", err)
+	}
+}
+
+func TestOpenRefusesAPageInTheRecordsFolderOrTheSettings(t *testing.T) {
+	for _, page := range []string{".ledger/plan.md", "./.ledger/record.jsonl", ".ledger", ".ledger.toml"} {
+		t.Run(page, func(t *testing.T) {
+			root := newProject(t, fmt.Sprintf("format = 1\nowner = \"Lee\"\npages = [%q]\n", page))
+
+			_, err := Open(t.Context(), repoAt(root), record.Format)
+
+			if err == nil {
+				t.Errorf("Open() with pages = [%q] = nil, want refused", page)
+			}
+		})
 	}
 }
 
 func TestPagesAreTheThreeThenTheSettingsPagesEachOnce(t *testing.T) {
-	root := newProject(t, "format = 1\nowner = \"Lee\"\npages = [\"CLAUDE.md\", \"./docs/flow.md\", \".ledger/plan.md\"]\n")
-	p, err := Open(t.Context(), repoAt(root))
+	root := newProject(t, "format = 1\nowner = \"Lee\"\npages = [\"CLAUDE.md\", \"./docs/flow.md\", \"docs/flow.md\"]\n")
+	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,15 +446,6 @@ func write(t *testing.T, path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func mustAdder(t *testing.T, p Project) record.Adder {
-	t.Helper()
-	a, err := p.Adder(fixedNow)
-	if err != nil {
-		t.Fatalf("Adder() error = %v", err)
-	}
-	return a
 }
 
 // fixOf is what err says to do about it.

@@ -11,7 +11,7 @@ import (
 
 // ErrLocked is returned, wrapped, when another writer held the lock for the
 // whole of the wait.
-var ErrLocked = errors.New("another ledger add is still writing the record")
+var ErrLocked = errors.New("another ledger command is still writing the record")
 
 // pollEvery is how often a writer waiting on the lock tries it again.
 const pollEvery = 10 * time.Millisecond

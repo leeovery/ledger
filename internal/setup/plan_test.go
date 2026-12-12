@@ -8,6 +8,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // A repository holding .ledger.toml is set up, so an init that fails while
@@ -17,7 +18,7 @@ func TestPlanPutsTheSettingsInPlaceLast(t *testing.T) {
 	fake := gittest.New().
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Exit("config --get core.hooksPath", 1)
-	proj, err := project.Locate(t.Context(), git.Repo{Runner: fake})
+	proj, err := project.Locate(t.Context(), git.Repo{Runner: fake}, record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}

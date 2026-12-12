@@ -43,7 +43,8 @@ func newAgentCommand(deps Deps) *cobra.Command {
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
 // the settings don't, there's no owner to word the practice for, so it says
-// why alone. Its error is a folder not set up for Ledger, or a failure to
+// why alone. Where the record's format isn't the one this Ledger writes, it
+// says so, and what to do. Its error is a folder not set up for Ledger, or a failure to
 // ask git or to write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	out := &lines{w: deps.Out}
@@ -67,8 +68,18 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	} else {
 		writeStanding(out, st, record.DateOf(deps.Now()))
 	}
+	writeFormat(out, p)
 	writePractice(out, p.Settings.Owner)
 	return out.err
+}
+
+// writeFormat says, where the record's format isn't the one this Ledger
+// writes, that it can't be written, and what to do: migrate it, or upgrade.
+func writeFormat(out *lines, p project.Project) {
+	if err := p.Writable(); err != nil {
+		out.say("%s", messageOf(err))
+		out.say("fix: %s", fixOf(err))
+	}
 }
 
 // writeRebasing says, where a rebase is under way, that the practice's

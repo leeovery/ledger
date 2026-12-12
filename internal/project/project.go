@@ -123,12 +123,14 @@ type Project struct {
 	Settings settings.Settings
 	gitDir   string // the git folder every worktree shares
 	rules    record.Rules
+	writes   int // the record's format this Ledger writes
 }
 
-// Open is the project the working folder is in. Where it is in none, its
-// error matches ErrNotSetUp.
-func Open(ctx context.Context, repo locator) (Project, error) {
-	p, err := Locate(ctx, repo)
+// Open is the project the working folder is in, for a Ledger that writes
+// the record's format writes. Where it is in none, its error matches
+// ErrNotSetUp.
+func Open(ctx context.Context, repo locator, writes int) (Project, error) {
+	p, err := Locate(ctx, repo, writes)
 	if err != nil {
 		return Project{}, err
 	}
@@ -139,7 +141,7 @@ func Open(ctx context.Context, repo locator) (Project, error) {
 	if !set {
 		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger init"}
 	}
-	s, err := settings.Load(p.Root)
+	_, s, err := p.CurrentSettings()
 	if err != nil {
 		return Project{}, err
 	}
@@ -165,10 +167,11 @@ func (p Project) SetUp() (bool, error) {
 // GitDir is the git folder every worktree of the repository shares.
 func (p Project) GitDir() string { return p.gitDir }
 
-// Locate is the checkout the working folder is in, as a project whose
-// settings are still to be read, by As, from what a check judges. Where it
-// is in no git repository, its error matches ErrNotSetUp.
-func Locate(ctx context.Context, repo locator) (Project, error) {
+// Locate is the checkout the working folder is in, for a Ledger that writes
+// the record's format writes, as a project whose settings are still to be
+// read, by As, from what a check judges. Where it is in no git repository,
+// its error matches ErrNotSetUp.
+func Locate(ctx context.Context, repo locator, writes int) (Project, error) {
 	checkout, err := repo.Locate(ctx)
 	if errors.Is(err, git.ErrNoCheckout) {
 		return Project{}, &notSetUpError{why: "the folder is in no git repository", fix: "git init, then ledger init"}
@@ -176,7 +179,7 @@ func Locate(ctx context.Context, repo locator) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	return Project{Root: checkout.TopLevel, gitDir: checkout.CommonDir}, nil
+	return Project{Root: checkout.TopLevel, gitDir: checkout.CommonDir, writes: writes}, nil
 }
 
 // As is the project by the settings tree holds, a tree rooted at the
@@ -190,7 +193,7 @@ func (p Project) As(tree fs.FS, what string) (Project, bool, error) {
 	if err != nil {
 		return Project{}, false, err
 	}
-	s, err := settings.Parse(text)
+	s, err := p.parse(text)
 	if err != nil {
 		return Project{}, false, fmt.Errorf("%s: %w", what, err)
 	}
@@ -198,8 +201,38 @@ func (p Project) As(tree fs.FS, what string) (Project, bool, error) {
 	return p, err == nil, err
 }
 
-// withSettings is p with the settings s, and the rules they give.
+// CurrentSettings are the settings .ledger.toml holds now, read again from
+// the working tree, as its text and as read. Where there is no settings
+// file, the error matches fs.ErrNotExist.
+func (p Project) CurrentSettings() ([]byte, settings.Settings, error) {
+	text, err := os.ReadFile(filepath.Join(p.Root, settings.File))
+	if err != nil {
+		return nil, settings.Settings{}, fmt.Errorf("read settings: %w", err)
+	}
+	s, err := p.parse(text)
+	return text, s, err
+}
+
+// parse reads settings from the text of .ledger.toml. Where they don't read
+// and name a format newer than this Ledger's, it says so instead, as a newer
+// Ledger may know a setting this one refuses.
+func (p Project) parse(text []byte) (settings.Settings, error) {
+	s, err := settings.Parse(text)
+	if format, ok := settings.FormatOf(text); err != nil && ok && format > p.writes {
+		return settings.Settings{}, FormatWritable(format, p.writes)
+	}
+	return s, err
+}
+
+// withSettings is p with the settings s, and the rules they give. The
+// record's own files, in .ledger/, and the settings file are no page.
 func (p Project) withSettings(s settings.Settings) (Project, error) {
+	for _, page := range s.Pages {
+		if page = path.Clean(page); page == settings.File || page == Dir || strings.HasPrefix(page, Dir+"/") {
+			return Project{}, fmt.Errorf("%s: pages path %q must be outside %s/ and not %s: the record's own pages are checked already",
+				settings.File, page, Dir, settings.File)
+		}
+	}
 	people := make([]record.Person, len(s.People))
 	for i, person := range s.People {
 		people[i] = record.Person(person)
@@ -215,7 +248,23 @@ func (p Project) withSettings(s settings.Settings) (Project, error) {
 // Rules are the rules the project's record is replayed by.
 func (p Project) Rules() record.Rules { return p.rules }
 
-// Log is the project's log, with its lock.
+// Writer is the project's log, with its lock, for a writer of the record:
+// under the lock, it reads .ledger.toml again, and refuses a format other
+// than the one this Ledger writes.
+func (p Project) Writer() logstore.Store {
+	log := p.Log()
+	log.Guard = func() error {
+		_, s, err := p.CurrentSettings()
+		if err != nil {
+			return err
+		}
+		return FormatWritable(s.Format, p.writes)
+	}
+	return log
+}
+
+// Log is the project's log, with its lock: to read, and for migrate, which
+// moves the format on. Every other writer takes Writer.
 func (p Project) Log() logstore.Store {
 	return logstore.Store{
 		Path: filepath.Join(p.Root, Dir, record.LogFile),
@@ -263,14 +312,15 @@ func (p Project) Pages() []string {
 	return pages
 }
 
-// Adder is the project's record's writer, dating entries by now. It refuses
-// where the record's format isn't the one this Ledger writes.
-func (p Project) Adder(now func() time.Time) (record.Adder, error) {
-	if err := writable(p.Settings.Format, record.Format); err != nil {
-		return record.Adder{}, err
-	}
-	return record.Adder{Log: p.Log(), Files: p.Files(), Rules: p.rules, Now: now}, nil
+// Adder is the project's record's writer, dating entries by now. It refuses,
+// under the log's lock, where the record's format isn't the one this Ledger
+// writes.
+func (p Project) Adder(now func() time.Time) record.Adder {
+	return record.Adder{Log: p.Writer(), Files: p.Files(), Rules: p.rules, Now: now}
 }
+
+// Writes is the record's format this Ledger writes.
+func (p Project) Writes() int { return p.writes }
 
 // formatError is a record of a format this Ledger doesn't write.
 type formatError struct {
@@ -295,9 +345,18 @@ func (e *formatError) Fix() string {
 	return "ledger migrate"
 }
 
-// writable is the problem with writing a record of format to a Ledger that
-// writes the format writes, if there is one.
-func writable(format, writes int) error {
+// Writable is the problem with writing the record, as its settings stood when
+// the project was opened, where its format isn't the one this Ledger writes.
+// Reads go on at any format; a writer is refused through Writer, under the
+// lock.
+func (p Project) Writable() error {
+	return FormatWritable(p.Settings.Format, p.writes)
+}
+
+// FormatWritable is the problem with writing a record of format to a Ledger
+// that writes the format writes, if there is one: the one guard on the
+// record's writers.
+func FormatWritable(format, writes int) error {
 	if format != writes {
 		return &formatError{format: format, writes: writes}
 	}

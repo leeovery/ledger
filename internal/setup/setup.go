@@ -78,9 +78,11 @@ func (e *refusedError) Error() string { return e.why }
 // Fix is what lets init set the repository up.
 func (e *refusedError) Fix() string { return e.fix }
 
-// Initialiser sets up the repository the working folder is in.
+// Initialiser sets up the repository the working folder is in, for a
+// Ledger that writes the record's format Format.
 type Initialiser struct {
-	Git git.Runner
+	Git    git.Runner
+	Format int
 }
 
 // Init sets the repository up for Ledger, owned by owner, or where owner is
@@ -92,7 +94,7 @@ type Initialiser struct {
 // up, as a fresh clone is, is reported so, and gets only its git hooks
 // turned on where they're off.
 func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
-	proj, err := project.Locate(ctx, git.Repo{Runner: in.Git})
+	proj, err := project.Locate(ctx, git.Repo{Runner: in.Git}, in.Format)
 	if err != nil {
 		return Report{}, err
 	}
