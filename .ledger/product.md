@@ -10,7 +10,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Called Ledger. The old Ledger is Workflows again, and nothing is built on it (D2).
 - A light touch: places for Claude to record, not a procedure. It surfaces problems for Claude to settle or bring to Lee, and fixes none (D4).
 - Everything it writes and prints is for Claude: its output, markdown, log and code. Lee works through Claude and review surfaces (D27).
-- It covers discussion and design, and stops before planning. Planning from the record is Claude's, with whatever the project uses; building is the project's (D5).
+- It covers discussion and design, and stops before planning (D5). What it hands off is the spec, signed off: one or many, each citing its decisions. Cutting it into a plan and building it are the owner's choice, from asking Claude to build it to a fuller build practice (D45).
 - From old Ledger it takes the guard on the record's files, relies_on and affected, reasons on replacements, findings that say how they're known, experiments designed before they run, the closing read, and migrations (D8). It leaves out phases and gates, the trust arithmetic, search by meaning, the state branch, the inbox and roadmap, and boot (D9).
 - No plugins until a project needs one; a project script reads Ledger's JSON output instead (D15).
 - The README leads with the structure Ledger gives Claude: its headline is "A light, opinionated structure for everything you and Claude decide.", and "Why Ledger?" opens on how Claude writes things down without it, with the benefits in Lee's order (D37). Its only art is the logo, a grid of squares filling from the diagonal, since nothing Ledger prints is for a person to look at (D35).
@@ -25,7 +25,14 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A project can't add its own kind yet, but kinds are a table inside Ledger, so one can come later as a setting (D22).
 - Design branches rebase onto main; `ledger renumber` gives a branch's own entries the next free ids after a rebase (D24).
 - No one-way doors: who made a decision is its `by` (D16).
+- `product.md` stays one line a point. An area that outgrows it gets a page of its own; the detail of what's built goes into specs; product-level documents, such as an architecture, are pages too (D48).
+- Ledger knows pieces of work, such as a feature, from its first talk to built: a label opened when its talk starts, never a folder or a gate (D51). Open: its name, how entries name it, its states and its views (Q6).
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
+
+## Specs
+
+- One spec per piece of work, in `.ledger/specs/`, checked as a page while it's live; once built it moves to `.ledger/specs/built/`, frozen and out of the citation check (D46).
+- A spec is signed off by a decision naming it and the commit it was agreed at: the owner's if the owner reviewed it, Claude's call if not. The review happens in a review surface, never in Ledger (D47).
 
 ## Checks
 
@@ -43,6 +50,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - The README gives one line to paste into Claude Code: install Ledger, then run `ledger setup` and follow it. The guide has Claude confirm the owner, run `ledger init`, check it worked, put any fault right with the owner, commit, say it's done, then run `ledger agent` and carry on with the conversation; the owner needn't learn any of it (D44).
 - A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D44).
 - The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, and the first ten open questions for the owner, all under about a page (D29).
+- The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
 - `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).
 
 ## Moving projects across
