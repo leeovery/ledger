@@ -13,7 +13,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - It covers discussion and design, and stops before planning. Planning from the record is Claude's, with whatever the project uses; building is the project's (D5).
 - From old Ledger it takes the guard on the record's files, relies_on and affected, reasons on replacements, findings that say how they're known, experiments designed before they run, the closing read, and migrations (D8). It leaves out phases and gates, the trust arithmetic, search by meaning, the state branch, the inbox and roadmap, and boot (D9).
 - No plugins until a project needs one; a project script reads Ledger's JSON output instead (D15).
-- The README leads with the drift Ledger stops: its headline is "Keep your product's design from drifting across Claude Code sessions.", a one-sentence lead follows, and the case against drift opens "Why Ledger?", with the benefits strongest first (D36). Its only art is the logo, a grid of squares filling from the diagonal, since nothing Ledger prints is for a person to look at (D35).
+- The README leads with the structure Ledger gives Claude: its headline is "A light, opinionated structure for everything you and Claude decide.", and "Why Ledger?" opens on how Claude writes things down without it, with the benefits in Lee's order (D37). Its only art is the logo, a grid of squares filling from the diagonal, since nothing Ledger prints is for a person to look at (D35).
 
 ## The record
 
