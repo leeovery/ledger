@@ -5,19 +5,22 @@
 # Config reference (every key, level, and default): https://github.com/leeovery/mint
 # AI-assisted setup (inspects your project and proposes config): run `mint setup`
 
-# Tracked churn that isn't shipped behaviour, kept out of the AI release-notes
-# and commit diffs so they describe the CLI: the design record Ledger is shaped
-# by, agent skills and their manifest, contributor rules, the design record's
-# own git hooks, lockfile noise, and test scaffolding. Tests and their golden
-# files are the bulk of most changes' diffs, enough to crowd the behaviour out
-# of the notes.
+# Lockfile noise, kept out of both the release notes and commit messages.
+diff_exclude = ['go.sum']
+
+[release]
+# Tracked churn that isn't shipped behaviour, kept out of the release notes
+# only, so they describe the CLI while commit messages still read it: the
+# design record Ledger is shaped by, agent skills and their manifest,
+# contributor rules, the design record's own git hooks, and test scaffolding.
+# Tests and their golden files are the bulk of most changes' diffs, enough to
+# crowd the behaviour out of the notes.
 diff_exclude = [
     'design/**',
     '.claude/**',
     '.agntc/**',
     '.githooks/**',
     'CLAUDE.md',
-    'go.sum',
     '**/*_test.go',
     '**/testdata/**',
     'internal/git/gittest/**',
