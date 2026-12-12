@@ -97,7 +97,7 @@ A commit or an index holding no `.ledger.toml` has nothing to check, and passes,
 
 It reports, without failing: a page longer than `page_limit`; git hooks not turned on.
 
-Each git hook Ledger writes into `.githooks/` is one line, `ledger hook pre-commit`, `ledger hook pre-merge-commit` or `ledger hook pre-push "$@"`, so the checks live in the binary and an upgrade reaches every project: the first two run `check --staged`, and pre-push reads git's stdin and runs `check --commit` on each pushed tip, holding a pushed tip of the default branch to what the remote held. A project with hooks of its own (husky, lefthook, `.git/hooks/`) adds the same line to each. The hooks count as on where each of the three hooks git runs, in whatever folder git takes them from, calls `ledger hook`. One owner says whether they're on and what to do, and `init`, `check` and the summary use its words.
+Each git hook Ledger writes into `.githooks/` is one line, `ledger hook pre-commit`, `ledger hook pre-merge-commit` or `ledger hook pre-push "$@"`, so the checks live in the binary and an upgrade reaches every project: the first two run `check --staged`, and pre-push reads git's stdin and runs `check --commit` on each pushed tip, holding a pushed tip of the default branch to what the remote held. A project with hooks of its own (`.git/hooks/`, husky, lefthook) adds `ledger hook <name> || exit 1` to each, first in pre-push, which reads git's stdin; husky v9 is read through its `.husky/_` runner to the hook in `.husky/`, and lefthook through its configuration file. The hooks count as on where each of the three hooks git runs, in whatever folder git takes them from, calls `ledger hook`. One owner says whether they're on and what to do, and `init`, `check` and the summary use its words.
 
 ## Commands
 
@@ -119,6 +119,7 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 | `renumber` | once a rebase has finished, gives the branch's own entries the next free ids in the log, and prints each line of the pages and session files that mentions a moved id, to fix by hand (D24). Below |
 | `agent` | the summary and the practice (below) |
 | `agent close [--area A \| --since DATE]` | the brief for a fresh agent to read the record against the session files (D8) |
+| `hook pre-commit`, `hook pre-merge-commit`, `hook pre-push REMOTE URL` | the git hooks: the first two check the index, pre-push each pushed tip, read from stdin |
 | `hook session-start`, `hook guard` | what the Claude Code hooks run |
 
 "In force or open", in `search` and in `list --open`, means a decision or finding in force, a question open, or an experiment planned or running.
