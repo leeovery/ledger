@@ -140,19 +140,19 @@ Design branches rebase onto the default branch, never merge (D24). Git runs no h
 
 ## `setup`
 
-`ledger setup` prints the guide Claude follows to set Ledger up for the owner, and nothing else: it looks at no repository and changes nothing (D44). It runs in any folder, at any format, and exits 0. It speaks to Claude, as `agent` does. The guide:
+`ledger setup` prints the guide Claude follows to set a project up with Ledger, and nothing else: it looks at no repository and changes nothing (D44). It runs in any folder, at any format, and exits 0. It speaks to Claude, as `agent` does, and calls the person Claude is talking to "the person you're working with". It opens with a line on what Ledger is and that Claude does the setting up, then these steps:
 
-1. Tell the owner, in a line, that Claude is setting Ledger up, and that they needn't learn any of it.
-2. Confirm with the owner whose agreement Claude's calls will wait on: init takes the first word of git's `user.name` unless given another.
-3. Where the project already keeps its design somewhere else, such as memories or a design document, raise it with the owner; Ledger moves nothing in by itself.
-4. Run `ledger init --owner NAME` from the repository's main checkout, or `ledger init` alone where the repository is set up already, as in a teammate's clone.
-5. Read what init prints. Where it refuses, or reports something, do what its fix line says, with the owner's agreement, then run init again. Where it prints lines for the project's own hooks, add them with the owner's agreement; Ledger can't confirm such hooks and keeps saying so.
-6. Check that `ledger check` passes and that `ledger agent`'s opening lines say nothing of the git hooks being off.
-7. Commit what init made, by the project's own conventions: `.ledger.toml`, `.ledger/`, `.claude/settings.json`, `CLAUDE.md`, and any of the project's hook files Claude changed. A clone set up already has nothing to commit.
-8. Tell the owner it's done, in a line or two, and anything left for them.
-9. Run `ledger agent` and follow it, then carry on with the conversation where it was.
-
-Where `ledger` isn't on the PATH, or another program of that name comes first, as Homebrew core's unrelated `ledger` would: `brew install leeovery/tools/ledger`, asking the owner before removing the other.
+1. Work in the repository's main checkout, not a linked worktree.
+2. If the repository already has a `.ledger.toml`, skip step 3: its owner is recorded.
+3. Ask who the owner is, the person whose agreement Claude's decisions wait on; suggest the first word of git's `user.name`.
+4. Run `ledger init --owner NAME`, or `ledger init` alone where `.ledger.toml` was already there, and what it makes.
+5. If init stops, do what its fix line says, asking first if it changes their files or git settings, then run init again.
+6. Add any lines init prints for the project's own git hooks, with their agreement.
+7. Run `ledger check`; it should pass.
+8. Commit what init created or changed, by the project's conventions; nothing in a clone set up already.
+9. Mention design notes kept elsewhere; Ledger moves nothing in.
+10. Tell them it's done, with anything left for them.
+11. Run `ledger agent`, follow it, and carry on.
 
 ## `init`
 
