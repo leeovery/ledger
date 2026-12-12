@@ -1,0 +1,60 @@
+# `ledger list`: entries filtered by what you need
+
+`ledger list` prints entries of one kind, or of every kind, narrowed by the filters you give. Each filter you add narrows the list further.
+
+## Example
+
+```sh
+# The decisions still in force
+ledger list decision --open
+```
+
+```text
+D2 2026-12-12, billing, in force: Bill yearly
+D3 (Claude's call) 2026-12-12, billing, in force: Invoices as PDF
+```
+
+It prints one line for each entry, or `no entries match`.
+
+## Usage
+
+```text
+ledger list [KIND] [flags]
+```
+
+`KIND` is `decision`, `question`, `finding` or `experiment`. Without it, `ledger list` prints every kind.
+
+| Flag | What it does |
+|---|---|
+| `--area NAME` | Keeps entries in that area |
+| `--open` | Keeps what's in force or open: decisions and findings in force, open questions, and experiments planned or running |
+| `--for NAME` | Keeps questions that person answers |
+| `--status S` | Keeps experiments at that status: `planned`, `running`, `done` or `dropped` |
+| `--unagreed` | Keeps Claude's calls in force that the owner hasn't agreed |
+| `--json` | Prints the entries as JSON |
+| `--help` | Prints the help |
+
+## What a line holds
+
+Each line gives, in order:
+
+- the id, with " (Claude's call)" after a decision Claude made that the owner hasn't agreed;
+- the date;
+- the area;
+- where it stands: for example `in force`, `replaced by D2`, `open` or `answered by D5`, or the status of an experiment;
+- for an open question, who answers it: for example `for Sam`;
+- the title, or the text if it has no title.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Printed, even if nothing matched |
+| 1 | A log or `.ledger.toml` it can't read |
+| 2 | An unknown kind, status or person, or a flag it can't read |
+
+## Related
+
+- [`ledger search`: find an entry by its words](search.md)
+- [`ledger area`: what stands in one area](area.md)
+- [Glossary](../glossary.md)

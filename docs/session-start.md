@@ -1,0 +1,73 @@
+# Session start: Claude begins where you left off
+
+Each time you start a new Claude Code session in your project, Ledger tells Claude where the design stands and how to keep the record. Claude learns what to read first and what waits on you before you type a word. You'd want this if you pick a design up across many sessions, or carry on after a compaction.
+
+## Try it
+
+`ledger init` adds a Claude Code hook, the session-start hook, to `.claude/settings.json`. You don't run anything yourself. Sam is the owner: you, in your own project. To see what Claude sees, run the command the session-start hook runs.
+
+```sh
+# Print what Claude reads at each session start
+ledger agent
+```
+
+`ledger agent` prints the summary first:
+
+```text
+# Where the record stands
+read first: .ledger/plan.md, then .ledger/sessions/2026-12-12.md, the latest session file
+today's session file: .ledger/sessions/2026-12-12.md, started
+in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
+waiting on Sam:
+open questions for Sam: 1, all below
+- Q1: Do refunds pro-rate?
+Claude's calls not agreed: D3
+affected: E1
+```
+
+The practice follows, under `# How to keep the record`. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists what the practice covers.
+
+## What happens
+
+- The session-start hook fires when you start a new session, after a `/clear`, and after a compaction.
+- A session resumed with `--resume` or `--continue` gets no summary, because the session-start hook isn't set for a resume.
+- Claude sees what waits on Sam before the first reply.
+- In a folder not set up for Ledger, the session-start hook prints nothing, so other projects start quietly.
+
+## What the summary says
+
+| Line | Tells Claude |
+|---|---|
+| `read first` | `plan.md`, then the latest session file |
+| `today's session file` | Whether today's file is started |
+| `git hooks are off` | Shown only if they're off, with the fix |
+| `in the record` | Counts in force, open and running |
+| `open questions for Sam` | The count, then the first ten |
+| `Claude's calls not agreed` | Decisions waiting on Sam to agree |
+| `affected` | Entries in force or open that rest on something since replaced |
+
+In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. If a git hook is missing, the summary says so, with the fix:
+
+```text
+git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init
+```
+
+## Good to know
+
+- The session-start hook runs `ledger hook session-start`, which prints the same text as `ledger agent`.
+- The practice lives in the binary, so upgrading Ledger updates it in every project.
+- The summary and the practice together run to about 70 lines, most of them the practice. Each open question for Sam adds a line, up to ten.
+- If Ledger can't read the record, the error takes the place of the summary, and the practice still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
+
+## Reference
+
+- [`ledger hook`: what Ledger's git and Claude Code hooks run](commands/hook.md): the session-start hook.
+- [Settings: what `.ledger.toml` holds](settings.md): the owner the summary names.
+- [Formats: the record keeps up with Ledger](formats.md): what the summary says about the format.
+- [Glossary](glossary.md): each term, defined once.
+
+## Related
+
+- [Recording: what settles today is written down today](recording.md)
+- [Claude's calls: see what Claude decided without you](claudes-calls.md)
+- [`ledger agent`: what Claude reads at each session start](commands/agent.md)

@@ -1,0 +1,54 @@
+# `ledger overview`: every area at a glance
+
+`ledger overview` prints one line for each area, then what waits on the owner. Run it to see how much of the design is settled and what needs your word.
+
+## Example
+
+```sh
+# Count what's in force, open and running
+ledger overview
+```
+
+```text
+billing: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
+
+waiting on Sam:
+open questions for Sam: Q1
+Claude's calls not agreed: D3
+affected: E1
+```
+
+Each area line counts what's in force, open and running there, and the lists after it wait on the owner.
+
+## Usage
+
+```text
+ledger overview [--json]
+```
+
+| Flag | What it does |
+|---|---|
+| `--json` | Prints the overview as JSON |
+| `--help` | Prints the help |
+
+## What waits on the owner
+
+The overview names three lists:
+
+- open questions the owner answers;
+- decisions Claude made that the owner hasn't agreed;
+- entries affected, because they rely on something since replaced.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Printed |
+| 1 | A log or `.ledger.toml` it can't read |
+| 2 | A flag or argument it can't read |
+
+## Related
+
+- [`ledger area`: what stands in one area](area.md)
+- [`ledger affected`: what rests on a replaced entry](affected.md)
+- [Claude's calls: see what Claude decided without you](../claudes-calls.md)

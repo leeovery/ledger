@@ -1,0 +1,95 @@
+# Claude's calls: see what Claude decided without you
+
+Claude makes small decisions while you talk, and some you never see settle. Ledger marks each one as a Claude's call until you agree it. One command lists them, and every page that cites one says so. None of them can overturn a decision of yours. You'd want this before you build on what the record says.
+
+## Try it
+
+This carries on from [The record: every decision kept, with who and why](the-record.md), where Sam replaced D1 with D2. If you ran the steps in [Recording: what settles today is written down today](recording.md) too, the log also holds Q1. Either way, the next decision is D3. Sam is the owner: you, in your own project.
+
+```sh
+# Claude decides by itself. Ledger prints D3.
+ledger add <<'EOF'
+{"type": "decision", "by": "Claude",
+ "said": "sessions/2026-12-12.md#billing",
+ "area": "billing",
+ "title": "Invoices as PDF",
+ "text": "Each bill goes out as a PDF.",
+ "relies_on": ["D2"]}
+EOF
+
+# List what Claude decided without Sam
+ledger list --unagreed
+```
+
+`ledger list --unagreed` prints:
+
+```text
+D3 (Claude's call) 2026-12-12, billing, in force: Invoices as PDF
+```
+
+You tell Claude yes in the chat. Claude records the agree entry, and Ledger prints `agree D3`:
+
+```sh
+# Claude records the yes Sam gave
+ledger add <<'EOF'
+{"type": "agree", "by": "Sam",
+ "said": "sessions/2026-12-12.md#billing",
+ "ids": ["D3"]}
+EOF
+```
+
+After the agree entry, `ledger list --unagreed` prints `no entries match`.
+
+## What happens
+
+- A decision by Claude is a Claude's call unless Sam is named in `agreed` on it, or Sam agrees it in a later agree entry.
+- A page that cites a Claude's call writes the marker right after the id: `D3 (Claude's call)`. Before each commit, Ledger refuses a page that leaves the marker out.
+- Once Sam agrees, the marker has to go. Ledger then refuses a page that still has it.
+- At every session start, the summary lists the decisions waiting on Sam to agree, so Claude can raise them.
+- One agree entry names any number of decisions, so Sam can agree a whole section of `product.md` at once.
+
+If `product.md` cites D3 with no marker, `ledger check` prints this and exits 1:
+
+```text
+.ledger/product.md:4: cites D3, Claude's call, without " (Claude's call)" right after it
+```
+
+## Calls can't overturn you
+
+A Claude's call can't replace or update a decision. If Claude tries, `ledger add` refuses:
+
+```text
+ledger: new entry: a call of Claude's own can't replace or update a decision until Sam agrees it; give the ids it rests on as relies_on
+```
+
+Instead, the call names what it rests on in `relies_on`. Claude decides by itself only what follows from decisions in force or from a finding, and says so in the chat. Anything new about the product goes to Sam as a question.
+
+## Seeing what Claude decided
+
+| To see | Run |
+|---|---|
+| Every Claude's call not yet agreed | `ledger list --unagreed` |
+| What waits on Sam, calls included | `ledger overview` |
+| Whether one decision is agreed | `ledger show D3` |
+
+`ledger show D3` ends with `Claude's call, not yet agreed by Sam` until Sam agrees. After that, the line reads `agreed, 2026-12-12, by Sam`.
+
+## Good to know
+
+- Only the owner agrees. Ledger refuses an agree entry by Claude, and one naming a decision Sam made.
+- If Sam takes a proposal from Claude as it stood, Claude records the decision with `"agreed": ["Sam"]`. That decision is never a Claude's call.
+- If Sam disagrees with a Claude's call, a decision Sam makes replaces it, and the call goes out of force.
+
+## Reference
+
+- [Entries: every field `ledger add` takes](entries.md): `agreed`, `relies_on` and the agree entry.
+- [`ledger list`: entries filtered by what you need](commands/list.md)
+- [`ledger show`: one entry and what became of it](commands/show.md)
+- [A page cites an entry out of force](troubleshooting/page-cites-out-of-force.md): the marker refusals.
+- [Glossary](glossary.md): each term, defined once.
+
+## Related
+
+- [Recording: what settles today is written down today](recording.md)
+- [Session start: Claude begins where you left off](session-start.md)
+- [The record: every decision kept, with who and why](the-record.md)

@@ -1,0 +1,86 @@
+# Checks: a broken record never reaches a commit
+
+Ledger checks the record before every commit, merge and push. It refuses a commit that breaks the record, and names the line to fix. A rewritten log line or a page citing a replaced decision never lands. What a commit can't fix is only reported. `ledger init` turns the checks on, so there's nothing to remember.
+
+## Try it
+
+Sam has replaced D1 with D2, but `product.md` still cites D1:
+
+```console
+$ git commit -m "Bill yearly"
+.ledger/product.md:3: cites D1, which is out of force: cite D2, which stands in its place
+```
+
+[A page cites an entry out of force](troubleshooting/page-cites-out-of-force.md) has the fix, and the other refusals of a page.
+
+Run the same check yourself at any time:
+
+```sh
+# Check the files as they are now
+ledger check
+
+# Check only what the next commit holds
+ledger check --staged
+```
+
+A check that passes prints nothing and exits 0. A refusal exits 1, with one line for each fault.
+
+## What happens
+
+- The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger renumber` or `ledger migrate` made it.
+- A heading used twice in one session file is refused.
+- Each page is read for ids. Citing an id that doesn't exist, a decision or finding out of force, or an answered question is refused.
+- A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
+- A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
+- A push that rewrites the log, a session file or a frozen file on the default branch is refused, even with `--force`.
+
+A renumbering passes because Ledger works out what `ledger renumber` makes of the log, and accepts that. Any other file on the default branch can still be force-pushed. So can your own design branch after a rebase.
+
+## Reported, never refused
+
+Some faults aren't the commit's to fix, such as a research report deleted long ago. Ledger prints these with `report:` in front, and still exits 0. Here `page_limit` in `.ledger.toml` is 3, not the default 800:
+
+```text
+report: .ledger/product.md: 4 lines, past the page_limit of 3
+```
+
+`ledger check` reports:
+
+- a session section, an `evidence` path or a research report that an entry names but that is no longer there;
+- a page longer than `page_limit` lines;
+- a page that's a symbolic link Ledger can't follow, such as one to a missing file;
+- git hooks that are off, or that Ledger can't confirm.
+
+## The hooks outside your files
+
+`ledger init` writes three hooks into git's own hooks folder, usually `.git/hooks/`, outside the working tree. [`ledger init`: set a repository up for Ledger](commands/init.md) says why they live there.
+
+If `core.hooksPath` is set, as husky sets it, or a hook of the same name is already there, `ledger init` writes no hook in its place. Each such hook must run Ledger first, as [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md) sets out.
+
+## Good to know
+
+- After a fresh clone, run `ledger init` again. It writes the missing hooks and the record's folders git dropped as empty, and nothing else.
+- Deleting `.ledger.toml` is refused once a commit holds one, so a force push can't drop the record.
+- An empty `core.hooksPath` means git runs no hooks at all. `ledger check` reports it, with the fix.
+
+## Reference
+
+| Command | Does |
+|---|---|
+| `ledger check` | Checks the files as they are now |
+| `ledger check --staged` | Checks what the next commit holds |
+| `ledger check --commit REV` | Checks the files in commit REV |
+| `ledger init` | Writes any missing hooks |
+
+The pre-commit and pre-merge-commit hooks run `--staged`. The pre-push hook runs `--commit` on each tip you push.
+
+- [`ledger check`: hold the record to its rules](commands/check.md)
+- [`ledger hook`: what Ledger's git and Claude Code hooks run](commands/hook.md)
+- [Troubleshooting: what a refusal or report means](troubleshooting.md)
+- [Glossary](glossary.md)
+
+## Related
+
+- [The record: every decision kept, with who and why](the-record.md)
+- [Branches: design apart, land with no clashing ids](branches.md)
+- [Claude's calls: see what Claude decided without you](claudes-calls.md)

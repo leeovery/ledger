@@ -1,0 +1,70 @@
+# Commands: every `ledger` command, by job
+
+Ledger has 14 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+
+```sh
+# List the commands
+ledger --help
+
+# Show one command's flags
+ledger list --help
+```
+
+## Recording
+
+- [`ledger add`: append one entry to the log](commands/add.md)
+- [`ledger renumber`: free ids after a rebase](commands/renumber.md)
+
+## Reading
+
+- [`ledger show`: one entry and what became of it](commands/show.md)
+- [`ledger overview`: every area at a glance](commands/overview.md)
+- [`ledger area`: what stands in one area](commands/area.md)
+- [`ledger list`: entries filtered by what you need](commands/list.md)
+- [`ledger search`: find an entry by its words](commands/search.md)
+- [`ledger affected`: what rests on a replaced entry](commands/affected.md)
+- [`ledger refs`: where each cited id stands](commands/refs.md)
+
+## Checking
+
+- [`ledger check`: hold the record to its rules](commands/check.md)
+
+## Setting up
+
+- [`ledger init`: set a repository up for Ledger](commands/init.md)
+- [`ledger migrate`: bring the record to this format](commands/migrate.md)
+
+## Claude's side
+
+- [`ledger agent`: what Claude reads at each session start](commands/agent.md)
+- [`ledger hook`: what Ledger's git and Claude Code hooks run](commands/hook.md)
+
+## Exit codes and errors
+
+Every command exits with one of these codes:
+
+| Code | Means |
+|---|---|
+| 0 | Done |
+| 1 | Failed or refused |
+| 2 | A command line it can't act on, such as an unknown kind, or the guard blocked a tool |
+| 130 | Interrupted |
+
+`ledger hook pre-push --lfs` is the one exception: once the record passes, it exits as `git lfs pre-push` does.
+
+Without `--json`, an error goes to standard error. Each line of it starts `ledger:`, then any fix follows on a line starting `fix:`. Here `.ledger.toml` names a format newer than this Ledger knows:
+
+```text
+ledger: .ledger.toml: the record is format 2, newer than this Ledger, which knows format 1 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+fix: upgrade Ledger
+```
+
+Every read command prints plain text, or JSON with `--json`. If a command fails with `--json`, it prints the error as JSON on standard output.
+
+In a git repository not set up for Ledger, every command but `ledger init` and `ledger hook` says so, and exits 1. A hook there has nothing to check, so it passes without a word.
+
+## Related
+
+- [The record: every decision kept, with who and why](the-record.md)
+- [Entries: every field `ledger add` takes](entries.md)
+- [Settings: what `.ledger.toml` holds](settings.md)

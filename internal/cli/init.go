@@ -24,7 +24,8 @@ func newInitCommand(deps Deps) *cobra.Command {
 			"passes, and writes Ledger's pre-push again to run Git LFS's where the repository has come to use it. It writes no git hook where core.hooksPath is set, or where another of that name is there already: a " +
 			"project whose hooks are its own is told what they must run. It never sets core.hooksPath. Where .ledger.toml is " +
 			"there, it says the repository is set up already, writes any of Ledger's git hooks that are missing or out of " +
-			"date, as in a fresh clone, and writes nothing else. Where git holds settings the working tree doesn't, as on a " +
+			"date, as in a fresh clone, makes the record's folders git dropped as empty, and writes nothing else. Where git " +
+			"holds settings the working tree doesn't, as on a " +
 			"branch from before Ledger was set up, it refuses rather than start a second record. It writes no hook where the " +
 			"ledger first on the PATH isn't this one.",
 		Args: cobra.NoArgs,

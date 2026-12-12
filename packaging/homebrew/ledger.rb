@@ -1,6 +1,7 @@
 class Ledger < Formula
   desc "Keep a project's design record: decisions, questions, findings and experiments"
   homepage "https://github.com/leeovery/ledger"
+  license "MIT"
   version "{{version}}"
 
   depends_on :macos
