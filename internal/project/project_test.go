@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -42,13 +44,19 @@ func TestOpenSaysWhenTheProjectIsNotSetUp(t *testing.T) {
 			name:    "outside any git repository",
 			repo:    fakeRepo{err: fmt.Errorf("git rev-parse: %w", git.ErrNoCheckout)},
 			want:    "this project isn't set up for Ledger: the folder is in no git repository",
-			wantFix: "git init, then ledger init",
+			wantFix: "git init, then ledger setup",
+		},
+		{
+			name:    "inside a git folder or a bare repository",
+			repo:    fakeRepo{err: fmt.Errorf("git rev-parse: %w", git.ErrNoWorkTree)},
+			want:    "the folder is inside a git folder or a bare repository, which has no working tree for Ledger to work in",
+			wantFix: "run it from the repository's working tree",
 		},
 		{
 			name:    "in a repository with no .ledger.toml",
 			repo:    repoAt(bare),
 			want:    "this project isn't set up for Ledger: there's no .ledger.toml at " + bare,
-			wantFix: "ledger init",
+			wantFix: "ledger setup",
 		},
 	}
 	for _, tt := range tests {
@@ -57,6 +65,9 @@ func TestOpenSaysWhenTheProjectIsNotSetUp(t *testing.T) {
 
 			if !errors.Is(err, ErrNotSetUp) || err.Error() != tt.want || fixOf(err) != tt.wantFix {
 				t.Errorf("Open() error = %v, want ErrNotSetUp saying %q, fixed by %q", err, tt.want, tt.wantFix)
+			}
+			if inGitFolder := errors.Is(err, git.ErrNoWorkTree); inGitFolder != errors.Is(tt.repo.err, git.ErrNoWorkTree) {
+				t.Errorf("Open() error = %v, matching git.ErrNoWorkTree %v; want it to keep git's", err, inGitFolder)
 			}
 		})
 	}
@@ -67,6 +78,7 @@ func TestOpenSaysWhereGitHoldsSettingsTheWorkingTreeDoesnt(t *testing.T) {
 		name    string
 		inHEAD  bool
 		held    string
+		toMerge bool
 		want    string
 		wantFix string
 	}{
@@ -80,11 +92,16 @@ func TestOpenSaysWhereGitHoldsSettingsTheWorkingTreeDoesnt(t *testing.T) {
 			want:    "this branch is from before Ledger was set up: origin/develop holds .ledger.toml, and this checkout doesn't",
 			wantFix: "rebase onto origin/develop, or merge it, rather than start a second record",
 		},
+		{
+			name: "on the default branch, a branch still to merge holds them", held: "design", toMerge: true,
+			want:    "this branch is from before Ledger was set up: design holds .ledger.toml, and this checkout doesn't",
+			wantFix: "merge design once it's ready, rather than start a second record",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := repoAt(t.TempDir())
-			repo.inHEAD, repo.held = tt.inHEAD, tt.held
+			repo.inHEAD, repo.held, repo.toMerge = tt.inHEAD, tt.held, tt.toMerge
 
 			_, err := Open(t.Context(), repo, record.Format)
 
@@ -102,6 +119,35 @@ func TestOpenFailsWhereGitCantSayWhatHoldsTheSettings(t *testing.T) {
 
 	if _, err := Open(t.Context(), repo, record.Format); !errors.Is(err, failed) {
 		t.Errorf("Open() error = %v, want %v", err, failed)
+	}
+}
+
+func TestOpenRefusesSettingsThatArentAFileSayingWhatToDo(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, settings.File), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Open(t.Context(), repoAt(root), record.Format)
+
+	want := ".ledger.toml at " + root + " isn't a file, so Ledger can't read its settings"
+	if err == nil || err.Error() != want || fixOf(err) != "mend or move .ledger.toml, then ledger setup again" {
+		t.Errorf("Open() error = %v, fix %q; want %q, fixed by moving it aside", err, fixOf(err), want)
+	}
+}
+
+func TestSetUpOnNamesTheBranchHoldingTheSettings(t *testing.T) {
+	repo := repoAt(t.TempDir())
+	repo.held = "origin/main"
+	_, before := Open(t.Context(), repo, record.Format)
+	repo.inHEAD = true
+	_, gone := Open(t.Context(), repo, record.Format)
+
+	if branch, ok := SetUpOn(before); !ok || branch != "origin/main" {
+		t.Errorf("SetUpOn(%v) = %q, %v; want origin/main", before, branch, ok)
+	}
+	if branch, ok := SetUpOn(gone); ok {
+		t.Errorf("SetUpOn(%v) = %q, want none, as HEAD holds the settings", gone, branch)
 	}
 }
 
@@ -502,12 +548,14 @@ func fixOf(err error) string {
 
 // fakeRepo is git finding the checkout, or failing to; and HEAD holding
 // settings where inHEAD is set, and the branch held, where set, holding
-// them.
+// them, still to merge into the default branch, checked out, where toMerge
+// is set.
 type fakeRepo struct {
 	checkout git.Checkout
 	err      error
 	inHEAD   bool
 	held     string
+	toMerge  bool
 	heldErr  error
 }
 
@@ -520,11 +568,11 @@ func (f fakeRepo) Holds(_ context.Context, rev, path string) (bool, error) {
 	return f.inHEAD, f.heldErr
 }
 
-func (f fakeRepo) BranchHolding(_ context.Context, path string) (string, bool, error) {
+func (f fakeRepo) BranchHolding(_ context.Context, path string) (git.Holder, bool, error) {
 	if path != settings.File {
-		return "", false, fmt.Errorf("asked which branch holds %s", path)
+		return git.Holder{}, false, fmt.Errorf("asked which branch holds %s", path)
 	}
-	return f.held, f.held != "", f.heldErr
+	return git.Holder{Branch: f.held, ToMerge: f.toMerge}, f.held != "", f.heldErr
 }
 
 func repoAt(root string) fakeRepo {
@@ -562,7 +610,7 @@ func TestSetUp(t *testing.T) {
 		name    string
 		arrange func(root string) error
 		want    bool
-		wantErr bool
+		refused bool
 	}{
 		{"with no settings", func(string) error { return nil }, false, false},
 		{"with settings", func(root string) error { return os.WriteFile(filepath.Join(root, ".ledger.toml"), nil, 0o644) }, true, false},
@@ -574,6 +622,13 @@ func TestSetUp(t *testing.T) {
 		}, true, false},
 		{"with a link that leads nowhere", func(root string) error { return os.Symlink("gone.toml", filepath.Join(root, ".ledger.toml")) }, false, false},
 		{"with a folder named for the settings", func(root string) error { return os.Mkdir(filepath.Join(root, ".ledger.toml"), 0o755) }, false, true},
+		{"with a link round to itself", func(root string) error { return os.Symlink(".ledger.toml", filepath.Join(root, ".ledger.toml")) }, false, true},
+		{"with a link through a file", func(root string) error {
+			if err := os.WriteFile(filepath.Join(root, "CLAUDE.md"), nil, 0o644); err != nil {
+				return err
+			}
+			return os.Symlink("CLAUDE.md/x", filepath.Join(root, ".ledger.toml"))
+		}, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -584,9 +639,78 @@ func TestSetUp(t *testing.T) {
 
 			got, err := Project{Root: root}.SetUp()
 
-			if got != tt.want || (err != nil) != tt.wantErr {
-				t.Errorf("SetUp() = %v, %v; want %v, an error %v", got, err, tt.want, tt.wantErr)
+			if got != tt.want || (err != nil) != tt.refused || (err != nil && fixOf(err) != "mend or move .ledger.toml, then ledger setup again") {
+				t.Errorf("SetUp() = %v, %v, fixed by %q; want %v, refused %v", got, err, fixOf(err), tt.want, tt.refused)
 			}
 		})
+	}
+}
+
+func TestSetUpRefusesSettingsLedgerMayNotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root, which reads whatever the permissions say")
+	}
+	tests := []struct {
+		name   string
+		locked string // the path made unreadable, from the root
+		links  string // where .ledger.toml links to; "" for a file of its own
+	}{
+		{name: "a file it may not read", locked: ".ledger.toml"},
+		{name: "a link into a folder it can't search", locked: "locked", links: "locked/settings.toml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			settings := filepath.Join(root, ".ledger.toml")
+			if tt.links != "" {
+				settings = filepath.Join(root, tt.links)
+				if err := os.Symlink(tt.links, filepath.Join(root, ".ledger.toml")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(settings, []byte("format = 1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			locked := filepath.Join(root, tt.locked)
+			if err := os.Chmod(locked, 0o000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(locked, 0o755) }) // so TempDir can remove it
+
+			got, err := Project{Root: root}.SetUp()
+
+			want := ".ledger.toml at " + root + " can't be read: permission denied, so Ledger can't read its settings"
+			if got || err == nil || err.Error() != want || !errors.Is(err, fs.ErrPermission) || fixOf(err) != "mend or move .ledger.toml, then ledger setup again" {
+				t.Errorf("SetUp() = %v, %v, fixed by %q; want refused, %q, fixed by mending it", got, err, fixOf(err), want)
+			}
+		})
+	}
+}
+
+func TestCurrentSettingsRefusesSettingsLedgerMayNotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root, which reads whatever the permissions say")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".ledger.toml"), []byte("format = 1\nowner = \"Lee\"\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := Project{Root: root}.CurrentSettings()
+
+	want := ".ledger.toml at " + root + " can't be read: permission denied, so Ledger can't read its settings"
+	if err == nil || err.Error() != want || fixOf(err) != "mend or move .ledger.toml, then ledger setup again" {
+		t.Errorf("CurrentSettings() error = %v, fixed by %q; want %q, fixed by mending it", err, fixOf(err), want)
+	}
+}
+
+func TestSetUpReturnsAFaultItCantNameAsItIs(t *testing.T) {
+	_, err := Project{Root: "no\x00root"}.SetUp()
+
+	if !errors.Is(err, syscall.EINVAL) || fixOf(err) != "" {
+		t.Errorf("SetUp() at a path the system refuses = %v, fixed by %q; want EINVAL as it is, with no fix", err, fixOf(err))
 	}
 }

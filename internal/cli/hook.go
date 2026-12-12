@@ -92,14 +92,14 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 	if len(tips) == 0 {
 		return nil
 	}
-	held, err := check.HeldRef(cmd.Context(), p.Git(deps.Git), remote)
+	pushes, err := check.Pushes(cmd.Context(), p.Git(deps.Git), remote, tips)
 	if err != nil {
 		return err
 	}
-	c := pushCheck{cmd: cmd, deps: deps, p: p, remote: remote, held: held, alone: make(map[string]bool)}
+	c := pushCheck{cmd: cmd, deps: deps, p: p, alone: make(map[string]bool)}
 	failed := false
-	for _, tip := range tips {
-		refused, err := c.refuses(tip)
+	for i, tip := range tips {
+		refused, err := c.refuses(pushes[i])
 		if err != nil {
 			return err
 		}
@@ -117,28 +117,26 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 	return nil
 }
 
-// pushCheck checks the tips of one push to remote, whose held ref is held,
-// each commit whose check doesn't depend on the ref it's pushed to checked
-// once, however many refs push it.
+// pushCheck checks the tips of one push, each commit whose check doesn't
+// depend on the ref it's pushed to checked once, however many refs push
+// it.
 type pushCheck struct {
-	cmd          *cobra.Command
-	deps         Deps
-	p            project.Project
-	remote, held string
-	alone        map[string]bool // whether each commit checked alone was refused, by its id
+	cmd   *cobra.Command
+	deps  Deps
+	p     project.Project
+	alone map[string]bool // whether each commit checked alone was refused, by its id
 }
 
-// refuses reports whether the check refuses the tip.
-func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
-	push := check.Push{Remote: c.remote, Ref: tip.RemoteRef, Tip: tip.RemoteSHA}
-	if push.Held(c.held) {
-		return checkForHook(c.cmd, c.deps, c.p, check.Pushed(tip.LocalSHA, push))
+// refuses reports whether the check refuses push.
+func (c *pushCheck) refuses(push check.Push) (bool, error) {
+	if push.Held() {
+		return checkForHook(c.cmd, c.deps, c.p, push.Subject())
 	}
-	if refused, seen := c.alone[tip.LocalSHA]; seen {
+	if refused, seen := c.alone[push.Local()]; seen {
 		return refused, nil
 	}
-	refused, err := checkForHook(c.cmd, c.deps, c.p, check.Commit(tip.LocalSHA))
-	c.alone[tip.LocalSHA] = refused
+	refused, err := checkForHook(c.cmd, c.deps, c.p, push.Subject())
+	c.alone[push.Local()] = refused
 	return refused, err
 }
 
@@ -183,7 +181,7 @@ func runLFSPrePush(cmd *cobra.Command, deps Deps, repo git.Repo, args []string, 
 // nothing to check, as on a branch from before Ledger, or in a repository
 // without it under a global hooks folder, it says nothing.
 func checkForHook(cmd *cobra.Command, deps Deps, p project.Project, s check.Subject) (bool, error) {
-	result, err := deps.Checker.Check(cmd.Context(), p, s)
+	result, err := deps.Checker.Check(cmd.Context(), p, s.ByHook())
 	if err != nil || result.Nothing {
 		return false, err
 	}

@@ -1,0 +1,28 @@
+# Setting Ledger up
+
+## What Ledger sees here
+- a git repository's main checkout, at ROOT
+- on main, the default branch
+- not set up: there's no .ledger.toml file at its root
+- the owner init would take: Lee, the first word of git's user.name; confirm it, as step 2 says
+- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
+
+ledger init, run here, would print:
+```text
+set up Ledger, owned by Lee
+created .ledger.toml
+created .ledger/record.jsonl
+created .ledger/sessions/
+created .ledger/research/
+created .ledger/product.md
+created .ledger/plan.md
+created .ledger/glossary.md
+created .git/hooks/pre-commit
+created .git/hooks/pre-merge-commit
+created .git/hooks/pre-push
+created .claude/settings.json
+created CLAUDE.md
+git hooks: on, so ledger hook checks the record before each commit, merge and push
+next: ledger agent prints how to keep the record
+```
+

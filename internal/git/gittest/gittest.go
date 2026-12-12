@@ -70,6 +70,25 @@ func (f *Runner) Exit(args string, code int) *Runner {
 	return f.Seed(args, git.Result{}, &ExitError{Code: code})
 }
 
+// GitFolder is a repository that isn't bare, its common git folder at
+// common, as git answers where Ledger asks whether it is bare.
+func (f *Runner) GitFolder(common string) *Runner {
+	return f.repository(common, "false")
+}
+
+// BareRepository is a bare repository at common, as git answers where
+// Ledger asks whether it is bare.
+func (f *Runner) BareRepository(common string) *Runner {
+	return f.repository(common, "true")
+}
+
+// repository answers git's common git folder, common, and whether it is
+// bare there.
+func (f *Runner) repository(common, bare string) *Runner {
+	return f.Stdout("rev-parse --path-format=absolute --git-common-dir", common+"\n").
+		Stdout("--git-dir="+common+" rev-parse --is-bare-repository", bare+"\n")
+}
+
 // Tree is the commit holding files, each path mapped to its text.
 func (f *Runner) Tree(commit string, files map[string]string) *Runner {
 	f.mu.Lock()

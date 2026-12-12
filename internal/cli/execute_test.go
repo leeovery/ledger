@@ -69,7 +69,7 @@ func TestEveryCommandSaysWhereTheProjectIsNotSetUp(t *testing.T) {
 
 			code, stdout, stderr := l.run(t.Context(), dec(), tt.args...)
 
-			want := "ledger: this project isn't set up for Ledger: there's no .ledger.toml at " + l.root + "\nfix: ledger init\n"
+			want := "ledger: this project isn't set up for Ledger: there's no .ledger.toml at " + l.root + "\nfix: ledger setup\n"
 			if code != 1 || stdout != "" || stderr != want {
 				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.args, code, stdout, stderr, want)
 			}
@@ -96,7 +96,7 @@ func TestErrorsAreOneJSONDocumentWithJSON(t *testing.T) {
 		{
 			name: "a project not set up, with its fix",
 			args: []string{"add", "--json"},
-			want: `{"error":{"kind":"failed","message":"this project isn't set up for Ledger: there's no .ledger.toml at ROOT","fix":"ledger init"}}` + "\n",
+			want: `{"error":{"kind":"failed","message":"this project isn't set up for Ledger: there's no .ledger.toml at ROOT","fix":"ledger setup"}}` + "\n",
 		},
 	}
 	for _, tt := range tests {

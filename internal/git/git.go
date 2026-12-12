@@ -10,12 +10,18 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // ErrNoCheckout is returned, wrapped, when the folder is in no git checkout:
 // outside any repository, or inside a repository's own git folder.
 var ErrNoCheckout = errors.New("not in a git checkout")
+
+// ErrNoWorkTree is returned, wrapped, when the folder is inside a
+// repository's own git folder, or a bare repository: a repository, but no
+// working tree. It matches ErrNoCheckout too.
+var ErrNoWorkTree = fmt.Errorf("%w: in a git folder, with no working tree", ErrNoCheckout)
 
 // ErrNoGit is returned, wrapped, when there is no git on the PATH.
 var ErrNoGit = errors.New("git is not installed, or not on the PATH")
@@ -124,6 +130,129 @@ func (r Repo) Linked(ctx context.Context) (bool, error) {
 	return filepath.Clean(own) != filepath.Clean(common), nil
 }
 
+// Main is a repository's main checkout, as its worktrees know it.
+type Main struct {
+	// Path is the main checkout's; "" where the repository is bare, and
+	// has none, or git names a git folder in its place and no
+	// core.worktree says where the checkout is.
+	Path string
+	Bare bool
+	// Branch is the branch the main checkout is on, by its short name; ""
+	// where HEAD names a commit alone, or the repository is bare.
+	Branch string
+}
+
+// MainCheckout is the repository's main checkout, the first worktree git
+// lists, whichever of its worktrees the checkout is; none where the
+// repository is bare, as bareRepository says. Where git lists a git folder
+// there, as with a separate git folder or a submodule, it is the folder
+// core.worktree names, if any.
+func (r Repo) MainCheckout(ctx context.Context) (Main, error) {
+	common, bare, err := r.bareRepository(ctx)
+	if err != nil || bare {
+		return Main{Bare: bare}, err
+	}
+	trees, err := r.Worktrees(ctx)
+	if err != nil {
+		return Main{}, err
+	}
+	first := trees[0]
+	main := Main{Path: first.Path, Branch: first.Branch}
+	if filepath.Clean(first.Path) != filepath.Clean(common) {
+		return main, nil
+	}
+	tree, set, err := r.config(ctx, "core.worktree")
+	if err != nil {
+		return Main{}, err
+	}
+	main.Path = ""
+	if set {
+		main.Path = filepath.Clean(tree)
+		if !filepath.IsAbs(tree) {
+			main.Path = filepath.Join(first.Path, tree)
+		}
+	}
+	return main, nil
+}
+
+// bareRepository is the repository's common git folder, which is the
+// repository itself where it is bare, and whether it is: git's own answer
+// there, which reads core.bare wherever extensions.worktreeConfig puts it.
+// It never reads the worktrees git lists, which name a bare repository
+// called .git by the folder above it.
+func (r Repo) bareRepository(ctx context.Context) (string, bool, error) {
+	out, err := r.git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", false, err
+	}
+	common := strings.TrimSpace(string(out))
+	if out, err = r.git(ctx, "--git-dir="+common, "rev-parse", "--is-bare-repository"); err != nil {
+		return "", false, err
+	}
+	return common, strings.TrimSpace(string(out)) == "true", nil
+}
+
+// Worktree is one of a repository's worktrees, as git lists it.
+type Worktree struct {
+	Path string
+	// Branch is the branch checked out, by its short name; "" where HEAD
+	// names a commit alone, or the worktree is a bare repository.
+	Branch string
+	Bare   bool
+	// Prunable is a worktree whose folder is gone, which git worktree
+	// prune would forget.
+	Prunable bool
+}
+
+// Worktrees are the repository's worktrees, as git lists them: the main
+// one first. Where the repository is bare, that one stands for the
+// repository, though git names one called .git by the folder above it.
+func (r Repo) Worktrees(ctx context.Context) ([]Worktree, error) {
+	out, err := r.git(ctx, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var trees []Worktree
+	for stanza := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n\n") {
+		lines := strings.Split(stanza, "\n")
+		path, ok := strings.CutPrefix(lines[0], "worktree ")
+		if !ok || path == "" {
+			return nil, fmt.Errorf("git worktree list printed %q, not a worktree first", lines[0])
+		}
+		tree := Worktree{Path: path, Bare: slices.Contains(lines[1:], "bare")}
+		for _, line := range lines[1:] {
+			if ref, ok := strings.CutPrefix(line, "branch "); ok {
+				tree.Branch = strings.TrimPrefix(ref, "refs/heads/")
+			}
+			tree.Prunable = tree.Prunable || line == "prunable" || strings.HasPrefix(line, "prunable ")
+		}
+		trees = append(trees, tree)
+	}
+	return trees, nil
+}
+
+// WorktreeOn is the repository's worktree on branch, by its short name,
+// and whether one has it checked out; none where branch is "".
+func (r Repo) WorktreeOn(ctx context.Context, branch string) (Worktree, bool, error) {
+	trees, err := r.Worktrees(ctx)
+	if err != nil {
+		return Worktree{}, false, err
+	}
+	for _, tree := range trees {
+		if branch != "" && tree.Branch == branch {
+			return tree, true, nil
+		}
+	}
+	return Worktree{}, false, nil
+}
+
+// Branch is the branch the checkout is on, by its short name; "" where
+// HEAD names a commit alone.
+func (r Repo) Branch(ctx context.Context) (string, error) {
+	ref, err := r.checkedOut(ctx)
+	return strings.TrimPrefix(ref, "refs/heads/"), err
+}
+
 // git runs one git command and reads its failure into this package's errors.
 func (r Repo) git(ctx context.Context, args ...string) ([]byte, error) {
 	return r.gitWith(ctx, nil, args...)
@@ -194,9 +323,10 @@ func failed(args []string, res Result, err error) *Error {
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
 		e.class = ErrNoGit
-	case bytes.Contains(res.Stderr, []byte("not a git repository")),
-		bytes.Contains(res.Stderr, []byte("must be run in a work tree")):
+	case bytes.Contains(res.Stderr, []byte("not a git repository")):
 		e.class = ErrNoCheckout
+	case bytes.Contains(res.Stderr, []byte("must be run in a work tree")):
+		e.class = ErrNoWorkTree
 	}
 	return e
 }

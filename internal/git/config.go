@@ -7,7 +7,12 @@ import (
 
 // UserName is git's user.name, and whether it is set.
 func (r Repo) UserName(ctx context.Context) (string, bool, error) {
-	out, ok, err := r.query(ctx, "config", "--get", "user.name")
+	return r.config(ctx, "user.name")
+}
+
+// config is the value git's config holds for key, and whether it is set.
+func (r Repo) config(ctx context.Context, key string) (string, bool, error) {
+	out, ok, err := r.query(ctx, "config", "--get", key)
 	if !ok {
 		return "", false, err
 	}

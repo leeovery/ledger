@@ -1,0 +1,14 @@
+# Setting Ledger up
+
+## What Ledger sees here
+- a git repository's main checkout, at ROOT
+- on main, the default branch
+- .ledger.toml is at its root, but can't be read, so mend it before anything else: .ledger.toml at ROOT isn't a file, so Ledger can't read its settings
+- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
+
+ledger init, run here, would refuse, printing:
+```text
+ledger: .ledger.toml at ROOT isn't a file, so Ledger can't read its settings
+fix: mend or move .ledger.toml, then ledger setup again
+```
+

@@ -563,6 +563,140 @@ func TestForcePushingRewrittenHistoryOfMainIsRefused(t *testing.T) {
 	}
 }
 
+func TestForcePushingRewrittenHistoryOfMainFromANarrowCloneIsRefused(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string // git clone's, narrowing it to feature
+	}{
+		{name: "a single-branch clone", args: []string{"--single-branch"}},
+		{name: "a shallow clone", args: []string{"--depth", "1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFlow(t)
+			f.decide("first", "the-ipad-key", "")
+			f.commit("D1")
+			f.decide("second", "the-ipad-key", "")
+			f.commit("D2")
+			f.git("push", "-q", "origin", "main", "main:feature")
+			pushed := f.pushedLog()
+			clone := f.narrowClone("feature", tt.args...)
+			write(t, filepath.Join(clone, logFile), strings.Replace(pushed, "second", "rewritten", 1))
+			f.git("-C", clone, "commit", "-q", "--amend", "-am", "D2, rewritten", "--no-verify")
+
+			out, err := f.gitMay("-C", clone, "push", "-q", "--force", "origin", "HEAD:main")
+
+			if err == nil || !strings.Contains(out, "changes what origin/main holds") {
+				t.Errorf("git push --force of main's rewritten history from %s = %v, %q; want the pre-push hook to refuse it", tt.name, err, out)
+			}
+			if got := f.pushedLog(); got != pushed {
+				t.Errorf("the remote's log reads\n%s\nwant it as pushed\n%s", got, pushed)
+			}
+		})
+	}
+}
+
+// narrowClone is a clone of the remote holding branch alone, made with git
+// clone given args, Ledger's git hooks on in it as in this checkout.
+func (f *flow) narrowClone(branch string, args ...string) string {
+	f.t.Helper()
+	clone := filepath.Join(f.t.TempDir(), "narrow")
+	f.git(append(append([]string{"clone", "-q", "--branch", branch}, args...), "file://"+f.remote, clone)...)
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
+		f.git("-C", clone, "config", kv[0], kv[1])
+	}
+	for _, name := range githooks.Names() {
+		hook := filepath.Join(clone, ".git", "hooks", name)
+		write(f.t, hook, f.read(filepath.Join(".git", "hooks", name)))
+		if err := os.Chmod(hook, githooks.Perm); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return clone
+}
+
+func TestABareRepositoryNamedDotGitIsSetUpAndHoldsWhatWasPushed(t *testing.T) {
+	isolate(t)
+	t.Setenv("GIT_EDITOR", "true")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, src, bare := filepath.Join(dir, "origin.git"), filepath.Join(dir, "src"), filepath.Join(dir, "proj", ".git")
+	gitIn(t, dir, "init", "-q", "--bare", "-b", "main", origin)
+	gitIn(t, dir, "init", "-q", "-b", "main", src)
+	gitIn(t, src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start")
+	gitIn(t, src, "push", "-q", origin, "main")
+	gitIn(t, dir, "clone", "-q", "--bare", origin, bare)
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
+		gitIn(t, bare, "config", kv[0], kv[1])
+	}
+	main := filepath.Join(dir, "proj", "main")
+	gitIn(t, bare, "worktree", "add", "-q", main, "main")
+	t.Chdir(main)
+
+	code, stdout, stderr := ledger(t, "", "setup")
+	where := "of a bare repository, which has no main checkout; init runs in the worktree on the default branch, main, checked out at " + main
+	if code != 0 || !strings.Contains(stdout, where) {
+		t.Fatalf("ledger setup = %d, stderr %q:\n%s\nwant it to say %q", code, stderr, stdout, where)
+	}
+	if code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+		t.Fatalf("ledger init = %d, stdout %q, stderr %q; want it set up", code, stdout, stderr)
+	}
+	f := &flow{t: t, root: main, remote: origin}
+	write(t, filepath.Join(main, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.decide("second", "the-ipad-key", "")
+	f.commit("D2")
+	f.git("push", "-q", "origin", "main")
+	if code, stdout, stderr := ledger(t, "", "check"); code != 0 {
+		t.Errorf("ledger check = %d, stdout %q, stderr %q; want it passed", code, stdout, stderr)
+	}
+	pushed := f.pushedLog()
+	write(t, filepath.Join(main, logFile), strings.Replace(pushed, "second", "rewritten", 1))
+	f.git("commit", "-q", "--amend", "-am", "D2, rewritten", "--no-verify")
+
+	out, err := f.gitMay("push", "-q", "--force", "origin", "main")
+
+	if err == nil || !strings.Contains(out, "changes what origin/main holds") {
+		t.Errorf("git push --force of main's rewritten history = %v, %q; want the pre-push hook to refuse it", err, out)
+	}
+	if got := f.pushedLog(); got != pushed {
+		t.Errorf("the remote's log reads\n%s\nwant it as pushed\n%s", got, pushed)
+	}
+}
+
+func TestForcePushingRewrittenMainIsRefusedWhereOriginsHEADStillNamesARenamedMaster(t *testing.T) {
+	f := newFlowOn(t, "master", "origin")
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.decide("second", "the-ipad-key", "")
+	f.commit("D2")
+	f.git("push", "-q", "-u", "origin", "master")
+	f.git("remote", "set-head", "origin", "master")
+	f.git("-C", f.remote, "branch", "-m", "master", "main")
+	f.git("-C", f.remote, "symbolic-ref", "HEAD", "refs/heads/main")
+	f.git("branch", "-m", "master", "main")
+	f.git("fetch", "-q", "--prune", "origin")
+	f.git("branch", "-q", "-u", "origin/main", "main")
+	if head := strings.TrimSpace(f.git("symbolic-ref", "refs/remotes/origin/HEAD")); head != "refs/remotes/origin/master" {
+		t.Fatalf("origin/HEAD = %q; want it left naming the renamed master", head)
+	}
+	pushed := f.pushedLog()
+	write(t, filepath.Join(f.root, logFile), strings.Replace(pushed, "second", "rewritten", 1))
+	f.git("commit", "-q", "--amend", "-am", "D2, rewritten", "--no-verify")
+
+	out, err := f.gitMay("push", "-q", "--force", "origin", "main")
+
+	if err == nil || !strings.Contains(out, "changes what origin/main holds") {
+		t.Errorf("git push --force of main's rewritten history, origin/HEAD stale = %v, %q; want the pre-push hook to refuse it", err, out)
+	}
+	if got := f.pushedLog(); got != pushed {
+		t.Errorf("the remote's log reads\n%s\nwant it as pushed\n%s", got, pushed)
+	}
+}
+
 func TestForcePushingADesignBranchPasses(t *testing.T) {
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")

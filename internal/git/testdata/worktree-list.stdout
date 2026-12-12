@@ -1,0 +1,8 @@
+worktree /work/shop
+HEAD 9395448ecac83e8416ad0c133049aa817db72689
+branch refs/heads/main
+
+worktree /work/wt
+HEAD 9395448ecac83e8416ad0c133049aa817db72689
+branch refs/heads/wt
+

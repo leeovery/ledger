@@ -5,25 +5,27 @@
 ```console
 $ ledger init --owner Sam
 ledger: ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing
-fix: put ledger on the PATH, then ledger init
+fix: put ledger on the PATH, then ledger setup again
 ```
 
 ```console
 $ ~/bin/ledger init --owner Sam
 ledger: the ledger first on the PATH is /opt/homebrew/bin/ledger, not this one, /Users/sam/bin/ledger, so the git hooks init writes would run another, and it wrote nothing
-fix: run ledger init as the ledger on the PATH, or put this one first on it
+fix: put this ledger first on the PATH, or run the one there, then ledger setup again
 ```
 
 ## Cause: each hook names one ledger
 
-Each git hook calls ledger by its whole path, such as `/opt/homebrew/bin/ledger`. So a Git client started from the Dock, with no Homebrew on its PATH, still finds it. `ledger init` takes that path from the ledger first on the PATH, so that must be the ledger you ran.
+Each git hook calls ledger by its full path, such as `/opt/homebrew/bin/ledger`. So a Git client started from the Dock, with no Homebrew on its PATH, still finds it. `ledger init` takes that path from the ledger first on the PATH, so that must be the ledger you ran.
 
 ## Fix: run the ledger on the PATH
 
 | You ran | Fix |
 |---|---|
-| A ledger not on the PATH | Put its folder on the PATH, then `ledger init` |
-| A ledger behind another | Run plain `ledger init`, or put this one first |
+| A ledger not on the PATH | Put its folder on the PATH, then run `ledger setup` again |
+| A ledger behind another | Put this one first on the PATH, or run the one there, then `ledger setup` again |
+
+If the ledger first on the PATH is Homebrew core's unrelated accounting tool, see [`ledger setup`: Claude sets your project up for Ledger](../commands/setup.md).
 
 ## The hooks call a ledger that moved
 

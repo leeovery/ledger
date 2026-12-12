@@ -60,6 +60,62 @@ func TestLinkedInARealCheckoutAndItsWorktree(t *testing.T) {
 			t.Errorf("Linked() in %s = %v, %v; want %v", dir, got, err, want)
 		}
 	}
+	if got, err := (git.Repo{Runner: git.Exec{}, Dir: worktree}).MainCheckout(t.Context()); err != nil || got != (git.Main{Path: repo, Branch: "main"}) {
+		t.Errorf("MainCheckout() in %s = %+v, %v; want %q", worktree, got, err, repo)
+	}
+}
+
+func TestMainCheckoutOfARealBareRepositoryOrSeparateGitFolder(t *testing.T) {
+	tests := []struct {
+		name string
+		make func(t *testing.T) string // the repository, returning a linked worktree of it
+		want git.Main
+	}{
+		{"a bare repository", worktreeOfABareRepository, git.Main{Bare: true}},
+		{"a bare repository named .git", worktreeOfABareDotGit, git.Main{Bare: true}},
+		{"a checkout with a separate git folder", worktreeOfASeparateGitFolder, git.Main{Branch: "main"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			worktree := tt.make(t)
+
+			got, err := git.Repo{Runner: git.Exec{}, Dir: worktree}.MainCheckout(t.Context())
+
+			if err != nil || got != tt.want {
+				t.Errorf("MainCheckout() = %+v, %v; want %+v, never a git folder", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// worktreeOfABareRepository is a linked worktree of a bare repository.
+func worktreeOfABareRepository(t *testing.T) string {
+	t.Helper()
+	isolate(t)
+	bare, worktree := filepath.Join(t.TempDir(), "shop.git"), filepath.Join(t.TempDir(), "main")
+	runGit(t, filepath.Dir(bare), "init", "-q", "--bare", bare)
+	runGit(t, bare, "worktree", "add", "-q", "-b", "main", worktree)
+	return worktree
+}
+
+// worktreeOfABareDotGit is a linked worktree of a bare repository named
+// .git, which git lists by the folder above it.
+func worktreeOfABareDotGit(t *testing.T) string {
+	t.Helper()
+	isolate(t)
+	return worktreeOf(t, bareDotGit(t, "trunk"), "feature", "-b", "feature")
+}
+
+// worktreeOfASeparateGitFolder is a linked worktree of a checkout made
+// with --separate-git-dir, which git lists by its git folder.
+func worktreeOfASeparateGitFolder(t *testing.T) string {
+	t.Helper()
+	isolate(t)
+	main, gitDir, worktree := filepath.Join(t.TempDir(), "shop"), filepath.Join(t.TempDir(), "shop.git"), filepath.Join(t.TempDir(), "wt")
+	runGit(t, filepath.Dir(main), "init", "-q", "-b", "main", "--separate-git-dir", gitDir, main)
+	runGit(t, main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	runGit(t, main, "worktree", "add", "-q", worktree)
+	return worktree
 }
 
 func TestConfigInARealRepository(t *testing.T) {
@@ -432,7 +488,7 @@ func TestBranchHoldingInARealRepository(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "sub", ".ledger.toml"), "format = 1\n")
 	commitAll(t, repo, "nested")
 	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || ok {
-		t.Errorf("BranchHolding() with the file only in a folder = %q, %v, %v; want none at the root", got, ok, err)
+		t.Errorf("BranchHolding() with the file only in a folder = %+v, %v, %v; want none at the root", got, ok, err)
 	}
 	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 1\n")
 	commitAll(t, repo, "set up")
@@ -442,8 +498,8 @@ func TestBranchHoldingInARealRepository(t *testing.T) {
 	runGit(t, repo, "push", "-q", "origin", "develop")
 	runGit(t, repo, "checkout", "-q", "old")
 
-	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "develop" {
-		t.Errorf("BranchHolding() on a branch from before = %q, %v, %v; want develop", got, ok, err)
+	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != (git.Holder{Branch: "develop"}) {
+		t.Errorf("BranchHolding() on a branch from before = %+v, %v, %v; want develop", got, ok, err)
 	}
 	if err := r.EnsureDefaultBranch(ctx); err == nil || err.Error() != (&git.NoDefaultBranchError{Remote: "origin"}).Error() {
 		t.Errorf("EnsureDefaultBranch() with origin holding develop alone, its HEAD unset = %v; want origin's HEAD unset", err)
@@ -452,9 +508,160 @@ func TestBranchHoldingInARealRepository(t *testing.T) {
 	if err := r.EnsureDefaultBranch(ctx); err != nil {
 		t.Errorf("EnsureDefaultBranch() once origin's HEAD is set = %v; want it found", err)
 	}
-	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "origin/develop" {
-		t.Errorf("BranchHolding() once origin's HEAD names develop = %q, %v, %v; want origin/develop", got, ok, err)
+	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != (git.Holder{Branch: "origin/develop"}) {
+		t.Errorf("BranchHolding() once origin's HEAD names develop = %+v, %v, %v; want origin/develop", got, ok, err)
 	}
+}
+
+func TestDefaultNameInRealRepositories(t *testing.T) {
+	tests := []struct {
+		name string
+		make func(t *testing.T) string // the repository, returning the checkout to ask from
+		want string                    // "" for none
+	}{
+		{name: "git init on master, nothing committed", make: func(t *testing.T) string { return repoOn(t, "master") }, want: "master"},
+		{
+			name: "a bare repository on trunk, nothing committed at all, from a worktree on feature: HEAD's branch",
+			make: func(t *testing.T) string { return worktreeOf(t, bareOn(t, "trunk"), "feature", "-b", "feature") },
+			want: "feature",
+		},
+		{
+			name: "a bare repository on trunk, with commits on trunk, from a worktree on feature",
+			make: func(t *testing.T) string {
+				bare := bareOn(t, "trunk")
+				commitAll(t, worktreeOf(t, bare, "trunk"), "one")
+				return worktreeOf(t, bare, "feature", "-b", "feature")
+			},
+			want: "trunk",
+		},
+		{
+			name: "a bare repository named .git, cloned bare on trunk, from a worktree on feature",
+			make: func(t *testing.T) string { return worktreeOf(t, bareDotGit(t, "trunk"), "feature", "-b", "feature") },
+			want: "trunk",
+		},
+		{
+			name: "a bare repository on an empty master, with commits on main",
+			make: func(t *testing.T) string {
+				main := worktreeOf(t, bareOn(t, "master"), "main", "-b", "main")
+				commitAll(t, main, "one")
+				return main
+			},
+			want: "main",
+		},
+		{
+			name: "a bare repository's HEAD on trunk, a tag named trunk beside it",
+			make: func(t *testing.T) string {
+				bare := bareOn(t, "trunk")
+				trunk := worktreeOf(t, bare, "trunk")
+				commitAll(t, trunk, "one")
+				runGit(t, trunk, "tag", "trunk")
+				return worktreeOf(t, bare, "feature", "-b", "feature")
+			},
+			want: "trunk",
+		},
+		{
+			name: "origin's HEAD on trunk, a local branch named origin/trunk beside it",
+			make: func(t *testing.T) string {
+				repo := repoOn(t, "work")
+				commitAll(t, repo, "one")
+				runGit(t, repo, "remote", "add", "origin", t.TempDir())
+				runGit(t, repo, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+				runGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+				runGit(t, repo, "branch", "origin/trunk")
+				return repo
+			},
+			want: "trunk",
+		},
+		{
+			name: "trunk alone, with commits and no remote: none",
+			make: func(t *testing.T) string {
+				repo := repoOn(t, "trunk")
+				commitAll(t, repo, "one")
+				return repo
+			},
+			want: "",
+		},
+		{
+			name: "a single-branch clone of feature: none",
+			make: func(t *testing.T) string {
+				origin := repoOn(t, "main")
+				commitAll(t, origin, "one")
+				runGit(t, origin, "branch", "feature")
+				clone := filepath.Join(resolved(t, t.TempDir()), "clone")
+				runGit(t, origin, "clone", "-q", "--single-branch", "--branch", "feature", origin, clone)
+				return clone
+			},
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			isolate(t)
+			dir := tt.make(t)
+
+			got, named, err := git.Repo{Runner: git.Exec{}, Dir: dir}.DefaultName(t.Context())
+
+			if err != nil || named != (tt.want != "") || got != tt.want {
+				t.Errorf("DefaultName() = %q, %v, %v; want %q", got, named, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestMainCheckoutAndDefaultNameAgreeABareRepositoryIsBareOnceSparseCheckoutMovesItsConfig(t *testing.T) {
+	isolate(t)
+	bare := bareOn(t, "trunk")
+	commitAll(t, worktreeOf(t, bare, "trunk"), "one")
+	feature := worktreeOf(t, bare, "feature", "-b", "feature")
+	runGit(t, feature, "sparse-checkout", "init")
+	r := git.Repo{Runner: git.Exec{}, Dir: feature}
+
+	main, err := r.MainCheckout(t.Context())
+	if err != nil || !main.Bare {
+		t.Errorf("MainCheckout() with core.bare in config.worktree = %+v, %v; want bare", main, err)
+	}
+	if got, _, err := r.DefaultName(t.Context()); err != nil || got != "trunk" {
+		t.Errorf("DefaultName() with core.bare in config.worktree = %q, %v; want trunk, its own HEAD's", got, err)
+	}
+}
+
+// bareDotGit is a bare repository named .git, inside the project's folder,
+// cloned bare from a repository on branch with a commit, as git clone
+// --bare url proj/.git makes one.
+func bareDotGit(t *testing.T, branch string) string {
+	t.Helper()
+	src := repoOn(t, branch)
+	commitAll(t, src, "one")
+	bare := filepath.Join(resolved(t, t.TempDir()), "proj", ".git")
+	runGit(t, src, "clone", "-q", "--bare", src, bare)
+	return bare
+}
+
+// repoOn is a new repository on branch, nothing committed.
+func repoOn(t *testing.T, branch string) string {
+	t.Helper()
+	repo := resolved(t, t.TempDir())
+	runGit(t, repo, "init", "-q", "-b", branch)
+	return repo
+}
+
+// bareOn is a new bare repository whose HEAD names branch.
+func bareOn(t *testing.T, branch string) string {
+	t.Helper()
+	bare := filepath.Join(resolved(t, t.TempDir()), "shop.git")
+	runGit(t, filepath.Dir(bare), "init", "-q", "--bare", "-b", branch, bare)
+	return bare
+}
+
+// worktreeOf adds a worktree of the repository at bare, in a folder of the
+// name, git worktree add given args, returning its path. Given none, git
+// checks out the branch of the folder's name, as yet unborn where nothing
+// is committed.
+func worktreeOf(t *testing.T, bare, name string, args ...string) string {
+	t.Helper()
+	worktree := filepath.Join(resolved(t, t.TempDir()), name)
+	runGit(t, bare, append(append([]string{"worktree", "add", "-q"}, args...), worktree)...)
+	return worktree
 }
 
 func TestRunAttachedHandsGitItsStdinAndPassesOnItsOutputAndExit(t *testing.T) {

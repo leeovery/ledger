@@ -126,6 +126,18 @@ func (r *repo) shareAsMain() {
 	r.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 }
 
+// pushedTo is HEAD pushed to origin's ref, where origin holds tip now, as
+// the pre-push hook makes it.
+func (r *repo) pushedTo(ref, tip string) Subject {
+	r.t.Helper()
+	pushes, err := Pushes(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, "origin",
+		[]githooks.RefUpdate{{LocalRef: "HEAD", LocalSHA: "HEAD", RemoteRef: ref, RemoteSHA: tip}})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return pushes[0].Subject()
+}
+
 func (r *repo) check(s Subject) Result {
 	r.t.Helper()
 	return r.checkAs(r.project(), s)
@@ -412,15 +424,15 @@ func TestAPushedTipOfTheDefaultBranchKeepsWhatTheRemoteHeld(t *testing.T) {
 	if got := r.problems(Commit("HEAD")); len(got) != 0 {
 		t.Errorf("Check(commit HEAD) not pushed = %+v, want none: where it meets origin/main is before D2", got)
 	}
-	if got := r.problems(Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: pushed})); !reflect.DeepEqual(got, want) {
+	if got := r.problems(r.pushedTo("refs/heads/main", pushed)); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(commit HEAD) pushed over main = %+v, want %+v", got, want)
 	}
-	if got := r.problems(Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/feature", Tip: pushed})); len(got) != 0 {
+	if got := r.problems(r.pushedTo("refs/heads/feature", pushed)); len(got) != 0 {
 		t.Errorf("Check(commit HEAD) pushed over a design branch = %+v, want none", got)
 	}
 	_, err := Checker{Git: git.Exec{}}.Check(t.Context(), r.project(),
-		Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: "1234567890123456789012345678901234567890"}))
-	if want := "origin holds main at 1234567890123456789012345678901234567890, which this clone hasn't fetched: fetch, then push again"; err == nil || err.Error() != want {
+		r.pushedTo("refs/heads/main", "1234567890123456789012345678901234567890"))
+	if want := "origin holds main at 1234567890123456789012345678901234567890, which this clone hasn't fetched: fetch it with git fetch origin main, then push again"; err == nil || err.Error() != want {
 		t.Errorf("Check() pushed over a commit this clone lacks error = %v, want %q", err, want)
 	}
 }
@@ -777,7 +789,7 @@ func TestEvidenceInsideASubmoduleIsHeldWhereTheSubmoduleIs(t *testing.T) {
 	}
 	r.commit()
 	for _, s := range []Subject{
-		WorkingTree(), Index(), Commit("HEAD"), Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: "0000000000000000000000000000000000000000"}),
+		WorkingTree(), Index(), Commit("HEAD"), r.pushedTo("refs/heads/main", "0000000000000000000000000000000000000000"),
 	} {
 		got, err := Checker{Git: git.Exec{}}.Check(t.Context(), r.project(), s)
 		names := slices.ContainsFunc(got.Reports, func(f Finding) bool { return strings.Contains(f.Text, "vendor") })

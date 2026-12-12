@@ -13,14 +13,24 @@ const (
 	headCommit  = "rev-parse --verify --quiet --end-of-options HEAD^{commit}"
 )
 
+// branchList is how the default branch's rule lists the branches here,
+// and on remote, where it isn't "".
+func branchList(remote string) string {
+	if remote == "" {
+		return "for-each-ref --format=%(refname) refs/heads"
+	}
+	return "for-each-ref --format=%(refname) refs/heads refs/remotes/" + remote
+}
+
 // verify is how git is asked whether ref names a commit.
 func verify(ref string) string {
 	return "rev-parse --verify --quiet --end-of-options " + ref + "^{commit}"
 }
 
-// noDefaultBranch seeds a clone with no remote, and neither main nor master.
+// noDefaultBranch seeds a clone with no remote, and two branches, neither
+// main nor master.
 func noDefaultBranch(fake *gittest.Runner) *gittest.Runner {
-	return fake.Stdout("remote", "").Exit(verify("refs/heads/main"), 1).Exit(verify("refs/heads/master"), 1)
+	return fake.Stdout("remote", "").GitFolder("/work/shop/.git").Stdout(branchList(""), "refs/heads/feature\nrefs/heads/trunk\n")
 }
 
 // line is a decision's line in the log, its fields in the order add writes

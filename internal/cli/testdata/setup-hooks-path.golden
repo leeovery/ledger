@@ -1,0 +1,26 @@
+# Setting Ledger up
+
+## What Ledger sees here
+- a git repository's main checkout, at ROOT
+- on main, the default branch
+- not set up: there's no .ledger.toml file at its root
+- the owner init would take: Lee, the first word of git's user.name; confirm it, as step 2 says
+- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
+
+ledger init, run here, would print:
+```text
+set up Ledger, owned by Lee
+created .ledger.toml
+created .ledger/record.jsonl
+created .ledger/sessions/
+created .ledger/research/
+created .ledger/product.md
+created .ledger/plan.md
+created .ledger/glossary.md
+created .claude/settings.json
+created CLAUDE.md
+wrote no git hooks: core.hooksPath is .husky, where git runs the project's own
+report: Ledger can't confirm git's hooks check the record: .husky/pre-commit isn't there, .husky/pre-merge-commit isn't there and .husky/pre-push isn't there; make .husky/pre-commit run `ledger hook pre-commit || exit 1`, .husky/pre-merge-commit run `ledger hook pre-merge-commit || exit 1` and .husky/pre-push run `ledger hook pre-push "$@" || exit 1`, each before anything else, pre-push given git's stdin, saved first where another command reads it too, such as Git LFS; .husky/pre-commit, .husky/pre-merge-commit and .husky/pre-push aren't there yet, so create them, executable; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against force pushes on the remote
+next: ledger agent prints how to keep the record
+```
+

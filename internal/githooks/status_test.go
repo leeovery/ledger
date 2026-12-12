@@ -82,12 +82,15 @@ func TestStatus(t *testing.T) {
 		stdin   = ", pre-push given git's stdin, saved first where another command reads it too, such as Git LFS"
 		inTree  = "; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against force pushes on the remote"
 		gone    = ""
-		run     = "'" + bin + "/ledger'"
+		// run is how a line in git's own folder, or outside the working
+		// tree, calls the ledger: by its full path. A line in a file in the
+		// working tree, which is committed, calls it by name.
+		run = "'" + bin + "/ledger'"
 	)
 	lfs := lfsStock("pre-push")
 	all := func(dir string) string {
-		return "make " + dir + "/pre-commit run `" + run + " hook pre-commit`, " + dir + "/pre-merge-commit run `" + run + " hook pre-merge-commit` and " +
-			dir + "/pre-push run `" + run + " hook pre-push \"$@\"`, each before anything else" + stdin
+		return "make " + dir + "/pre-commit run `ledger hook pre-commit || exit 1`, " + dir + "/pre-merge-commit run `ledger hook pre-merge-commit || exit 1` and " +
+			dir + "/pre-push run `ledger hook pre-push \"$@\" || exit 1`, each before anything else" + stdin
 	}
 	notLedgers := func(dir string) string {
 		return dir + "/pre-commit isn't Ledger's, " + dir + "/pre-merge-commit isn't Ledger's and " + dir + "/pre-push isn't Ledger's"
@@ -169,7 +172,7 @@ func TestStatus(t *testing.T) {
 		{
 			name: "Git LFS's pre-push, a line added", dir: ".git/hooks", hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-push": lfs + "make lint\n"}),
 			want: []string{cant + ".git/hooks/pre-push isn't Ledger's" + initSay},
-			init: []string{cant + ".git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `" + run + " hook pre-push \"$@\"`, before anything else" + stdin},
+			init: []string{cant + ".git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `" + run + " hook pre-push \"$@\" || exit 1`, before anything else" + stdin},
 		},
 		{
 			name: "Git LFS's stock pre-push alone", dir: ".git/hooks", hooks: map[string]string{".git/hooks/pre-push": lfs},
@@ -184,7 +187,7 @@ func TestStatus(t *testing.T) {
 			},
 			init: []string{
 				off + "a push: .git/hooks/pre-push isn't there; run ledger init",
-				cant + ".git/hooks/pre-commit isn't Ledger's; make .git/hooks/pre-commit run `" + run + " hook pre-commit`, before anything else",
+				cant + ".git/hooks/pre-commit isn't Ledger's; make .git/hooks/pre-commit run `" + run + " hook pre-commit || exit 1`, before anything else",
 			},
 		},
 		{
@@ -195,7 +198,7 @@ func TestStatus(t *testing.T) {
 			name: "a link that leads nowhere", dir: ".git/hooks", hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-commit": gone}),
 			links: map[string]string{".git/hooks/pre-commit": "nowhere"},
 			want:  []string{cant + ".git/hooks/pre-commit isn't Ledger's" + initSay},
-			init:  []string{cant + ".git/hooks/pre-commit isn't Ledger's; make .git/hooks/pre-commit run `" + run + " hook pre-commit`, before anything else"},
+			init:  []string{cant + ".git/hooks/pre-commit isn't Ledger's; make .git/hooks/pre-commit run `" + run + " hook pre-commit || exit 1`, before anything else"},
 		},
 		{
 			name: "lefthook's shims in git's own folder", dir: ".git/hooks", hooks: map[string]string{
@@ -203,8 +206,8 @@ func TestStatus(t *testing.T) {
 			},
 			plain: map[string]string{"lefthook.yml": "pre-commit:\n  commands:\n    ledger:\n      run: ledger hook pre-commit\n"},
 			want:  []string{cant + notLedgers(".git/hooks") + initSay},
-			init: []string{cant + notLedgers(".git/hooks") + "; in lefthook.yml, make pre-commit run `" + run + " hook pre-commit`, " +
-				"pre-merge-commit run `" + run + " hook pre-merge-commit` and pre-push run `" + run + " hook pre-push {1} {2}`, " +
+			init: []string{cant + notLedgers(".git/hooks") + "; in lefthook.yml, make pre-commit run `ledger hook pre-commit`, " +
+				"pre-merge-commit run `ledger hook pre-merge-commit` and pre-push run `ledger hook pre-push {1} {2}`, " +
 				"pre-push's with use_stdin: true, each before anything else"},
 		},
 		{
@@ -216,7 +219,24 @@ func TestStatus(t *testing.T) {
 			name: "husky v9's runners, the change going in husky's own hooks", set: ".husky/_", dir: ".husky/_", hooks: hooksOf(".husky/_", huskyRunner),
 			plain: map[string]string{".husky/pre-commit": "ledger hook pre-commit\n"},
 			want:  []string{cant + "core.hooksPath is .husky/_" + initSay},
-			init:  []string{cant + notLedgers(".husky/_") + "; " + all(".husky") + inTree},
+			init: []string{cant + notLedgers(".husky/_") + "; " + all(".husky") +
+				"; .husky/pre-merge-commit and .husky/pre-push aren't there yet, so create them, executable" + inTree},
+		},
+		{
+			name: "husky's folder _ not made yet, as in a fresh clone, the change still going in husky's own hooks", set: ".husky/_", dir: ".husky/_",
+			plain: map[string]string{".husky/pre-commit": "npm test\n", ".husky/pre-merge-commit": "npm test\n"},
+			want:  []string{cant + "core.hooksPath is .husky/_" + initSay},
+			init: []string{cant + ".husky/_/pre-commit isn't there, .husky/_/pre-merge-commit isn't there and .husky/_/pre-push isn't there; " + all(".husky") +
+				"; .husky/pre-push isn't there yet, so create it, executable" + inTree},
+		},
+		{
+			name: "lefthook's pre-commit beside a shell pre-push, each advised as its own file is", dir: ".git/hooks",
+			hooks: with(ledgers(".git/hooks"), map[string]string{
+				".git/hooks/pre-commit": "#!/bin/sh\nlefthook run pre-commit\n", ".git/hooks/pre-push": "#!/bin/sh\nmake lint\n",
+			}),
+			want: []string{cant + ".git/hooks/pre-commit isn't Ledger's and .git/hooks/pre-push isn't Ledger's" + initSay},
+			init: []string{cant + ".git/hooks/pre-commit isn't Ledger's and .git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `" + run +
+				" hook pre-push \"$@\" || exit 1`, before anything else" + stdin + "; in lefthook.yml, make pre-commit run `ledger hook pre-commit`, before anything else"},
 		},
 		{
 			name: "a folder named _ holding hooks husky didn't make", set: "hooks/_", dir: "hooks/_", hooks: hooksOf("hooks/_", own),
@@ -226,12 +246,18 @@ func TestStatus(t *testing.T) {
 		{
 			name: "a committed folder core.hooksPath names, missing", set: ".githooks", dir: ".githooks",
 			want: []string{cant + "core.hooksPath is .githooks" + initSay},
-			init: []string{cant + ".githooks/pre-commit isn't there, .githooks/pre-merge-commit isn't there and .githooks/pre-push isn't there; " + all(".githooks") + inTree},
+			init: []string{cant + ".githooks/pre-commit isn't there, .githooks/pre-merge-commit isn't there and .githooks/pre-push isn't there; " + all(".githooks") +
+				"; .githooks/pre-commit, .githooks/pre-merge-commit and .githooks/pre-push aren't there yet, so create them, executable" + inTree},
 		},
 		{
 			name: "Git LFS's stock pre-push in the folder core.hooksPath names", set: ".githooks", dir: ".githooks", hooks: with(ledgers(".githooks"), map[string]string{".githooks/pre-push": lfs}),
 			want: []string{cant + "core.hooksPath is .githooks" + initSay},
-			init: []string{cant + ".githooks/pre-push isn't Ledger's; make .githooks/pre-push run `" + run + " hook pre-push \"$@\"`, before anything else" + stdin + inTree},
+			init: []string{cant + ".githooks/pre-push isn't Ledger's; make .githooks/pre-push run `ledger hook pre-push \"$@\" || exit 1`, before anything else" + stdin + inTree},
+		},
+		{
+			name: "Ledger's own hooks in the repository's root, core.hooksPath being .", set: ".", dir: ".", hooks: ledgers("."),
+			want: []string{cant + "Ledger's are in ., a folder in the working tree that a reset to before they existed takes away; " +
+				"unset core.hooksPath with git config --unset core.hooksPath, then run ledger init, or protect the default branch against force pushes on the remote"},
 		},
 		{
 			name: "Ledger's own hooks in a folder in the working tree core.hooksPath names", set: ".githooks", dir: ".githooks", hooks: ledgers(".githooks"),
@@ -246,7 +272,7 @@ func TestStatus(t *testing.T) {
 			name: "a global folder outside the checkout", set: "~/hooks", dir: "OUT/hooks",
 			hooks: map[string]string{"OUT/hooks/pre-commit": ledgersScript("pre-commit"), "OUT/hooks/pre-merge-commit": ledgersScript("pre-merge-commit"), "OUT/hooks/pre-push": own},
 			want:  []string{cant + "core.hooksPath is ~/hooks" + initSay},
-			init:  []string{cant + "OUT/hooks/pre-push isn't Ledger's; make OUT/hooks/pre-push run `" + run + " hook pre-push \"$@\"`, before anything else" + stdin},
+			init:  []string{cant + "OUT/hooks/pre-push isn't Ledger's; make OUT/hooks/pre-push run `" + run + " hook pre-push \"$@\" || exit 1`, before anything else" + stdin},
 		},
 	}
 	for _, tt := range tests {
@@ -312,7 +338,7 @@ func TestInitReportsNameLedgerByNameWhereItsPathIsntKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if lines := got.InitReports(""); len(lines) != 1 || !strings.Contains(lines[0], "make .husky/pre-commit run `ledger hook pre-commit`") {
+	if lines := got.InitReports(""); len(lines) != 1 || !strings.Contains(lines[0], "make .husky/pre-commit run `ledger hook pre-commit || exit 1`") {
 		t.Errorf("InitReports(\"\") = %q, want ledger named by name", lines)
 	}
 }
@@ -356,9 +382,10 @@ func TestInitLines(t *testing.T) {
 		{"core.hooksPath set", ".husky", []string{
 			"wrote no git hooks: core.hooksPath is .husky, where git runs the project's own",
 			"report: Ledger can't confirm git's hooks check the record: .husky/pre-commit isn't there, .husky/pre-merge-commit isn't there and " +
-				".husky/pre-push isn't there; make .husky/pre-commit run `ledger hook pre-commit`, .husky/pre-merge-commit run `ledger hook pre-merge-commit` " +
-				"and .husky/pre-push run `ledger hook pre-push \"$@\"`, each before anything else, pre-push given git's stdin, saved first where another " +
-				"command reads it too, such as Git LFS; a hook kept in the working tree lapses on a reset to before it existed, so protect the default " +
+				".husky/pre-push isn't there; make .husky/pre-commit run `ledger hook pre-commit || exit 1`, .husky/pre-merge-commit run `ledger hook pre-merge-commit || exit 1` " +
+				"and .husky/pre-push run `ledger hook pre-push \"$@\" || exit 1`, each before anything else, pre-push given git's stdin, saved first where another " +
+				"command reads it too, such as Git LFS; .husky/pre-commit, .husky/pre-merge-commit and .husky/pre-push aren't there yet, so create them, " +
+				"executable; a hook kept in the working tree lapses on a reset to before it existed, so protect the default " +
 				"branch against force pushes on the remote",
 		}},
 	}
@@ -382,5 +409,80 @@ func TestInitLines(t *testing.T) {
 				t.Errorf("InitLines() = %q\nwant %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestHookReportsLeaveOutWhatLedgerCantConfirm(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".husky", "pre-commit"), own, 0o755)
+	fake := gittest.New().Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(root, ".husky")+"\n")
+	got, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if reports := got.HookReports(); len(reports) != 0 || len(got.Reports()) == 0 {
+		t.Errorf("HookReports() = %q, with Reports() %q; want none, though Reports says Ledger can't confirm them", reports, got.Reports())
+	}
+}
+
+func TestHookReportsKeepWhatsOffInLedgersOwn(t *testing.T) {
+	root := t.TempDir()
+	fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
+	got, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if reports := got.HookReports(); !slices.Equal(reports, got.Reports()) || len(reports) != 1 {
+		t.Errorf("HookReports() = %q, want what Reports() says, %q", reports, got.Reports())
+	}
+}
+
+func TestHookReportsKeepGitLFSsLine(t *testing.T) {
+	root := t.TempDir()
+	ledger := filepath.Join(root, "bin", "ledger")
+	writeFile(t, ledger, "#!/bin/sh\n", 0o755)
+	for _, name := range githooks.Names() {
+		writeFile(t, filepath.Join(root, ".git", "hooks", name), githooks.Call{Binary: ledger}.Script(name), 0o755)
+	}
+	writeFile(t, filepath.Join(root, ".gitattributes"), "*.bin filter=lfs\n", 0o644)
+	fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").Stdout("lfs version", "git-lfs/3.8.1\n")
+	got, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"Git LFS is used here, but .git/hooks/pre-push doesn't run it, so a push sends no LFS objects; run ledger init"}
+	if reports := got.HookReports(); !slices.Equal(reports, want) {
+		t.Errorf("HookReports() = %q, want %q", reports, want)
+	}
+}
+
+func TestStatusWritingReadsTheScriptsInPlaceOfTheDisk(t *testing.T) {
+	root := t.TempDir()
+	ledger := filepath.Join(root, "bin", "ledger")
+	writeFile(t, ledger, "#!/bin/sh\n", 0o755)
+	writeFile(t, filepath.Join(root, ".git", "hooks", githooks.PreCommit), "#!/bin/sh\nmake lint\n", 0o755)
+	fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
+	place, err := githooks.Locate(t.Context(), git.Repo{Runner: fake, Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripts := make(map[string][]byte)
+	for _, name := range githooks.Names() {
+		scripts[name] = []byte(githooks.Call{Binary: ledger}.Script(name))
+	}
+
+	got := place.StatusWriting(scripts)
+
+	if !got.On() {
+		t.Errorf("StatusWriting(Ledger's three hooks) = %q, want on", got.Reports())
+	}
+	if place.Status().On() {
+		t.Errorf("Status() of the place itself is on, want what's on disk, the hooks off")
+	}
+	if entries, err := os.ReadDir(filepath.Join(root, ".git", "hooks")); err != nil || len(entries) != 1 {
+		t.Errorf(".git/hooks holds %v, %v; want only the hook it held, nothing written", entries, err)
 	}
 }

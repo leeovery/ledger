@@ -6,12 +6,14 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
@@ -43,29 +45,82 @@ type Subject struct {
 	index bool
 	rev   string // a commit, as the caller named it
 	push  *Push  // the push a commit goes in, where the pre-push hook checks it
+	hook  bool   // checked by one of git's hooks, as ledger hook does
 }
 
-// Push is a push, as git's pre-push hook gives it: the remote, by name or
-// URL, the ref there, and the commit the remote holds at it now, zeros
-// where it holds none.
+// Push is one ref a push updates, as git's pre-push hook gives it, and
+// the ref on the remote its check holds a commit to. Only Pushes makes
+// one, so none is ever unheld by being left unset.
 type Push struct {
-	Remote, Ref, Tip string
+	local  string // the commit pushed
+	remote string // by name or URL
+	ref    string // the ref the commit replaces on remote
+	tip    string // the commit the remote holds at ref now, zeros where it holds none
+	heldAt string // the ref on remote a commit is held to, as heldRef gives it; "" where none is
 }
 
-// HeldRef is the ref on remote, by name or URL, that a push is held at:
-// the default branch's there.
-func HeldRef(ctx context.Context, repo git.Repo, remote string) (string, error) {
-	name, err := repo.DefaultNameOn(ctx, remote)
-	return "refs/heads/" + name, err
+// Pushes are the refs one push to remote updates, as git's pre-push hook
+// reads them from git's stdin, each held as heldRef says.
+func Pushes(ctx context.Context, repo git.Repo, remote string, updates []githooks.RefUpdate) ([]Push, error) {
+	pushes := make([]Push, len(updates))
+	for i, u := range updates {
+		pushes[i] = Push{local: u.LocalSHA, remote: remote, ref: u.RemoteRef, tip: u.RemoteSHA}
+	}
+	held, err := heldRef(ctx, repo, remote, pushes)
+	if err != nil {
+		return nil, err
+	}
+	for i := range pushes {
+		pushes[i].heldAt = held
+	}
+	return pushes, nil
 }
 
-// Held reports whether a check of a commit pushed as p holds it to what
-// the remote held: where p replaces the remote's held, the ref HeldRef
-// gives, and the remote holds a commit there. A check of any other push is
-// the check of its commit alone, as Commit gives it.
-func (p Push) Held(held string) bool {
-	return p.Ref == held && strings.Trim(p.Tip, "0") != ""
+// heldRef is the ref on remote, by name or URL, that a push is held at:
+// the default branch's there. Where git names none, it is main, else
+// master, where pushes, all of one push, show the remote holds it, so that
+// branch is provably there; else "", so no push is held.
+func heldRef(ctx context.Context, repo git.Repo, remote string, pushes []Push) (string, error) {
+	name, ok, err := repo.DefaultNameOn(ctx, remote)
+	switch {
+	case err != nil:
+		return "", err
+	case ok:
+		return "refs/heads/" + name, nil
+	}
+	for _, ref := range []string{"refs/heads/main", "refs/heads/master"} {
+		if slices.ContainsFunc(pushes, func(p Push) bool { return p.ref == ref && p.remoteHolds() }) {
+			return ref, nil
+		}
+	}
+	return "", nil
 }
+
+// Held reports whether the check of p holds its commit to what the remote
+// held: where p replaces the ref it is held at, and the remote holds a
+// commit there.
+func (p Push) Held() bool {
+	return p.heldAt != "" && p.ref == p.heldAt && p.remoteHolds()
+}
+
+// remoteHolds reports whether the remote holds a commit at p's ref.
+func (p Push) remoteHolds() bool {
+	return strings.Trim(p.tip, "0") != ""
+}
+
+// Local is the commit p pushes.
+func (p Push) Local() string { return p.local }
+
+// Subject is what p's commit holds, pushed as p: held to what the remote
+// held, where p is held, else judged as the commit alone. A Push Pushes
+// didn't make names no commit, and its check is refused.
+func (p Push) Subject() Subject {
+	return Subject{rev: p.local, push: &p}
+}
+
+// errUnmadePush is the check of a push that names no commit, which only a
+// Push Pushes didn't make does.
+var errUnmadePush = errors.New("a push names no commit to check: check.Pushes makes each push")
 
 // WorkingTree is the checkout's files as they are.
 func WorkingTree() Subject { return Subject{} }
@@ -76,8 +131,12 @@ func Index() Subject { return Subject{index: true} }
 // Commit is what the commit rev names holds.
 func Commit(rev string) Subject { return Subject{rev: rev} }
 
-// Pushed is what the commit rev names holds, pushed as p.
-func Pushed(rev string, p Push) Subject { return Subject{rev: rev, push: &p} }
+// ByHook is s checked by one of git's hooks: its reports leave out that
+// Ledger can't confirm git's hooks, as the hook running is one of them.
+func (s Subject) ByHook() Subject {
+	s.hook = true
+	return s
+}
 
 // isCommit reports whether the subject is a commit, which has no HEAD of its
 // own to keep, and no index to be in conflict.
@@ -105,6 +164,9 @@ type Checker struct {
 // rather than refusing them. Its error is a failure to look, never a problem
 // found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
+	if s.push != nil && s.rev == "" {
+		return Result{}, errUnmadePush
+	}
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
 		conflicted, err := repo.Unmerged(ctx)
@@ -145,7 +207,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	hooks, err := hooksReport(ctx, repo)
+	hooks, err := hooksReport(ctx, repo, s)
 	if err != nil {
 		return Result{}, err
 	}

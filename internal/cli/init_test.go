@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // newRepo is a repository's main checkout that isn't set up for Ledger, in
 // a folder of its own, with a ledger on the PATH. Its git is faked:
 // user.name Lee Overy, core.hooksPath unset, so git runs hooks from
-// .git/hooks, and no default branch.
+// .git/hooks, main checked out, no remote, and nothing committed yet, so
+// main is the default branch.
 func newRepo(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
@@ -26,8 +28,10 @@ func newRepo(t *testing.T) *ledger {
 		Stdout("config --get user.name", "Lee Overy\n").
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n")
-	fake.Exit("rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml", 1).Stdout(branchTips, "")
-	return &ledger{t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t)}
+	fake.Exit("rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml", 1).Stdout(branchTips, "").
+		Stdout("symbolic-ref --quiet HEAD", "refs/heads/main\n").
+		Stdout("remote", "").GitFolder("/work/shop/.git").Stdout(branchList(""), "").Exit(verify("HEAD"), 1)
+	return &ledger{t: t, root: root, git: fake, binary: fakeLedger(t), writes: record.Format}
 }
 
 // hooksOn is what init says where git's hooks are Ledger's, on.
@@ -74,13 +78,13 @@ func TestInitWritesNoGitHooksWhereCoreHooksPathIsSet(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	ledger := "`'" + l.binary + "' hook "
+	const ledger = "`ledger hook "
 	want := "wrote no git hooks: core.hooksPath is .husky/_, where git runs the project's own\n" +
 		"report: Ledger can't confirm git's hooks check the record: .husky/_/pre-commit isn't Ledger's, .husky/_/pre-merge-commit isn't Ledger's " +
-		"and .husky/_/pre-push isn't Ledger's; make .husky/pre-commit run " + ledger + "pre-commit`, .husky/pre-merge-commit run " + ledger + "pre-merge-commit` " +
-		"and .husky/pre-push run " + ledger + "pre-push \"$@\"`, each before anything else, pre-push given git's stdin, saved first where another command " +
-		"reads it too, such as Git LFS; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against " +
-		"force pushes on the remote\n"
+		"and .husky/_/pre-push isn't Ledger's; make .husky/pre-commit run " + ledger + "pre-commit || exit 1`, .husky/pre-merge-commit run " + ledger + "pre-merge-commit || exit 1` " +
+		"and .husky/pre-push run " + ledger + "pre-push \"$@\" || exit 1`, each before anything else, pre-push given git's stdin, saved first where another command " +
+		"reads it too, such as Git LFS; .husky/pre-commit, .husky/pre-merge-commit and .husky/pre-push aren't there yet, so create them, executable; " +
+		"a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against force pushes on the remote\n"
 	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
 		t.Errorf("ledger init with core.hooksPath set = %d, stderr %q:\n%s\nwant it to hold %q", code, stderr, stdout, want)
 	}
@@ -107,7 +111,7 @@ func TestInitRefusalSaysWhatToDo(t *testing.T) {
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
 	want := "ledger: .ledger/ is already at " + l.root + ", with no .ledger.toml beside it, so it isn't Ledger's, and init writes nothing over it\n" +
-		"fix: move .ledger/ aside, then ledger init\n"
+		"fix: move .ledger/ aside, then ledger setup again\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger init beside another .ledger/ = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
@@ -152,7 +156,8 @@ func TestInitRefusesOnABranchFromBeforeLedger(t *testing.T) {
 	l := newRepo(t)
 	const main = "1111111111111111111111111111111111111111"
 	l.git.Stdout(branchTips, main+" refs/heads/main \n").Stdout("cat-file --batch-check", "2222222222222222222222222222222222222222 blob 20\n").
-		Stdout(verify("refs/heads/main"), main+"\n").Stdout("symbolic-ref --quiet HEAD", "refs/heads/old\n")
+		Stdout(verify("refs/heads/main"), main+"\n").Stdout("symbolic-ref --quiet HEAD", "refs/heads/old\n").
+		Stdout(branchList(""), "refs/heads/main\nrefs/heads/old\n")
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 

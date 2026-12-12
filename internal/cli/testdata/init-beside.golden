@@ -11,5 +11,5 @@ created .git/hooks/pre-merge-commit
 skipped .git/hooks/pre-push: a hook of that name is already there, and isn't Ledger's
 merged into .claude/settings.json: added Ledger's SessionStart and PreToolUse hooks
 appended to CLAUDE.md: Ledger's section on the design record
-report: Ledger can't confirm git's hooks check the record: .git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `'/opt/homebrew/bin/ledger' hook pre-push "$@"`, before anything else, pre-push given git's stdin, saved first where another command reads it too, such as Git LFS
+report: Ledger can't confirm git's hooks check the record: .git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `'/opt/homebrew/bin/ledger' hook pre-push "$@" || exit 1`, before anything else, pre-push given git's stdin, saved first where another command reads it too, such as Git LFS
 next: ledger agent prints how to keep the record

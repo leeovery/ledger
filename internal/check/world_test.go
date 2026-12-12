@@ -2,6 +2,7 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -45,7 +47,9 @@ func (l locator) Locate(context.Context) (git.Checkout, error) {
 
 func (locator) Holds(context.Context, string, string) (bool, error) { return false, nil }
 
-func (locator) BranchHolding(context.Context, string) (string, bool, error) { return "", false, nil }
+func (locator) BranchHolding(context.Context, string) (git.Holder, bool, error) {
+	return git.Holder{}, false, nil
+}
 
 // mapTree is a map of files that lists every file it holds, as a tree a
 // check judges does.
@@ -64,7 +68,8 @@ func (mapTree) Target(p string) string { return p }
 // inCommit is what judge reads of tree, held as a commit of the project p
 // holds it.
 func inCommit(p project.Project, tree fstest.MapFS) subjectView {
-	mainHere := gittest.New().Stdout("remote", "").
+	mainHere := gittest.New().Stdout("remote", "").GitFolder("/work/shop/.git").
+		Stdout("for-each-ref --format=%(refname) refs/heads", "refs/heads/feature\nrefs/heads/main\n").
 		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", "2222222222222222222222222222222222222222\n").
 		Stdout("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", "1111111111111111111111111111111111111111\n")
 	return subjectView{repo: git.Repo{Runner: mainHere}, tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p}
@@ -131,4 +136,95 @@ func exp(id string, fields ...string) string {
 
 func change(kind string, fields ...string) string {
 	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q("Lee"), "said", q(said)}, fields...)...)
+}
+
+func TestPushesHoldTheDefaultBranchElseMainOrMasterThePushShowsTheRemoteHolds(t *testing.T) {
+	const (
+		tip   = "1111111111111111111111111111111111111111"
+		zeros = "0000000000000000000000000000000000000000"
+	)
+	// narrow is a clone of origin holding feature alone, so git names no
+	// default branch.
+	narrow := func() *gittest.Runner {
+		return gittest.New().Stdout("remote", "origin\n").Exit("symbolic-ref --quiet refs/remotes/origin/HEAD", 1).GitFolder("/work/shop/.git").
+			Stdout("for-each-ref --format=%(refname) refs/heads refs/remotes/origin", "refs/heads/feature\nrefs/remotes/origin/feature\n")
+	}
+	// to is an update of the ref named on origin, which holds tip there.
+	to := func(name, tip string) githooks.RefUpdate {
+		return githooks.RefUpdate{LocalRef: "refs/heads/feature", LocalSHA: "2222222222222222222222222222222222222222", RemoteRef: "refs/heads/" + name, RemoteSHA: tip}
+	}
+	tests := []struct {
+		name    string
+		fake    *gittest.Runner
+		updates []githooks.RefUpdate
+		held    []bool // whether each update's push is held
+	}{
+		{
+			name: "the default branch git names, not main",
+			fake: gittest.New().Stdout("remote", "origin\n").Stdout("symbolic-ref --quiet refs/remotes/origin/HEAD", "refs/remotes/origin/trunk\n").
+				Stdout("rev-parse --verify --quiet --end-of-options refs/heads/trunk^{commit}", tip+"\n"),
+			updates: []githooks.RefUpdate{to("main", tip), to("trunk", tip)},
+			held:    []bool{false, true},
+		},
+		{
+			name: "main, where origin's HEAD names a branch neither origin nor this clone holds",
+			fake: narrow().Stdout("symbolic-ref --quiet refs/remotes/origin/HEAD", "refs/remotes/origin/master\n").
+				Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
+				Exit("rev-parse --verify --quiet --end-of-options refs/remotes/origin/master^{commit}", 1),
+			updates: []githooks.RefUpdate{to("main", tip)},
+			held:    []bool{true},
+		},
+		{name: "main, where git names none and the push shows origin holds it", fake: narrow(), updates: []githooks.RefUpdate{to("main", tip)}, held: []bool{true}},
+		{name: "master, where git names none and the push shows origin holds it", fake: narrow(), updates: []githooks.RefUpdate{to("master", tip)}, held: []bool{true}},
+		{
+			name:    "main before master, where the push shows origin holds both",
+			fake:    narrow(),
+			updates: []githooks.RefUpdate{to("master", tip), to("main", tip)},
+			held:    []bool{false, true},
+		},
+		{name: "none, where the push makes main on origin", fake: narrow(), updates: []githooks.RefUpdate{to("main", zeros)}, held: []bool{false}},
+		{name: "none, where the push shows neither main nor master", fake: narrow(), updates: []githooks.RefUpdate{to("feature", tip)}, held: []bool{false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pushes, err := Pushes(t.Context(), git.Repo{Runner: tt.fake}, "origin", tt.updates)
+
+			held := make([]bool, len(pushes))
+			for i, p := range pushes {
+				held[i] = p.Held()
+			}
+			if err != nil || !slices.Equal(held, tt.held) {
+				t.Errorf("Pushes(%+v) held %v, %v; want %v", tt.updates, held, err, tt.held)
+			}
+		})
+	}
+}
+
+func TestAPushHeldIsCheckedAgainstTheRemoteAndAnyOtherAsItsCommitAlone(t *testing.T) {
+	fake := gittest.New().Stdout("remote", "origin\n").Stdout("symbolic-ref --quiet refs/remotes/origin/HEAD", "refs/remotes/origin/main\n").
+		Stdout("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", "1111111111111111111111111111111111111111\n")
+	updates := []githooks.RefUpdate{
+		{LocalSHA: "aaaa", RemoteRef: "refs/heads/main", RemoteSHA: "bbbb"},
+		{LocalSHA: "cccc", RemoteRef: "refs/heads/feature", RemoteSHA: "dddd"},
+	}
+
+	pushes, err := Pushes(t.Context(), git.Repo{Runner: fake}, "origin", updates)
+
+	if err != nil || len(pushes) != 2 {
+		t.Fatalf("Pushes() = %+v, %v; want two", pushes, err)
+	}
+	if got := pushes[0].Subject(); got.rev != "aaaa" || got.push == nil || got.push.heldAt != "refs/heads/main" {
+		t.Errorf("Subject() of a push to main = %+v; want aaaa held to origin's main", got)
+	}
+	if got := pushes[1].Subject(); got.rev != "cccc" || got.push == nil || got.push.Held() || pushes[1].Local() != "cccc" {
+		t.Errorf("Subject() of a push to feature = %+v; want cccc, judged alone", got)
+	}
+}
+
+func TestCheckRefusesAPushPushesDidntMake(t *testing.T) {
+	_, err := Checker{Git: gittest.New()}.Check(t.Context(), newProject(t, leeOwns), Push{}.Subject())
+
+	if !errors.Is(err, errUnmadePush) {
+		t.Errorf("Check() of a push Pushes didn't make = %v; want %v, never the working tree checked", err, errUnmadePush)
+	}
 }

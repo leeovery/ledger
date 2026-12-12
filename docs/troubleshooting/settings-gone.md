@@ -1,6 +1,6 @@
 # The settings are gone from the working tree
 
-Every command but `ledger agent` and `ledger hook` refuses, `ledger init` and `ledger agent close` included:
+Only `ledger setup`, `ledger agent` and `ledger hook` still run. Every other command refuses, `ledger init` and `ledger agent close` included:
 
 ```console
 $ ledger overview
