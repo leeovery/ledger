@@ -4,9 +4,9 @@
 
 # Ledger
 
-**Keep your product's design from drifting across Claude Code sessions.**
+**A light, opinionated structure for everything you and Claude decide.**
 
-Ledger gives Claude one light place to record each decision, question and finding as it settles, with who made it and why, and stays out of the conversation itself.
+Ledger has Claude record your design as you talk it through: each decision, question and finding, as it settles, in one structure every project shares.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8.svg)](https://go.dev)
@@ -20,16 +20,16 @@ Ledger gives Claude one light place to record each decision, question and findin
 
 ## Why Ledger?
 
-Any team without a written procedure drifts, from one person to the next and over time, and working with Claude is no different. Left to itself, each project keeps its design its own way. Some lands in memories, some in files scattered across the repository, and some in one document grown too long for any session to read whole.
+Claude's memory of a long discussion is a summary of a summary, so what matters has to be written down as you go. Left to itself, Claude writes it down differently in every project, and from one session to the next. Or it all goes into one file that grows until no session can read it whole.
 
-Ledger is that procedure for everything before the spec. The record lives in plain files beside your code, with code behind it that tracks what replaced what and where each entry came from. Once the spec is pulled together, how you build it is up to you.
+Ledger is that structure, opinionated and settled once, shared by every project and refined over time. Each decision, question, finding and experiment goes into an append-only log, borrowed from event sourcing, with short pages kept true to it. It has no surface of its own and never steers the conversation. How you build from the record is up to you.
 
-- **The same procedure in every project.** Each project keeps its design the same way, in `.ledger/` beside the code, so nothing hides in memories or stray files. [The record](docs/the-record.md)
-- **Your pages can't drift from your decisions.** Before each commit and push, Ledger refuses a page that still cites a decision since replaced, and names the line to fix. [Checks](docs/checks.md)
-- **Every session starts where the last left off.** Claude opens each new session knowing what's decided, what's open and what waits on you. [Session start](docs/session-start.md)
-- **Nothing is ever rewritten.** A decision that changes is replaced with its reason, so the history of every call stays readable. [The record](docs/the-record.md)
-- **See what Claude decided without you.** Each call Claude makes on its own is marked on every page that cites it, until you agree it. [Claude's calls](docs/claudes-calls.md)
-- **No document too big to read.** The design lives in short pages and one log, and Ledger flags a page that grows past its limit. [Settings](docs/settings.md)
+- **The same structure in every project.** Every project keeps its record the same opinionated way, and `ledger migrate` brings an older one up to date as the structure improves. [Formats](docs/formats.md)
+- **Never one file too big to read.** The record splits into a session file for each day and short pages, and Claude reads the log through Ledger rather than whole. [The record](docs/the-record.md)
+- **Written down as it settles, ready for the build.** Claude records each point the moment it's decided, so when you come to build, however you choose to, every decision is there. [Recording](docs/recording.md)
+- **It stays out of your way.** There's nothing for you to run or read: Claude learns the practice at every session start and keeps the record while you talk. [Session start](docs/session-start.md)
+- **Decisions you can depend on.** The log is only ever added to, and a commit is refused while a page still cites a decision since replaced. [Checks](docs/checks.md)
+- **You see what Claude decided on its own.** You lead, so a decision Claude makes without you is marked on every page that cites it, until you agree it. [Claude's calls](docs/claudes-calls.md)
 
 ## Install
 
