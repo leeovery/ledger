@@ -1,0 +1,12 @@
+# Setting Ledger up
+
+## What Ledger sees here
+- the folder is inside a git folder or a bare repository, which has no working tree for Ledger to work in
+- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
+
+ledger init, run here, would refuse, printing:
+```text
+ledger: the folder is inside a git folder or a bare repository, which has no working tree for Ledger to work in
+fix: run it from the repository's working tree
+```
+

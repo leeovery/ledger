@@ -1,6 +1,7 @@
 // Package agent holds the texts Ledger teaches Claude by: the practice
-// ledger agent prints, and the brief for a fresh agent's closing read. They
-// live in the binary, so an upgrade reaches every project.
+// ledger agent prints, the guide to setting Ledger up that ledger setup
+// prints, and the brief for a fresh agent's closing read. They live in the
+// binary, so an upgrade reaches every project.
 package agent
 
 import (

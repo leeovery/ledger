@@ -1,0 +1,14 @@
+# Setting Ledger up
+
+## What Ledger sees here
+- a git repository's main checkout, at ROOT
+- on main, the default branch
+- design is set up for Ledger, and this branch isn't, being from before Ledger was set up
+- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
+
+ledger init, run here, would refuse, printing:
+```text
+ledger: this branch is from before Ledger was set up: design holds .ledger.toml, and this checkout doesn't
+fix: merge design once it's ready, rather than start a second record
+```
+

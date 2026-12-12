@@ -35,7 +35,8 @@ const (
 
 // repo is a repository's main checkout in a folder of its own, its git
 // faked: user.name Lee Overy, core.hooksPath unset, so git runs hooks from
-// .git/hooks, and no branch holding settings. A ledger is at binary, as
+// .git/hooks, no branch holding settings, and main checked out, the
+// default branch, with no commit yet and no remote. A ledger is at binary, as
 // found on the PATH, and self, this ledger, is it.
 type repo struct {
 	root   string
@@ -58,10 +59,15 @@ func newRepo(t *testing.T) repo {
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n").
 		Exit(headHolds, 1).Stdout(branchTips, "").
-		Stdout(lfsVersion, "git-lfs/3.8.1\n")
+		Stdout(lfsVersion, "git-lfs/3.8.1\n").
+		Stdout(headRef, "refs/heads/main\n").Stdout(remotes, "").Stdout(branchList, "").Exit(verify("HEAD"), 1).
+		GitFolder(gitDir)
 	binary := fakeLedger(t)
 	return repo{root: root, git: fake, binary: binary, self: binary}
 }
+
+// headRef is how git is asked which branch is checked out.
+const headRef = "symbolic-ref --quiet HEAD"
 
 // lfsVersion is how git is asked whether git-lfs is installed.
 const lfsVersion = "lfs version"
@@ -76,6 +82,10 @@ func fakeLedger(t *testing.T) string {
 	return at
 }
 
+// branchList is how git is asked for the branches here, as the default
+// branch's rule asks.
+const branchList = "for-each-ref --format=%(refname) refs/heads"
+
 // verify is how git is asked whether ref names a commit.
 func verify(ref string) string {
 	return "rev-parse --verify --quiet --end-of-options " + ref + "^{commit}"
@@ -86,7 +96,8 @@ func verify(ref string) string {
 func (r repo) onABranchFromBeforeLedger() {
 	const main = "1111111111111111111111111111111111111111"
 	r.git.Stdout(branchTips, main+" refs/heads/main \n").Stdout("cat-file --batch-check", "2222222222222222222222222222222222222222 blob 20\n").
-		Stdout(remotes, "").Stdout(verify("refs/heads/main"), main+"\n").Stdout("symbolic-ref --quiet HEAD", "refs/heads/old\n")
+		Stdout(remotes, "").Stdout(branchList, "refs/heads/main\nrefs/heads/old\n").Stdout(verify("refs/heads/main"), main+"\n").
+		Stdout(headRef, "refs/heads/old\n")
 }
 
 // hooksAt has git hold core.hooksPath as dir, a folder at the root.
@@ -129,6 +140,16 @@ func (r repo) setUp(t *testing.T) {
 	}
 }
 
+// linking makes each of links, by its path from the root, to its target.
+func (r repo) linking(t *testing.T, links map[string]string) {
+	t.Helper()
+	for at, target := range links {
+		if err := os.Symlink(target, filepath.Join(r.root, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // gitHook puts an executable hook of the name in .git/hooks.
 func (r repo) gitHook(t *testing.T, name, script string) {
 	t.Helper()
@@ -149,7 +170,7 @@ const lfsPrePush = "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&
 func (r repo) setsNoConfig(t *testing.T) {
 	t.Helper()
 	for _, c := range r.ran() {
-		if strings.HasPrefix(c, "config --local") {
+		if strings.HasPrefix(c, "config --local") && !strings.Contains(c, " --get ") {
 			t.Errorf("Init() ran %q, want git's config left alone", c)
 		}
 	}
@@ -173,8 +194,8 @@ func (r repo) ran() []string {
 	return out
 }
 
-// snapshot is every file and folder under the root but those of .git
-// outside .git/hooks, each with its mode and text.
+// snapshot is every file, folder and link under the root but those of
+// .git outside .git/hooks, each with its mode and text.
 func (r repo) snapshot(t *testing.T) map[string]string {
 	t.Helper()
 	out := make(map[string]string)
@@ -197,13 +218,9 @@ func (r repo) snapshot(t *testing.T) map[string]string {
 		if err != nil {
 			return err
 		}
-		text := ""
-		if !d.IsDir() {
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			text = string(b)
+		text, err := snapshotText(p, d)
+		if err != nil {
+			return err
 		}
 		out[rel] = fmt.Sprintf("%v %q", info.Mode(), text)
 		return nil
@@ -212,6 +229,20 @@ func (r repo) snapshot(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// snapshotText is what a snapshot holds of the entry at p: a file's text,
+// where a link leads, and nothing for a folder.
+func snapshotText(p string, d fs.DirEntry) (string, error) {
+	switch {
+	case d.IsDir():
+		return "", nil
+	case d.Type()&fs.ModeSymlink != 0:
+		target, err := os.Readlink(p)
+		return "link to " + target, err
+	}
+	b, err := os.ReadFile(p)
+	return string(b), err
 }
 
 func TestInitSetsUpAFreshRepository(t *testing.T) {
@@ -390,9 +421,9 @@ func TestInitRewritesLedgersHooksThatCallAnotherLedger(t *testing.T) {
 func TestInitWritesLedgersHooksOnlyWhereTheLedgerOnThePathIsThisOne(t *testing.T) {
 	const (
 		none  = "ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing"
-		noFix = "put ledger on the PATH, then ledger init"
+		noFix = "put ledger on the PATH, then ledger setup again"
 		other = "the ledger first on the PATH is OTHER, not this one, SELF, so the git hooks init writes would run another, and it wrote nothing"
-		oFix  = "run ledger init as the ledger on the PATH, or put this one first on it"
+		oFix  = "put this ledger first on the PATH, or run the one there, then ledger setup again"
 	)
 	tests := []struct {
 		name    string
@@ -721,7 +752,7 @@ func TestInitInARepositoryAlreadySetUpNamesAHookThatIsntLedgers(t *testing.T) {
 		t.Errorf("Init() steps = %+v, %v; want first %+v", got.Steps, err, skipped)
 	}
 	want := "Ledger can't confirm git's hooks check the record: .git/hooks/pre-commit isn't Ledger's; " +
-		"make .git/hooks/pre-commit run `'" + r.binary + "' hook pre-commit`, before anything else"
+		"make .git/hooks/pre-commit run `'" + r.binary + "' hook pre-commit || exit 1`, before anything else"
 	if strings.Join(got.Hooks.InitReports(r.binary), "\n") != want {
 		t.Errorf("Init() hooks = %q, want %q", strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
 	}
@@ -763,6 +794,7 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 		name    string
 		files   map[string]string // written before init runs
 		dirs    []string          // folders made before init runs, empty
+		links   map[string]string // links made before init runs, by path, to their targets
 		git     func(fake *gittest.Runner)
 		want    string
 		wantFix string
@@ -771,7 +803,7 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 			name:    "a .ledger folder that isn't Ledger's",
 			files:   map[string]string{".ledger/notes.md": "mine\n"},
 			want:    ".ledger/ is already at ROOT, with no .ledger.toml beside it, so it isn't Ledger's, and init writes nothing over it",
-			wantFix: "move .ledger/ aside, then ledger init",
+			wantFix: "move .ledger/ aside, then ledger setup again",
 		},
 		{
 			name:    "a working tree whose settings are gone, though HEAD holds them",
@@ -794,9 +826,61 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 		},
 		{
 			name:    "a linked worktree",
-			git:     func(fake *gittest.Runner) { fake.Stdout(gitDirs, "/work/shop/.git/worktrees/wt\n/work/shop/.git\n") },
+			git:     linked,
 			want:    "this is a linked worktree, and ledger init sets up the repository from its main checkout",
-			wantFix: "run ledger init in the repository's main checkout",
+			wantFix: "run ledger setup again in the repository's main checkout",
+		},
+		{
+			name: "a bare repository's worktree off the default branch, which no worktree has",
+			git:  func(fake *gittest.Runner) { linkedToABareRepository(fake, "feature") },
+			want: "this is a linked worktree of a bare repository, which has no main checkout, so ledger init sets the repository up " +
+				"from the worktree on the default branch, main, which no worktree has checked out",
+			wantFix: "add a worktree on it with git worktree add <path> main, then ledger setup again in the worktree on main",
+		},
+		{
+			name: "a bare repository's worktree off the default branch, whose worktree's folder is gone",
+			git: func(fake *gittest.Runner) {
+				linkedToABareRepository(fake, "feature")
+				fake.Stdout(worktrees, "worktree /work/shop.git\nbare\n\nworktree /work/main\nbranch refs/heads/main\n"+
+					"prunable gitdir file points to non-existent location\n\nworktree /work/wt\nbranch refs/heads/feature\n")
+			},
+			want: "this is a linked worktree of a bare repository, which has no main checkout, so ledger init sets the repository up " +
+				"from the worktree on the default branch, main, checked out at /work/main, a folder that's gone",
+			wantFix: "run git worktree prune, then git worktree add <path> main, then ledger setup again in the worktree on main",
+		},
+		{
+			name: "a bare repository's worktree on no branch",
+			git: func(fake *gittest.Runner) {
+				linkedToABareRepository(fake, "feature")
+				fake.Exit(headRef, 1)
+			},
+			want: "this is a linked worktree of a bare repository, which has no main checkout, so ledger init sets the repository up " +
+				"from the worktree on the default branch, main, which no worktree has checked out",
+			wantFix: "add a worktree on it with git worktree add <path> main, then ledger setup again in the worktree on main",
+		},
+		{
+			name: "a bare repository's worktree, the repository's HEAD naming no branch, and git naming none",
+			git: func(fake *gittest.Runner) {
+				linkedToABareRepository(fake, "feature")
+				fake.Exit("--git-dir=/work/shop.git symbolic-ref --quiet HEAD", 1).Stdout(branchList, "refs/heads/feature\nrefs/heads/other\n")
+			},
+			want: "this is a linked worktree of a bare repository, which has no main checkout, so ledger init sets the repository up " +
+				"from the worktree on the default branch, but Ledger can't find the default branch: the bare repository's HEAD names a commit, " +
+				"not a branch, and there's no main or master",
+			wantFix: "point the bare repository's HEAD at the default branch, with git symbolic-ref HEAD refs/heads/<branch> run in the " +
+				"bare repository, then ledger setup again in the worktree on the default branch",
+		},
+		{
+			name: "a bare repository's worktree, the repository's HEAD naming a branch with no commit, and git naming none",
+			git: func(fake *gittest.Runner) {
+				linkedToABareRepository(fake, "feature")
+				fake.Exit(verify("refs/heads/main"), 1).Stdout(branchList, "refs/heads/feature\nrefs/heads/other\n")
+			},
+			want: "this is a linked worktree of a bare repository, which has no main checkout, so ledger init sets the repository up " +
+				"from the worktree on the default branch, but Ledger can't find the default branch: the bare repository's HEAD names main, " +
+				"which holds no commit, and no main or master does",
+			wantFix: "point the bare repository's HEAD at the default branch, with git symbolic-ref HEAD refs/heads/<branch> run in the " +
+				"bare repository, then ledger setup again in the worktree on the default branch",
 		},
 		{
 			name:    "no owner given, and no user.name",
@@ -814,13 +898,73 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 			name:    "Claude's settings that aren't JSON",
 			files:   map[string]string{".claude/settings.json": `{"model": "opus"`},
 			want:    "can't add Ledger's hooks to Claude Code's settings, so nothing was written: .claude/settings.json: not JSON: it ends before the object does",
-			wantFix: "mend .claude/settings.json, then ledger init",
+			wantFix: "mend .claude/settings.json, then ledger setup again",
+		},
+		{
+			name:    "CLAUDE.md a link to a file that isn't there",
+			links:   map[string]string{"CLAUDE.md": "AGENTS.md"},
+			want:    "CLAUDE.md is a link to something that isn't there, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move CLAUDE.md, then ledger setup again",
+		},
+		{
+			name:    "CLAUDE.md a link to itself",
+			links:   map[string]string{"CLAUDE.md": "CLAUDE.md"},
+			want:    "CLAUDE.md is a link that leads round to itself, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move CLAUDE.md, then ledger setup again",
+		},
+		{
+			name:    ".claude a link to nothing",
+			links:   map[string]string{".claude": "nowhere"},
+			want:    ".claude is a link to something that isn't there, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move .claude, then ledger setup again",
+		},
+		{
+			name:    ".claude a file",
+			files:   map[string]string{".claude": "notes\n"},
+			want:    ".claude is a file where init needs a folder, so it can't set the project up, and wrote nothing",
+			wantFix: "move .claude aside, then ledger setup again",
+		},
+		{
+			name:    "git's hooks folder a file",
+			files:   map[string]string{".git/hooks": "notes\n"},
+			want:    ".git/hooks is a file where init needs a folder, so it can't set the project up, and wrote nothing",
+			wantFix: "move .git/hooks aside, then ledger setup again",
+		},
+		{
+			name:    "git's hooks folder a link to nothing",
+			links:   map[string]string{".git/hooks": "nowhere"},
+			want:    ".git/hooks is a link to something that isn't there, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move .git/hooks, then ledger setup again",
+		},
+		{
+			name:    "set up already, .ledger a file",
+			files:   map[string]string{".ledger.toml": "format = 1\nowner = \"Lee\"\n", ".ledger": "notes\n"},
+			want:    ".ledger is a file where init needs a folder, so it can't set the project up, and wrote nothing",
+			wantFix: "move .ledger aside, then ledger setup again",
+		},
+		{
+			name:    ".ledger.toml a link to nothing",
+			links:   map[string]string{".ledger.toml": "nowhere.toml"},
+			want:    ".ledger.toml is a link to something that isn't there, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move .ledger.toml, then ledger setup again",
+		},
+		{
+			name:    ".ledger.toml a link to itself",
+			links:   map[string]string{".ledger.toml": ".ledger.toml"},
+			want:    ".ledger.toml at ROOT can't be read: too many levels of symbolic links, so Ledger can't read its settings",
+			wantFix: "mend or move .ledger.toml, then ledger setup again",
+		},
+		{
+			name:    ".ledger.toml a folder",
+			dirs:    []string{".ledger.toml"},
+			want:    ".ledger.toml at ROOT isn't a file, so Ledger can't read its settings",
+			wantFix: "mend or move .ledger.toml, then ledger setup again",
 		},
 		{
 			name:    "Claude's settings that aren't a file",
 			files:   map[string]string{".claude/settings.json/x": ""},
 			want:    ".claude/settings.json isn't a file, so init can't add Ledger's part to it, and wrote nothing",
-			wantFix: "move .claude/settings.json aside, then ledger init",
+			wantFix: "move .claude/settings.json aside, then ledger setup again",
 		},
 	}
 	for _, tt := range tests {
@@ -834,6 +978,7 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			r.linking(t, tt.links)
 			if tt.git != nil {
 				tt.git(r.git)
 			}
@@ -853,36 +998,121 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 	}
 }
 
+// skipAsRoot skips a test of permissions, which root passes whatever they
+// are.
+func skipAsRoot(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("running as root, which reads and writes whatever the permissions say")
+	}
+}
+
+// chmod sets the permissions of name, from r's root, to perm, returning
+// what puts them back as they were; the test's end puts them back too, so
+// TempDir can remove it.
+func (r repo) chmod(t *testing.T, name string, perm fs.FileMode) func() {
+	t.Helper()
+	at := filepath.Join(r.root, name)
+	info, err := os.Lstat(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(at, perm); err != nil {
+		t.Fatal(err)
+	}
+	restore := func() { _ = os.Chmod(at, info.Mode().Perm()) }
+	t.Cleanup(restore)
+	return restore
+}
+
+func TestInitRefusesAPathItCantReadOrWriteIn(t *testing.T) {
+	skipAsRoot(t)
+	tests := []struct {
+		name    string
+		files   map[string]string
+		at      string
+		perm    fs.FileMode
+		set     bool
+		want    string
+		wantFix string
+	}{
+		{
+			name: "a file it can't read", files: map[string]string{"CLAUDE.md": "# Shop\n"}, at: "CLAUDE.md", perm: 0o000,
+			want:    "CLAUDE.md can't be read, as its permissions stand, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move CLAUDE.md, then ledger setup again",
+		},
+		{
+			name: "a folder it can't look in", files: map[string]string{".claude/settings.json": "{}"}, at: ".claude", perm: 0o000,
+			want:    ".claude can't be read, as its permissions stand, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move .claude, then ledger setup again",
+		},
+		{
+			name: "a folder it can't write in", files: map[string]string{".claude/settings.json": "{}"}, at: ".claude", perm: 0o555,
+			want:    ".claude is a folder init can't write in, as its permissions stand, so it wrote nothing",
+			wantFix: "mend the permissions of .claude, then ledger setup again",
+		},
+		{
+			name: "git's hooks folder it can't look in", files: map[string]string{".git/hooks/README": "x\n"}, at: ".git/hooks", perm: 0o000,
+			want:    ".git/hooks can't be read, as its permissions stand, so init can't set the project up, and wrote nothing",
+			wantFix: "mend or move .git/hooks, then ledger setup again",
+		},
+		{
+			name: "git's hooks folder it can't write in", files: map[string]string{".git/hooks/README": "x\n"}, at: ".git/hooks", perm: 0o500,
+			want:    ".git/hooks is a folder init can't write in, as its permissions stand, so it wrote nothing",
+			wantFix: "mend the permissions of .git/hooks, then ledger setup again",
+		},
+		{
+			name: "set up already, the record's folder it can't write in", set: true,
+			files: map[string]string{".ledger/record.jsonl": ""}, at: ".ledger", perm: 0o555,
+			want:    ".ledger is a folder init can't write in, as its permissions stand, so it wrote nothing",
+			wantFix: "mend the permissions of .ledger, then ledger setup again",
+		},
+		{
+			name: "settings it can't read", files: map[string]string{".ledger.toml": "format = 1\nowner = \"Lee\"\n"}, at: ".ledger.toml", perm: 0o000,
+			want:    ".ledger.toml at ROOT can't be read: permission denied, so Ledger can't read its settings",
+			wantFix: "mend or move .ledger.toml, then ledger setup again",
+		},
+		{
+			name: "the repository's root it can't write in", at: ".", perm: 0o555,
+			want:    "ROOT is a folder init can't write in, as its permissions stand, so it wrote nothing",
+			wantFix: "mend the permissions of ROOT, then ledger setup again",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			if tt.set {
+				r.write(t, ".ledger.toml", "format = 1\nowner = \"Lee\"\n")
+			}
+			for name, text := range tt.files {
+				r.write(t, name, text)
+			}
+			before := r.snapshot(t)
+			restore := r.chmod(t, tt.at, tt.perm)
+
+			_, err := r.init(t, "")
+
+			want, wantFix := strings.ReplaceAll(tt.want, "ROOT", r.root), strings.ReplaceAll(tt.wantFix, "ROOT", r.root)
+			if err == nil || err.Error() != want || fixOf(err) != wantFix {
+				t.Errorf("Init() error = %v, fix %q; want %q, fix %q", err, fixOf(err), want, wantFix)
+			}
+			restore()
+			if after := r.snapshot(t); !maps.Equal(after, before) {
+				t.Errorf("Init() refused, but left %v", after)
+			}
+		})
+	}
+}
+
 func TestInitRefusesOutsideAnyRepository(t *testing.T) {
 	r := newRepo(t)
 	r.git.Seed(locate, git.Result{Stderr: []byte("fatal: not a git repository (or any of the parent directories): .git\n")}, &gittest.ExitError{Code: 128})
 
 	_, err := r.init(t, "")
 
-	if want := "this project isn't set up for Ledger: the folder is in no git repository"; err == nil || err.Error() != want || fixOf(err) != "git init, then ledger init" {
+	if want := "this project isn't set up for Ledger: the folder is in no git repository"; err == nil || err.Error() != want || fixOf(err) != "git init, then ledger setup" {
 		t.Errorf("Init() error = %v, fix %q; want %q", err, fixOf(err), want)
 	}
-}
-
-func TestInitThatFailsWhileWritingLeavesNothingWritten(t *testing.T) {
-	r := newRepo(t)
-	r.write(t, ".claude/settings.json", "{}")
-	claude := filepath.Join(r.root, ".claude")
-	if err := os.Chmod(claude, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(claude, 0o755) }) // so TempDir can remove it
-	before := r.snapshot(t)
-
-	_, err := r.init(t, "")
-
-	if err == nil || !strings.HasSuffix(err.Error(), "nothing was changed") {
-		t.Errorf("Init() error = %v, want a failure that changed nothing", err)
-	}
-	if after := r.snapshot(t); !maps.Equal(after, before) {
-		t.Errorf("Init() failed, but left %v", after)
-	}
-	r.setsNoConfig(t)
 }
 
 func fixOf(err error) string {

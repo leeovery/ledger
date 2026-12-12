@@ -1,0 +1,11 @@
+worktree /work/shop.git
+bare
+
+worktree /work/main
+HEAD d8243d8537293c4f395c2980219b10b2155f978d
+branch refs/heads/main
+
+worktree /work/feature
+HEAD d8243d8537293c4f395c2980219b10b2155f978d
+branch refs/heads/feat
+

@@ -1,0 +1,20 @@
+# Setting Ledger up
+
+## What Ledger sees here
+- upgrade Ledger before anything else, as the case below says: .ledger.toml: the record is format 99, newer than this Ledger, which knows format 1 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+- a git repository's main checkout, at ROOT
+- on main, the default branch
+- set up already, owned by Lee: .ledger.toml is at its root, as in a teammate's fresh clone, so init writes only Ledger's git hooks and the record's empty folders
+- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
+
+ledger init, run here, would print:
+```text
+already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty
+created .ledger/sessions/
+created .ledger/research/
+created .git/hooks/pre-commit
+created .git/hooks/pre-merge-commit
+created .git/hooks/pre-push
+git hooks: on, so ledger hook checks the record before each commit, merge and push
+```
+

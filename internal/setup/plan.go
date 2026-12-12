@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/leeovery/ledger/internal/atomicfile"
 	"github.com/leeovery/ledger/internal/claudehooks"
@@ -56,7 +58,24 @@ type plan struct {
 	// every other file: a repository holding it is set up, so an init that
 	// fails before it can run again.
 	settings atomicfile.File
+	hooks    map[string][]byte // Ledger's git hooks it writes, by name
 	report   Report
+}
+
+// written is what init reports once the plan is written: each file, and
+// git's hooks as they are on disk.
+func (p plan) written() Report {
+	r := p.report
+	r.Hooks = p.place.Status()
+	return r
+}
+
+// previewed is what init would report once the plan is written: each file,
+// and git's hooks as the plan would leave them.
+func (p plan) previewed() Report {
+	r := p.report
+	r.Hooks = p.place.StatusWriting(p.hooks)
+	return r
 }
 
 // planFor plans setting proj up for owner: what it writes, and what it
@@ -82,6 +101,9 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 // ledger plans the settings, at format, the record's folder, its empty log,
 // its folders and its three pages.
 func (p *plan) ledger(owner string, format int) error {
+	if err := p.ensureAbsent(settings.File); err != nil {
+		return err
+	}
 	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner, PageLimit: settings.DefaultPageLimit})
 	if err != nil {
 		return err
@@ -108,18 +130,17 @@ func recordFolders() []string {
 // missingFolders plans the record's folders that aren't there, as in a
 // clone, where git keeps no empty folder.
 func (p *plan) missingFolders() error {
+	if err := p.ensureFolder(p.at(project.Dir)); err != nil {
+		return err
+	}
 	for _, dir := range recordFolders() {
 		there, err := p.exists(dir)
 		if err != nil {
-			return err
+			return faultAt(dir, err)
 		}
-		if there {
-			continue
+		if !there {
+			p.folder(dir)
 		}
-		if err := p.ensureFolder(p.at(project.Dir)); err != nil {
-			return err
-		}
-		p.folder(dir)
 	}
 	return nil
 }
@@ -150,11 +171,15 @@ func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
 	if !place.Ledgers() {
 		return nil
 	}
+	if err := p.ensureFolder(place.Dir); err != nil {
+		return err
+	}
+	p.hooks = make(map[string][]byte)
 	for _, name := range githooks.Names() {
 		at := filepath.Join(place.Dir, name)
 		call, step, err := hookPlan(name, at, p.hooksCall.path, place.LFS && place.LFSInstalled)
 		if err != nil {
-			return err
+			return faultAt(place.Shown(at), err)
 		}
 		if step.Action == ActionSkipped {
 			p.skip(place.Shown(at), step.Detail)
@@ -163,10 +188,9 @@ func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
 		if call.Binary == "" {
 			return p.hooksCall.unusable
 		}
-		if err := p.ensureFolder(place.Dir); err != nil {
-			return err
-		}
-		p.change(place.Shown(at), atomicfile.File{Path: at, Data: []byte(call.Script(name)), Perm: githooks.Perm}, step)
+		script := []byte(call.Script(name))
+		p.hooks[name] = script
+		p.change(place.Shown(at), atomicfile.File{Path: at, Data: script, Perm: githooks.Perm}, step)
 	}
 	return nil
 }
@@ -241,13 +265,13 @@ func hookLedger(onPath, self string) binary {
 	if onPath == "" {
 		return binary{unusable: &refusedError{
 			why: "ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing",
-			fix: "put ledger on the PATH, then ledger init",
+			fix: "put ledger on the PATH, then ledger setup again",
 		}}
 	}
 	if resolved(onPath) != resolved(self) {
 		return binary{unusable: &refusedError{
 			why: fmt.Sprintf("the ledger first on the PATH is %s, not this one, %s, so the git hooks init writes would run another, and it wrote nothing", onPath, self),
-			fix: "run ledger init as the ledger on the PATH, or put this one first on it",
+			fix: "put this ledger first on the PATH, or run the one there, then ledger setup again",
 		}}
 	}
 	return binary{path: onPath}
@@ -265,6 +289,9 @@ func resolved(path string) string {
 // project's settings. It refuses settings it can't read.
 func (p *plan) claudeSettings() error {
 	name := claudehooks.SettingsFile
+	if err := p.ensureFolder(p.at(path.Dir(name))); err != nil {
+		return err
+	}
 	f, err := p.read(name)
 	if err != nil {
 		return err
@@ -273,14 +300,11 @@ func (p *plan) claudeSettings() error {
 	if err != nil {
 		return &refusedError{
 			why: fmt.Sprintf("can't add Ledger's hooks to Claude Code's settings, so nothing was written: %v", err),
-			fix: "mend " + name + ", then ledger init",
+			fix: "mend " + name + ", then ledger setup again",
 		}
 	}
 	switch {
 	case !f.there:
-		if err := p.ensureFolder(p.at(path.Dir(name))); err != nil {
-			return err
-		}
 		p.create(name, text, filePerm)
 	case len(added) == 0:
 		p.skip(name, "Ledger's hooks are already there")
@@ -363,45 +387,157 @@ func (f current) write(text []byte) atomicfile.File {
 }
 
 // read is the file at name, from the root, as it is now, followed through
-// any link. It refuses what isn't a file.
+// any link. It refuses what isn't a file, and a path it can't follow or
+// read, as faultAt says.
 func (p *plan) read(name string) (current, error) {
 	there, err := p.exists(name)
-	if !there || err != nil {
-		return current{}, err
+	if err != nil {
+		return current{}, faultAt(name, err)
+	}
+	if !there {
+		return current{}, nil
+	}
+	// Stat first: it says ELOOP for a link round to itself, where
+	// EvalSymlinks gives an error of no kind.
+	info, err := os.Stat(p.at(name))
+	if err != nil {
+		return current{}, faultAt(name, err)
 	}
 	at, err := filepath.EvalSymlinks(p.at(name))
 	if err != nil {
-		return current{}, err
-	}
-	info, err := os.Stat(at)
-	if err != nil {
-		return current{}, err
+		return current{}, faultAt(name, err)
 	}
 	if !info.Mode().IsRegular() {
 		return current{}, &refusedError{
 			why: fmt.Sprintf("%s isn't a file, so init can't add Ledger's part to it, and wrote nothing", name),
-			fix: "move " + name + " aside, then ledger init",
+			fix: "move " + name + " aside, then ledger setup again",
 		}
 	}
 	text, err := os.ReadFile(at)
 	if err != nil {
-		return current{}, err
+		return current{}, faultAt(name, err)
 	}
 	return current{there: true, text: text, at: at, perm: info.Mode().Perm()}, nil
 }
 
 // ensureFolder plans the folder at the path full, where it isn't there and
-// isn't planned already.
+// isn't planned already. It refuses what is there but isn't a folder,
+// through any link, or is a folder init can't look in, as faultAt says.
 func (p *plan) ensureFolder(full string) error {
 	if slices.Contains(p.dirs, full) {
 		return nil
 	}
+	shown := p.shown(full)
 	_, err := os.Lstat(full)
 	if errors.Is(err, fs.ErrNotExist) {
 		p.dirs = append(p.dirs, full)
 		return nil
 	}
+	if err != nil {
+		return faultAt(shown, err)
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return faultAt(shown, err)
+	}
+	if !info.IsDir() {
+		return &refusedError{
+			why: shown + " is a file where init needs a folder, so it can't set the project up, and wrote nothing",
+			fix: "move " + shown + " aside, then ledger setup again",
+		}
+	}
+	return faultAt(shown, syscall.Access(full, accessSearch))
+}
+
+// Access modes, as access(2) takes them: a folder searched, to reach what
+// is in it, and written in.
+const (
+	accessSearch = 0o1
+	accessWrite  = 0o2
+)
+
+// ensureWritable refuses a folder init writes a file or a folder into that
+// it can't write in, as its permissions stand, before anything is written.
+// A folder it makes, it can.
+func (p *plan) ensureWritable() error {
+	var into []string
+	for _, f := range p.writes() {
+		into = append(into, filepath.Dir(f.Path))
+	}
+	for _, dir := range p.dirs {
+		into = append(into, filepath.Dir(dir))
+	}
+	for _, dir := range into {
+		if slices.Contains(p.dirs, dir) {
+			continue
+		}
+		if err := unwritable(p.shown(dir), syscall.Access(dir, accessSearch|accessWrite)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unwritable is the refusal for a folder, shown, that err says init can't
+// write in: its permissions, or a volume mounted read-only. It is nil for
+// nil, and any other error as it is.
+func unwritable(shown string, err error) error {
+	switch {
+	case errors.Is(err, syscall.EROFS):
+		return &refusedError{
+			why: shown + " is on a volume mounted read-only, so init can't write in it, and wrote nothing",
+			fix: "mount the volume " + shown + " is on so it can be written, then ledger setup again",
+		}
+	case errors.Is(err, fs.ErrPermission):
+		return &refusedError{
+			why: shown + " is a folder init can't write in, as its permissions stand, so it wrote nothing",
+			fix: "mend the permissions of " + shown + ", then ledger setup again",
+		}
+	}
 	return err
+}
+
+// ensureAbsent refuses anything at name, from the root, where init creates
+// a file: it is there, though the setup found none, so it is a link that
+// leads nowhere, or round to itself, which the new file would replace.
+func (p *plan) ensureAbsent(name string) error {
+	there, err := p.exists(name)
+	if err != nil || !there {
+		return faultAt(name, err)
+	}
+	_, err = os.Stat(p.at(name))
+	return faultAt(name, cmp.Or(err, fs.ErrNotExist))
+}
+
+// faultAt is the refusal for a fault at name, a path from the root that
+// init must follow or read: a link that leads nowhere or round to itself,
+// a file where a folder should be, or a path it may not read. It is nil
+// for nil, and any other error as it is.
+func faultAt(name string, err error) error {
+	var why string
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
+		why = "is a link to something that isn't there"
+	case errors.Is(err, syscall.ELOOP):
+		why = "is a link that leads round to itself"
+	case errors.Is(err, syscall.ENOTDIR):
+		why = "is under a file where a folder should be"
+	case errors.Is(err, fs.ErrPermission):
+		why = "can't be read, as its permissions stand"
+	default:
+		return err
+	}
+	return &refusedError{
+		why: name + " " + why + ", so init can't set the project up, and wrote nothing",
+		fix: "mend or move " + name + ", then ledger setup again",
+	}
+}
+
+// shown is the path on disk full as init shows it, as githooks.Shown says.
+func (p *plan) shown(full string) string {
+	return githooks.Shown(p.root, full)
 }
 
 // folder plans a folder init creates, and reports it.

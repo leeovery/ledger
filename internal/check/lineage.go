@@ -53,8 +53,10 @@ func defaultRef(tree fs.FS, branch string) ref {
 	return ref{name: branch, tree: tree, role: atDefault, advice: "put " + branch + "'s text back"}
 }
 
+// rebaseAdvice is what a merge into a design branch does instead: rebase
+// onto branch, the default branch, by its name where git names one.
 func rebaseAdvice(branch string) string {
-	return "a design branch rebases onto " + branch + ", never merges: git merge --abort, then rebase"
+	return "a design branch rebases onto " + cmp.Or(branch, "the default branch") + ", never merges: git merge --abort, then rebase"
 }
 
 // lineage is what the subject keeps: the text its refs hold, and HEAD's log
@@ -165,28 +167,26 @@ func defaultRefs(treeOf func(string) (git.Tree, error), bases []git.Branch, tip 
 
 // pushedRefs are what the remote holds of the default branch where push
 // replaces it, so a pushed tip of the default branch keeps it, and pushed
-// history can't be rewritten; none for any other push, or none.
+// history can't be rewritten; none for a push that isn't held, whose
+// commit is judged alone, or none.
 func pushedRefs(ctx context.Context, repo git.Repo, treeOf func(string) (git.Tree, error), push *Push) ([]ref, error) {
-	if push == nil {
+	if push == nil || !push.Held() {
 		return nil, nil
 	}
-	held, err := HeldRef(ctx, repo, push.Remote)
-	if err != nil || !push.Held(held) {
-		return nil, err
-	}
-	name := strings.TrimPrefix(held, "refs/heads/")
-	commit, ok, err := repo.Commit(ctx, push.Tip)
+	name := strings.TrimPrefix(push.heldAt, "refs/heads/")
+	commit, ok, err := repo.Commit(ctx, push.tip)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("%s holds %s at %s, which this clone hasn't fetched: fetch, then push again", push.Remote, name, push.Tip)
+		return nil, fmt.Errorf("%s holds %s at %s, which this clone hasn't fetched: fetch it with git fetch %s %s, then push again",
+			push.remote, name, push.tip, push.remote, name)
 	}
 	tree, err := treeOf(commit)
 	if err != nil {
 		return nil, err
 	}
-	return []ref{defaultRef(tree, push.Remote+"/"+name)}, nil
+	return []ref{defaultRef(tree, push.remote+"/"+name)}, nil
 }
 
 // renumberBase is the default branch's text renumber reads, as tip holds

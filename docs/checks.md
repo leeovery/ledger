@@ -59,8 +59,10 @@ If `core.hooksPath` is set, as husky sets it, or a hook of the same name is alre
 
 ## Good to know
 
-- After a fresh clone, run `ledger init` again. It writes the missing hooks and the record's folders git dropped as empty, and nothing else.
+- After a fresh clone, paste the setup prompt into Claude Code, or run `ledger init` yourself. Either writes the missing hooks and the folders git dropped as empty, and nothing else.
 - Deleting `.ledger.toml` is refused once a commit holds one, so a force push can't drop the record.
+- If this clone names no default branch, the pre-push hook still guards a push to the remote's `main`, else `master`, if the remote holds it. [Ledger can't find the default branch](troubleshooting/no-default-branch.md) says why a clone can name none.
+- If the remote holds a commit of the default branch this clone hasn't fetched, the push stops. The refusal gives the `git fetch` to run, then you push again.
 - An empty `core.hooksPath` means git runs no hooks at all. `ledger check` reports it, with the fix.
 
 ## Reference

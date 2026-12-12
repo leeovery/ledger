@@ -14,6 +14,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/renumber"
@@ -261,24 +262,30 @@ func TestRenumberWhereGitNamesNoDefaultBranchSaysSo(t *testing.T) {
 		name   string
 		setup  [][]string // git commands making the remotes
 		branch string     // the branch the log is committed on; trunk where ""
+		after  [][]string // git commands run once the log is committed
 		want   *git.NoDefaultBranchError
 	}{
-		{"trunk alone, with no remote", [][]string{{"remote", "remove", "origin"}}, "", &git.NoDefaultBranchError{}},
-		{"trunk alone, with a remote holding no branch", nil, "", &git.NoDefaultBranchError{Remote: "origin"}},
+		{"trunk alone, with no remote", [][]string{{"remote", "remove", "origin"}}, "", nil, &git.NoDefaultBranchError{}},
+		{"trunk alone, with a remote holding no branch", nil, "", nil, &git.NoDefaultBranchError{Remote: "origin"}},
+		{
+			"a single-branch clone of feature, origin holding feature alone",
+			nil, "feature", [][]string{{"update-ref", "refs/remotes/origin/feature", "HEAD"}},
+			&git.NoDefaultBranchError{Remote: "origin"},
+		},
 		{
 			"origin's HEAD naming a branch neither holds",
 			[][]string{{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"}},
-			"", &git.NoDefaultBranchError{Remote: "origin", Head: "develop"},
+			"", nil, &git.NoDefaultBranchError{Remote: "origin", Head: "develop"},
 		},
 		{
 			"a fork with two remotes, neither origin",
 			[][]string{{"remote", "rename", "origin", "upstream"}, {"remote", "add", "fork", "https://example.com/fork.git"}},
-			"", &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
+			"", nil, &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
 		},
 		{
 			"on main in a fork with two remotes, neither origin",
 			[][]string{{"remote", "rename", "origin", "upstream"}, {"remote", "add", "fork", "https://example.com/fork.git"}},
-			"main", &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
+			"main", nil, &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
 		},
 	}
 	for _, tt := range tests {
@@ -293,11 +300,14 @@ func TestRenumberWhereGitNamesNoDefaultBranchSaysSo(t *testing.T) {
 			log := dec("D1", "t") + dec("D1", "u")
 			r.write(project.LogPath, log)
 			r.commit("trunk")
+			for _, args := range tt.after {
+				r.git(args...)
+			}
 
 			_, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), r.project())
 
 			if !reflect.DeepEqual(err, tt.want) || r.read(project.LogPath) != log {
-				t.Errorf("Renumber() with trunk alone = %#v; want %#v, and the log as it was", err, tt.want)
+				t.Errorf("Renumber() = %#v; want %#v, and the log as it was", err, tt.want)
 			}
 		})
 	}
@@ -350,11 +360,13 @@ func TestABranchLineWhoseEvidenceMainDeletedIsReportedNotRefusedOnceRenumbered(t
 	gone := func(f check.Finding) bool {
 		return f.File == project.LogPath && f.Line == 3 && strings.HasPrefix(f.Text, "evidence ../src/x.go is not in ")
 	}
-	const zeros = "0000000000000000000000000000000000000000"
-	for _, s := range []check.Subject{
-		check.WorkingTree(), check.Index(), check.Commit("HEAD"),
-		check.Pushed("HEAD", check.Push{Remote: "origin", Ref: "refs/heads/feature", Tip: zeros}),
-	} {
+	pushes, err := check.Pushes(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, "origin", []githooks.RefUpdate{{
+		LocalRef: "refs/heads/feature", LocalSHA: "HEAD", RemoteRef: "refs/heads/feature", RemoteSHA: "0000000000000000000000000000000000000000",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []check.Subject{check.WorkingTree(), check.Index(), check.Commit("HEAD"), pushes[0].Subject()} {
 		got, err := check.Checker{Git: git.Exec{}}.Check(t.Context(), p, s)
 		if err != nil || got.Refused() || !slices.ContainsFunc(got.Reports, gone) {
 			t.Errorf("Check(%+v) = problems %+v, reports %+v, %v; want src/x.go reported, not refused", s, got.Problems, got.Reports, err)

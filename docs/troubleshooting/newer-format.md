@@ -26,7 +26,7 @@ Someone upgraded Ledger, ran `ledger migrate`, and committed the result. The `fo
 
 ```sh
 # If Homebrew installed Ledger
-brew upgrade ledger
+brew upgrade leeovery/tools/ledger
 
 # Then check the record
 ledger check

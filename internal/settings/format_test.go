@@ -56,6 +56,8 @@ func TestOwnerOfReadsTheOwnerAlonePastASettingItDoesNotKnow(t *testing.T) {
 	}{
 		{"beside a setting this Ledger doesn't know", "format = 3\nowner = \"Sam\"\nlenses = [\"x\"]\n", "Sam"},
 		{"with none named", "format = 3\n", ""},
+		{"with spaces around it", "format = 3\nowner = \" Sam \"\n", "Sam"},
+		{"as spaces alone", "format = 3\nowner = \"  \"\n", ""},
 		{"in text that isn't TOML", "format = 3\nowner = \"Sam\n", ""},
 	}
 	for _, tt := range tests {

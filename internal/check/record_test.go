@@ -61,11 +61,8 @@ func TestJudgePointsTwoEntriesWithOneIDToRenumber(t *testing.T) {
 func TestJudgeSaysRenumberNeedsADefaultBranchWhereGitNamesNone(t *testing.T) {
 	v := inCommit(newProject(t, leeOwns), ledgerTree([]string{dec("D1"), dec("D2"), dec("D2")}))
 	v.repo.Runner = gittest.New().Stdout("remote", "fork\n").
-		Exit("symbolic-ref --quiet --short refs/remotes/fork/HEAD", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/remotes/fork/main^{commit}", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/remotes/fork/master^{commit}", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
+		Exit("symbolic-ref --quiet refs/remotes/fork/HEAD", 1).GitFolder("/work/shop/.git").
+		Stdout("for-each-ref --format=%(refname) refs/heads refs/remotes/fork", "refs/heads/feature\nrefs/heads/trunk\n").
 		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", "2222222222222222222222222222222222222222\n")
 
 	got, err := judge(t.Context(), v)
