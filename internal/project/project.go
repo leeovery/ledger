@@ -213,7 +213,7 @@ func Open(ctx context.Context, repo opener, writes int) (Project, error) {
 		if err := EnsureSettingsHere(ctx, repo); err != nil {
 			return Project{}, err
 		}
-		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger init"}
+		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger setup"}
 	}
 	_, s, err := p.CurrentSettings()
 	if err != nil {
@@ -245,7 +245,7 @@ func (p Project) SetUp() (bool, error) {
 func Locate(ctx context.Context, repo locator, writes int) (Project, error) {
 	checkout, err := repo.Locate(ctx)
 	if errors.Is(err, git.ErrNoCheckout) {
-		return Project{}, &notSetUpError{why: "the folder is in no git repository", fix: "git init, then ledger init"}
+		return Project{}, &notSetUpError{why: "the folder is in no git repository", fix: "git init, then ledger setup"}
 	}
 	if err != nil {
 		return Project{}, err

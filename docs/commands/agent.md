@@ -54,6 +54,14 @@ The practice follows. It covers:
 
 If the record doesn't load, the summary says why, and the practice still prints.
 
+In a project not set up for Ledger, `ledger agent` says so, and exits 1. It teaches nothing about setting up, and names `ledger setup` as the fix:
+
+```console
+$ ledger agent
+ledger: this project isn't set up for Ledger: there's no .ledger.toml at /Users/sam/shop
+fix: ledger setup
+```
+
 ## The closing read
 
 `ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. That agent reads the session files against the record, and returns:

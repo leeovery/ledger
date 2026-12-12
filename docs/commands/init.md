@@ -1,6 +1,6 @@
 # `ledger init`: set a repository up for Ledger
 
-You run `ledger init` once, in the main checkout of a repository, to give it a record. Until it has, every other command but `ledger hook` refuses.
+You run `ledger init` once, in the main checkout of a repository, to give it a record. Until it has, every other command but `ledger setup` and `ledger hook` refuses.
 
 ## Example
 

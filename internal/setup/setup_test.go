@@ -859,7 +859,7 @@ func TestInitRefusesOutsideAnyRepository(t *testing.T) {
 
 	_, err := r.init(t, "")
 
-	if want := "this project isn't set up for Ledger: the folder is in no git repository"; err == nil || err.Error() != want || fixOf(err) != "git init, then ledger init" {
+	if want := "this project isn't set up for Ledger: the folder is in no git repository"; err == nil || err.Error() != want || fixOf(err) != "git init, then ledger setup" {
 		t.Errorf("Init() error = %v, fix %q; want %q", err, fixOf(err), want)
 	}
 }

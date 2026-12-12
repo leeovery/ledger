@@ -61,7 +61,7 @@ func TestRunOutsideARealRepository(t *testing.T) {
 
 	code, stdout, stderr := ledger(t, "", "show", "D1")
 
-	want := "ledger: this project isn't set up for Ledger: the folder is in no git repository\nfix: git init, then ledger init\n"
+	want := "ledger: this project isn't set up for Ledger: the folder is in no git repository\nfix: git init, then ledger setup\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger show D1 = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
 	}

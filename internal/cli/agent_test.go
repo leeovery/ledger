@@ -118,7 +118,7 @@ func TestAgentOutsideAProjectSaysItIsNotSetUp(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
-	want := "ledger: this project isn't set up for Ledger: there's no .ledger.toml at " + l.root + "\nfix: ledger init\n"
+	want := "ledger: this project isn't set up for Ledger: there's no .ledger.toml at " + l.root + "\nfix: ledger setup\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger agent outside a project = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}

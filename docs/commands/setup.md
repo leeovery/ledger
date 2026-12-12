@@ -1,0 +1,89 @@
+# `ledger setup`: Claude sets your project up for Ledger
+
+`ledger setup` prints the setup guide, which Claude follows to set a project up for Ledger. You paste the setup prompt into Claude Code, and Claude runs `ledger setup`, then works through each step with you. You don't need to learn any of it. `ledger setup` itself changes nothing.
+
+## Example
+
+You paste this into Claude Code, in your project:
+
+```text
+Set this project up with Ledger: run ledger setup
+and follow it. If ledger is missing, or isn't
+Ledger's own command, install it first with
+brew install leeovery/tools/ledger, asking me
+before removing any other ledger in the way.
+```
+
+Claude then runs `ledger setup` and reads the guide it prints:
+
+```sh
+# The start of the guide
+ledger setup | head -n 3
+```
+
+```text
+Setting Ledger up for the owner
+
+Follow these steps in order, with the owner.
+```
+
+The guide goes on with nine steps, then what to do if `ledger` is missing.
+
+## Usage
+
+```text
+ledger setup
+```
+
+| Flag | What it does |
+|---|---|
+| `--help` | Prints the help |
+
+## What the guide says
+
+The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and calls you "the owner". The nine steps come down to these. Claude:
+
+- confirms with you who the owner is;
+- asks you about any design the project already keeps elsewhere, and moves nothing in;
+- runs `ledger init` in the main checkout, and does what each fix line says, with your agreement;
+- checks the record and the hooks, then commits what init made;
+- tells you what's set up and anything left for you to do, then runs `ledger agent` and carries on where you left off.
+
+If `ledger init` refuses, or reports something, its output says what's wrong and how to fix it. Claude reads that and acts on it with you, so the guide doesn't list each case.
+
+## When to paste the prompt again
+
+You rarely run `ledger setup` yourself. A command in a project not set up names it as the fix:
+
+```console
+$ ledger overview
+ledger: this project isn't set up for Ledger: there's no .ledger.toml at /Users/sam/shop
+fix: ledger setup
+```
+
+| If | Then |
+|---|---|
+| You clone a project that's set up already | Paste the setup prompt |
+| A command names `ledger setup` as its fix | Paste the setup prompt |
+
+In a teammate's clone, the record keeps its owner, so Claude doesn't ask who it is. `ledger init` writes only the git hooks and the folders git dropped as empty, so there's nothing to commit.
+
+## Good to know
+
+- `ledger setup` writes no file, and runs in any folder, set up or not.
+- Homebrew core has an unrelated accounting tool also called `ledger`. Homebrew won't install both, and `ledger setup` run by name reaches the first on your `PATH`.
+- If you have core's `ledger`, Claude asks before it runs `brew uninstall ledger`. Or install Ledger with `go install`, with Go's bin folder first on your `PATH`.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Printed, in any folder |
+| 1 | It couldn't print the guide |
+| 2 | An argument or flag it can't read |
+
+## Related
+
+- [`ledger init`: set a repository up for Ledger](init.md)
+- [`ledger agent`: what Claude reads at each session start](agent.md)
+- [Ledger can't confirm the hooks](../troubleshooting/hooks-not-confirmed.md)

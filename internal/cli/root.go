@@ -73,6 +73,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newCheckCommand(deps))
 	root.AddCommand(newRefsCommand(deps))
 	root.AddCommand(newRenumberCommand(deps))
+	root.AddCommand(newSetupCommand(deps))
 	root.AddCommand(newInitCommand(deps))
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps))

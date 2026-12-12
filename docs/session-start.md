@@ -32,6 +32,7 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 - The session-start hook fires when you start a new session, after a `/clear`, and after a compaction.
 - A session resumed with `--resume` or `--continue` gets no summary, because the session-start hook isn't set for a resume.
 - Claude sees what waits on Sam before the first reply.
+- In the session that sets Ledger up, `ledger setup` has Claude run `ledger agent` itself, so Claude learns the practice there and then.
 - In a folder not set up for Ledger, the session-start hook prints nothing, so other projects start quietly.
 
 ## What the summary says

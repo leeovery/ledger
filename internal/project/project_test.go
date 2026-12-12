@@ -42,13 +42,13 @@ func TestOpenSaysWhenTheProjectIsNotSetUp(t *testing.T) {
 			name:    "outside any git repository",
 			repo:    fakeRepo{err: fmt.Errorf("git rev-parse: %w", git.ErrNoCheckout)},
 			want:    "this project isn't set up for Ledger: the folder is in no git repository",
-			wantFix: "git init, then ledger init",
+			wantFix: "git init, then ledger setup",
 		},
 		{
 			name:    "in a repository with no .ledger.toml",
 			repo:    repoAt(bare),
 			want:    "this project isn't set up for Ledger: there's no .ledger.toml at " + bare,
-			wantFix: "ledger init",
+			wantFix: "ledger setup",
 		},
 	}
 	for _, tt := range tests {
