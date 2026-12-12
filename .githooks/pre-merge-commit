@@ -1,3 +1,0 @@
-#!/bin/sh
-# Merges that git makes itself skip pre-commit, so the record is checked here too.
-exec "$(git rev-parse --show-toplevel)/design/bin/record" check --staged

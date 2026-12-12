@@ -4,25 +4,22 @@ Ledger is a Go command-line tool that keeps a project's design record: the decis
 
 It replaces the copies of the design record in f8x, Ferry, Tempus, Nod and Fumi (R1), and the old Ledger, which is Workflows again (D2).
 
-Ledger is being shaped, not yet built. Its own design is recorded in `design/`, on a copy of Fumi's record script, until Ledger can record itself (D19).
+Ledger is built and released (0.1.0, 12 Dec). It records its own design in `.ledger/`, with itself, since the same day (D19, F15).
 
-This file is re-read after every compaction. Nothing else is, so the map of where things are lives here.
+This file is re-read after every compaction, and the session-start hook prints `ledger agent`, which teaches how to keep the record. So the map of where things are lives here, and the practice doesn't.
 
 ## Where things are
 
-- **`design/product.md`**: Ledger as it stands, by area. Each point names the decisions behind it, and an open point names its question. Rewritten in place whenever a decision changes what it says. Holds what's decided, Lee's or agreed; Claude's own calls, each only with its marker; and points plainly marked open. Never a lean of Claude's: that goes to Lee as a question, with the lean as a note.
-- **`design/glossary.md`**: Ledger's own words, one meaning each.
-- **`design/spec.md`**: what Claude builds, from the record, for Claude and its agents. Rewritten as decisions change; its citations are checked.
-- **`design/plan.md`**: the stages, where we are, and what's still to come. "Where we are" is rewritten in place, never appended to.
-- **`design/record/`**: the record, in the format of Fumi's script: `decisions.jsonl`, `questions.jsonl`, `findings.jsonl` and `experiments.jsonl`, written only by `bin/record add`. Questions here still take Fumi's codes, B for Lee and C for Claude, which Ledger itself replaces with Q (D11).
-- **`design/sessions/<date>.md`**: one file per day Ledger is talked about. Only ever added to, at the end; once committed, it never changes. No heading repeats within a file. An entry's `said` links its section.
-- **`design/research/`**: research reports, R1 up, numbered `01-` up. R1 is the survey of the five copies.
-- **`design/bin/record`**: the script that writes and reads the record, copied from Fumi on 11 Dec. Run from `design/`. Its tests: `python3 bin/test_record.py`. `bin/record --help` lists its commands.
+- **`.ledger/product.md`**: Ledger as it stands, by area. Each point names the decisions behind it, and an open point names its question. Rewritten in place whenever a decision changes what it says.
+- **`.ledger/glossary.md`**: Ledger's own words, one meaning each.
+- **`.ledger/spec.md`**: what Claude builds, from the record, for Claude and its agents. Rewritten as decisions change; a page, so its citations are checked.
+- **`.ledger/plan.md`**: the stages, where we are, and what's still to come. "Where we are" is rewritten in place, never appended to.
+- **`.ledger/record.jsonl`**: the record, written only by `ledger add`. Questions moved from Fumi's B and C codes to Q on 12 Dec, each keeping its old id in `origin.was`.
+- **`.ledger/sessions/<date>.md`**: one file per day Ledger is talked about.
+- **`.ledger/research/`**: research reports, R1 up, numbered `01-` up. R1 is the survey of the five copies.
 - **`docs/`**: the user docs, written as "Writing the docs" says; `docs/glossary.md` defines their terms.
-- **`.githooks/`**: `pre-commit` and `pre-merge-commit` run `bin/record check --staged`; `pre-push` runs `bin/record check --commit` on each pushed tip. Turned on with `git config core.hooksPath .githooks`.
 - **`.claude/skills/go-*`**: Lee's Go skills, installed with agntc. Every implementer and reviewer reads and follows them.
-
-Paths inside the record and the design documents are relative to `design/`.
+- **The git hooks** are Ledger's own, in `.git/hooks`, written by `ledger init`.
 
 ## The areas
 
@@ -30,23 +27,20 @@ Paths inside the record and the design documents are relative to `design/`.
 
 ## What to read when
 
-- **At the start of a day, or after a compaction:** `design/plan.md`, the latest file in `design/sessions/`, and `bin/record overview`.
-- **Before deciding anything:** the area's section of `product.md`, and `bin/record area <name>`. Read the decision itself (`bin/record show D10`) before relying on it.
-- **Looking for something:** this file, then `product.md`, then `bin/record show`, `area`, `questions` or `findings`, then a search of `design/`.
+- **At the start of a day, or after a compaction:** what `ledger agent` prints, then what it says to read first.
+- **Before deciding anything:** the area's section of `product.md`, and `ledger area <name>`. Read the decision itself (`ledger show D10`) before relying on it.
+- **Looking for something:** this file, then `product.md`, then `ledger search`, `show` or `area`, then a search of `.ledger/`.
 
 ## Recording
 
-- **Talk freely; record at convergence,** not every turn. When something settles, in the same sitting: add the entry with `bin/record add`, update `product.md` (and `plan.md` if it changes), and write it into today's session file. Before a compaction, flush whatever has settled.
-- **Adding an entry:** pipe one JSON object to `bin/record add`; it gives the id and the date and refuses a bad entry. A decision: `{"type": "decision", "by": "Lee", "said": "sessions/<date>.md#<section>", "area": "the-record", "title": "...", "text": "...", "why": "..."}`. A question gives `"code": "B"` or `"code": "C"`. A finding gives `text`, `known` (read, documented, measured or spike) and `how`.
-- **Whose decision:** `by` is whose it is, by who first put its substance forward. Lee's if Lee made it, or reshaped a proposal of Claude's. Claude's if Claude made it: a proposal Lee agreed as it stood, with `"agreed": ["Lee"]`, or Claude's own call, without. When unsure, Claude's. Every page that cites a Claude call Lee hasn't agreed puts " (Claude's call)" after its id. A later yes is an `agree` entry.
-- **When Claude decides alone:** only when the answer follows from decisions in force or from a finding. Anything new about what Ledger is goes to Lee first. Claude's leans go in a session file or as a note on a question.
-- **Lee's hedges:** "perhaps", "maybe" or "I wonder" leave a point open: a question, with a note. A conversational "I think" in front of a clear position is still his position.
-- **`bin/record check --staged` must pass** before a commit; the hooks run it.
-- **Commit in batches, and push.** The repository is `leeovery/ledger`, private until it's complete.
+`ledger agent` holds the practice. Beyond it, here:
+
+- When a decision changes what Claude builds, rewrite `spec.md` with `product.md` and `plan.md`.
+- **Commit in batches, and push.** The repository is `leeovery/ledger`, public since 12 Dec, design record and all (D39).
 
 ## Building
 
-- Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". No spec review: Claude writes `design/spec.md` and builds from it.
+- Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". No spec review: Claude writes `.ledger/spec.md` and builds from it.
 - Build through the orchestrate skill, from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
 - Pull requests: Lee (11 Dec, merging the first): "merge and keep going. either merge as you go or stack. its your call". Claude merges each build pull request once it's reviewed, the full suite has passed and it's marked ready, then pulls main and cleans up.
 
@@ -105,3 +99,10 @@ A feature doc runs 300 to 700 words, headings H2 at most, in this order:
 ## The structure changes with us
 
 None of this is fixed. When something is hard to find or doesn't fit, change the structure, then this file and the script to match, and say why in the session file.
+
+## The design record
+
+The design record is kept with Ledger, in `.ledger/`.
+
+- `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.
+- Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.
