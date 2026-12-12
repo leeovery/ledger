@@ -164,7 +164,18 @@ In a repository's main checkout (D14, D31):
 
 ## Formats over time
 
-`format` in `.ledger.toml` names the record's format. Each migration is numbered, applies once, rewrites what it must in one step, and stops rather than half-apply (D8). The first release is format 1 and ships the mechanism with no migration.
+`format` in `.ledger.toml` names the record's format. Each migration is numbered, applies once, rewrites what it must in one step, and stops rather than half-apply (D8). The first release is format 1 and ships the mechanism with no migration:
+
+- `migrate` runs every step in memory, replays the result, then writes the changed files under the log's lock, changing only the `format` line of `.ledger.toml`, last.
+- Every writer checks the format under the log's lock. A newer format is named before any other setting is judged, so an older Ledger says to upgrade rather than failing on a setting it doesn't know.
+- The session-start summary says when the record needs `ledger migrate`, or a newer Ledger.
+
+The first migration that rewrites existing text must add, before it ships:
+
+1. `check` accepting the commit that migrates: the log and session files opening with what the migrations make of HEAD's text, as it accepts what `renumber` makes;
+2. `migrate` converting a design branch's own lines after a rebase onto a migrated default branch, found as `renumber` finds them;
+3. `check` judging an older commit by the format it names;
+4. steps that are idempotent, or a way to tell a half-applied migration, since a crash between renames can leave the files migrated and the format old.
 
 ## The code
 
