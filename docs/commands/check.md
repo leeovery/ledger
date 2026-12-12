@@ -1,0 +1,58 @@
+# `ledger check`: hold the record to its rules
+
+`ledger check` checks the log, the session files and the pages, and exits 1 if anything is broken. The git hooks run the same check before each commit, merge and push.
+
+## Example
+
+```sh
+# Check the working tree
+ledger check
+```
+
+```text
+.ledger/product.md:6: cites D3, Claude's call, without " (Claude's call)" right after it
+```
+
+Each problem names its file and line. If everything passes, `ledger check` prints nothing and exits 0.
+
+## Usage
+
+```text
+ledger check [--staged | --commit REV] [--json]
+```
+
+| Flag | What it checks |
+|---|---|
+| none | The working tree |
+| `--staged` | What the next commit holds |
+| `--commit REV` | What the commit `REV` holds |
+| `--json` | Prints the problems and reports as JSON |
+| `--help` | Prints the help |
+
+`--staged` and `--commit` each read `.ledger.toml` from what they check. A commit holding no `.ledger.toml` passes.
+
+## What it refuses
+
+It refuses, among others:
+
+- a log line that isn't JSON, or an entry that breaks a rule;
+- two entries with one id, pointing to `ledger renumber`;
+- committed text in the log or a session file, changed or removed;
+- a page citing an id that doesn't exist, is replaced or is answered;
+- a page that cites a Claude's call without the marker right after the id.
+
+Some things it only reports, on lines starting `report:`, and still exits 0. A page past `page_limit` is one. Git hooks not turned on is another. [Checks: a broken record never reaches a commit](../checks.md) has the whole list.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Nothing refused, though there may be reports |
+| 1 | A problem found |
+| 2 | A flag or argument it can't read |
+
+## Related
+
+- [Checks: a broken record never reaches a commit](../checks.md)
+- [Troubleshooting: what a refusal or report means](../troubleshooting.md)
+- [`ledger hook`: what Ledger's git and Claude Code hooks run](hook.md)

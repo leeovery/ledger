@@ -18,6 +18,7 @@ This file is re-read after every compaction. Nothing else is, so the map of wher
 - **`design/sessions/<date>.md`**: one file per day Ledger is talked about. Only ever added to, at the end; once committed, it never changes. No heading repeats within a file. An entry's `said` links its section.
 - **`design/research/`**: research reports, R1 up, numbered `01-` up. R1 is the survey of the five copies.
 - **`design/bin/record`**: the script that writes and reads the record, copied from Fumi on 11 Dec. Run from `design/`. Its tests: `python3 bin/test_record.py`. `bin/record --help` lists its commands.
+- **`docs/`**: the user docs, written as "Writing the docs" says; `docs/glossary.md` defines their terms.
 - **`.githooks/`**: `pre-commit` and `pre-merge-commit` run `bin/record check --staged`; `pre-push` runs `bin/record check --commit` on each pushed tip. Turned on with `git config core.hooksPath .githooks`.
 - **`.claude/skills/go-*`**: Lee's Go skills, installed with agntc. Every implementer and reviewer reads and follows them.
 
@@ -62,6 +63,44 @@ the release command. Release only when the person asks you to.
 
 - British English, plain, no em dashes. One idea a sentence; three or more items make a list. Invent nothing; say when something is unknown.
 - "Lee" in the design files, by name.
+
+## Writing the docs
+
+The README and `docs/` are for people shaping a product with Claude Code across many sessions, following Lee's readme-and-docs skill. A file in `docs/` is a "doc", or named by its title: "page" is Ledger's term for a file that cites the record. Every doc keeps these rules, and a reviewer checks them:
+
+1. **One idea a sentence.** Fewer than 5% of a doc's sentences run over 25 words.
+2. **One topic a paragraph,** its point first, 3 to 5 sentences, 100 words at most.
+3. **Example first, rule after.** Show the command and what it prints, then explain.
+4. **No fact-chains.** Three or more items make a list. Conditions make an if-then table.
+5. **Name the thing.** At most one "its" a sentence, and only for the subject. Repeat the noun rather than leave a pronoun to work out.
+6. **No possessive chains.** One possessive a noun phrase, under 1.5 per 100 words on a doc. A natural possessive ("the owner's agreement") beats "the agreement of the owner"; a verb beats both. Never drop the verb from a second clause.
+7. **Plain words in their usual sense:** "if", not "where"; "only", not "alone"; "because" and "for example", not "as".
+8. **One term, one meaning,** defined once in `docs/glossary.md`.
+9. **Headings that inform,** the first two words carrying it. H3 at most.
+10. **The main path on the doc.** Edge cases go one level down, behind a clear link.
+11. **Link to whole docs,** never to a heading in another file: the GitHub phone app opens such a link at the top of the page.
+12. **Benefits first, and specific:** a number or something you'll see, never praise.
+13. **"You" and the active voice.** A condition comes before the instruction it governs.
+
+On every doc:
+
+- British English, no em dashes, and no forced line breaks or `<br>`.
+- Code lines run 52 columns at most, each comment on its own line above its command.
+- Output a tool prints goes in a `console` or `text` fence.
+- Tables run 4 columns at most.
+- Nothing personal: the owner is a placeholder such as Sam, and no account, email, machine or other project of Lee's is named.
+- Measure it with `python3 -I ~/.claude/skills/readme-and-docs/scripts/measure.py --root . <doc>`, and fix what it flags in the prose.
+
+A feature doc runs 300 to 700 words, headings H2 at most, in this order:
+
+- **Title:** the benefit in the reader's words, its first two words carrying it.
+- **Opening:** 40 to 60 words on what it does for you and when you'd want it. A reader who stops here has the point.
+- **The moment:** one still with a one-line caption, once one exists in `art/`.
+- **Try it:** two to four commands, or what you say to Claude, before any rule, a comment above each command.
+- **What happens:** 3 to 6 one-sentence bullets on what you'll notice.
+- **Good to know:** 2 to 4 bullets of limits, costs and objections.
+- **Reference:** a table of 8 rows at most, or links to the reference docs.
+- **Related:** 2 or 3 links to other docs.
 
 ## The structure changes with us
 

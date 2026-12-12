@@ -1,0 +1,87 @@
+# `ledger agent`: what Claude reads at each session start
+
+`ledger agent` prints where the record stands, then how to keep it. The session-start hook prints the same text, so Claude reads it without being asked. The hook fires at each new session, after a `/clear` and after a compaction, but not on a resumed session.
+
+## Example
+
+```sh
+# The summary, and the first line of the practice
+ledger agent | head -n 11
+```
+
+```text
+# Where the record stands
+read first: .ledger/plan.md, then .ledger/sessions/2026-12-12.md, the latest session file
+today's session file: .ledger/sessions/2026-12-12.md, started
+in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
+waiting on Sam:
+open questions for Sam: 1, all below
+- Q1: Do refunds pro-rate?
+Claude's calls not agreed: D3
+affected: E1
+
+# How to keep the record
+```
+
+It prints the summary, then the practice, which this example cuts after its heading.
+
+## Usage
+
+```text
+ledger agent
+ledger agent close [--area NAME | --since DATE]
+```
+
+## The summary and the practice
+
+The summary says:
+
+- what to read first;
+- whether today's session file is started;
+- whether the git hooks are off, and what to do;
+- how much is in force and running;
+- what waits on the owner, with the first ten open questions.
+
+The practice follows. It covers:
+
+- when to record;
+- how to keep each file;
+- whose decision it is;
+- how to read the record;
+- branches;
+- one example of each entry type;
+- what to do when Ledger lacks something a project needs.
+
+If the record doesn't load, the summary says why, and the practice still prints.
+
+## The closing read
+
+`ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. That agent reads the session files against the record, and returns:
+
+- what settled in the talk but was never recorded;
+- entries that misstate what was said;
+- a decision recorded as the owner's that was Claude's;
+- questions the talk answered or dropped;
+- places `product.md` is out of step with the record.
+
+The agent writes nothing itself, and the session that sent it records what it finds.
+
+| Flag | Which session files the brief covers |
+|---|---|
+| none | Every session file |
+| `--since DATE` | Those dated `DATE`, such as 2026-12-11, or later |
+| `--area NAME` | Each file in which an entry of the area was said, and each file such an entry cites |
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Printed, even if the record doesn't load |
+| 1 | Outside a project set up for Ledger, or `--area` naming an area with no entries |
+| 2 | Both `--area` and `--since`, or a flag it can't read |
+
+## Related
+
+- [Session start: Claude begins where you left off](../session-start.md)
+- [Recording: what settles today is written down today](../recording.md)
+- [`ledger hook`: what Ledger's git and Claude Code hooks run](hook.md)
