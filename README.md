@@ -4,11 +4,9 @@
 
 # Ledger
 
-**A design record that Claude Code keeps for you.**
+**Keep your product's design from drifting across Claude Code sessions.**
 
-Shaping a product with Claude Code across many sessions? Ledger has Claude record each decision, open question and finding as it settles, with who made it and why. Every session starts knowing where things stand, and your design pages can't drift from the record.
-
-Any team without a written procedure drifts, from one person to the next and over time, and working with Claude is no different. Without one, each project keeps its design its own way, in memories, in files scattered across the repository, or in a single document grown too long for any session to read whole. Ledger is that procedure for everything before the spec. It gives Claude one light place to keep the record, with code behind it that tracks what replaced what and where each entry came from, and it never steers the conversation itself. Once the spec is pulled together, how you build it is up to you.
+Ledger gives Claude one light place to record each decision, question and finding as it settles, with who made it and why, and stays out of the conversation itself.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8.svg)](https://go.dev)
@@ -22,12 +20,16 @@ Any team without a written procedure drifts, from one person to the next and ove
 
 ## Why Ledger?
 
-- **A change of mind loses nothing.** A decision that replaces another gives a reason, such as `changed-mind`, and Claude can still tell you what the old one said. [The record](docs/the-record.md)
-- **Every entry traces back to the talk.** Each entry links the section of that day's session file where it settled, so Claude can point you to where it was agreed. [Recording](docs/recording.md)
-- **See what Claude decided without you.** Each decision Claude makes by itself is marked "(Claude's call)" on every page that cites it, until you agree it. [Claude's calls](docs/claudes-calls.md)
-- **A stale page never lands.** Before each commit, merge and push, Ledger refuses a page that cites a replaced decision, and names the line for Claude to fix. [Checks](docs/checks.md)
-- **Branches land with no clashing ids.** After a rebase, `ledger renumber` gives the branch's own entries the next free ids, and asks about each line that cites one. [Branches](docs/branches.md)
-- **Claude starts knowing what waits on you.** At each new session and after each compaction, Claude learns which file to read first, the questions for you to answer and the calls you haven't agreed. [Session start](docs/session-start.md)
+Any team without a written procedure drifts, from one person to the next and over time, and working with Claude is no different. Left to itself, each project keeps its design its own way. Some lands in memories, some in files scattered across the repository, and some in one document grown too long for any session to read whole.
+
+Ledger is that procedure for everything before the spec. The record lives in plain files beside your code, with code behind it that tracks what replaced what and where each entry came from. Once the spec is pulled together, how you build it is up to you.
+
+- **The same procedure in every project.** Each project keeps its design the same way, in `.ledger/` beside the code, so nothing hides in memories or stray files. [The record](docs/the-record.md)
+- **Your pages can't drift from your decisions.** Before each commit and push, Ledger refuses a page that still cites a decision since replaced, and names the line to fix. [Checks](docs/checks.md)
+- **Every session starts where the last left off.** Claude opens each new session knowing what's decided, what's open and what waits on you. [Session start](docs/session-start.md)
+- **Nothing is ever rewritten.** A decision that changes is replaced with its reason, so the history of every call stays readable. [The record](docs/the-record.md)
+- **See what Claude decided without you.** Each call Claude makes on its own is marked on every page that cites it, until you agree it. [Claude's calls](docs/claudes-calls.md)
+- **No document too big to read.** The design lives in short pages and one log, and Ledger flags a page that grows past its limit. [Settings](docs/settings.md)
 
 ## Install
 
