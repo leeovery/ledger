@@ -105,6 +105,7 @@ Every read command prints compact plain text, and JSON with `--json` (D28). Exit
 
 | Command | Does |
 |---|---|
+| `setup` | the guide Claude follows to set the project up for the owner (below) |
 | `init [--owner NAME]` | sets the project up (below) |
 | `migrate` | moves the record to the current format; every other command refuses to write until it has |
 | `add` | appends one entry |
@@ -137,9 +138,42 @@ Design branches rebase onto the default branch, never merge (D24). Git runs no h
 5. The result is a pure function of the default branch's log and HEAD's, which `check` also calls, to accept the commit that renumbers the log.
 6. Refused, writing nothing: two of the branch's own entries with one id; a log that doesn't open with the default branch's; and two of the branch's own entries that make ids and are the same but for their ids, the sign that a later rebase replayed an earlier renumbering. "The same but for their ids" means one becomes the other under one mapping of the branch's own moved ids: the line's own id and its mentions of other branch entries; a mention of a default-branch id that differs makes them different entries. The advice for that: go back to before the rebase, squash the branch into one commit, and rebase again. A design branch is best rebased once, just before it lands.
 
+## `setup`
+
+`ledger setup` prints the guide Claude follows to set Ledger up for the owner, and changes nothing (D38). It runs in any folder, set up or not, at any format, and exits 0 unless it can't ask git or write. It speaks to Claude, as `agent` does.
+
+It opens with what it sees from the folder it runs in:
+
+- whether the folder is in a git repository, and whether this is the main checkout or a linked worktree;
+- whether the repository is set up already, as in a teammate's fresh clone, where init only writes Ledger's git hooks and the record's empty folders;
+- what `ledger init` would do here, found by init's own code without writing, so the two never disagree: each file it would write or leave, the owner it would take, where its git hooks would go or why none would, and the `ledger` first on the PATH; or, where init would refuse, its reason and fix, as init prints them.
+
+Then the steps, in order:
+
+1. Tell the owner, in a line, that Claude is setting Ledger up, and that they needn't learn any of it.
+2. Confirm with the owner whose agreement Claude's calls will wait on: the name init would take, or another. Ask in the conversation, or with a question tool where Claude has one. Skip this where the repository is set up already.
+3. Where the project already keeps its design somewhere else, such as memories or a design document, raise it with the owner. Ledger starts empty and moves nothing in by itself; leave it as it is unless the owner says otherwise.
+4. Run `ledger init --owner NAME` from the main checkout.
+5. Read what init prints: each file it wrote or left, and whether git's hooks check the record. Where init refuses, or the hooks don't check the record, find the case below and put it right with the owner.
+6. Check that `ledger check` passes, and that `ledger agent`'s opening lines say nothing of the git hooks being off or unconfirmed.
+7. Commit what init made, by the project's own conventions for commits: `.ledger.toml`, `.ledger/`, `.claude/settings.json` and `CLAUDE.md`. Git's hooks live in git's own folder and are never committed; each clone gets them from its own `ledger setup`. A repository set up already has nothing to commit.
+8. Tell the owner it's done, in a line or two: what's set up, and anything left for them to do.
+9. Run `ledger agent` and follow it, since the section init added to `CLAUDE.md` may not be read again this session. Then carry on with the conversation where it was. Ledger stays out of the talk itself.
+
+What can go wrong, each with what Claude sees and the fix, matching the troubleshooting docs:
+
+- no git repository: ask the owner, then `git init`;
+- a linked worktree: run from the main checkout;
+- `ledger` not on the PATH, or another program of that name first, as Homebrew core's unrelated `ledger` would be: install with `brew install leeovery/tools/ledger`, and put it first on the PATH;
+- a branch from before Ledger was set up, where git holds settings the working tree doesn't: bring the branch up to date with the default branch, then run setup again;
+- `core.hooksPath` set, or another hook of one of Ledger's names already there, as husky or lefthook leave: init writes none of Ledger's and prints the line each hook must run; with the owner's agreement, add the lines to the project's own hooks, then check again;
+- a `.ledger/` that isn't Ledger's: init stops; ask the owner what to do with it, and move nothing alone;
+- Git LFS: init runs LFS from Ledger's pre-push; where the project takes LFS up later, run `ledger init` again;
+- git's hooks unconfirmed or off, as `ledger agent` reports them: follow what it says.
+
 ## `init`
 
-In a repository's main checkout (D14, D31):
+In a repository's main checkout (D31, D38):
 
 1. If `.ledger/` exists: "already set up" where `.ledger.toml` exists, exit 0, writing any of Ledger's git hooks that are missing as step 3 does, as in a fresh clone, and making the record's folders git dropped as empty, and nothing else; otherwise a clash, exit 1, writing nothing.
 2. Writes `.ledger.toml` with `format` and `owner` (from `--owner`, else the first word of git's `user.name`), `.ledger/record.jsonl` empty, `sessions/`, `research/`, and `product.md`, `plan.md`, `glossary.md` with a heading each.
@@ -149,11 +183,12 @@ In a repository's main checkout (D14, D31):
 
 ## Claude's surface
 
-- `hook session-start` prints what `agent` prints (D14, D29), and nothing where Ledger isn't set up, so a project without it starts quietly.
+- `hook session-start` prints what `agent` prints (D29, D38), and nothing where Ledger isn't set up, so a project without it starts quietly.
+- Where Ledger isn't set up, `agent` says so and points to `ledger setup`, teaching nothing of setup itself (D38). Every command's not-set-up fix names `ledger setup`, and `git init, then ledger setup` outside a repository.
 - `hook guard` reads the hook's JSON on stdin and exits 2, with a line saying to use `ledger add`, when the tool's file is the repository's `.ledger/record.jsonl`, unless the log is being mended: a rebase, merge, cherry-pick or revert under way, the log unmerged in the index, or the log not loading for a reason other than duplicate ids, which `renumber` mends; otherwise exits 0 silently.
 - `agent`, like the session-start hook, prints the practice even when the record doesn't load, with the error where the summary would be and, during a rebase, a line pointing to the practice's Branches part.
 - `agent` prints the summary, then the practice, together under about a page (D29). The summary: what to read first (`plan.md`, the latest session file); whether today's session file is started; whether the git hooks are off (as Checks says), and what to do; counts in force and running; what waits on the owner (open questions, Claude's calls not agreed, entries affected); the first ten open questions for the owner, id and text.
-- The practice is a text in the binary, so an upgrade reaches every project (D14). It says:
+- The practice is a text in the binary, so an upgrade reaches every project (D38). It says:
   - talk freely and record when something settles, not every turn; in the same sitting add the entry, update `product.md` and `plan.md`, and write today's session file; flush before a compaction;
   - a session file a day, sections named for what they cover, no heading twice, added to only at its end once committed; a change of mind is new text;
   - `product.md` holds what's decided or plainly open, each point citing its ids; `plan.md`'s "where we are" is rewritten, never appended;
@@ -169,7 +204,7 @@ In a repository's main checkout (D14, D31):
 `format` in `.ledger.toml` names the record's format. Each migration is numbered, applies once, rewrites what it must in one step, and stops rather than half-apply (D8). The first release is format 1 and ships the mechanism with no migration:
 
 - `migrate` runs every step in memory, replays the result, then writes the changed files under the log's lock, changing only the `format` line of `.ledger.toml`, last.
-- Every writer checks the format under the log's lock. A newer format is named before any other setting is judged, so an older Ledger says to upgrade rather than failing on a setting it doesn't know. A record at a newer format is refused by every command but `init`, `agent` and `hook`, reads and `check` included (`agent` and the session-start hook print the reason in place of the summary, the practice after it, and the guard still runs), with the fix to upgrade Ledger, since this Ledger can't tell whether it reads it right; the summary says so before the practice, and the guard treats the log as healthy. A record at an older format reads as it is, and writers refuse it with the fix `ledger migrate`.
+- Every writer checks the format under the log's lock. A newer format is named before any other setting is judged, so an older Ledger says to upgrade rather than failing on a setting it doesn't know. A record at a newer format is refused by every command but `setup`, `init`, `agent` and `hook`, reads and `check` included (`agent` and the session-start hook print the reason in place of the summary, the practice after it, and the guard still runs), with the fix to upgrade Ledger, since this Ledger can't tell whether it reads it right; the summary says so before the practice, and the guard treats the log as healthy. A record at an older format reads as it is, and writers refuse it with the fix `ledger migrate`.
 - The session-start summary says when the record needs `ledger migrate`, or a newer Ledger.
 
 The first migration that rewrites existing text must add, before it ships:
