@@ -161,7 +161,7 @@ Then the steps, in order. Where the repository is set up already, as in a teamma
 8. Tell the owner it's done, in a line or two: what's set up, and anything left for them to do. Where the project's hooks are its own, say that Ledger can't confirm them and will keep saying so, and pass on init's advice to protect the default branch against force pushes on the remote.
 9. Run `ledger agent` and follow it, since the section init added to `CLAUDE.md` may not be read again this session. Then carry on with the conversation where it was. Ledger stays out of the talk itself.
 
-What can go wrong, each with what Claude sees and the fix, matching the troubleshooting docs:
+What can go wrong, each with what Claude sees, in the words the code prints, and the fix:
 
 - no git repository: ask the owner, then `git init`, then `ledger setup` again;
 - inside a git directory or a bare repository: run setup from the repository's working tree;
