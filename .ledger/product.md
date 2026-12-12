@@ -57,6 +57,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 - By a throwaway script for what's mechanical, in a private repository of its own and never part of the tool; Claude does what needs words; a fresh reviewer checks old against new; one pull request per project (D18, D40).
 - Old Ledger's projects get a research pass, a talk with Lee and a rehearsal on the smallest first (D40).
+- Old Ledger's projects move only once pieces of work are settled and built, so theirs map across (D52).
 - Tempus first, then Ferry and Fumi, then f8x and Nod, then the projects on Workflows (D20). Nod takes in nod-ledger, which is deleted once Nod has moved (D41).
 - Ledger knows nothing of Workflows. `ledger init` stops on a `.ledger/` already there: "already set up" if `.ledger.toml` is at the root, otherwise exit 1 with a clash. It keeps no per-machine state, adds its own hooks beside any others, and installs as `leeovery/tools/ledger`, since Homebrew's core has an accounting tool called `ledger` (D31).
 - `session-label` recognises Workflows by its own worktree, so it labels sessions in projects on Ledger (F14).
