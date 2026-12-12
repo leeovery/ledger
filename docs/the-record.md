@@ -4,7 +4,7 @@ Ledger keeps your design in `.ledger/`, a folder in your repository. As you talk
 
 ## Try it
 
-Claude ran `ledger init` when it set your project up, and runs the rest as things settle. To see the shape, run them yourself in a scratch repository. Sam is the owner: you, in your own project. Use today's date in place of 2026-12-12.
+You run `ledger init` once. Claude runs the rest as things settle, and you can run them yourself to see the shape. Sam is the owner: you, in your own project. Use today's date in place of 2026-12-12.
 
 ```sh
 # Set up the record, owned by Sam

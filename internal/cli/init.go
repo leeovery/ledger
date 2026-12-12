@@ -15,8 +15,7 @@ func newInitCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init [--owner NAME]",
 		Short: "Set the repository up for Ledger",
-		Long: "Claude normally runs it by following ledger setup. " +
-			"Set up the repository the folder is in, from its main checkout: .ledger.toml, the record's folder .ledger/ " +
+		Long: "Set up the repository the folder is in, from its main checkout: .ledger.toml, the record's folder .ledger/ " +
 			"with an empty log and its pages, Ledger's git hooks in git's own hooks folder, the Claude Code hooks in " +
 			".claude/settings.json, and a section of CLAUDE.md. It keeps every file already there, merging into the settings " +
 			"and adding to CLAUDE.md, and prints what it wrote and what it left, and whether git's hooks check the record. " +

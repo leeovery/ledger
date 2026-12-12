@@ -201,14 +201,8 @@ linters:
       # a failure with its stack, as a checked one and t.Fatal would give.
       - path: _test\.go$
         linters: [forcetypeassert]
-      # A row's fields that take t: the act under test (run) and the
-      # builders of its fakes, fixtures and want (replies, seed, make, set, want).
-      # The act's other names (read, show, ask, write) take no t; one that
-      # does joins by its key. want takes t alone and returns its want, so
-      # want: func(t, got) and a want with no result, both checks, never pass.
-      - path: _test\.go$
-        source: '\b(replies|seed|run|make|set):\s+func\(t \*testing\.T\b|\bwant:\s+func\(t \*testing\.T\) [^{ ]'
-        linters: [thelper]
-      # A finding only one build-tag set has moves into the tagged file
-      # first; where it can't move, it's excluded here by file and text,
-      # never nolinted (gates.md).
+      # thelper misfires on a subtest body handed to a runner of your own and
+      # on a table row's field taking t, a builder or the act: exclude each by
+      # its source, naming the runner or the fields (gates.md). A finding only one build-tag set has
+      # moves into the tagged file first; where it can't move, it's excluded
+      # here by file and text, never nolinted (gates.md).

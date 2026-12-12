@@ -1,6 +1,6 @@
 # `ledger init`: set a repository up for Ledger
 
-`ledger init` gives a repository its record. You run it in the main checkout. A bare repository has no main checkout, so there you run it in the linked worktree on the default branch. Claude normally runs it for you, by following [`ledger setup`: Claude sets your project up for Ledger](setup.md). Until a repository is set up, every other command but `ledger setup` and `ledger hook` refuses.
+You run `ledger init` once, in the main checkout of a repository, to give it a record. Until it has, every other command but `ledger hook` refuses.
 
 ## Example
 
@@ -27,16 +27,7 @@ git hooks: on, so ledger hook checks the record before each commit, merge and pu
 next: ledger agent prints how to keep the record
 ```
 
-It prints each file it wrote, then whether the git hooks are on. Then commit what it made:
-
-```sh
-# Stage the record, the settings and CLAUDE.md
-git add .ledger.toml .ledger .claude CLAUDE.md
-# Commit them
-git commit -m "Set up Ledger"
-```
-
-The git hooks aren't committed. Each clone gets them when `ledger init` runs there.
+It prints each file it wrote, then whether the git hooks are on.
 
 ## Usage
 
@@ -74,10 +65,6 @@ exec '/opt/homebrew/bin/ledger' hook pre-push "$@"
 - Each calls `ledger` by the full path `ledger init` finds on your `PATH`, so a Git app started from the Dock still runs it.
 - The checks live in Ledger itself, so an upgrade reaches every project.
 
-If the first `ledger` on your `PATH` is a different program from the one you ran, `ledger init` refuses and writes nothing. See [Ledger isn't on the PATH, or another ledger is first](../troubleshooting/ledger-not-on-path.md).
-
-If the repository uses Git LFS, the pre-push hook from Ledger runs the LFS one once the record passes. See [Git LFS installed after Ledger](../troubleshooting/git-lfs-after-ledger.md).
-
 ## Running it again
 
 If `.ledger.toml` is there already, `ledger init` says the repository is set up. It then does only what a fresh clone needs:
@@ -87,23 +74,15 @@ If `.ledger.toml` is there already, `ledger init` says the repository is set up.
 
 It writes nothing else.
 
-## Another tool's hooks get a line to add
-
-`ledger init` leaves the project's own hooks as they are, and writes none of its own in their place:
+`ledger init` writes no git hook in these cases:
 
 | If | Then |
 |---|---|
 | `core.hooksPath` is set | It prints what each hook must run |
 | Another hook of that name is there | It skips that hook, and prints what it must run |
+| The first `ledger` on your `PATH` is a different program from the one you ran | It refuses, and writes nothing |
 
-The line it prints for each hook calls `ledger` in one of two ways:
-
-| If the line goes in | It calls |
-|---|---|
-| A file in the working tree, such as `.husky/pre-commit` or `lefthook.yml` | `ledger` by name |
-| A hook in `.git/hooks/`, or in a hooks folder outside the working tree | `ledger` by its full path |
-
-Every line but lefthook's ends `|| exit 1`, so a refusal stops the commit. [Ledger can't confirm the hooks](../troubleshooting/hooks-not-confirmed.md) says why a committed file calls `ledger` by name, and what that needs on your `PATH`.
+If the repository uses Git LFS, the pre-push hook from Ledger runs the LFS one once the record passes. See [Git LFS installed after Ledger](../troubleshooting/git-lfs-after-ledger.md).
 
 ## Exit codes
 
@@ -120,4 +99,3 @@ Every line but lefthook's ends `|| exit 1`, so a refusal stops the commit. [Ledg
 - [Checks: a broken record never reaches a commit](../checks.md)
 - [Ledger isn't on the PATH, or another ledger is first](../troubleshooting/ledger-not-on-path.md)
 - [The git hooks are off](../troubleshooting/hooks-off.md)
-- [Ledger can't confirm the hooks](../troubleshooting/hooks-not-confirmed.md)

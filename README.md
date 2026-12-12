@@ -46,50 +46,32 @@ go install \
   github.com/leeovery/ledger/cmd/ledger@latest
 ```
 
-Homebrew core has an unrelated accounting tool also called `ledger`, and Homebrew won't install both. If you have that one, uninstall it first, or install Ledger with `go install`.
-
-To remove Ledger from a project, first delete these:
-
-- the `ledger hook` entries in `.claude/settings.json`;
-- Ledger's three hooks in `.git/hooks`;
-- any `ledger hook` lines added to the project's own hooks, such as in `.husky/`.
-
-Then run `brew uninstall ledger`. The Claude Code hooks call `ledger`, and the git hooks call it by its full path, so each fails once Ledger is gone. Ledger's pre-push also runs Git LFS, so if the project uses it, run `git lfs install` again afterwards.
+To remove it from a project, first delete the `ledger hook` entries from `.claude/settings.json` and Ledger's three hooks from `.git/hooks`. Then run `brew uninstall ledger`. The Claude Code hooks call `ledger`, and the git hooks call it by its full path, so each fails once Ledger is gone. Ledger's pre-push also runs Git LFS, so if the project uses it, run `git lfs install` again afterwards.
 
 ## Quick start
 
-Paste this into Claude Code, in your project:
-
-```text
-Set this project up with Ledger: run ledger setup
-and follow it. If ledger is missing, or isn't
-Ledger's own command, install it first with
-brew install leeovery/tools/ledger, asking me
-before removing any other ledger in the way.
+```sh
+# Install Ledger
+brew install leeovery/tools/ledger
+# Set your repository up for it
+ledger init
+# Commit what it made
+git add .ledger.toml .ledger .claude CLAUDE.md
+git commit -m "Set up Ledger"
 ```
 
-Claude then sets Ledger up for you, and you don't need to learn any of it:
-
-- Claude asks you to confirm the owner, the person its questions and unagreed calls wait on, usually you.
-- If the project already keeps its design elsewhere, Claude asks you about it. Ledger moves nothing in.
-- Claude runs `ledger init`, which writes the record and the hooks. If `CLAUDE.md` or `.claude/settings.json` is there already, init adds to that file and never replaces it.
-- Claude checks the record and the hooks, then commits what `ledger init` made.
-- Claude tells you what's set up and anything left for you to do, then carries on where you left off.
-
-To see the guide Claude follows, read [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md).
-
-To set up by hand instead, run `ledger init` in the main checkout and commit what it made. [`ledger init`: set a repository up for Ledger](docs/commands/init.md) shows the commands.
+Run `ledger init` in the main checkout of your repository, not in a linked worktree. It names the owner, the person Claude's questions and unagreed calls wait on, usually you. The owner comes from the first word of git's `user.name`, or from `--owner`. If `CLAUDE.md` or `.claude/settings.json` is there already, Ledger adds a section to the first and merges hooks into the second, and never replaces either file.
 
 From then on, the session-start hook tells Claude where the record stands and how to keep it, so there's nothing to ask for. [Session start](docs/session-start.md)
 
 ## Questions you may have
 
 - **Does anything change in how I work?** Very little. You talk with Claude as before, Claude records what settles, and the hooks check the record each time you commit. [Recording](docs/recording.md)
-- **Does everyone on the project need Ledger?** Yes. After a fresh clone, each person pastes the same prompt into Claude Code, because git hooks aren't committed. Claude then runs `ledger init`, which writes them. [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md)
+- **Does everyone on the project need Ledger?** Yes. Each person installs it and runs `ledger init` after a fresh clone, because git hooks aren't committed. [Checks](docs/checks.md)
 - **Can others decide too?** Yes. Name them in `people` in `.ledger.toml`, and entries can give them as `by`. [Settings](docs/settings.md)
 - **What's in `.ledger/`?** The log of entries, and one session file for each day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `plan.md` and a glossary. All of it is plain text you commit. [The record](docs/the-record.md)
 - **Can I design on a branch?** Yes. Rebase once, right before the branch lands, and `ledger renumber` sorts out any ids that clash. [Branches](docs/branches.md)
-- **My project has its own git hooks. Is that a problem?** Not much. `ledger init` leaves them alone and prints the line to add to each, and Claude adds the lines with your agreement. [Ledger can't confirm the hooks](docs/troubleshooting/hooks-not-confirmed.md)
+- **My project has its own git hooks. Is that a problem?** Not much. `ledger init` leaves them alone and prints the line to add to each. [Ledger can't confirm the hooks](docs/troubleshooting/hooks-not-confirmed.md)
 
 ## Where next
 

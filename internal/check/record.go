@@ -118,7 +118,7 @@ func needingDefaultBranch(ctx context.Context, repo git.Repo, refused Finding) (
 	if !ok {
 		return refused, err
 	}
-	refused.Text += "; " + none.NeededBy("renumber") + "; " + none.Fix()
+	refused.Text += "; Ledger can't find the default branch, which renumber needs: " + none.Why() + "; " + none.Fix()
 	return refused, nil
 }
 

@@ -25,11 +25,10 @@ The first release writes format 1. No migration exists yet, so no record is olde
 
 If a teammate migrates the record with a newer Ledger, your Ledger stops:
 
-- every commit and push stops, whatever it holds;
 - `ledger agent` and the session-start hook print the reason in place of the summary, then the practice, and exit 0;
 - the guard still refuses an edit of the log;
-- `ledger setup` and `ledger init` still run, and `ledger setup` says to upgrade first;
-- every other command refuses, reads and `ledger check` included.
+- every commit and push stops, whatever it holds;
+- every other command but `ledger init` refuses, reads and `ledger check` included.
 
 Your Ledger can't tell whether it would read the newer layout right, so it reads nothing. Upgrading Ledger is the only fix.
 

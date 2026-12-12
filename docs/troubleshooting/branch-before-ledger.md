@@ -1,6 +1,6 @@
 # A branch from before Ledger was set up
 
-On a branch made before `ledger init` was committed, only `ledger setup`, `ledger agent` and `ledger hook` run. Every other command refuses, `ledger init` and `ledger agent close` included:
+On a branch made before `ledger init` was committed, every command but `ledger agent` and `ledger hook` refuses, `ledger init` and `ledger agent close` included:
 
 ```console
 $ ledger overview
@@ -25,18 +25,6 @@ git rebase origin/main
 ```
 
 If you'd rather merge, run `git merge origin/main` in place of the rebase. Either way, the branch then holds `.ledger.toml`, and every command works.
-
-## On the default branch, set up elsewhere
-
-Ledger may be set up on another branch that hasn't merged yet. Then the default branch is the one from before Ledger, and the refusal names the other branch:
-
-```console
-$ ledger overview
-ledger: this branch is from before Ledger was set up: design holds .ledger.toml, and this checkout doesn't
-fix: merge design once it's ready, rather than start a second record
-```
-
-Merge that branch into the default branch once it's ready. Every command then works here too.
 
 ## Good to know
 

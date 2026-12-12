@@ -24,8 +24,8 @@ type Deps struct {
 	// build.
 	Version string
 	// Open finds the project the working folder is in, refusing where it
-	// isn't set up; each command but setup and init opens it first, but a
-	// check of the index or a commit, which locates it.
+	// isn't set up; each command but init opens it first, but a check of the
+	// index or a commit, which locates it.
 	Open func(ctx context.Context) (project.Project, error)
 	// Locate finds the checkout the working folder is in, reading no
 	// settings: a check of the index or a commit reads them from there.
@@ -55,10 +55,8 @@ type GitLFS interface {
 // NewRootCommand builds the command tree.
 func NewRootCommand(deps Deps) *cobra.Command {
 	root := &cobra.Command{
-		Use:   "ledger",
-		Short: "Keep a project's design record: its decisions, questions, findings and experiments",
-		Long: "Keep a project's design record: its decisions, questions, findings and experiments. " +
-			"To start, run ledger setup in the project: it prints the guide Claude follows to set Ledger up.",
+		Use:     "ledger",
+		Short:   "Keep a project's design record: its decisions, questions, findings and experiments",
 		Version: deps.Version,
 		// Execute's one renderer prints every error, so cobra prints none, and
 		// no usage, which would bury the error under it.
@@ -75,7 +73,6 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newCheckCommand(deps))
 	root.AddCommand(newRefsCommand(deps))
 	root.AddCommand(newRenumberCommand(deps))
-	root.AddCommand(newSetupCommand(deps))
 	root.AddCommand(newInitCommand(deps))
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps))

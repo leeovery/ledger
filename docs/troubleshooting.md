@@ -9,7 +9,6 @@ Ledger speaks in two ways:
 
 ## Hooks and setup
 
-- [`ledger setup`: Claude sets your project up for Ledger](commands/setup.md): `this project isn't set up for Ledger`. Paste the setup prompt into Claude Code.
 - [The git hooks are off](troubleshooting/hooks-off.md): `git hooks are off, so nothing checks the record`, often in a fresh clone.
 - [Ledger isn't on the PATH, or another ledger is first](troubleshooting/ledger-not-on-path.md): `isn't on the PATH`, `first on the PATH` or `which isn't there`.
 - [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md): `Ledger can't confirm git's hooks check the record`, with husky, lefthook or `core.hooksPath`.

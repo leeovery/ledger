@@ -197,19 +197,6 @@ func TestKeepsHoldsAMergeToTheBranchBeingMergedToo(t *testing.T) {
 	}
 }
 
-func TestKeepsHoldsAMergeWhereGitNamesNoDefaultBranch(t *testing.T) {
-	ours, theirs := files(logPath, "shared\nours\n"), files(logPath, "shared\ntheirs\n")
-	l := holding(mergingHeadRef(ours, ""), mergeRef(theirs, ""))
-
-	got, err := keeps(files(logPath, "shared\nours\n"), l, settings.Settings{})
-
-	want := []Finding{{File: logPath, Line: 2, Text: "changes what the branch being merged holds: the log is only ever added to, at its end; " +
-		"a design branch rebases onto the default branch, never merges: git merge --abort, then rebase"}}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, want)
-	}
-}
-
 func TestKeepsAcceptsHEADsLogAsRenumberMakesItAndNothingElse(t *testing.T) {
 	l := holding(head(files(logPath, "main\nD2\n", sessionPath, session+"D2\n")))
 	l.renumberedLog = text{data: []byte("main\nD3\n"), ok: true}

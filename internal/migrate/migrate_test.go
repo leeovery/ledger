@@ -320,9 +320,7 @@ func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.check
 
 func (fakeRepo) Holds(context.Context, string, string) (bool, error) { return false, nil }
 
-func (fakeRepo) BranchHolding(context.Context, string) (git.Holder, bool, error) {
-	return git.Holder{}, false, nil
-}
+func (fakeRepo) BranchHolding(context.Context, string) (string, bool, error) { return "", false, nil }
 
 func write(t *testing.T, root, name, text string) {
 	t.Helper()

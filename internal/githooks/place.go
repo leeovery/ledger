@@ -95,14 +95,8 @@ func (p Place) Ledgers() bool {
 // Shown is a path on disk as Ledger shows it: from the root, where it is
 // inside it.
 func (p Place) Shown(path string) string {
-	return Shown(p.Root, path)
-}
-
-// Shown is a path on disk as Ledger shows it: from root, the repository's,
-// where it is inside it; else, and for the root itself, whole.
-func Shown(root, path string) string {
-	rel, err := filepath.Rel(root, path)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, err := filepath.Rel(p.Root, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return path
 	}
 	return filepath.ToSlash(rel)
@@ -111,39 +105,21 @@ func Shown(root, path string) string {
 // inWorkingTree reports whether git runs hooks from a folder in the working
 // tree, where a reset to before they existed takes them away.
 func (p Place) inWorkingTree() bool {
-	return p.Set && p.inTree(p.Dir)
-}
-
-// inTree reports whether path, on disk, is in the working tree: the root
-// itself, or below it, outside git's own folder. It is judged from the
-// path, never from how Shown words it.
-func (p Place) inTree(path string) bool {
-	rel, err := filepath.Rel(p.Root, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return false
-	}
-	rel = filepath.ToSlash(rel)
-	return rel != ".git" && !strings.HasPrefix(rel, ".git/")
+	shown := p.Shown(p.Dir)
+	return p.Set && !filepath.IsAbs(shown) && shown != ".git" && !strings.HasPrefix(shown, ".git/")
 }
 
 // source is the file to change so the hook of the name git runs from Dir
 // calls Ledger: the hook itself, but where husky v9 makes it, a runner in a
 // folder named _, the hook of that name in husky's folder above, which the
-// runner runs. Git running hooks from .husky/_ is husky's, whether or not
-// husky has made the runners there yet, as in a fresh clone.
+// runner runs.
 func (p Place) source(name string) string {
 	hook := filepath.Join(p.Dir, name)
-	if filepath.Base(p.Dir) != "_" {
+	script, err := os.ReadFile(hook)
+	if err != nil || filepath.Base(p.Dir) != "_" || !runsHusky(script) {
 		return hook
 	}
-	above := filepath.Join(filepath.Dir(p.Dir), name)
-	if filepath.Base(filepath.Dir(p.Dir)) == ".husky" {
-		return above
-	}
-	if script, err := os.ReadFile(hook); err == nil && runsHusky(script) {
-		return above
-	}
-	return hook
+	return filepath.Join(filepath.Dir(p.Dir), name)
 }
 
 // runsHusky reports whether a hook is one husky v9 writes: a line sourcing

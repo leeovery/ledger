@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -112,23 +111,6 @@ func (e *notSetUpError) Unwrap() error { return ErrNotSetUp }
 // Fix is what sets the project up.
 func (e *notSetUpError) Fix() string { return e.fix }
 
-// noWorkTreeError is a folder inside a repository's git folder, or a bare
-// repository: a repository, but no working tree for Ledger to work in,
-// whether the repository is set up or not. It matches ErrNotSetUp, as
-// there is no project here, and git's own error, cause.
-type noWorkTreeError struct {
-	cause error
-}
-
-func (e *noWorkTreeError) Error() string {
-	return "the folder is inside a git folder or a bare repository, which has no working tree for Ledger to work in"
-}
-
-func (e *noWorkTreeError) Unwrap() []error { return []error{ErrNotSetUp, e.cause} }
-
-// Fix is where Ledger works.
-func (e *noWorkTreeError) Fix() string { return "run it from the repository's working tree" }
-
 // locator finds the checkout the working folder is in.
 type locator interface {
 	Locate(ctx context.Context) (git.Checkout, error)
@@ -144,7 +126,7 @@ type opener interface {
 // settingsHolder says which commits hold a file.
 type settingsHolder interface {
 	Holds(ctx context.Context, rev, path string) (bool, error)
-	BranchHolding(ctx context.Context, path string) (git.Holder, bool, error)
+	BranchHolding(ctx context.Context, path string) (string, bool, error)
 }
 
 // ErrSettingsElsewhere is returned, wrapped, where the working tree holds
@@ -166,11 +148,9 @@ func (settingsGoneError) Unwrap() error { return ErrSettingsElsewhere }
 func (settingsGoneError) Fix() string { return "restore it with git restore " + settings.File }
 
 // beforeLedgerError is a checkout of a branch from before Ledger was set
-// up, on the branch named: on the default branch, toMerge, where that
-// branch is still to merge into it.
+// up, on the branch named.
 type beforeLedgerError struct {
-	branch  string
-	toMerge bool
+	branch string
 }
 
 func (e beforeLedgerError) Error() string {
@@ -181,17 +161,7 @@ func (beforeLedgerError) Unwrap() error { return ErrSettingsElsewhere }
 
 // Fix is what brings the branch up to the record.
 func (e beforeLedgerError) Fix() string {
-	if e.toMerge {
-		return fmt.Sprintf("merge %s once it's ready, rather than start a second record", e.branch)
-	}
 	return fmt.Sprintf("rebase onto %s, or merge it, rather than start a second record", e.branch)
-}
-
-// SetUpOn is the branch holding the settings, where err says this checkout
-// is of a branch from before Ledger was set up.
-func SetUpOn(err error) (string, bool) {
-	e, ok := errors.AsType[beforeLedgerError](err)
-	return e.branch, ok
 }
 
 // EnsureSettingsHere refuses a working tree holding no settings where git
@@ -206,12 +176,12 @@ func EnsureSettingsHere(ctx context.Context, repo settingsHolder) error {
 	if inHEAD {
 		return settingsGoneError{}
 	}
-	holder, held, err := repo.BranchHolding(ctx, settings.File)
+	branch, held, err := repo.BranchHolding(ctx, settings.File)
 	if err != nil {
 		return err
 	}
 	if held {
-		return beforeLedgerError{branch: holder.Branch, toMerge: holder.ToMerge}
+		return beforeLedgerError{branch: branch}
 	}
 	return nil
 }
@@ -243,7 +213,7 @@ func Open(ctx context.Context, repo opener, writes int) (Project, error) {
 		if err := EnsureSettingsHere(ctx, repo); err != nil {
 			return Project{}, err
 		}
-		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger setup"}
+		return Project{}, &notSetUpError{why: fmt.Sprintf("there's no %s at %s", settings.File, p.Root), fix: "ledger init"}
 	}
 	_, s, err := p.CurrentSettings()
 	if err != nil {
@@ -253,84 +223,29 @@ func Open(ctx context.Context, repo opener, writes int) (Project, error) {
 }
 
 // SetUp reports whether the repository is set up for Ledger: its root holds
-// .ledger.toml, a file or a link to one, that Ledger may read. A link that
-// leads nowhere is no settings; anything else there, or a path it can't
-// follow or read, is refused, and any other fault in reading it returned
-// as it is.
+// .ledger.toml, a file or a link to one. A link that leads nowhere is no
+// settings; anything else there is refused.
 func (p Project) SetUp() (bool, error) {
-	path := filepath.Join(p.Root, settings.File)
-	info, err := os.Stat(path)
+	info, err := os.Stat(filepath.Join(p.Root, settings.File))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
 	case err != nil:
-		return false, p.settingsFault(err)
+		return false, err
 	case !info.Mode().IsRegular():
-		return false, &settingsFileError{root: p.Root, why: "isn't a file"}
+		return false, fmt.Errorf("%s at %s isn't a file", settings.File, p.Root)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false, p.settingsFault(err)
-	}
-	return true, f.Close()
-}
-
-// settingsFault is a fault in reading .ledger.toml: refused where the path
-// can't be followed or read, else returned as it is.
-func (p Project) settingsFault(err error) error {
-	if pathFaulty(err) {
-		return &settingsFileError{root: p.Root, why: "can't be read: " + pathFault(err), err: err}
-	}
-	return err
-}
-
-// settingsFileError is a .ledger.toml Ledger can't read as a file: a
-// folder, a link that leads round to itself, or one it may not read.
-type settingsFileError struct {
-	root string
-	why  string
-	err  error // the fault in reading it, where there is one
-}
-
-func (e *settingsFileError) Unwrap() error { return e.err }
-
-func (e *settingsFileError) Error() string {
-	return fmt.Sprintf("%s at %s %s, so Ledger can't read its settings", settings.File, e.root, e.why)
-}
-
-// Fix is what lets Ledger read the settings.
-func (e *settingsFileError) Fix() string {
-	return fmt.Sprintf("mend or move %s, then ledger setup again", settings.File)
-}
-
-// pathFaulty reports whether err is a fault in a path the person can mend:
-// one Ledger may not read, a link that leads round to itself, or a path
-// through a file.
-func pathFaulty(err error) bool {
-	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR)
-}
-
-// pathFault is what went wrong with a path, as the system says it, without
-// the path, which the message gives already.
-func pathFault(err error) string {
-	if e, ok := errors.AsType[*fs.PathError](err); ok {
-		return e.Err.Error()
-	}
-	return err.Error()
+	return true, nil
 }
 
 // Locate is the checkout the working folder is in, for a Ledger that writes
 // the record's format writes, as a project whose settings are still to be
 // read, by As, from what a check judges. Where it is in no git repository,
-// its error matches ErrNotSetUp; inside a git folder or a bare repository,
-// git.ErrNoWorkTree too.
+// its error matches ErrNotSetUp.
 func Locate(ctx context.Context, repo locator, writes int) (Project, error) {
 	checkout, err := repo.Locate(ctx)
-	if errors.Is(err, git.ErrNoWorkTree) {
-		return Project{}, &noWorkTreeError{cause: err}
-	}
 	if errors.Is(err, git.ErrNoCheckout) {
-		return Project{}, &notSetUpError{why: "the folder is in no git repository", fix: "git init, then ledger setup"}
+		return Project{}, &notSetUpError{why: "the folder is in no git repository", fix: "git init, then ledger init"}
 	}
 	if err != nil {
 		return Project{}, err
@@ -359,13 +274,9 @@ func (p Project) As(tree fs.FS, what string) (Project, bool, error) {
 
 // CurrentSettings are the settings .ledger.toml holds now, read again from
 // the working tree, as its text and as read. Where there is no settings
-// file, the error matches fs.ErrNotExist; where Ledger may not read it, or
-// can't follow the path to it, it is refused, saying what to do.
+// file, the error matches fs.ErrNotExist.
 func (p Project) CurrentSettings() ([]byte, settings.Settings, error) {
 	text, err := os.ReadFile(filepath.Join(p.Root, settings.File))
-	if pathFaulty(err) {
-		return nil, settings.Settings{}, p.settingsFault(err)
-	}
 	if err != nil {
 		return nil, settings.Settings{}, fmt.Errorf("read settings: %w", err)
 	}

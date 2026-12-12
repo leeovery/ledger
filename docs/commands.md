@@ -1,6 +1,6 @@
 # Commands: every `ledger` command, by job
 
-Ledger has 15 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+Ledger has 14 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
 
 ```sh
 # List the commands
@@ -31,9 +31,6 @@ ledger list --help
 
 ## Setting up
 
-You paste the setup prompt into Claude Code, and Claude follows `ledger setup`, which has it run `ledger init`. You run `ledger init` yourself only to set up by hand.
-
-- [`ledger setup`: Claude sets your project up for Ledger](commands/setup.md)
 - [`ledger init`: set a repository up for Ledger](commands/init.md)
 - [`ledger migrate`: bring the record to this format](commands/migrate.md)
 
@@ -64,7 +61,7 @@ fix: upgrade Ledger
 
 Every read command prints plain text, or JSON with `--json`. If a command fails with `--json`, it prints the error as JSON on standard output.
 
-In a git repository not set up for Ledger, most commands say so and exit 1, with `ledger setup` as the fix. Only `ledger setup`, `ledger init` and `ledger hook` run there. A hook there has nothing to check, so it passes without a word.
+In a git repository not set up for Ledger, every command but `ledger init` and `ledger hook` says so, and exits 1. A hook there has nothing to check, so it passes without a word.
 
 ## Related
 

@@ -29,7 +29,7 @@ func rebased(t *testing.T) (*ledger, string) {
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), page)
 	l.git.Stdout(headCommit, branchTip+"\n").
 		Stdout("remote", "origin\n").
-		Stdout("symbolic-ref --quiet refs/remotes/origin/HEAD", "refs/remotes/origin/main\n").
+		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
 		Stdout(verify("refs/remotes/origin/main"), mainTip+"\n").
 		Exit(verify("refs/heads/main"), 1).
 		Stdout("merge-base --end-of-options "+branchTip+" "+mainTip, mainTip+"\n").
@@ -193,7 +193,7 @@ func TestRenumberFailsWhereHEADSharesNoHistoryWithTheDefaultBranch(t *testing.T)
 	l := newLedger(t)
 	l.git.Stdout(headCommit, branchTip+"\n").
 		Stdout("remote", "origin\n").
-		Stdout("symbolic-ref --quiet refs/remotes/origin/HEAD", "refs/remotes/origin/main\n").
+		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
 		Stdout(verify("refs/remotes/origin/main"), mainTip+"\n").
 		Exit(verify("refs/heads/main"), 1).
 		Exit("merge-base --end-of-options "+branchTip+" "+mainTip, 1)
