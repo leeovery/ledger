@@ -27,10 +27,11 @@ type Branch struct {
 	Commit string
 }
 
-// DefaultBranch is the branch work joins, as defaultName finds it.
+// DefaultBranch is the branch work joins: on the remote, origin, else the
+// only remote, the branch its HEAD names, else main, else master.
 type DefaultBranch struct {
 	// Name is how a finding names it: the remote branch's name where there
-	// is one, else the local one's; "" where git names none.
+	// is one, else the local one's.
 	Name string
 	// Refs are the refs that hold it, those that exist: the remote branch,
 	// then the local one of its name, unless that is what's checked out.
@@ -42,18 +43,17 @@ type DefaultBranch struct {
 // branch itself, the local branch is HEAD, and what was pushed is the
 // remote one. Where there are remotes but none is the one work is shared
 // through, none of its refs is known: a local main may be far behind the
-// remote work joins. Where git names none, it is the zero DefaultBranch.
+// remote work joins.
 func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
 	remotes, err := r.remotes(ctx)
 	if err != nil {
 		return DefaultBranch{}, err
 	}
 	remote := pickRemote(remotes)
-	n, err := r.defaultName(ctx, remote)
-	if err != nil || n.name == "" {
+	name, err := r.defaultName(ctx, remote)
+	if err != nil {
 		return DefaultBranch{}, err
 	}
-	name := n.name
 	d := DefaultBranch{Name: name}
 	if unpicked(remote, remotes) {
 		return d, nil
@@ -104,144 +104,48 @@ func (r Repo) remotes(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(out)), err
 }
 
-// DefaultName is the default branch's name, as DefaultBranch finds it,
-// without its remote: main, not origin/main; and whether git names one.
-func (r Repo) DefaultName(ctx context.Context) (string, bool, error) {
-	remotes, err := r.remotes(ctx)
-	if err != nil {
-		return "", false, err
-	}
-	n, err := r.defaultName(ctx, pickRemote(remotes))
-	return n.name, n.name != "", err
-}
-
 // DefaultNameOn is the default branch's name where a push goes: on remote,
-// as git's pre-push hook names it, a remote this clone knows or a URL; and
-// whether git names one. It is read as the default branch's name is, from
-// that remote where this clone knows it, else from this clone alone; and a
-// name only the remote's HEAD gives, that neither the remote nor this
-// clone holds, is none, as NoDefaultBranch says.
-func (r Repo) DefaultNameOn(ctx context.Context, remote string) (string, bool, error) {
+// as git's pre-push hook names it, a remote this clone knows or a URL. It
+// is read as the default branch's name is, from that remote where this
+// clone knows it, else from this clone alone.
+func (r Repo) DefaultNameOn(ctx context.Context, remote string) (string, error) {
 	remotes, err := r.remotes(ctx)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if !slices.Contains(remotes, remote) {
 		remote = ""
 	}
-	n, err := r.defaultName(ctx, remote)
-	if err != nil {
-		return "", false, err
-	}
-	none, err := r.whyNone(ctx, remote, n)
-	if err != nil || none != nil {
-		return "", false, err
-	}
-	return n.name, true, nil
+	return r.defaultName(ctx, remote)
 }
 
-// defaultBranchName is the default branch's name, "" where git names none;
-// whether the remote's HEAD named it; whether the repository is bare; and
-// the branch a bare repository's own HEAD names, where it was passed over,
-// holding no commit.
-type defaultBranchName struct {
-	name          string
-	byRemoteHEAD  bool
-	bare          bool
-	emptyBareHEAD string
-}
-
-// defaultName is the default branch's name on remote, one this clone knows,
-// or none; with no remote, it is read from this clone alone. In order: the
-// branch the remote's HEAD names; in a bare repository, the one its own
-// HEAD names, where it holds a commit; with no branch here or on the
-// remote, nothing committed yet, the one HEAD names; main, else master, on
-// the remote or here; else none. The one branch a single-branch clone
-// holds is never taken for it.
-func (r Repo) defaultName(ctx context.Context, remote string) (defaultBranchName, error) {
-	if name, ok, err := r.remoteHEAD(ctx, remote); err != nil || ok {
-		return defaultBranchName{name: name, byRemoteHEAD: true}, err
-	}
-	head, bare, err := r.bareHEAD(ctx)
-	if err != nil {
-		return defaultBranchName{}, err
-	}
-	n := defaultBranchName{bare: bare}
-	if head != "" {
-		committed, err := r.holds(ctx, "", head)
-		if err != nil || committed {
-			return defaultBranchName{name: head, bare: bare}, err
+// defaultName is the default branch's name on remote, one this clone knows:
+// the branch the remote's HEAD names, else main, else master, where the
+// remote or this clone has one; main where neither has either. With no
+// remote, it is read from this clone alone.
+func (r Repo) defaultName(ctx context.Context, remote string) (string, error) {
+	if remote != "" {
+		out, ok, err := r.query(ctx, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
+		if err != nil {
+			return "", err
 		}
-		n.emptyBareHEAD = head
-	}
-	local, onRemote, err := r.branches(ctx, remote)
-	if err != nil {
-		return defaultBranchName{}, err
-	}
-	if len(local) == 0 && len(onRemote) == 0 {
-		n.name, err = r.Branch(ctx)
-		return n, err
+		if ok {
+			return strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/"), nil
+		}
 	}
 	for _, name := range []string{"main", "master"} {
-		if slices.Contains(onRemote, name) || slices.Contains(local, name) {
-			n.name = name
-			return n, nil
+		refs := []string{"refs/heads/" + name}
+		if remote != "" {
+			refs = append([]string{"refs/remotes/" + remote + "/" + name}, refs...)
+		}
+		for _, ref := range refs {
+			_, ok, err := r.Commit(ctx, ref)
+			if err != nil || ok {
+				return name, err
+			}
 		}
 	}
-	return n, nil
-}
-
-// remoteHEAD is the branch remote's HEAD names, by its name there, and
-// whether it names one; none where remote is "". The ref is read whole, as
-// a short name can come back disambiguated, as heads/main or
-// remotes/origin/main.
-func (r Repo) remoteHEAD(ctx context.Context, remote string) (string, bool, error) {
-	if remote == "" {
-		return "", false, nil
-	}
-	out, ok, err := r.query(ctx, "symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD")
-	if !ok {
-		return "", false, err
-	}
-	name, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/remotes/"+remote+"/")
-	return name, ok, nil
-}
-
-// bareHEAD is the branch a bare repository's own HEAD names, whichever of
-// its worktrees the checkout is, "" where it names a commit alone; and
-// whether the repository is bare.
-func (r Repo) bareHEAD(ctx context.Context) (string, bool, error) {
-	dir, bare, err := r.bareRepository(ctx)
-	if err != nil || !bare {
-		return "", false, err
-	}
-	out, ok, err := r.query(ctx, "--git-dir="+dir, "symbolic-ref", "--quiet", "HEAD")
-	if !ok {
-		return "", true, err
-	}
-	name, _ := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/heads/")
-	return name, true, nil
-}
-
-// branches are the branches here, and those on remote, by their names
-// there; none on a remote where remote is "".
-func (r Repo) branches(ctx context.Context, remote string) (local, onRemote []string, err error) {
-	args := []string{"for-each-ref", "--format=%(refname)", "refs/heads"}
-	if remote != "" {
-		args = append(args, "refs/remotes/"+remote)
-	}
-	out, err := r.git(ctx, args...)
-	if err != nil {
-		return nil, nil, err
-	}
-	for ref := range strings.FieldsSeq(string(out)) {
-		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
-			local = append(local, name)
-		} else if name, ok := strings.CutPrefix(ref, "refs/remotes/"+remote+"/"); ok && name != "HEAD" {
-			onRemote = append(onRemote, name)
-		}
-	}
-	return local, onRemote, nil
+	return "main", nil
 }
 
 // checkedOut is the branch the checkout is on, as a full ref; nothing where
@@ -317,44 +221,25 @@ func (r Repo) Holds(ctx context.Context, rev, path string) (bool, error) {
 	return ok, err
 }
 
-// Holder is a branch whose tip holds a file, by its short name. ToMerge is
-// the checkout being on the default branch, and the holder none of its
-// refs: a branch that comes to the default branch by merging, once ready.
-type Holder struct {
-	Branch  string
-	ToMerge bool
-}
-
-// BranchHolding is a branch, local or remote, whose tip holds a file at
-// path, from the root, and whether any does: the default branch where one
-// of its refs does, else the first by name, local branches before remote
-// ones.
-func (r Repo) BranchHolding(ctx context.Context, path string) (Holder, bool, error) {
+// BranchHolding is a branch, local or remote, by its short name, whose tip
+// holds a file at path, from the root, and whether any does: the default
+// branch where one of its refs does, else the first by name, local
+// branches before remote ones.
+func (r Repo) BranchHolding(ctx context.Context, path string) (string, bool, error) {
 	holding, err := r.branchesHolding(ctx, path)
 	if err != nil || len(holding) == 0 {
-		return Holder{}, false, err
+		return "", false, err
 	}
 	d, err := r.DefaultBranch(ctx)
 	if err != nil {
-		return Holder{}, false, err
+		return "", false, err
 	}
 	for _, ref := range d.Refs {
 		if slices.Contains(holding, ref.Name) {
-			return Holder{Branch: ref.Name}, true, nil
+			return ref.Name, true, nil
 		}
 	}
-	onDefault, err := r.onDefaultBranch(ctx)
-	return Holder{Branch: holding[0], ToMerge: onDefault}, err == nil, err
-}
-
-// onDefaultBranch reports whether the checkout is on the default branch.
-func (r Repo) onDefaultBranch(ctx context.Context) (bool, error) {
-	branch, err := r.Branch(ctx)
-	if err != nil || branch == "" {
-		return false, err
-	}
-	def, named, err := r.DefaultName(ctx)
-	return named && branch == def, err
+	return holding[0], true, nil
 }
 
 // branchesHolding are the branches, local then remote, by their short
@@ -397,39 +282,23 @@ func (r Repo) branchesHolding(ctx context.Context, path string) ([]string, error
 }
 
 // NoDefaultBranchError is a repository where git names no default branch,
-// though there are commits: no branch the remote's HEAD names, a bare
-// repository's own HEAD naming none that holds a commit, and no main or
-// master on the remote or in this clone; or remotes, none of them the one
-// work is shared through. It says what Ledger looked for.
+// though there are commits: no branch the remote's HEAD names, and no main
+// or master, on the remote or in this clone; or remotes, none of them the
+// one work is shared through. It says what Ledger looked for.
 type NoDefaultBranchError struct {
 	Remote  string   // the remote read; "" where none is
-	Head    string   // the branch Remote's HEAD names, where neither Remote nor this clone holds it; or, where Bare, the bare repository's own HEAD, holding no commit, "" where it names a commit alone
-	Bare    bool     // the repository is bare, and Head is its own HEAD's, not Remote's
+	Head    string   // the branch Remote's HEAD names, where it names one neither holds
 	Remotes []string // the remotes, where there are many and none is origin, so none is read
 }
 
 func (e *NoDefaultBranchError) Error() string {
-	return e.NeededBy("")
-}
-
-// NeededBy is the error said for what needs the default branch, such as
-// renumber; for nothing, where what is "".
-func (e *NoDefaultBranchError) NeededBy(what string) string {
-	lead := "Ledger can't find the default branch"
-	if what != "" {
-		lead += ", which " + what + " needs"
-	}
-	return lead + ": " + e.Why()
+	return "Ledger can't find the default branch: " + e.Why()
 }
 
 // Why is why git names no default branch: what Ledger looked for.
 func (e *NoDefaultBranchError) Why() string {
 	why := "there's no remote, and no main or master in this clone"
 	switch {
-	case e.Bare && e.Head == "":
-		why = "the bare repository's HEAD names a commit, not a branch, and there's no main or master"
-	case e.Bare:
-		why = "the bare repository's HEAD names " + e.Head + ", which holds no commit, and no main or master does"
 	case e.Head != "":
 		why = e.Remote + "'s HEAD names " + e.Head + ", which neither " + e.Remote + " nor this clone holds"
 	case e.Remote != "":
@@ -441,12 +310,9 @@ func (e *NoDefaultBranchError) Why() string {
 }
 
 // Fix is what names the default branch: the remote it's on, where none is
-// read, then the branch, fetched first where the clone lacks it; or, in a
-// bare repository, its HEAD pointed at the branch.
+// read, then the branch, fetched first where the clone lacks it.
 func (e *NoDefaultBranchError) Fix() string {
 	switch {
-	case e.Bare:
-		return "point the bare repository's HEAD at the default branch, with git symbolic-ref HEAD refs/heads/<branch> run in the bare repository"
 	case e.Remote != "":
 		return nameBranch(e.Remote)
 	case len(e.Remotes) > 0:
@@ -463,93 +329,45 @@ func nameBranch(remote string) string {
 }
 
 // EnsureDefaultBranch refuses a repository where git names no default
-// branch, or names one that holds no commit, as NoDefaultBranch says;
-// where there's nothing committed yet, there's nothing to need one.
+// branch, as NoDefaultBranchError says; where there's nothing committed
+// yet, there's nothing to need one.
 func (r Repo) EnsureDefaultBranch(ctx context.Context) error {
 	if _, ok, err := r.Commit(ctx, "HEAD"); err != nil || !ok {
 		return err
 	}
-	none, err := r.NoDefaultBranch(ctx)
-	if err != nil || none == nil {
-		return err
-	}
-	return none
-}
-
-// DefaultNameOrWhy is the default branch's name, as DefaultName gives it;
-// or, where git names none, why, as NoDefaultBranch says. Once HEAD holds
-// a commit, a name NoDefaultBranch calls none is none here too, so every
-// command agrees on it.
-func (r Repo) DefaultNameOrWhy(ctx context.Context) (string, *NoDefaultBranchError, error) {
-	name, named, err := r.DefaultName(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	_, committed, err := r.Commit(ctx, "HEAD")
-	if err != nil || (named && !committed) {
-		return name, nil, err
-	}
-	none, err := r.NoDefaultBranch(ctx)
-	switch {
-	case err != nil:
-		return "", nil, err
-	case none != nil:
-		return "", none, nil
-	case !named:
-		return "", nil, errors.New("git names no default branch, and no reason why")
-	}
-	return name, nil, nil
-}
-
-// NoDefaultBranch is why git names no default branch, as
-// NoDefaultBranchError says, or names one only by the remote's HEAD that
-// neither the remote nor this clone holds; nil where it names one.
-func (r Repo) NoDefaultBranch(ctx context.Context) (*NoDefaultBranchError, error) {
 	remotes, err := r.remotes(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	remote := pickRemote(remotes)
 	if unpicked(remote, remotes) {
-		return &NoDefaultBranchError{Remotes: remotes}, nil
+		return &NoDefaultBranchError{Remotes: remotes}
 	}
-	n, err := r.defaultName(ctx, remote)
+	name, err := r.defaultName(ctx, remote)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return r.whyNone(ctx, remote, n)
-}
-
-// whyNone is why n, the default branch's name on remote as defaultName
-// finds it, is none: it is "", or only the remote's HEAD names it, and
-// neither the remote nor this clone holds it. It is nil where n names one.
-func (r Repo) whyNone(ctx context.Context, remote string, n defaultBranchName) (*NoDefaultBranchError, error) {
-	switch {
-	case n.name == "":
-		return &NoDefaultBranchError{Remote: remote, Head: n.emptyBareHEAD, Bare: n.bare}, nil
-	case !n.byRemoteHEAD:
-		return nil, nil
-	}
-	held, err := r.holds(ctx, remote, n.name)
-	if err != nil || held {
-		return nil, err
-	}
-	return &NoDefaultBranchError{Remote: remote, Head: n.name}, nil
-}
-
-// holds reports whether a ref of name holds a commit: the local branch, or
-// the one on remote, where remote isn't "".
-func (r Repo) holds(ctx context.Context, remote, name string) (bool, error) {
 	refs := []string{"refs/heads/" + name}
 	if remote != "" {
 		refs = append(refs, "refs/remotes/"+remote+"/"+name)
 	}
 	for _, ref := range refs {
 		if _, ok, err := r.Commit(ctx, ref); err != nil || ok {
-			return ok, err
+			return err
 		}
 	}
-	return false, nil
+	none := &NoDefaultBranchError{Remote: remote}
+	if remote == "" {
+		return none
+	}
+	_, set, err := r.query(ctx, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
+	if err != nil {
+		return err
+	}
+	if set {
+		none.Head = name
+	}
+	return none
 }
 
 // LFSInstalled reports whether git can run git lfs: git-lfs is installed

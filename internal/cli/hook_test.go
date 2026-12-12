@@ -421,19 +421,3 @@ func TestEveryCommandButInitWithTheSettingsGoneFromTheWorkingTreeSaysToRestoreTh
 		t.Errorf("ledger overview with .ledger.toml deleted = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
 }
-
-func TestGitHooksLeaveOutThatLedgerCantConfirmThem(t *testing.T) {
-	l := newLedger(t)
-	noDefaultBranch(l.git.Index(map[string]string{
-		".ledger.toml":         "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n",
-		".ledger/record.jsonl": "",
-	})).Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(l.root, ".husky")+"\n")
-	const cant = "Ledger can't confirm git's hooks check the record"
-
-	hookCode, _, hookSaid := l.run(t.Context(), "", "hook", "pre-commit")
-	_, checkSaid, _ := l.run(t.Context(), "", "check", "--staged")
-
-	if hookCode != 0 || strings.Contains(hookSaid, cant) || !strings.Contains(checkSaid, cant) {
-		t.Errorf("ledger hook pre-commit = %d, stderr %q; ledger check --staged %q; want the hook silent of it, and check saying it", hookCode, hookSaid, checkSaid)
-	}
-}

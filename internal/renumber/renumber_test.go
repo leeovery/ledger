@@ -24,9 +24,7 @@ func (c checkout) Locate(context.Context) (git.Checkout, error) {
 
 func (checkout) Holds(context.Context, string, string) (bool, error) { return false, nil }
 
-func (checkout) BranchHolding(context.Context, string) (git.Holder, bool, error) {
-	return git.Holder{}, false, nil
-}
+func (checkout) BranchHolding(context.Context, string) (string, bool, error) { return "", false, nil }
 
 func TestTextAtReadsOnlyTheLogTheSessionFilesAndThePages(t *testing.T) {
 	root := t.TempDir()

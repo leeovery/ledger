@@ -153,65 +153,12 @@ func TestInitRefusesInALinkedWorktree(t *testing.T) {
 	code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee")
 
 	want := "ledger: this is a linked worktree, and ledger init sets up the repository from its main checkout\n" +
-		"fix: run ledger setup again in the repository's main checkout\n"
+		"fix: run ledger init in the repository's main checkout\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger init in a worktree = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
 	if entries, err := os.ReadDir(worktree); err != nil || len(entries) != 1 {
 		t.Errorf("the worktree holds %v, %v after a refused init; want its .git alone", entries, err)
-	}
-}
-
-func TestInitInABareRepositorysWorktreeOnTheDefaultBranchAlone(t *testing.T) {
-	tests := []struct {
-		name string
-		head string // the branch the bare repository's HEAD names
-	}{
-		{"its HEAD on main", "main"},
-		{"its HEAD on master, which holds no commit", "master"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			isolate(t)
-			bare := filepath.Join(t.TempDir(), "shop.git")
-			gitIn(t, filepath.Dir(bare), "init", "--quiet", "--bare", "--initial-branch", tt.head, bare)
-			main, feature := filepath.Join(t.TempDir(), "main"), filepath.Join(t.TempDir(), "feature")
-			gitIn(t, bare, "worktree", "add", "--quiet", "-b", "main", main)
-			gitIn(t, main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "x")
-			gitIn(t, bare, "worktree", "add", "--quiet", "-b", "feature", feature, "main")
-			at, err := filepath.EvalSymlinks(main)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			t.Chdir(feature)
-			code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee")
-			want := "ledger: this is a linked worktree of a bare repository, which has no main checkout, so ledger init sets the repository up " +
-				"from the worktree on the default branch, main, checked out at " + at + "\nfix: run ledger setup again in the worktree on main\n"
-			if code != 1 || stdout != "" || stderr != want {
-				t.Errorf("ledger init in a bare repository's worktree on feature = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
-			}
-
-			t.Chdir(main)
-			if code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 || !strings.HasPrefix(stdout, "set up Ledger, owned by Lee\n") {
-				t.Errorf("ledger init in a bare repository's worktree on main = %d, stdout %q, stderr %q; want it set up", code, stdout, stderr)
-			}
-		})
-	}
-}
-
-func TestSetupNeverNamesAGitFolderAsTheMainCheckout(t *testing.T) {
-	isolate(t)
-	main, gitDir, worktree := filepath.Join(t.TempDir(), "shop"), filepath.Join(t.TempDir(), "shop.git"), filepath.Join(t.TempDir(), "wt")
-	gitIn(t, filepath.Dir(main), "init", "--quiet", "--separate-git-dir", gitDir, main)
-	gitIn(t, main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "x")
-	gitIn(t, main, "worktree", "add", "--quiet", worktree)
-	t.Chdir(worktree)
-
-	code, stdout, stderr := ledger(t, "", "setup")
-
-	if code != 0 || strings.Contains(stdout, "main checkout is at") || !strings.Contains(stdout, "so ask the owner where the main checkout is") {
-		t.Errorf("ledger setup in a worktree of a separate git folder = %d, stderr %q:\n%s\nwant it to ask where the main checkout is, naming none", code, stderr, stdout)
 	}
 }
 

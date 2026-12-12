@@ -16,6 +16,7 @@ type Status struct {
 	none      bool   // core.hooksPath is empty, so git runs no hooks
 	ledgers   bool   // the hooks are in git's own folder, where ledger init writes Ledger's
 	hooksPath string // core.hooksPath, where it is set
+	lefthook  bool   // a hook git runs is lefthook's
 	inTree    bool   // git runs hooks from a folder in the working tree
 	lapsing   bool   // Ledger's own hooks, but in the working tree, where a reset takes them away
 	faults    []fault
@@ -24,14 +25,11 @@ type Status struct {
 // fault is one of the three hooks that isn't Ledger's own, there and
 // running.
 type fault struct {
-	name     string // the hook's
-	path     string // the hook git runs, as shown
-	source   string // the file to change so it calls Ledger, as shown
-	inTree   bool   // source is in the working tree
-	noSource bool   // nothing is at source yet
-	lefthook bool   // the hook git runs is lefthook's
-	binary   string // the ledger a hook of Ledger's calls, where that is the fault
-	kind     faultKind
+	name   string // the hook's
+	path   string // the hook git runs, as shown
+	source string // the file to change so it calls Ledger, as shown
+	binary string // the ledger a hook of Ledger's calls, where that is the fault
+	kind   faultKind
 }
 
 type faultKind int
@@ -64,29 +62,17 @@ func Read(ctx context.Context, repo git.Repo) (Status, error) {
 // Git LFS's where the repository uses it and git-lfs is installed; and in a
 // folder outside the working tree, where no reset can take them away.
 func (p Place) Status() Status {
-	return p.StatusWriting(nil)
-}
-
-// StatusWriting is Status once each script in scripts, keyed by its hook's
-// name, is written in Dir, executable, as init writes Ledger's hooks: it
-// reads them in place of what is on disk, so what init leaves can be said
-// before it writes.
-func (p Place) StatusWriting(scripts map[string][]byte) Status {
 	if p.none() {
 		return Status{none: true}
 	}
 	s := Status{ledgers: p.Ledgers(), hooksPath: p.HooksPath, inTree: p.inWorkingTree()}
 	for _, name := range Names() {
 		path := filepath.Join(p.Dir, name)
-		script, kind, binary := p.examine(name, path, scripts)
-		if kind == fine {
-			continue
+		script, kind, binary := p.examine(name, path)
+		s.lefthook = s.lefthook || strings.Contains(string(script), "lefthook")
+		if kind != fine {
+			s.faults = append(s.faults, fault{name: name, path: p.Shown(path), source: p.Shown(p.source(name)), binary: binary, kind: kind})
 		}
-		source := p.source(name)
-		s.faults = append(s.faults, fault{
-			name: name, path: p.Shown(path), source: p.Shown(source), inTree: p.inTree(source), noSource: unmade(source, path, scripts[name]),
-			lefthook: strings.Contains(string(script), "lefthook"), binary: binary, kind: kind,
-		})
 	}
 	if len(s.faults) == 0 && !s.inTree {
 		return Status{}
@@ -95,15 +81,18 @@ func (p Place) StatusWriting(scripts map[string][]byte) Status {
 	return s
 }
 
-// examine reads the hook of the name at path, or in scripts, as hook
-// does: its script, what keeps it from being Ledger's own, running, as the
-// place uses Git LFS; and, where Ledger's calls a ledger that isn't there,
-// which. A hook that can't be
+// examine reads the hook of the name at path: its script, what keeps it
+// from being Ledger's own, running, as the place uses Git LFS; and, where
+// Ledger's calls a ledger that isn't there, which. A hook that can't be
 // read, or a link that leads nowhere, isn't Ledger's.
-func (p Place) examine(name, path string, scripts map[string][]byte) ([]byte, faultKind, string) {
-	script, kind, runnable := hook(name, path, scripts)
-	if kind != fine {
-		return script, kind, ""
+func (p Place) examine(name, path string) ([]byte, faultKind, string) {
+	there, err := There(path)
+	if err == nil && !there {
+		return nil, missing, ""
+	}
+	script, err := os.ReadFile(path)
+	if err != nil {
+		return nil, foreign, ""
 	}
 	call, ok := ParseHook(name, script)
 	switch {
@@ -111,7 +100,7 @@ func (p Place) examine(name, path string, scripts map[string][]byte) ([]byte, fa
 		return script, lfsStock, ""
 	case !ok:
 		return script, foreign, ""
-	case !runnable:
+	case !Runnable(path):
 		return script, notRunnable, ""
 	case !Runnable(call.Binary):
 		return script, lostBinary, call.Binary
@@ -123,36 +112,6 @@ func (p Place) examine(name, path string, scripts map[string][]byte) ([]byte, fa
 		return script, lfsAbsent, ""
 	}
 	return script, fine, ""
-}
-
-// hook is the script of the hook of the name at path, and whether git can
-// run it: the one scripts holds, to be written executable, where it holds
-// one, else what is on disk. Its kind is missing where nothing is there,
-// and foreign where it can't be read; else fine.
-func hook(name, path string, scripts map[string][]byte) ([]byte, faultKind, bool) {
-	if script, ok := scripts[name]; ok {
-		return script, fine, true
-	}
-	there, err := There(path)
-	if err == nil && !there {
-		return nil, missing, false
-	}
-	script, err := os.ReadFile(path)
-	if err != nil {
-		return nil, foreign, false
-	}
-	return script, fine, Runnable(path)
-}
-
-// unmade reports whether nothing is at source, the file to change, nor
-// will be once script, where there is one, is written at path, the hook
-// git runs.
-func unmade(source, path string, script []byte) bool {
-	if script != nil && source == path {
-		return false
-	}
-	there, err := There(source)
-	return err == nil && !there
 }
 
 // On reports whether git's hooks are Ledger's own, running.
@@ -176,17 +135,7 @@ func (s Status) Reports() []string {
 	if s.On() {
 		return nil
 	}
-	return s.reports(s.shortOwn(), s.lapsingLine())
-}
-
-// HookReports are Reports as ledger hook says them, run by the very hook
-// in question: without the lines saying Ledger can't confirm git's hooks,
-// which there would only be noise.
-func (s Status) HookReports() []string {
-	if s.On() {
-		return nil
-	}
-	return s.reports("", "")
+	return s.reports(s.shortOwn())
 }
 
 // InitReports are Reports as init words them, once: for hooks of the
@@ -196,7 +145,7 @@ func (s Status) InitReports(binary string) []string {
 	if s.On() {
 		return nil
 	}
-	return s.reports(s.fullOwn(binary), s.lapsingLine())
+	return s.reports(s.fullOwn(binary))
 }
 
 // InitLines are what init says of git's hooks once it's done, a line
@@ -218,16 +167,15 @@ func (s Status) InitLines(binary string) []string {
 }
 
 // reports are the lines saying what's wrong, own being the line for the
-// project's own hooks, where there are any, and lapsing the line for
-// Ledger's own in the working tree, where they are there.
-func (s Status) reports(own, lapsing string) []string {
+// project's own hooks, where there are any.
+func (s Status) reports(own string) []string {
 	if s.none {
 		return []string{"git hooks are off, so nothing checks the record before a commit or a push: core.hooksPath is empty, so git runs no hooks; " +
 			"unset it with git config --unset core.hooksPath, then run ledger init"}
 	}
 	lines := []string{s.offLine()}
 	lines = append(lines, s.lostLines()...)
-	lines = append(lines, s.lfsLine(), lapsing, own)
+	lines = append(lines, s.lfsLine(), s.lapsingLine(), own)
 	return slices.DeleteFunc(lines, func(line string) bool { return line == "" })
 }
 
@@ -354,93 +302,47 @@ func (s Status) shortOwn() string {
 }
 
 // fullOwn is what hooks of the project's own must run, where there are
-// any, each in the file to change, calling the ledger at binary as caller
-// says: chosen hook by hook, from the file git runs, as lefthook's or a
-// shell script.
+// any, each in the file to change, calling the ledger at binary.
 func (s Status) fullOwn(binary string) string {
 	own := s.ownFaults()
 	if len(own) == 0 {
 		return ""
 	}
-	var shell, lefthook []fault
-	for _, f := range own {
-		if f.lefthook {
-			lefthook = append(lefthook, f)
-		} else {
-			shell = append(shell, f)
-		}
+	ledger := "ledger"
+	if binary != "" {
+		ledger = quote(binary)
 	}
-	var advices []string
-	if len(shell) > 0 {
-		advices = append(advices, hookAdvice(shell, binary))
+	advice := hookAdvice(own, ledger)
+	if s.lefthook {
+		advice = lefthookAdvice(own, ledger)
 	}
-	if len(lefthook) > 0 {
-		advices = append(advices, lefthookAdvice(lefthook))
-	}
-	advice := strings.Join(advices, "; ")
 	if s.inTree {
 		advice += "; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against force pushes on the remote"
 	}
 	return "Ledger can't confirm git's hooks check the record: " + andList(ownWhys(own)) + "; " + advice
 }
 
-// caller is the shell word a line in the file to change for f calls the
-// ledger at binary by: its name in a file in the working tree, which is
-// committed, while each machine's ledger lives where it lives; its full
-// path in git's own folder or outside the working tree, as Ledger's own
-// hooks call it; and its name where the path isn't known.
-func caller(f fault, binary string) string {
-	if binary == "" || f.inTree {
-		return "ledger"
-	}
-	return quote(binary)
-}
-
 // hookAdvice is what each of the hooks own must run, in the file to change,
-// calling the ledger at binary as caller says. Each is a line of a shell
-// script, so it ends || exit 1: its failure then stops the hook, even
-// without set -e.
-func hookAdvice(own []fault, binary string) string {
+// calling ledger, a shell word.
+func hookAdvice(own []fault, ledger string) string {
 	runs := make([]string, len(own))
 	pushes := false
 	for i, f := range own {
-		runs[i] = f.source + " run `" + caller(f, binary) + " " + Call{}.command(f.name) + " || exit 1`"
+		runs[i] = f.source + " run `" + ledger + " " + Call{}.command(f.name) + "`"
 		pushes = pushes || f.name == PrePush
 	}
 	advice := "make " + andList(runs) + ", " + eachBefore(own)
 	if pushes {
 		advice += ", pre-push given git's stdin, saved first where another command reads it too, such as Git LFS"
 	}
-	return advice + toCreate(own)
-}
-
-// toCreate says which of the files to change aren't there yet, and that
-// each must be made executable, as git runs only a hook it can execute;
-// nothing where all are there.
-func toCreate(own []fault) string {
-	var absent []string
-	for _, f := range own {
-		if f.noSource && !slices.Contains(absent, f.source) {
-			absent = append(absent, f.source)
-		}
-	}
-	switch len(absent) {
-	case 0:
-		return ""
-	case 1:
-		return "; " + absent[0] + " isn't there yet, so create it, executable"
-	}
-	return "; " + andList(absent) + " aren't there yet, so create them, executable"
+	return advice
 }
 
 // lefthookAdvice is what each of the hooks own must run where lefthook
 // makes them: a command in lefthook.yml, which lefthook runs through sh -c,
 // so pre-push takes git's arguments as {1} {2}, and its stdin by
-// use_stdin. lefthook.yml is in the working tree, so each calls ledger by
-// name; lefthook fails the hook where a command fails, so none needs
-// || exit 1.
-func lefthookAdvice(own []fault) string {
-	const ledger = "ledger"
+// use_stdin.
+func lefthookAdvice(own []fault, ledger string) string {
 	runs := make([]string, len(own))
 	pushes := false
 	for i, f := range own {

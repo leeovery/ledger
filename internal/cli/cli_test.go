@@ -2,7 +2,6 @@ package cli_test
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -34,17 +33,15 @@ const said = "sessions/2026-12-01.md#the-ipad-key"
 // ledger is a project set up for Ledger in a folder of its own, its owner
 // Lee, with a session file and research report R6. Its git has no commit
 // yet, no conflict and no rebase under way, and Ledger's hooks turned on,
-// calling the ledger at binary, the one on the PATH, and this ledger too
-// unless self names another. Its Ledger writes the format this one does,
-// with the migrations it ships, unless a test sets its own. Where held is
-// set, the branch of that name holds settings, and where inHEAD is, HEAD
-// does. Git LFS is lfs.
+// calling the ledger at binary, the one on the PATH. Its Ledger writes the
+// format this one does, with the migrations it ships, unless a test sets
+// its own. Where held is set, the branch of that name holds settings, and
+// where inHEAD is, HEAD does. Git LFS is lfs.
 type ledger struct {
 	t        *testing.T
 	root     string
 	git      *gittest.Runner
 	binary   string
-	self     string
 	held     string
 	inHEAD   bool
 	lfs      *fakeLFS
@@ -66,8 +63,9 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
-		Stdout("remote", "").GitFolder("/work/shop/.git").Stdout(branchList(""), "refs/heads/main\n").
+		Stdout("remote", "").
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
+		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
 	return &ledger{t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format, migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()}}
 }
@@ -92,7 +90,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
 		Checker:     check.Checker{Git: l.git},
 		Renumberer:  renumber.Renumberer{Git: l.git},
-		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: cmp.Or(l.self, l.binary)},
+		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary},
 		Guard:       claudehooks.Guard{Git: l.git, Format: l.writes},
 		Git:         l.git,
 		GitLFS:      l.lfs,
@@ -154,8 +152,8 @@ func (f fakeRepo) Locate(context.Context) (git.Checkout, error) { return f.check
 
 func (f fakeRepo) Holds(context.Context, string, string) (bool, error) { return f.inHEAD, nil }
 
-func (f fakeRepo) BranchHolding(context.Context, string) (git.Holder, bool, error) {
-	return git.Holder{Branch: f.held}, f.held != "", nil
+func (f fakeRepo) BranchHolding(context.Context, string) (string, bool, error) {
+	return f.held, f.held != "", nil
 }
 
 // fakeLFS is git lfs pre-push, noting what it was run with and read, then

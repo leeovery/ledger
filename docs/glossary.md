@@ -16,7 +16,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Decision:** an entry for a choice, with who made it and why. Decision ids start with D, such as D4.
 
-**Default branch:** the branch every design branch rebases onto. Ledger reads it from git, as this clone last fetched it, and usually takes the branch origin's HEAD names. [Ledger can't find the default branch](troubleshooting/no-default-branch.md) gives the full order, and what happens if git names none.
+**Default branch:** the branch every design branch rebases onto. Ledger reads it as this clone last fetched it: origin's HEAD (or the only remote's), else `main`, else `master`.
 
 **Design branch:** a branch you shape part of the design on, apart from the default branch. It rebases onto the default branch right before it lands, and never merges. `ledger renumber` then gives its new entries the next free ids.
 
@@ -63,7 +63,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Session file:** one file a day of talk, `.ledger/sessions/<date>.md`. Claude writes it as you talk, and once it's committed, only adds to its end. An entry names the section where it settled.
 
-**Setup guide:** what `ledger setup` prints, for Claude to follow. It says what Ledger sees from the folder, and what `ledger init` would do there. Then it gives the steps Claude takes with the owner, and the fix for each thing that can go wrong. Printing it changes nothing.
+**Setup guide:** what `ledger setup` prints, for Claude to follow: the steps Claude takes with the owner to set a project up for Ledger. Printing it changes nothing.
 
 **Setup prompt:** the few lines in the README's quick start that you paste into Claude Code. They have Claude install Ledger if it's missing, then run `ledger setup` and follow the setup guide.
 

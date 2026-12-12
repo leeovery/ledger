@@ -12,7 +12,7 @@ pointed at origin/main; main and a branch, feature, each added to the log.
 ls-tree.stdout             ls-tree -r --full-tree -z --end-of-options HEAD
 ls-files-stage.stdout      ls-files --stage --full-name -z -- :/
 cat-file-batch.stdout      cat-file --batch, given the log's and the session file's blob ids
-symbolic-ref.stdout        symbolic-ref --quiet refs/remotes/origin/HEAD
+symbolic-ref.stdout        symbolic-ref --quiet --short refs/remotes/origin/HEAD
 rev-parse-verify.stdout    rev-parse --verify --quiet --end-of-options HEAD^{commit}
 config-hooks-path.stdout   config --get core.hooksPath, set to .githooks
 merge-base.stdout          merge-base --end-of-options main feature
@@ -35,10 +35,3 @@ Captured from git 2.56.1 on macOS, 12 Dec 2026, with LC_ALL=C, exit 0, paths
 replaced with /work/shop:
 
 git-path-hooks.stdout  rev-parse --path-format=absolute --git-path hooks, core.hooksPath set to .husky
-
-Captured from git 2.56.1 on macOS, 12 Dec 2026, with LC_ALL=C, exit 0:
-
-worktree-list.stdout             worktree list --porcelain, run in a linked worktree; paths replaced with /work/shop and /work/wt
-worktree-list-bare.stdout        the same, in a worktree of a bare repository; paths replaced with /work/shop.git, /work/main and /work/feature
-worktree-list-git-folder.stdout  the same, in a worktree of a checkout made with --separate-git-dir, which git lists by its git folder; paths replaced with /work/shop.git and /work/wt
-worktree-list-kinds.stdout       the same, in a worktree of a bare repository, /work/my shop, its path holding a space; with a worktree whose folder was deleted, so git lists it prunable, and one locked with a reason holding quotes and a newline; paths replaced with /work/shop.git, /work/gone, /work/locked and /work/my shop

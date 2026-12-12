@@ -8,19 +8,14 @@ import (
 )
 
 // hooksReport reports, in githooks' words, git's hooks not being Ledger's
-// own: why, and what to do, for a check of s, as one of git's hooks words
-// it where one runs it.
-func hooksReport(ctx context.Context, repo git.Repo, s Subject) ([]Finding, error) {
+// own: why, and what to do.
+func hooksReport(ctx context.Context, repo git.Repo) ([]Finding, error) {
 	status, err := githooks.Read(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	reports := status.Reports()
-	if s.hook {
-		reports = status.HookReports()
-	}
 	var findings []Finding
-	for _, text := range reports {
+	for _, text := range status.Reports() {
 		findings = append(findings, Finding{Text: text})
 	}
 	return findings, nil

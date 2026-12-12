@@ -17,24 +17,17 @@ before removing any other ledger in the way.
 Claude then runs `ledger setup` and reads the guide it prints:
 
 ```sh
-# The start of the guide, in a project not set up
-ledger setup | head -n 10
+# The start of the guide
+ledger setup | head -n 3
 ```
 
 ```text
-# Setting Ledger up
+Setting Ledger up for the owner
 
-## What Ledger sees here
-- a git repository's main checkout, at /Users/sam/shop
-- on main, the default branch
-- not set up: there's no .ledger.toml file at its root
-- the owner init would take: Sam, the first word of git's user.name; confirm it, as step 2 says
-- the ledger first on the PATH: /opt/homebrew/bin/ledger, this one
-
-ledger init, run here, would print:
+Follow these steps in order, with the owner.
 ```
 
-The guide goes on with what `ledger init` would print here, then the steps and what can go wrong.
+The guide goes on with nine steps, then what to do if `ledger` is missing.
 
 ## Usage
 
@@ -48,37 +41,15 @@ ledger setup
 
 ## What the guide says
 
-The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and calls you "the owner".
-
-The guide opens with what Ledger sees from the folder:
-
-- first, any record at a newer format than this Ledger knows;
-- whether the folder is in a git repository, and whether it's the main checkout or a linked worktree;
-- the branch, and whether it's the default branch, or that git names no default branch;
-- in a linked worktree, the branch of the main checkout too;
-- whether the repository is set up already, as in a fresh clone, or that `.ledger.toml` can't be read;
-- the owner `ledger init` would take, from git's `user.name`;
-- the `ledger` first on your `PATH`.
-
-Next it shows what `ledger init` would print here, worked out by init's own code. If init would refuse, the guide shows the refusal and its fix in place of the preview.
-
-The nine steps come down to these. Claude:
+The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and calls you "the owner". The nine steps come down to these. Claude:
 
 - confirms with you who the owner is;
 - asks you about any design the project already keeps elsewhere, and moves nothing in;
-- runs `ledger init`, then checks the record and the hooks;
-- commits what init made, with any of your hook files it changed;
+- runs `ledger init` in the main checkout, and does what each fix line says, with your agreement;
+- checks the record and the hooks, then commits what init made;
 - tells you what's set up and anything left for you to do, then runs `ledger agent` and carries on where you left off.
 
-Claude asks you first if `ledger init` would run on a branch other than the default branch, or if git names no default branch. Setting up there puts the record on that branch until it merges.
-
-In a linked worktree, Claude runs `ledger init` and commits in the main checkout, and asks first if you have work under way there. A bare repository has no main checkout, so that happens in the linked worktree on the default branch.
-
-Last comes what can go wrong, such as no git repository or hooks that belong to husky. Each case says what Claude sees, and the fix, which Claude makes with your agreement.
-
-## It changes nothing
-
-`ledger setup` writes no file and sets nothing in git. It runs in any folder, set up or not, and at any format. So Claude can run it again after each fix and see where things stand.
+If `ledger init` refuses, or reports something, its output says what's wrong and how to fix it. Claude reads that and acts on it with you, so the guide doesn't list each case.
 
 ## When to paste the prompt again
 
@@ -94,12 +65,12 @@ fix: ledger setup
 |---|---|
 | You clone a project that's set up already | Paste the setup prompt |
 | A command names `ledger setup` as its fix | Paste the setup prompt |
-| Setting up went wrong | Run `ledger setup` to see what Ledger sees, and what init would do |
 
-In a teammate's clone, Claude follows only part of the guide. The record keeps its owner, so Claude doesn't ask who it is. `ledger init` writes only the git hooks and the folders git dropped as empty, so there's nothing to commit. Until Ledger is installed, the Claude Code hooks the project commits fail at each session start.
+In a teammate's clone, the record keeps its owner, so Claude doesn't ask who it is. `ledger init` writes only the git hooks and the folders git dropped as empty, so there's nothing to commit.
 
 ## Good to know
 
+- `ledger setup` writes no file, and runs in any folder, set up or not.
 - Homebrew core has an unrelated accounting tool also called `ledger`. Homebrew won't install both, and `ledger setup` run by name reaches the first on your `PATH`.
 - If you have core's `ledger`, Claude asks before it runs `brew uninstall ledger`. Or install Ledger with `go install`, with Go's bin folder first on your `PATH`.
 
@@ -107,8 +78,8 @@ In a teammate's clone, Claude follows only part of the guide. The record keeps i
 
 | Code | When |
 |---|---|
-| 0 | Printed, in any folder, set up or not |
-| 1 | It couldn't ask git, or couldn't print the guide |
+| 0 | Printed, in any folder |
+| 1 | It couldn't print the guide |
 | 2 | An argument or flag it can't read |
 
 ## Related
