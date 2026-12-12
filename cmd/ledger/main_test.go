@@ -15,6 +15,7 @@ func TestRunExitCodes(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
+		{name: "the version, unstamped", args: []string{"--version"}, want: 0, wantStdout: "ledger version dev\n"},
 		{name: "help", args: []string{"--help"}, want: 0, wantStdout: "Usage:\n  ledger [command]"},
 		{name: "an unknown command", args: []string{"shwo"}, want: 2, wantStderr: `ledger: unknown command "shwo" for "ledger"`},
 		{name: "show without an id", args: []string{"show"}, want: 2, wantStderr: "ledger: accepts 1 arg(s), received 0"},

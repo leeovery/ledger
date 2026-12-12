@@ -20,6 +20,9 @@ import (
 
 // Deps is what the commands need, built once by run.
 type Deps struct {
+	// Version is what --version prints: the release's, stamped in by its
+	// build.
+	Version string
 	// Open finds the project the working folder is in, refusing where it
 	// isn't set up; each command but init opens it first, but a check of the
 	// index or a commit, which locates it.
@@ -52,8 +55,9 @@ type GitLFS interface {
 // NewRootCommand builds the command tree.
 func NewRootCommand(deps Deps) *cobra.Command {
 	root := &cobra.Command{
-		Use:   "ledger",
-		Short: "Keep a project's design record: its decisions, questions, findings and experiments",
+		Use:     "ledger",
+		Short:   "Keep a project's design record: its decisions, questions, findings and experiments",
+		Version: deps.Version,
 		// Execute's one renderer prints every error, so cobra prints none, and
 		// no usage, which would bury the error under it.
 		SilenceErrors:     true,

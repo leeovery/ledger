@@ -1,0 +1,41 @@
+# .mint.toml — mint configuration. This file is fully OPTIONAL: every default is
+# compiled into mint, so an empty file is valid and changes nothing. Add a key only
+# to set a value that differs from the default.
+#
+# Config reference (every key, level, and default): https://github.com/leeovery/mint
+# AI-assisted setup (inspects your project and proposes config): run `mint setup`
+
+# Tracked churn that isn't shipped behaviour, kept out of the AI release-notes
+# and commit diffs so they describe the CLI: the design record Ledger is shaped
+# by, agent skills and their manifest, contributor rules, the design record's
+# own git hooks, lockfile noise, and test scaffolding. Tests and their golden
+# files are the bulk of most changes' diffs, enough to crowd the behaviour out
+# of the notes.
+diff_exclude = [
+    'design/**',
+    '.claude/**',
+    '.agntc/**',
+    '.githooks/**',
+    'CLAUDE.md',
+    'go.sum',
+    '**/*_test.go',
+    '**/testdata/**',
+    'internal/git/gittest/**',
+]
+
+[release.hooks]
+# No CI job builds a release: it happens on this Mac, before the irreversible
+# tag + push. press check (preflight) fails in seconds where the signing
+# keychain won't open, the notary login has lapsed, or the config, checkout,
+# GitHub or tap won't do for this version, before mint writes notes. press run
+# prepare builds what .press.toml names, ledger for arm64 and amd64, in a fresh
+# worktree, signed with this Mac's Developer ID and notarised, and keeps it, so
+# a failure building or checking it stops the release before its tag, with
+# nothing public yet. It stays last: mint commits only the bookkeeping after it.
+preflight = ['press check "$MINT_NEW_VERSION"']
+pre_tag = ['press run prepare "$MINT_NEW_VERSION"']
+# Once the tag and the release are up: press run publish uploads the kept
+# archives to the release and fills the Homebrew formula from
+# packaging/homebrew/ledger.rb. mint only warns when it fails, so press run
+# publish <version>, run by hand, finishes the release.
+post_release = ['press run publish "$MINT_NEW_VERSION"']
