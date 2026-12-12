@@ -17,9 +17,9 @@ import (
 // relative to .ledger/: session and frozen files by their headings, and the
 // research reports.
 type Files interface {
-	// Headings are the file's headings outside fenced code, each as its slug
-	// path, outermost first. A file that isn't there is fs.ErrNotExist.
-	Headings(path string) ([][]string, error)
+	// Headings are the file's headings outside fenced code, in order. A file
+	// that isn't there is fs.ErrNotExist.
+	Headings(path string) ([]markdown.Heading, error)
 	// Frozen reports whether the file never changes once committed.
 	Frozen(path string) bool
 	Reports() (Reports, error)
@@ -63,6 +63,38 @@ func parsePlace(s string) (place Place, session, ok bool) {
 	return Place{File: m[1], Path: strings.Split(m[2], "/"), Nth: nth}, false, true
 }
 
+// sessionDay is the day of the session file a said or cites names, and
+// whether it names one.
+func sessionDay(s string) (Date, bool) {
+	m := sessionPlace.FindStringSubmatch(s)
+	if m == nil {
+		return "", false
+	}
+	return Date(strings.TrimSuffix(strings.TrimPrefix(m[1], "sessions/"), ".md")), true
+}
+
+// AreaSessions are the days whose session files the area's entries were
+// said in or cite, oldest first: every entry about an id the area holds now,
+// those that change it among them. It refuses an area no entry is under.
+func (s *State) AreaSessions(a Area) ([]Date, error) {
+	if err := s.ensureArea(a); err != nil {
+		return nil, err
+	}
+	var days []Date
+	for _, l := range s.lines {
+		if !slices.ContainsFunc(l.Entry.About(), func(id ID) bool { return s.area[id] == a }) {
+			continue
+		}
+		for _, p := range append([]string{l.Entry.Said}, l.Entry.Cites...) {
+			if d, ok := sessionDay(p); ok {
+				days = append(days, d)
+			}
+		}
+	}
+	slices.Sort(days)
+	return slices.Compact(days), nil
+}
+
 // insideLedger reports whether p is a plain path down from .ledger/.
 func insideLedger(p string) bool {
 	return !path.IsAbs(p) && path.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../")
@@ -103,7 +135,7 @@ func locate(field, s string, files Files) error {
 	}
 	found := 0
 	for _, h := range headings {
-		if len(h) >= len(p.Path) && slices.Equal(h[len(h)-len(p.Path):], p.Path) {
+		if len(h.Path) >= len(p.Path) && slices.Equal(h.Path[len(h.Path)-len(p.Path):], p.Path) {
 			found++
 		}
 	}
@@ -112,10 +144,42 @@ func locate(field, s string, files Files) error {
 	case found >= p.Nth:
 		return nil
 	case found == 0:
-		return fmt.Errorf("%s %s, but %s has no heading %q", field, s, p.File, at)
+		named := slugPath
+		if session {
+			named = slug
+		}
+		return fmt.Errorf("%s %s, but %s has no heading %q; %s", field, s, p.File, at, headingList(headings, named))
 	}
 	return fmt.Errorf("%s %s, but %s has the heading %q only %s", field, s, p.File, at, times(found))
 }
+
+// listedHeadings is how many headings a refusal lists, so a long frozen file
+// can't bury it.
+const listedHeadings = 30
+
+// headingList words a file's headings, each with what a said names it by,
+// as named gives it.
+func headingList(headings []markdown.Heading, named func(markdown.Heading) string) string {
+	if len(headings) == 0 {
+		return "it has no headings"
+	}
+	var words []string
+	for _, h := range headings[:min(len(headings), listedHeadings)] {
+		words = append(words, fmt.Sprintf("%q (%s)", h.Text, named(h)))
+	}
+	list := "its headings are " + strings.Join(words, ", ")
+	if more := len(headings) - listedHeadings; more > 0 {
+		list += fmt.Sprintf(", and %d more", more)
+	}
+	return list
+}
+
+// slug is what a said names a session file's heading by: its own slug.
+func slug(h markdown.Heading) string { return h.Path[len(h.Path)-1] }
+
+// slugPath is what a said names a frozen file's heading by, at its longest:
+// its slug and its ancestors'.
+func slugPath(h markdown.Heading) string { return strings.Join(h.Path, "/") }
 
 func times(n int) string {
 	switch n {

@@ -22,8 +22,8 @@ func rebased(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l := newLedger(t)
 	mainLog := line("D1") + line("D2", "title", q("main's"))
-	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"),
-		mainLog+line("D2", "title", q("the branch's"), "relies_on", `["D1"]`)+line("D3", "title", q("after it"), "relies_on", `["D2"]`))
+	log := mainLog + line("D2", "title", q("the branch's"), "relies_on", `["D1"]`) + line("D3", "title", q("after it"), "relies_on", `["D2"]`)
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), log)
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), mainsPoint+"- The branch's point (D2, D3).\n")
 	l.git.Stdout(headCommit, branchTip+"\n").
 		Stdout("remote", "origin\n").
@@ -31,7 +31,8 @@ func rebased(t *testing.T) (*ledger, string) {
 		Stdout(verify("refs/remotes/origin/main"), mainTip+"\n").
 		Exit(verify("refs/heads/main"), 1).
 		Stdout("merge-base --end-of-options "+branchTip+" "+mainTip, mainTip+"\n").
-		Tree(mainTip, map[string]string{".ledger/record.jsonl": mainLog, ".ledger/product.md": mainsPoint, sessionPath: session})
+		Tree(mainTip, map[string]string{".ledger/record.jsonl": mainLog, ".ledger/product.md": mainsPoint, sessionPath: session}).
+		Tree(branchTip, map[string]string{".ledger/record.jsonl": log})
 	return l, mainLog
 }
 
@@ -74,6 +75,22 @@ func TestRenumberRewritesTheLogAndLeavesThePagesAlone(t *testing.T) {
 	}
 }
 
+func TestRenumberRepeatsItsMovesAndQuestionsUntilTheLogIsCommitted(t *testing.T) {
+	l, _ := rebased(t)
+	_, first, _ := l.run(t.Context(), "", "renumber")
+	log := read(t, l.root, ".ledger/record.jsonl")
+
+	code, again, stderr := l.run(t.Context(), "", "renumber")
+
+	want := "renumbered already, not yet committed, so nothing was written; until the log is committed, renumber repeats its moves and questions:\n" + first
+	if code != 0 || again != want || stderr != "" {
+		t.Errorf("ledger renumber again = %d, stdout %q, stderr %q; want 0 and %q", code, again, stderr, want)
+	}
+	if got := read(t, l.root, ".ledger/record.jsonl"); got != log {
+		t.Errorf("ledger renumber again left the log\n%s\nwant it as the first run left it\n%s", got, log)
+	}
+}
+
 func TestRenumberSaysWhenThereIsNothingToRenumber(t *testing.T) {
 	tests := []struct {
 		name string
@@ -81,7 +98,7 @@ func TestRenumberSaysWhenThereIsNothingToRenumber(t *testing.T) {
 		want string
 	}{
 		{"as text", []string{"renumber"}, "nothing to renumber: each of the branch's own entries takes the next free id already\n"},
-		{"as JSON", []string{"renumber", "--json"}, `{"moved":[],"changes":[],"mentions":[]}` + "\n"},
+		{"as JSON", []string{"renumber", "--json"}, `{"moved":[],"changes":[],"mentions":[],"repeated":false}` + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

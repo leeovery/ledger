@@ -12,12 +12,12 @@ type Line struct {
 	Entry Entry
 }
 
-// Where names the line in a message: record.jsonl:12, or "new entry".
+// Where names the line in a message: .ledger/record.jsonl:12, or "new entry".
 func (l Line) Where() string {
 	if l.Num == 0 {
 		return "new entry"
 	}
-	return LogFile + ":" + strconv.Itoa(l.Num)
+	return LogPath + ":" + strconv.Itoa(l.Num)
 }
 
 // LineError is a problem with one line of the log, or with a new entry.
@@ -70,4 +70,14 @@ func entryFromLine(raw []byte, ks Kinds) (Entry, error) {
 		return Entry{}, err
 	}
 	return e, nil
+}
+
+// FirstDifference is the line of now, from 1, where now first differs from
+// old: where old's text has a line now lacks, the line after now's last.
+func FirstDifference(now, old []byte) int {
+	same := 0
+	for same < len(now) && same < len(old) && now[same] == old[same] {
+		same++
+	}
+	return bytes.Count(now[:same], []byte("\n")) + 1
 }

@@ -24,17 +24,20 @@ type Change struct {
 	File  string // from the repository's root
 	Line  int    // from 1
 	Moved []record.Renumbered
+	Many  []record.ID // of a page's or a session file's line, the ids moved it mentions more than once
 }
 
 // Result is what renumbering does: each id it moves, each line of the log it
-// rewrites, and the log renumbered; and the lines of the pages and session
-// files it leaves naming a moved id. Where it moves no id, it changes
-// nothing.
+// rewrites, and the log renumbered; and the branch's own lines of the pages
+// and session files that name a moved id, each a question of whether it
+// means the branch's entry. Where it moves no id, it changes nothing.
+// Repeated is a renumbering done already and not yet committed, found again.
 type Result struct {
 	Moved    []record.Renumbered
 	Changes  []Change
 	Log      []byte
 	Mentions []Change
+	Repeated bool
 }
 
 // Plan renumbers the branch's own entries: the log's lines after the
@@ -66,10 +69,26 @@ func Plan(in Input) (Result, error) {
 	return Result{Moved: m.moved, Changes: changes, Log: log}, nil
 }
 
+// Pending is the renumbering of HEAD's log, headLog, that in's log holds
+// and isn't yet committed: what Plan makes of HEAD's log, where in's log
+// opens with it, marked Repeated. It's nothing where Plan moves nothing in
+// HEAD's log, or refuses it, as HEAD's log as it stands is then all there
+// is to renumber.
+func Pending(in Input, headLog []byte) Result {
+	planned, err := Plan(Input{Rules: in.Rules, Branch: in.Branch, BaseLog: in.BaseLog, Log: headLog})
+	if err != nil || len(planned.Moved) == 0 || !bytes.HasPrefix(in.Log, planned.Log) {
+		return Result{}
+	}
+	planned.Repeated = true
+	return planned
+}
+
 // ownEntries are the lines of the branch's log after the default branch's.
 func ownEntries(in Input) ([]record.Line, error) {
 	if !bytes.HasPrefix(in.Log, in.BaseLog) {
-		return nil, fmt.Errorf("the log doesn't open with what %s holds: rebase onto %s again, then renumber", in.Branch, in.Branch)
+		n := record.FirstDifference(in.Log, in.BaseLog)
+		return nil, fmt.Errorf("line %d of the log isn't %s's line %d, though the log must open with every line %s holds: "+
+			"put %s's text back from there, the branch's own lines after it, then renumber", n, in.Branch, n, in.Branch, in.Branch)
 	}
 	lines, err := record.ParseLog(in.Log, in.Rules.Kinds)
 	if err != nil {

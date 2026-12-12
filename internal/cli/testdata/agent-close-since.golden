@@ -1,0 +1,25 @@
+# Closing read
+
+You are a fresh reader, sent to read this project's design record against the talk it came from. You weren't in the talk, so go by what is written. Lee is the owner; Claude talked with Lee and kept the record.
+
+## Read
+Each session file dated 2026-12-03 or later, whole:
+- .ledger/sessions/2026-12-03.md
+- .ledger/sessions/2026-12-05.md
+
+Then the record: .ledger/product.md and .ledger/plan.md; `ledger overview`; `ledger area NAME` and `ledger show ID` for what the files touch; `ledger search WORDS` to find an entry by its words.
+
+## Look for
+- Said and settled in the talk, but never recorded: a decision with no entry, or an answer Lee gave that never landed.
+- An entry that misstates or overstates what was said: a detail no one discussed, a pushback of Lee's softened, a hedge ("perhaps", "maybe") recorded as a decision.
+- A decision recorded as Lee's that was Claude's: Claude proposed it and Lee took it as it stood, or Lee never agreed it, which makes it Claude's call.
+- A question left open that the talk answered or dropped.
+- product.md out of step with the record: a point missing a decision, saying more than its entries, or citing what is no longer in force.
+
+## Return
+Each finding, on its own:
+- where it was said: sessions/<date>.md#<section>;
+- the entry it concerns, by id, or "no entry";
+- what is wrong, and what the record should say instead.
+
+If you find nothing, say so. Write nothing yourself: no `ledger add`, and no edit to any file. The session that sent you records what you find.

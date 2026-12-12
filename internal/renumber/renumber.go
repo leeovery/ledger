@@ -13,6 +13,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // errRebasing is renumber asked for while a rebase is under way, when the
@@ -28,10 +29,13 @@ type Renumberer struct {
 
 // Renumber renumbers the log, as Plan does, against the default branch's
 // text HEAD holds, at the newest of the merge bases HEAD has with its refs,
-// and reports the lines of the working tree's pages and
-// session files that name an id it moved. It runs once a rebase has
-// finished, and refuses while one is under way. It holds the log's lock from
-// reading the log to writing it; where nothing moves, it writes nothing.
+// and reports the branch's own lines of the working tree's pages and
+// session files that name an id it moved. Where the log holds a
+// renumbering of HEAD's not yet committed, it finds that again, as Pending
+// does, so its moves and questions stand until they're committed. It runs
+// once a rebase has finished, and refuses while one is under way. It holds
+// the log's lock from reading the log to writing it; where nothing moves, it
+// writes nothing.
 func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, error) {
 	repo := p.Git(r.Git)
 	rebasing, err := repo.Rebasing(ctx)
@@ -48,34 +52,28 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 	if !ok {
 		return Result{}, errors.New("nothing is committed yet, so there is nothing to renumber")
 	}
-	d, err := repo.DefaultBranch(ctx)
+	base, baseTree, err := defaultText(ctx, repo, p, head)
 	if err != nil {
 		return Result{}, err
 	}
-	bases, err := repo.DefaultBases(ctx, d, head)
+	baseLog, err := readOptional(baseTree, project.LogPath)
 	if err != nil {
 		return Result{}, err
 	}
-	base, ok, err := repo.DefaultBase(ctx, bases)
-	if err != nil {
-		return Result{}, err
-	}
-	if !ok {
-		return Result{}, fmt.Errorf("HEAD shares no history with the default branch, %s, so there is nothing to renumber against", d.Name)
-	}
-	tree, err := repo.CommitTree(ctx, base.Commit, []string{project.LogPath, project.SessionsDir}, func(string) bool { return true })
-	if err != nil {
-		return Result{}, err
-	}
-	baseLog, err := readOptional(tree, project.LogPath)
+	headLog, err := committedLog(ctx, repo, head)
 	if err != nil {
 		return Result{}, err
 	}
 	var result Result
 	err = p.Log().Rewrite(ctx, func(log []byte) ([]byte, error) {
-		planned, err := Plan(Input{Rules: p.Rules(), Branch: base.Name, BaseLog: baseLog, Log: log})
-		if err != nil || len(planned.Moved) == 0 {
+		in := Input{Rules: p.Rules(), Branch: base.Name, BaseLog: baseLog, Log: log}
+		planned, err := Plan(in)
+		if err != nil {
 			return log, err
+		}
+		if len(planned.Moved) == 0 {
+			result = Pending(in, headLog)
+			return log, nil
 		}
 		result = planned
 		return planned.Log, nil
@@ -83,47 +81,73 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 	if err != nil || len(result.Moved) == 0 {
 		return Result{}, err
 	}
-	pages, sessions, baseSessions, err := reported(p, tree)
+	result.Mentions, err = Questions(p, result.Moved, p.WorkingTree(), baseTree)
+	return result, err
+}
+
+// defaultText is the default branch's text renumbering reads, where HEAD,
+// head, meets it: the log, the pages and the session files.
+func defaultText(ctx context.Context, repo git.Repo, p project.Project, head string) (git.Branch, fs.FS, error) {
+	d, err := repo.DefaultBranch(ctx)
 	if err != nil {
-		return Result{}, err
+		return git.Branch{}, nil, err
 	}
-	result.Mentions = Report(result.Moved, p.Rules().Kinds.Scanner(), pages, sessions, baseSessions)
-	return result, nil
+	bases, err := repo.DefaultBases(ctx, d, head)
+	if err != nil {
+		return git.Branch{}, nil, err
+	}
+	base, ok, err := repo.DefaultBase(ctx, bases)
+	if err != nil {
+		return git.Branch{}, nil, err
+	}
+	if !ok {
+		return git.Branch{}, nil, fmt.Errorf("HEAD shares no history with the default branch, %s, so there is nothing to renumber against", d.Name)
+	}
+	tree, err := repo.CommitTree(ctx, base.Commit, append([]string{project.LogPath, project.SessionsDir}, p.Pages()...), all)
+	return base, tree, err
 }
 
-// reported are the texts a renumbering reports on: the working tree's pages
-// and session files, and the default branch's session files, from base.
-func reported(p project.Project, base fs.FS) (pages, sessions, baseSessions Texts, err error) {
-	work := p.WorkingTree()
-	pages = make(Texts)
-	for _, f := range p.Pages() {
-		text, err := readOptional(work, f)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if text != nil {
-			pages[f] = text
-		}
+// committedLog is the log as the commit holds it.
+func committedLog(ctx context.Context, repo git.Repo, commit string) ([]byte, error) {
+	tree, err := repo.CommitTree(ctx, commit, []string{project.LogPath}, all)
+	if err != nil {
+		return nil, err
 	}
-	if sessions, err = readSessions(work); err != nil {
-		return nil, nil, nil, err
-	}
-	if baseSessions, err = readSessions(base); err != nil {
-		return nil, nil, nil, err
-	}
-	return pages, sessions, baseSessions, nil
+	return readOptional(tree, project.LogPath)
 }
 
-// readSessions are the session files tree holds.
-func readSessions(tree fs.FS) (Texts, error) {
+func all(string) bool { return true }
+
+// Questions are the lines renumbering asks about, as Report finds them:
+// the branch's own lines of the project's pages and session files in work,
+// against base, the default branch's text, that mention an id moved.
+func Questions(p project.Project, moved []record.Renumbered, work, base fs.FS) ([]Change, error) {
+	workTexts, err := reported(p, work)
+	if err != nil {
+		return nil, err
+	}
+	baseTexts, err := reported(p, base)
+	if err != nil {
+		return nil, err
+	}
+	return Report(moved, p.Rules().Kinds.Scanner(), workTexts, baseTexts), nil
+}
+
+// reported are the texts a renumbering reports on that tree holds: the
+// project's pages and its session files.
+func reported(p project.Project, tree fs.FS) (Texts, error) {
 	files, err := project.SessionFiles(tree)
 	if err != nil {
 		return nil, err
 	}
-	texts := make(Texts, len(files))
-	for _, f := range files {
-		if texts[f], err = fs.ReadFile(tree, f); err != nil {
+	texts := make(Texts)
+	for _, f := range append(p.Pages(), files...) {
+		text, err := readOptional(tree, f)
+		if err != nil {
 			return nil, err
+		}
+		if text != nil {
+			texts[f] = text
 		}
 	}
 	return texts, nil

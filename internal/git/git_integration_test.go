@@ -47,6 +47,38 @@ func TestLocateInARealCheckoutAndItsWorktree(t *testing.T) {
 	}
 }
 
+func TestLinkedInARealCheckoutAndItsWorktree(t *testing.T) {
+	repo := realRepo(t)
+	worktree := filepath.Join(t.TempDir(), "wt")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	runGit(t, repo, "worktree", "add", "-q", worktree)
+
+	for dir, want := range map[string]bool{repo: false, worktree: true} {
+		if got, err := (git.Repo{Runner: git.Exec{}, Dir: dir}).Linked(t.Context()); err != nil || got != want {
+			t.Errorf("Linked() in %s = %v, %v; want %v", dir, got, err, want)
+		}
+	}
+}
+
+func TestConfigInARealRepository(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if _, ok, err := r.UserName(t.Context()); err != nil || ok {
+		t.Errorf("UserName() unset = %v, %v; want none", ok, err)
+	}
+	runGit(t, repo, "config", "user.name", "Lee Overy")
+	if got, ok, err := r.UserName(t.Context()); err != nil || !ok || got != "Lee Overy" {
+		t.Errorf("UserName() = %q, %v, %v; want Lee Overy", got, ok, err)
+	}
+	if err := r.SetHooksPath(t.Context(), ".githooks"); err != nil {
+		t.Fatalf("SetHooksPath() error = %v", err)
+	}
+	if got, ok, err := r.HooksPath(t.Context()); err != nil || !ok || got != ".githooks" {
+		t.Errorf("HooksPath() after SetHooksPath(.githooks) = %q, %v, %v; want .githooks", got, ok, err)
+	}
+}
+
 func TestLocateOutsideARealRepository(t *testing.T) {
 	isolate(t)
 	dir := t.TempDir()
@@ -289,4 +321,45 @@ func TestTheDefaultBranchIsMasterOrTheOnlyRemotesInARealRepository(t *testing.T)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("DefaultBranch() with master on a remote named upstream, no HEAD set = %+v, %v; want %+v", got, err, want)
 	}
+}
+
+func TestHooksDirReadsCoreHooksPathAsGitDoes(t *testing.T) {
+	repo := realRepo(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	tests := []struct {
+		set  string // core.hooksPath; "" for unset
+		want string
+	}{
+		{"", filepath.Join(repo, ".git", "hooks")},
+		{".husky", filepath.Join(repo, ".husky")},
+		{"~/hooks", filepath.Join(home, "hooks")},
+	}
+	for _, tt := range tests {
+		t.Run("core.hooksPath "+tt.set, func(t *testing.T) {
+			if tt.set == "" {
+				_, _ = (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"config", "--unset", "core.hooksPath"}})
+			} else {
+				runGit(t, repo, "config", "core.hooksPath", tt.set)
+			}
+
+			got, err := r.HooksDir(t.Context())
+
+			if err != nil || evalDir(t, got) != evalDir(t, tt.want) {
+				t.Errorf("HooksDir() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// evalDir is path with its folder's links resolved, as a temporary folder
+// on macOS is reached through one.
+func evalDir(t *testing.T, path string) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, filepath.Base(path))
 }

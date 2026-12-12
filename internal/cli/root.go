@@ -10,8 +10,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/check"
+	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/renumber"
+	"github.com/leeovery/ledger/internal/setup"
 )
 
 // Deps is what the commands need, built once by run.
@@ -26,9 +29,13 @@ type Deps struct {
 	Now    func() time.Time
 	Out    io.Writer // data: what a pipe or a script reads
 	// ReadFile reads a file a command line names, from the working folder.
-	ReadFile   func(name string) ([]byte, error)
-	Checker    check.Checker
-	Renumberer renumber.Renumberer
+	ReadFile    func(name string) ([]byte, error)
+	Checker     check.Checker
+	Renumberer  renumber.Renumberer
+	Initialiser setup.Initialiser
+	Guard       claudehooks.Guard
+	// Git runs git, for a command that asks it something no operation owns.
+	Git git.Runner
 }
 
 // NewRootCommand builds the command tree.
@@ -51,5 +58,8 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newCheckCommand(deps))
 	root.AddCommand(newRefsCommand(deps))
 	root.AddCommand(newRenumberCommand(deps))
+	root.AddCommand(newInitCommand(deps))
+	root.AddCommand(newAgentCommand(deps))
+	root.AddCommand(newHookCommand(deps))
 	return root
 }

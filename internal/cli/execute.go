@@ -22,6 +22,14 @@ type shownError struct{ err error }
 func (e shownError) Error() string { return e.err.Error() }
 func (e shownError) Unwrap() error { return e.err }
 
+// blockedError is a tool call a Claude Code hook refuses. Claude Code reads
+// exit 2 from a PreToolUse hook as blocking the tool, and shows Claude what
+// the hook printed on stderr.
+type blockedError struct{ err error }
+
+func (e blockedError) Error() string { return e.err.Error() }
+func (e blockedError) Unwrap() error { return e.err }
+
 // Execute runs root on args, shows any error as the run asks, as JSON on
 // stdout with --json or as text on stderr, and returns the process's exit
 // code.
@@ -66,13 +74,16 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 }
 
 // exitCode is the one mapping from a run's error to its exit code: 130 for
-// an interrupt, 2 for a usage error, 1 for any other failure. kindOf words
-// the same classes, read in the same order.
+// an interrupt, 2 for a usage error or a tool a hook blocks, 1 for any other
+// failure. kindOf words the same classes, read in the same order.
 func exitCode(err error) int {
 	if errors.Is(err, context.Canceled) {
 		return 130
 	}
 	if _, ok := errors.AsType[usageError](err); ok {
+		return 2
+	}
+	if _, ok := errors.AsType[blockedError](err); ok {
 		return 2
 	}
 	return 1

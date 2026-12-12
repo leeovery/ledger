@@ -2,5 +2,4 @@ D2 is now D3
 D3 is now D4
 .ledger/record.jsonl:3: rewritten: D2 is now D3
 .ledger/record.jsonl:4: rewritten: D2 is now D3, D3 is now D4
-.ledger/product.md:1: fix by hand: D2 is now D3
-.ledger/product.md:2: fix by hand: D2 is now D3, D3 is now D4
+.ledger/product.md:2: does D2 here mean the branch's entry, now D3? does D3 here mean the branch's entry, now D4? if so, fix the line by hand

@@ -141,7 +141,8 @@ func TestPlanRefuses(t *testing.T) {
 		{
 			"a log that doesn't open with the default branch's",
 			dec("D1") + dec("D2", "title", `"the branch's"`),
-			"the log doesn't open with what origin/main holds: rebase onto origin/main again, then renumber",
+			"line 2 of the log isn't origin/main's line 2, though the log must open with every line origin/main holds: " +
+				"put origin/main's text back from there, the branch's own lines after it, then renumber",
 		},
 		{
 			"two of the branch's own entries with one id",
@@ -202,4 +203,44 @@ func FuzzPlan(f *testing.F) {
 			t.Errorf("Plan of its own %q = %v, %v; want nothing moved", got.Log, again.Moved, err)
 		}
 	})
+}
+
+func TestPendingFindsARenumberingOfHEADsLogNotYetCommitted(t *testing.T) {
+	headLog := mainLog + dec("D2", "title", `"one"`) + dec("D3", "title", `"two"`, "relies_on", `["D2"]`)
+	renumbered, err := plan(t, mainLog, headLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		log  string
+		want bool
+	}{
+		{"the log renumbered", string(renumbered.Log), true},
+		{"the log renumbered, then added to", string(renumbered.Log) + dec("D5", "title", `"three"`), true},
+		{"the log as HEAD holds it", headLog, false},
+		{"another log", mainLog + dec("D3", "title", `"one"`), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Pending(Input{Rules: rules(t), Branch: "origin/main", BaseLog: []byte(mainLog), Log: []byte(tt.log)}, []byte(headLog))
+
+			if found := len(got.Moved) > 0; found != tt.want || got.Repeated != tt.want {
+				t.Fatalf("Pending(%s) moved %v, repeated %v; want a renumbering found: %v", tt.name, got.Moved, got.Repeated, tt.want)
+			}
+			if tt.want && !reflect.DeepEqual(got.Moved, renumbered.Moved) {
+				t.Errorf("Pending(%s) moved %v, want %v as renumbering did", tt.name, got.Moved, renumbered.Moved)
+			}
+		})
+	}
+}
+
+func TestPendingFindsNothingWhereHEADsLogIsRefused(t *testing.T) {
+	headLog := dec("D1") + dec("D2", "title", `"the branch's"`)
+
+	got := Pending(Input{Rules: rules(t), Branch: "origin/main", BaseLog: []byte(mainLog), Log: []byte(headLog)}, []byte(headLog))
+
+	if len(got.Moved) != 0 {
+		t.Errorf("Pending(a HEAD log not opening with the default branch's) moved %v, want nothing", got.Moved)
+	}
 }

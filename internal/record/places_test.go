@@ -1,7 +1,9 @@
 package record
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -70,12 +72,12 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a heading a session file doesn't have",
 			said: "sessions/2026-12-01.md#nothing-here",
-			want: `said sessions/2026-12-01.md#nothing-here, but sessions/2026-12-01.md has no heading "nothing-here"`,
+			want: `said sessions/2026-12-01.md#nothing-here, but sessions/2026-12-01.md has no heading "nothing-here"` + sessionHeadings,
 		},
 		{
 			name: "a heading only in fenced code",
 			said: "sessions/2026-12-01.md#comment",
-			want: `said sessions/2026-12-01.md#comment, but sessions/2026-12-01.md has no heading "comment"`,
+			want: `said sessions/2026-12-01.md#comment, but sessions/2026-12-01.md has no heading "comment"` + sessionHeadings,
 		},
 		{
 			name: "a file neither a session nor frozen",
@@ -105,17 +107,17 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a heading under a parent it isn't under",
 			said: frozenLog + "placement-route/indented-note",
-			want: `said history/space-homing/log.md#placement-route/indented-note, but history/space-homing/log.md has no heading "placement-route/indented-note"`,
+			want: `said history/space-homing/log.md#placement-route/indented-note, but history/space-homing/log.md has no heading "placement-route/indented-note"` + frozenHeadings,
 		},
 		{
 			name: "a path in the wrong order",
 			said: frozenLog + "decision/other-route",
-			want: `said history/space-homing/log.md#decision/other-route, but history/space-homing/log.md has no heading "decision/other-route"`,
+			want: `said history/space-homing/log.md#decision/other-route, but history/space-homing/log.md has no heading "decision/other-route"` + frozenHeadings,
 		},
 		{
 			name: "an indented heading as the child of its sibling",
 			said: frozenLog + "other-route/decision/indented-note",
-			want: `said history/space-homing/log.md#other-route/decision/indented-note, but history/space-homing/log.md has no heading "other-route/decision/indented-note"`,
+			want: `said history/space-homing/log.md#other-route/decision/indented-note, but history/space-homing/log.md has no heading "other-route/decision/indented-note"` + frozenHeadings,
 		},
 		{
 			name: "a match past the last",
@@ -130,12 +132,12 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a heading inside fenced code in a frozen file",
 			said: frozenLog + "fenced-inner",
-			want: `said history/space-homing/log.md#fenced-inner, but history/space-homing/log.md has no heading "fenced-inner"`,
+			want: `said history/space-homing/log.md#fenced-inner, but history/space-homing/log.md has no heading "fenced-inner"` + frozenHeadings,
 		},
 		{
 			name: "a heading indented four spaces, which is code",
 			said: frozenLog + "indented-four-is-code",
-			want: `said history/space-homing/log.md#indented-four-is-code, but history/space-homing/log.md has no heading "indented-four-is-code"`,
+			want: `said history/space-homing/log.md#indented-four-is-code, but history/space-homing/log.md has no heading "indented-four-is-code"` + frozenHeadings,
 		},
 	}
 	for _, tt := range tests {
@@ -144,13 +146,26 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 
 			problems := Locations(Line{Num: 4, Entry: Entry{Said: tt.said}}, w.files)
 
-			want := "record.jsonl:4: " + tt.want
+			want := ".ledger/record.jsonl:4: " + tt.want
 			if len(problems) != 1 || problems[0].Error() != want {
 				t.Errorf("Locations(said %s) = %v,\nwant [%s]", tt.said, problems, want)
 			}
 		})
 	}
 }
+
+// sessionHeadings and frozenHeadings close a refusal of a heading the
+// places world's session file or frozen log hasn't, listing those it has,
+// each by what a said names it.
+const (
+	sessionHeadings = `; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key), "relies_on rule" (relies_on-rule)`
+	frozenHeadings  = `; its headings are "Space homing" (space-homing), "Placement route" (space-homing/placement-route), ` +
+		`"Decision" (space-homing/placement-route/decision), "Other route" (space-homing/other-route), ` +
+		`"Decision" (space-homing/other-route/decision), "Indented note" (space-homing/other-route/indented-note), ` +
+		`"2026-10-25 — revised" (space-homing/other-route/indented-note/2026-10-25--revised), ` +
+		`"2026-10-25 — revised" (space-homing/other-route/indented-note/2026-10-25--revised), ` +
+		`"Ελληνικά ٣" (space-homing/other-route/ελληνικά-٣), "हिन्दी भाषा" (space-homing/other-route/हिन्दी-भाषा)`
+)
 
 func TestEachCitesIsCheckedAsASaidIs(t *testing.T) {
 	w := placesWorld(t)
@@ -162,7 +177,7 @@ func TestEachCitesIsCheckedAsASaidIs(t *testing.T) {
 	}
 
 	want := []string{
-		`new entry: cites sessions/2026-12-01.md#nothing, but sessions/2026-12-01.md has no heading "nothing"`,
+		`new entry: cites sessions/2026-12-01.md#nothing, but sessions/2026-12-01.md has no heading "nothing"` + sessionHeadings,
 		"new entry: cites elsewhere#x, but elsewhere is not a session file, nor frozen in .ledger.toml",
 	}
 	if !slices.Equal(got, want) {
@@ -187,4 +202,30 @@ func placesWorld(t *testing.T) *world {
 	w.files.text["history/space-homing/log.md"] = history
 	w.files.frozen = []string{"history/"}
 	return w
+}
+
+func TestAMissingHeadingListsAtMostThirtyOfTheFilesHeadings(t *testing.T) {
+	w := newWorld(t)
+	var text strings.Builder
+	for i := range 32 {
+		fmt.Fprintf(&text, "## Part %d\n", i+1)
+	}
+	w.files.text["sessions/2026-12-01.md"] = text.String()
+
+	problems := Locations(Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files)
+
+	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `"Part 30" (part-30), and 2 more`) {
+		t.Errorf("Locations(said a heading a file of 32 hasn't) = %v, want thirty listed, and 2 more", problems)
+	}
+}
+
+func TestAMissingHeadingInAFileWithNoneSaysSo(t *testing.T) {
+	w := newWorld(t)
+	w.files.text["sessions/2026-12-01.md"] = "No headings.\n"
+
+	problems := Locations(Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files)
+
+	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `has no heading "nowhere"; it has no headings`) {
+		t.Errorf("Locations(said a heading of a file with none) = %v", problems)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -78,6 +79,20 @@ func (r Repo) Locate(ctx context.Context) (Checkout, error) {
 		return Checkout{}, fmt.Errorf("git rev-parse printed %q, not a checkout's top level and git folder", out)
 	}
 	return Checkout{TopLevel: top, CommonDir: common}, nil
+}
+
+// Linked reports whether the checkout is a linked worktree, one git
+// worktree add made, rather than the repository's main checkout.
+func (r Repo) Linked(ctx context.Context) (bool, error) {
+	out, err := r.git(ctx, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	if err != nil {
+		return false, err
+	}
+	own, common, _ := strings.Cut(strings.TrimRight(string(out), "\n"), "\n")
+	if own == "" || common == "" {
+		return false, fmt.Errorf("git rev-parse printed %q, not a checkout's git folder and the one its repository shares", out)
+	}
+	return filepath.Clean(own) != filepath.Clean(common), nil
 }
 
 // git runs one git command and reads its failure into this package's errors.

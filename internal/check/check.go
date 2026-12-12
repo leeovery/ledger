@@ -78,8 +78,8 @@ type Checker struct {
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
 // when their removal is the one problem. Otherwise it finds every problem
-// there is, and reports a page past the settings' page_limit and git hooks
-// not turned on. While a rebase is under way, it reports two entries with
+// there is, and reports a page past the settings' page_limit, the working
+// tree's log renumbered and not yet committed, and git hooks not turned on. While a rebase is under way, it reports two entries with
 // one id rather than refusing them. Its error is a failure to look, never a
 // problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
@@ -115,13 +115,17 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	hooks, err := hooksReport(ctx, repo, p.Root)
+	renumbered, err := renumbering(ctx, repo, v, held, s)
+	if err != nil {
+		return Result{}, err
+	}
+	hooks, err := hooksReport(ctx, repo)
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{
 		Problems: slices.Concat(kept, judged.problems),
-		Reports:  slices.Concat(judged.reports, hooks),
+		Reports:  slices.Concat(judged.reports, renumbered, hooks),
 	}, nil
 }
 

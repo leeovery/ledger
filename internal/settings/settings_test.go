@@ -164,3 +164,42 @@ func TestFreezes(t *testing.T) {
 		})
 	}
 }
+
+func TestEncodeWritesTheRequiredSettingsAlone(t *testing.T) {
+	got, err := Encode(Settings{Format: 1, Owner: "Lee", PageLimit: DefaultPageLimit})
+
+	if want := "format = 1\nowner = \"Lee\"\n"; err != nil || string(got) != want {
+		t.Errorf("Encode(format 1, owner Lee) = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestEncodeIsReadBackAsWhatItEncoded(t *testing.T) {
+	tests := []struct {
+		name string
+		s    Settings
+	}{
+		{"the required settings", Settings{Format: 1, Owner: `Lee "the owner"`, PageLimit: DefaultPageLimit}},
+		{"every setting", Settings{
+			Format:    2,
+			Owner:     "Lee",
+			People:    []string{"Dalia", "Sam"},
+			Pages:     []string{"CLAUDE.md"},
+			Frozen:    []string{".ledger/history/"},
+			PageLimit: 500,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text, err := Encode(tt.s)
+			if err != nil {
+				t.Fatalf("Encode(%+v) error = %v", tt.s, err)
+			}
+
+			got, err := Parse(text)
+
+			if err != nil || !reflect.DeepEqual(got, tt.s) {
+				t.Errorf("Parse(Encode(%+v)) = %+v, %v; want it back\n%s", tt.s, got, err, text)
+			}
+		})
+	}
+}

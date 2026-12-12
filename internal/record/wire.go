@@ -336,7 +336,7 @@ func (p *parser) date(s string) Date {
 	if s == "" {
 		return ""
 	}
-	d, err := parseDate(s)
+	d, err := ParseDate(s)
 	p.keep(err)
 	return d
 }

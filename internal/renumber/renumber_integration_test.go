@@ -153,8 +153,9 @@ func TestRenumberRewritesTheLogAndReportsThePagesAndSessionLines(t *testing.T) {
 		{File: project.LogPath, Line: 3, Moved: moved[:1]},
 		{File: project.LogPath, Line: 4, Moved: moved},
 	}
+	// Main's own line 1 of the page, whose D2 rightly means main's, is left
+	// out: only the branch's own lines are asked about.
 	wantMentions := []renumber.Change{
-		{File: productFile, Line: 1, Moved: moved[:1]},
 		{File: productFile, Line: 2, Moved: moved},
 		{File: sessionFile, Line: 7, Moved: moved[:1]},
 		{File: sessionFile, Line: 9, Moved: moved[:1]},
@@ -260,10 +261,11 @@ func TestTheCommitRenumberMakesPassesTheCheck(t *testing.T) {
 	}
 }
 
-func TestRenumberAgainFindsNothingToRenumber(t *testing.T) {
+func TestRenumberAgainRepeatsItsMovesAndQuestionsUntilTheLogIsCommitted(t *testing.T) {
 	r, _ := rebased(t)
 	p := r.project()
-	if _, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), p); err != nil {
+	first, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), p)
+	if err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.Stat(p.Log().Path)
@@ -271,14 +273,18 @@ func TestRenumberAgainFindsNothingToRenumber(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), p)
+	again, err := renumber.Renumberer{Git: git.Exec{}}.Renumber(t.Context(), p)
 
-	after, statErr := os.Stat(p.Log().Path)
-	if err != nil || len(got.Moved) != 0 || len(got.Changes) != 0 {
-		t.Errorf("Renumber() again = %+v, %v; want nothing moved", got, err)
+	first.Repeated = true
+	if err != nil || !reflect.DeepEqual(again, first) {
+		t.Errorf("Renumber() again, not committed = %+v, %v;\nwant the first run's, repeated: %+v", again, err, first)
 	}
-	if statErr != nil || !after.ModTime().Equal(before.ModTime()) {
-		t.Errorf("Renumber() with nothing to move rewrote the log")
+	if after, err := os.Stat(p.Log().Path); err != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("Renumber() again rewrote the log")
+	}
+	r.commit("renumber")
+	if got, err := (renumber.Renumberer{Git: git.Exec{}}).Renumber(t.Context(), p); err != nil || len(got.Moved) != 0 {
+		t.Errorf("Renumber() once the renumbering is committed = %+v, %v; want nothing moved", got, err)
 	}
 }
 
@@ -293,7 +299,8 @@ func TestRenumberRefuses(t *testing.T) {
 			setup: func(r *repo, _ string) {
 				r.write(project.LogPath, dec("D1", "t")+dec("D2", "the branch's"))
 			},
-			want: "the log doesn't open with what origin/main holds: rebase onto origin/main again, then renumber",
+			want: "line 2 of the log isn't origin/main's line 2, though the log must open with every line origin/main holds: " +
+				"put origin/main's text back from there, the branch's own lines after it, then renumber",
 		},
 		{
 			name: "while a rebase is under way",

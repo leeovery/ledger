@@ -111,7 +111,7 @@ func TestAddRefusesToAddToARecordThatDoesNotReplay(t *testing.T) {
 
 	_, err := w.add(dec())
 
-	want := "the record doesn't replay, so nothing can be added until it's mended: record.jsonl:1: unknown field colour on a decision"
+	want := "the record doesn't replay, so nothing can be added until it's mended: .ledger/record.jsonl:1: unknown field colour on a decision"
 	if err == nil || err.Error() != want {
 		t.Errorf("add() error = %v, want %q", err, want)
 	}
@@ -219,7 +219,7 @@ func TestAnAnswerIsJudgedByWhoTheQuestionWasForWhenItCame(t *testing.T) {
 		{name: "another's question, the owner's after its answer", for1: "Dalia", for2: "Lee"},
 		{
 			name: "the owner's question, another's after its answer", for1: "Lee", for2: "Dalia",
-			wants: []string{"record.jsonl:3: Q1 is Lee's to answer, and D1 is Claude's, not agreed by Lee: name decisions that are Lee's or agreed"},
+			wants: []string{".ledger/record.jsonl:3: Q1 is Lee's to answer, and D1 is Claude's, not agreed by Lee: name decisions that are Lee's or agreed"},
 		},
 	}
 	for _, tt := range tests {

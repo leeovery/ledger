@@ -48,16 +48,29 @@ type Waiting struct {
 func (s *State) Overview() Overview {
 	o := Overview{Waiting: s.Waiting()}
 	for _, a := range s.Areas() {
-		summary := AreaSummary{Area: a}
-		for _, k := range s.rules.Kinds.All() {
-			summary.Parts = append(summary.Parts, SummaryPart{
-				Kind: k,
-				IDs:  s.pick(func(id ID) bool { return s.area[id] == a && id.Prefix() == k.Prefix && s.summed(k, id) }),
-			})
-		}
-		o.Areas = append(o.Areas, summary)
+		o.Areas = append(o.Areas, AreaSummary{Area: a, Parts: s.summary(func(id ID) bool { return s.area[id] == a })})
 	}
 	return o
+}
+
+// Totals is what stands across every area, a part for each kind in the
+// kinds table's order: what is in force or open, and the experiments
+// running.
+func (s *State) Totals() []SummaryPart {
+	return s.summary(func(ID) bool { return true })
+}
+
+// summary is the parts an overview counts among the ids in: a part for each
+// kind, in the kinds table's order.
+func (s *State) summary(in func(ID) bool) []SummaryPart {
+	var parts []SummaryPart
+	for _, k := range s.rules.Kinds.All() {
+		parts = append(parts, SummaryPart{
+			Kind: k,
+			IDs:  s.pick(func(id ID) bool { return in(id) && id.Prefix() == k.Prefix && s.summed(k, id) }),
+		})
+	}
+	return parts
 }
 
 // AreaView is what area a holds that stands, and its experiments. It

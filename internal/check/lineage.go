@@ -12,6 +12,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/renumber"
 	"github.com/leeovery/ledger/internal/settings"
 )
@@ -67,8 +68,9 @@ type lineage struct {
 
 // baseText is the default branch's text renumber reads, as HEAD holds it.
 type baseText struct {
-	name string
-	tree fs.FS
+	name   string
+	commit string
+	tree   fs.FS
 }
 
 // held reports whether a file is one whose committed text a subject keeps:
@@ -197,7 +199,7 @@ func renumberBase(ctx context.Context, repo git.Repo, treeOf func(string) (git.T
 	if err != nil {
 		return nil, err
 	}
-	return &baseText{name: base.Name, tree: tree}, nil
+	return &baseText{name: base.Name, commit: base.Commit, tree: tree}, nil
 }
 
 // renumberedLog is what renumber makes of HEAD's log against l's base, by
@@ -363,18 +365,9 @@ func keptBy(tree fs.FS, f string, l lineage, r rule) (*Finding, error) {
 		}
 		return &Finding{
 			File: f,
-			Line: firstDifference(now.data, olds[i].data),
+			Line: record.FirstDifference(now.data, olds[i].data),
 			Text: fmt.Sprintf("changes what %s holds: %s; %s", rf.name, r.says, rf.advice),
 		}, nil
 	}
 	return nil, nil
-}
-
-// firstDifference is the line, from 1, where now first differs from old.
-func firstDifference(now, old []byte) int {
-	same := 0
-	for same < len(now) && same < len(old) && now[same] == old[same] {
-		same++
-	}
-	return bytes.Count(now[:same], []byte("\n")) + 1
 }
