@@ -13,7 +13,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - It covers discussion and design, and stops before planning. Planning from the record is Claude's, with whatever the project uses; building is the project's (D5).
 - From old Ledger it takes the guard on the record's files, relies_on and affected, reasons on replacements, findings that say how they're known, experiments designed before they run, the closing read, and migrations (D8). It leaves out phases and gates, the trust arithmetic, search by meaning, the state branch, the inbox and roadmap, and boot (D9).
 - No plugins until a project needs one; a project script reads Ledger's JSON output instead (D15).
-- The README opens with its tagline, "A design record that Claude Code keeps for you.", and a lead for anyone shaping a product with Claude Code across many sessions (D33).
+- The README opens with its tagline, "A design record that Claude Code keeps for you.", and a lead for anyone shaping a product with Claude Code across many sessions (D33). Its opening paragraph says the problem: without a written procedure, design work drifts between projects and over time, and Ledger is that procedure up to the spec, staying out of the discussion (D34).
 
 ## The record
 
