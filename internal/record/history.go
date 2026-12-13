@@ -3,6 +3,7 @@ package record
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // ErrNoEntry is returned, wrapped, for an id that names no entry.
@@ -15,11 +16,13 @@ type History struct {
 	Kind       Kind
 	Area       Area    // where it is now, after any retag
 	Retags     []Entry // the retags that moved it, in order
+	Notes      []Entry // on a decision; a question's are in its Answering
 	Force      *Force
 	Agreement  *Agreement
 	Answering  *Answering
 	Trial      *Trial
 	ReliedOnBy []Reliant
+	Parts      []ID // the questions part of it, in the order made
 }
 
 // Force is whether a decision or finding is in force.
@@ -103,10 +106,13 @@ func (s *State) history(id ID) History {
 	}
 	if kind.changedBy(TypeAnswer) {
 		h.Answering = s.answering(id)
+	} else if kind.changedBy(TypeNote) {
+		h.Notes = s.entries(s.notes[id])
 	}
 	if kind.changedBy(TypeProgress) {
 		h.Trial = &Trial{Status: s.status[id], Progress: s.entries(s.progress[id])}
 	}
+	h.Parts = slices.Clone(s.parts[id])
 	for _, r := range s.reliedOnBy[id] {
 		h.ReliedOnBy = append(h.ReliedOnBy, Reliant{ID: r, ClaudesCall: s.ClaudesCall(r)})
 	}

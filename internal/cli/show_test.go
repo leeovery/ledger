@@ -104,3 +104,27 @@ func TestShowSaysWhatItCannotShow(t *testing.T) {
 		})
 	}
 }
+
+func TestShowListsADecisionsNotes(t *testing.T) {
+	l := newLedger(t)
+	l.add(
+		dec("title", q("Hold the globe key")),
+		entry("note", "by", q("Claude"), "said", q(said), "id", q("D1"), "text", q("Built in cmd/fumi/keys.go, cited by no spec.")),
+		dec("title", q("Either key"), "replaces", `["D1"]`, "reason", q("new-fact")),
+		entry("note", "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Kept for the history.")),
+	)
+	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
+		golden := "show-decision-notes"
+		if len(args) == 3 {
+			golden += ".json"
+		}
+		t.Run(golden, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %v = %d, stderr %q", args, code, stderr)
+			}
+			checkGolden(t, golden, stdout)
+		})
+	}
+}

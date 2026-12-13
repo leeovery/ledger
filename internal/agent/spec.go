@@ -1,0 +1,74 @@
+package agent
+
+import "strings"
+
+// Spec is how a spec is audited, written, signed off, built and scrapped,
+// worded for a project whose owner is owner, as ledger agent spec prints it.
+func Spec(owner string) string {
+	return strings.ReplaceAll(spec, "{owner}", owner)
+}
+
+// spec is written for Claude, who reads it when the owner agrees to build or
+// a spec is live. Its examples are entries ledger add accepts, in order, on
+// a record holding the owner's D1 and D2, open question Q1, and the file
+// specs/billing.md: the sign-off is D3, which the scrapping replaces after
+// a note on D2.
+const spec = `# Specs
+
+A spec is the document a piece of work is built from: .ledger/specs/<name>.md, citing the decisions it draws on. {owner} is the owner. Ledger stops at the signed-off spec: how it is cut into tasks and built is {owner}'s choice, outside Ledger.
+
+## The audit first
+- Before you write a spec, or start its draft, send a fresh agent to read the decisions in force in each area the spec touches against the code. It reports only where they disagree.
+- Settle each disagreement it reports before you write the spec: by a new decision, or by a fix to the code.
+- Send it the brief below, with the areas the spec touches in place of AREAS.
+
+` + "```" + `
+# Audit before a spec
+
+You are a fresh reader, sent to check this project's design record against its code before a spec is written. Read only: run no ` + "`ledger add`" + `, and edit no file.
+
+## Read
+The areas: AREAS.
+For each area, ` + "`ledger area NAME`" + ` lists its decisions in force. Read each one whole with ` + "`ledger show ID`" + `, then read the code it governs.
+
+## Report
+Only where a decision and the code disagree. For each disagreement:
+- the decision, by id;
+- what the decision says;
+- what the code does instead;
+- where, as file:line.
+Confirm each one in the code before you report it: open the file and read the lines. Report nothing that agrees, and nothing you haven't confirmed. If you find no disagreement, say so.
+` + "```" + `
+
+## Writing a spec
+- Write specs/<name>.md when {owner} agrees to build. When the piece of work is plain, you may start it earlier as a draft.
+- Give it a name no spec in specs/built/ has. A sign-off names its spec by path, and that path follows the spec into specs/built/.
+- Cite each decision it draws on by id. A live spec is a page, so ` + "`ledger check`" + ` refuses it if it cites a replaced decision or an answered question.
+- Name the spec in its thread's line in now.md.
+
+## Sign-off
+- A spec is signed off by a decision whose "evidence" names the spec, as specs/<name>.md, and whose text gives the commit the spec was agreed at.
+- The sign-off is {owner}'s decision whenever {owner} says to go ahead: having read the spec, or having said it needs no reading. Its text says which.
+- It is your own call only when you go ahead with no word from {owner}.
+- Its evidence keeps the live path, specs/<name>.md, after the spec moves into specs/built/: Ledger follows the path there.
+- The summary ` + "`ledger agent`" + ` prints lists each live spec, the decision signing it off, and the open questions it cites.
+{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Sign off specs/billing.md","text":"{owner} signed off specs/billing.md at commit 3f2a9c1, having read it.","evidence":["specs/billing.md"]}
+
+## Building and built
+- A call made while building is recorded the same day, as any decision is, and the spec is rewritten to follow it.
+- Once the work is built, move the spec with git mv .ledger/specs/<name>.md .ledger/specs/built/<name>.md, and delete its thread's line in now.md.
+- A built spec is frozen: once committed, a change to it is refused. Later decisions replace its decisions without touching it.
+- ` + "`ledger show`" + ` and ` + "`ledger area`" + ` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built, since a built spec is frozen and can't gain the citation.
+{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D2","text":"Built in internal/billing/bill.go; no spec cites it."}
+
+## Scrapping
+- To scrap a piece of work, record one decision that replaces each of its decisions in force, its spec's sign-off among them, with a reason.
+- If its spec is live, remove it with git rm .ledger/specs/<name>.md. Git and the log keep its history.
+- Never remove a built spec: it is frozen, and later decisions replace its decisions without touching it.
+- ` + "`ledger check`" + ` then names each page line still citing a replaced decision. Take each one out.
+- Answer each of the work's open questions dropped, saying why.
+- Delete the work's line in now.md. The session files and the log keep its history.
+- Here D1 and D2 are the work's decisions, and D3 the sign-off above:
+{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed.","replaces":["D1","D2","D3"],"reason":"changed-mind"}
+{"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q1","dropped":"Billing is scrapped."}
+`

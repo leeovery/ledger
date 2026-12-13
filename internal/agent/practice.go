@@ -1,6 +1,7 @@
 // Package agent holds the texts Ledger teaches Claude by: the practice
-// ledger agent prints, and the brief for a fresh agent's closing read. They
-// live in the binary, so an upgrade reaches every project.
+// ledger agent prints, the practice of specs ledger agent spec prints, and
+// the brief for a fresh agent's closing read. They live in the binary, so an
+// upgrade reaches every project.
 package agent
 
 import (
@@ -47,17 +48,42 @@ func words[W ~string](members []W) []string {
 // and experiment E1 designed but not run.
 const practice = `# How to keep the record
 
-The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; product.md, now.md and glossary.md, the current picture. {owner} is the owner: your calls wait on {owner}'s agreement, and questions go to {owner} unless they say otherwise.
+The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; and the pages, the current picture: product.md, now.md, glossary.md, product/<area>.md and the live specs in specs/. {owner} is the owner: your calls wait on {owner}'s agreement, and questions go to {owner} unless they say otherwise.
 
 ## When to record
 - Talk freely, and record when something settles, not every turn. Before a compaction, flush whatever has settled.
-- In the same sitting: add the entry, update product.md and now.md, and write it into today's session file. Decisions made while planning or building go into the record the same day.
+- In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
+- Update the pages as each decision settles, not once it is built. Early on nothing is built, and the pages still say what's decided.
+- A change to the product that contradicts a decision in force records a new decision replacing or updating it, the same day, however small the change. A quick fix made outside any design is no exception.
+
+## When to write a spec
+- A spec is the document a piece of work is built from: specs/<name>.md, citing the decisions it draws on.
+- Write one only when the build needs a document tying several decisions together: an order to build them in, what mustn't break, or work spanning more than one pull request or session.
+- The test: could an agent build it right from the decisions alone, in one go? If so, build it from the decisions, with no spec.
+- A bug that breaks what a decision says needs no spec and nothing new in the record. A bug whose fix needs a choice gets a decision.
+- A small tweak or feature is built from its one or two decisions. Work that grows past that gets its spec then.
+- Say in a line in the chat which way you're taking it; {owner} can overrule. Whether {owner} will read the spec never decides it.
+- When {owner} agrees to build, or a spec is live in specs/, read ` + "`ledger agent spec`" + ` first: it says how a spec is audited, written, signed off, built and scrapped.
 
 ## The files
 - One session file a day: sessions/<YYYY-MM-DD>.md. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.
-- product.md holds what's decided, or plainly open, each point citing its ids. A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to {owner} as a question, never into product.md.
-- now.md: rewrite "where we are" in place; never append to it.
 - Only ` + "`ledger add`" + ` writes record.jsonl. Never edit it.
+
+## The pages
+Each page has one job.
+- product.md is the whole product as decided, never the current talk. It is an index: one line a point, by area, each citing its ids; a point plainly open cites its question.
+- When an area outgrows product.md, move it to a page of its own, product/<area>.md, and leave one line in product.md naming that page.
+- The detail of what's built goes into its spec, and how it's done stays in the code. Neither goes into product.md.
+- now.md holds one line per thread being talked about or built: where it stands, what's next, and its spec if it has one. Delete a thread's line when the thread is done.
+- now.md never holds history: the session files and the record keep it. An idea not yet a thread is an open question, not a line in now.md.
+- glossary.md keeps one meaning a word.
+- A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to {owner} as a question, never into product.md.
+
+## Page sizes
+- Each page has a size limit in lines. The summary above and ` + "`ledger check`" + ` name each page past its limit.
+- A page past its limit is yours to tidy: move an area out of product.md into product/<area>.md, move detail into a spec, or delete finished threads from now.md.
+- If the page is right as it is, raise its limit a little above its size in .ledger.toml, as page_limits = { ".ledger/product.md" = 340 }, and give the reason in today's session file.
+- Never bring a page's size up with {owner}. The pages are yours to keep; {owner} is here to talk about the product.
 
 ## Whose decision it is
 - {owner}'s, if {owner} made it, or reshaped a proposal of yours.

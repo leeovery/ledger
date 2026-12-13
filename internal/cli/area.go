@@ -51,7 +51,8 @@ func newAreaCommand(deps Deps) *cobra.Command {
 
 // writeArea shows each kind the area holds anything of, under a title that
 // says where its entries stand, a blank line between kinds. A line leaves out
-// what the title says, and the specs citing an entry follow it, indented.
+// what the title says, and the specs citing an entry follow it, indented. A
+// question part of another the area shows is listed under it, indented.
 // Where nothing stands in the area, it says so.
 func writeArea(w io.Writer, v record.AreaView, specs project.Specs) error {
 	out := &lines{w: w}
@@ -73,14 +74,22 @@ func writeArea(w io.Writer, v record.AreaView, specs project.Specs) error {
 		}
 		first = false
 		out.say("%ss %s:", p.Kind.Name, viewHolds(p.Kind))
-		for _, h := range p.Entries {
-			details := standing(h)
-			if p.Kind.Stands != record.StandingStatus {
-				details = details[1:]
-			}
-			out.say("%s", entryLine(h, details...))
-			writeCitingSpecs(out, "  ", specs.Citing(h.Entry.ID))
-		}
+		writeBranches(out, "", p.Kind, p.Tree(), specs)
 	}
 	return out.err
+}
+
+// writeBranches writes a line for each entry after indent, the specs citing
+// it below it, then its parts, indented two spaces more.
+func writeBranches(out *lines, indent string, k record.Kind, tree []record.Branch, specs project.Specs) {
+	for _, b := range tree {
+		h := b.History
+		details := standing(h)
+		if k.Stands != record.StandingStatus {
+			details = details[1:]
+		}
+		out.say("%s%s", indent, entryLine(h, details...))
+		writeCitingSpecs(out, indent+"  ", specs.Citing(h.Entry.ID))
+		writeBranches(out, indent+"  ", k, b.Parts, specs)
+	}
 }
