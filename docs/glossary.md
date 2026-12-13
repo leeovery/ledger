@@ -10,7 +10,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Area:** a free label on each entry that makes an id, such as `billing`. `ledger area billing` shows what's in force and open there. A retag entry moves entries to another area.
 
-**Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. It is frozen, so its citations are no longer checked, and later decisions replace its decisions without touching it.
+**Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. A built spec is frozen, so Ledger no longer checks what it cites. Later decisions replace the decisions it draws on without touching it.
 
 **Claude's call:** a decision Claude made that the owner hasn't agreed. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
 
@@ -83,7 +83,7 @@ Ledger checks every id a page cites before each commit.
 
 **Setup prompt:** the few lines in the README's quick start that you paste into Claude Code. They have Claude install Ledger if it's missing, then run `ledger setup` and follow the setup guide.
 
-**Sign-off:** a decision naming a spec in `evidence`, and the commit the spec was agreed at. It is the owner's decision whenever the owner says go ahead, read or not. A spec with a sign-off in force is signed off.
+**Sign-off:** a decision naming a spec in `evidence`, with the commit the spec was agreed at in its text. It is the owner's decision whenever the owner says go ahead, read or not. A spec with a sign-off in force is signed off.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 

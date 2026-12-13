@@ -47,10 +47,13 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 
 `ledger check` reports:
 
-- a session section, an `evidence` path or a research report that an entry names but that is no longer there;
+- a session section or a research report that an entry names but that is no longer there;
+- an `evidence` path that an entry in force names but that is no longer there;
 - a page longer than its limit;
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
 - git hooks that are off, or that Ledger can't confirm.
+
+The evidence of a replaced entry is history, so its files may go without a report.
 
 ## Page sizes are Claude's
 

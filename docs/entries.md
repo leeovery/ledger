@@ -197,6 +197,8 @@ It also needs `type` and `by`, and takes no `said`. Never give `date`.
 | `evidence` | A list of files or folders, each a path from `.ledger/` that must exist. A web address or a path starting `~` is kept, never checked. An absolute path, or one outside the repository, is refused |
 | `cites` | A list of further places, in the same form as `said` |
 
+`ledger add` refuses an `evidence` path that isn't there. Later, `ledger check` reports a missing path only for an entry in force. The evidence of a replaced entry is history, so its files may go.
+
 A path in `evidence` or `cites` naming a spec, such as `specs/billing.md`, still finds the spec once it moves into `specs/built/`. So a sign-off keeps pointing at its spec after the work is built.
 
 ## Replacing an entry

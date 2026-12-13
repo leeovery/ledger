@@ -75,7 +75,7 @@ cited by specs: specs/billing.md
   - care for what mustn't break;
   - more than one pull request or session.
 - Ledger stops at the signed-off spec. How you cut it into tasks and build it is up to you, from "Claude, build this" to a build process of your own.
-- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each open question of the work as dropped, and deletes the line for the work in `now.md`. A live spec goes too, and a built spec stays.
+- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each open question of the work as dropped, and deletes the line for the work in `now.md`. Claude deletes a live spec, and the scrapping decision names the last commit that held it, so you can bring it back. A built spec stays.
 - A sign-off is a Claude's call only if Claude goes ahead with no word from you.
 
 ## Reference

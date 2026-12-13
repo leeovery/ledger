@@ -105,7 +105,7 @@ It covers:
 - writing a spec, and naming it in `now.md`;
 - the sign-off, made at the commit that holds the spec, with an example entry;
 - building, then moving the spec into `.ledger/specs/built/`;
-- scrapping a piece of work.
+- scrapping a piece of work, naming the last commit that held its live spec.
 
 [Specs: build from a document you signed off](../specs.md) shows a spec from start to sign-off.
 
