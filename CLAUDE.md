@@ -4,7 +4,7 @@ Ledger is a Go command-line tool that keeps a project's design record: the decis
 
 It replaces the copies of the design record in f8x, Ferry, Tempus, Nod and Fumi (R1), and the old Ledger, which is Workflows again (D2).
 
-Ledger is built and released (0.1.0, 12 Dec). It records its own design in `.ledger/`, with itself, since the same day (D19, F15).
+Ledger is built and released (0.1.0, 12 Dec). It records its own design in `.ledger/`, with itself, since the same day.
 
 This file is re-read after every compaction, and the session-start hook prints `ledger agent`, which teaches how to keep the record. So the map of where things are lives here, and the practice doesn't.
 
