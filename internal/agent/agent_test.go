@@ -104,6 +104,19 @@ func TestSpecNamesTheOwnerGivenAndLeavesNoPlaceholder(t *testing.T) {
 	}
 }
 
+func TestSpecHasTheScrappingDecisionNameTheSpecsLastCommit(t *testing.T) {
+	got := agent.Spec("Sam")
+
+	for _, want := range []string{
+		"git log -1 --format=%h -- .ledger/specs/<name>.md",
+		`"specs/<name>.md was last at <commit>"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Spec() never says %q", want)
+		}
+	}
+}
+
 func TestBriefListsEachSessionFileToRead(t *testing.T) {
 	got := agent.Brief(agent.Close{Owner: "Sam", Files: []string{".ledger/sessions/2026-12-01.md", ".ledger/sessions/2026-12-02.md"}})
 
