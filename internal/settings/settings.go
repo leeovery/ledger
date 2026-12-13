@@ -15,10 +15,6 @@ import (
 // File is the settings' file name, at the repository's root.
 const File = ".ledger.toml"
 
-// DefaultPageLimit is how many lines a page may run to before it is reported,
-// where the settings give no page_limit.
-const DefaultPageLimit = 800
-
 // Settings are what a project sets. Only Format and Owner are required.
 type Settings struct {
 	Format int    // the record's format
@@ -29,8 +25,10 @@ type Settings struct {
 	// Pages are checked beyond .ledger/product.md, plan.md and glossary.md.
 	Pages []string
 	// Frozen are files, or folders of them, that never change once committed.
-	Frozen    []string
-	PageLimit int // lines
+	Frozen []string
+	// PageLimits are limits in lines, each by its page's path from the
+	// repository's root, cleaned, in place of the page's default.
+	PageLimits map[string]int
 }
 
 // Freezes reports whether the settings freeze the file at p, a path from the
@@ -49,27 +47,27 @@ func (s Settings) Freezes(p string) bool {
 // settingsTOML is .ledger.toml as it is written. Encode leaves out an
 // optional setting that holds nothing.
 type settingsTOML struct {
-	Format    int      `toml:"format"`
-	Owner     string   `toml:"owner"`
-	People    []string `toml:"people,omitempty"`
-	Pages     []string `toml:"pages,omitempty"`
-	Frozen    []string `toml:"frozen,omitempty"`
-	PageLimit int      `toml:"page_limit,omitzero"`
+	Format     int            `toml:"format"`
+	Owner      string         `toml:"owner"`
+	People     []string       `toml:"people,omitempty"`
+	Pages      []string       `toml:"pages,omitempty"`
+	Frozen     []string       `toml:"frozen,omitempty"`
+	PageLimits pageLimitsTOML `toml:"page_limits,omitempty"`
+	// PageLimit is format 1's one limit for every page, read only for
+	// migrate to move into PageLimits, so never written.
+	PageLimit int `toml:"page_limit,omitzero"`
 }
 
 // Encode is the text of .ledger.toml holding s: the required settings first,
-// then each optional one s sets, leaving out a page_limit that is the
-// default. Parse reads it back as s.
+// then each optional one s sets. Parse reads it back as s.
 func Encode(s Settings) ([]byte, error) {
 	w := settingsTOML{
-		Format: s.Format,
-		Owner:  s.Owner,
-		People: s.People,
-		Pages:  s.Pages,
-		Frozen: s.Frozen,
-	}
-	if s.PageLimit != DefaultPageLimit {
-		w.PageLimit = s.PageLimit
+		Format:     s.Format,
+		Owner:      s.Owner,
+		People:     s.People,
+		Pages:      s.Pages,
+		Frozen:     s.Frozen,
+		PageLimits: s.PageLimits,
 	}
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(w); err != nil {
@@ -79,7 +77,9 @@ func Encode(s Settings) ([]byte, error) {
 }
 
 // Parse reads settings from the text of .ledger.toml, refusing a setting it
-// doesn't know, and names every problem it finds.
+// doesn't know, and names every problem it finds. Format 1's page_limit is
+// read only to be judged, and refused from format 2, where each page has a
+// limit of its own; migrate moves it into page_limits.
 func Parse(text []byte) (Settings, error) {
 	var w settingsTOML
 	meta, err := toml.Decode(string(text), &w)
@@ -94,23 +94,18 @@ func Parse(text []byte) (Settings, error) {
 	problems = append(problems, names("people", w.People)...)
 	problems = append(problems, paths("pages", w.Pages)...)
 	problems = append(problems, paths("frozen", w.Frozen)...)
-	if meta.IsDefined("page_limit") && w.PageLimit < 1 {
-		problems = append(problems, fmt.Sprintf("page_limit must be 1 or more, not %d", w.PageLimit))
-	}
-	if len(problems) > 0 {
-		return Settings{}, refused(problems)
-	}
-	limit := w.PageLimit
-	if !meta.IsDefined("page_limit") {
-		limit = DefaultPageLimit
+	limits, limitProblems := w.PageLimits.cleaned()
+	problems = append(problems, limitProblems...)
+	if err := errors.Join(refused(problems), formerPageLimit(&meta, w)); err != nil {
+		return Settings{}, err
 	}
 	return Settings{
-		Format:    w.Format,
-		Owner:     w.Owner,
-		People:    w.People,
-		Pages:     w.Pages,
-		Frozen:    w.Frozen,
-		PageLimit: limit,
+		Format:     w.Format,
+		Owner:      w.Owner,
+		People:     w.People,
+		Pages:      w.Pages,
+		Frozen:     w.Frozen,
+		PageLimits: limits,
 	}, nil
 }
 

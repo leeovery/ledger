@@ -256,7 +256,7 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		file string
 		want string
 	}{
-		{".ledger.toml", "format = 1\nowner = \"Lee\"\n"},
+		{".ledger.toml", "format = 2\nowner = \"Lee\"\n"},
 		{".ledger/record.jsonl", ""},
 		{".ledger/product.md", "# Product\n"},
 		{".ledger/plan.md", "# Plan\n\n## Where we are\n"},
@@ -548,7 +548,7 @@ func TestInitTakesTheOwnerGivenOverGits(t *testing.T) {
 
 	got, err := r.init(t, "Dalia")
 
-	if err != nil || got.Owner != "Dalia" || r.read(t, ".ledger.toml") != "format = 1\nowner = \"Dalia\"\n" {
+	if err != nil || got.Owner != "Dalia" || r.read(t, ".ledger.toml") != "format = 2\nowner = \"Dalia\"\n" {
 		t.Errorf("Init(Dalia) = %+v, %v, settings %q; want Dalia the owner", got, err, r.read(t, ".ledger.toml"))
 	}
 	if slices.Contains(r.ran(), userName) {

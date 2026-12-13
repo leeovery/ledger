@@ -130,7 +130,7 @@ func TestWriteAllNamesWhatItReplacedBeforeARenameFailed(t *testing.T) {
 
 	err := WriteAll([]File{{Path: a, Data: []byte("a\n"), Perm: 0o644}, {Path: folder, Data: []byte("x"), Perm: 0o644}, {Path: c, Data: []byte("c\n"), Perm: 0o644}})
 
-	if want := "; replaced before it, and nothing after: " + a; err == nil || !strings.HasSuffix(err.Error(), want) {
+	if want := "; changed before it, and nothing after: " + a; err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("WriteAll() over a folder error = %v, want it to end %q", err, want)
 	}
 	if got, _ := os.ReadFile(a); string(got) != "a\n" {
@@ -141,5 +141,66 @@ func TestWriteAllNamesWhatItReplacedBeforeARenameFailed(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
 		t.Errorf("after a failed WriteAll, %s holds %d entries, want a and the folder", dir, len(entries))
+	}
+}
+
+func TestWriteAllRemovesEachFileToRemove(t *testing.T) {
+	dir := t.TempDir()
+	plan, now := filepath.Join(dir, "plan.md"), filepath.Join(dir, "now.md")
+	if err := os.WriteFile(plan, []byte("# Plan\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := WriteAll([]File{{Path: now, Data: []byte("# Plan\n"), Perm: 0o644}, {Path: plan, Remove: true}})
+
+	if err != nil {
+		t.Fatalf("WriteAll() error = %v", err)
+	}
+	if got, err := os.ReadFile(now); err != nil || string(got) != "# Plan\n" {
+		t.Errorf("after WriteAll, %s holds %q, %v; want the text written", now, got, err)
+	}
+	if _, err := os.Stat(plan); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("after WriteAll, %s is still there: %v", plan, err)
+	}
+}
+
+func TestWriteAllRemovesNothingWhenOneCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a folder's permissions don't hold root back")
+	}
+	dir := t.TempDir()
+	shut, gone := filepath.Join(dir, "shut"), filepath.Join(dir, "gone.md")
+	if err := os.Mkdir(shut, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o755) })
+	if err := os.WriteFile(gone, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := WriteAll([]File{{Path: gone, Remove: true}, {Path: filepath.Join(shut, "b"), Data: []byte("new\n"), Perm: 0o644}})
+
+	if err == nil || !strings.HasSuffix(err.Error(), "; nothing was changed") {
+		t.Errorf("WriteAll() into a folder that can't be written error = %v, want it to say nothing was changed", err)
+	}
+	if got, err := os.ReadFile(gone); err != nil || string(got) != "old\n" {
+		t.Errorf("after a failed WriteAll, %s holds %q, %v; want it left as it was", gone, got, err)
+	}
+}
+
+func TestWriteAllNamesWhatItChangedBeforeARemovalFailed(t *testing.T) {
+	dir := t.TempDir()
+	a, missing, c := filepath.Join(dir, "a"), filepath.Join(dir, "missing"), filepath.Join(dir, "c")
+
+	err := WriteAll([]File{{Path: a, Data: []byte("a\n"), Perm: 0o644}, {Path: missing, Remove: true}, {Path: c, Data: []byte("c\n"), Perm: 0o644}})
+
+	if want := "; changed before it, and nothing after: " + a; !errors.Is(err, fs.ErrNotExist) || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("WriteAll() removing a file that isn't there error = %v, want fs.ErrNotExist, ending %q", err, want)
+	}
+	if _, err := os.Stat(c); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("after WriteAll failed before it, %s was written: %v", c, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("after a failed WriteAll, %s holds %d entries, want a alone, and no text left staged", dir, len(entries))
 	}
 }

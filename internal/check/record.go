@@ -25,11 +25,10 @@ type judged struct {
 // twice; and each page cites only what is in force or open. It reports a
 // heading, an evidence path or a research report the log names that the
 // subject lacks, which add refuses as a line is written, but a file deleted
-// or a rebase can make true of any line; a page past the settings'
-// page_limit; and, while a rebase is under way, two entries with one id,
-// which renumber gives ids of their own once it has finished. Where it
-// refuses them, and git names no default branch, it says renumber needs
-// one, and how to name it.
+// or a rebase can make true of any line; a page past its limit; and, while a
+// rebase is under way, two entries with one id, which renumber gives ids of
+// their own once it has finished. Where it refuses them, and git names no
+// default branch, it says renumber needs one, and how to name it.
 func judge(ctx context.Context, v subjectView) (judged, error) {
 	files := project.NewFiles(v.tree, v.p.Settings, v.holdings)
 	pages, err := readPages(ctx, v.tree, v.holdings, v.p.Pages())
@@ -38,7 +37,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	}
 	var j judged
 	j.problems = pages.problems
-	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings.PageLimit)...)
+	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings)...)
 	headings, err := sessionHeadings(v.tree)
 	if err != nil {
 		return judged{}, err

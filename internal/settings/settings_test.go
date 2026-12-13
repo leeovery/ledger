@@ -15,27 +15,42 @@ func TestParse(t *testing.T) {
 		want Settings
 	}{
 		{
-			name: "reads the two required settings, defaulting the page limit",
-			text: "format = 1\nowner = \"Lee\"\n",
-			want: Settings{Format: 1, Owner: "Lee", PageLimit: DefaultPageLimit},
+			name: "reads the two required settings",
+			text: "format = 2\nowner = \"Lee\"\n",
+			want: Settings{Format: 2, Owner: "Lee"},
 		},
 		{
 			name: "reads every setting",
-			text: `format = 1
+			text: `format = 2
 owner  = "Lee"
 people = ["Dalia"]
 pages  = ["CLAUDE.md"]
 frozen = [".ledger/history/"]
-page_limit = 500
+page_limits = { ".ledger/product.md" = 500, "CLAUDE.md" = 80 }
 `,
 			want: Settings{
-				Format:    1,
-				Owner:     "Lee",
-				People:    []string{"Dalia"},
-				Pages:     []string{"CLAUDE.md"},
-				Frozen:    []string{".ledger/history/"},
-				PageLimit: 500,
+				Format:     2,
+				Owner:      "Lee",
+				People:     []string{"Dalia"},
+				Pages:      []string{"CLAUDE.md"},
+				Frozen:     []string{".ledger/history/"},
+				PageLimits: map[string]int{".ledger/product.md": 500, "CLAUDE.md": 80},
 			},
+		},
+		{
+			name: "reads page_limits as a table of its own",
+			text: "format = 2\nowner = \"Lee\"\n\n[page_limits]\n\".ledger/now.md\" = 60\n",
+			want: Settings{Format: 2, Owner: "Lee", PageLimits: map[string]int{".ledger/now.md": 60}},
+		},
+		{
+			name: "reads each page's path cleaned",
+			text: "format = 2\nowner = \"Lee\"\npage_limits = { \"./.ledger//product.md\" = 500 }\n",
+			want: Settings{Format: 2, Owner: "Lee", PageLimits: map[string]int{".ledger/product.md": 500}},
+		},
+		{
+			name: "reads format 1's page_limit for migrate to move, giving no page a limit by it",
+			text: "format = 1\nowner = \"Lee\"\npage_limit = 500\n",
+			want: Settings{Format: 1, Owner: "Lee"},
 		},
 	}
 	for _, tt := range tests {
@@ -95,9 +110,19 @@ func TestParseRefuses(t *testing.T) {
 			want: `.ledger.toml: pages path "" must be inside the repository, from its root`,
 		},
 		{
-			name: "a page limit below 1",
+			name: "format 1's page limit below 1",
 			text: "format = 1\nowner = \"Lee\"\npage_limit = 0\n",
 			want: ".ledger.toml: page_limit must be 1 or more, not 0",
+		},
+		{
+			name: "a page's limit below 1",
+			text: "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 0 }\n",
+			want: `.ledger.toml: page_limits: the limit of ".ledger/now.md" must be 1 or more, not 0`,
+		},
+		{
+			name: "a page given two limits",
+			text: "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50, \"./.ledger/now.md\" = 60 }\n",
+			want: ".ledger.toml: page_limits names .ledger/now.md twice",
 		},
 	}
 	for _, tt := range tests {
@@ -141,11 +166,37 @@ func TestFreezes(t *testing.T) {
 	}
 }
 
-func TestEncodeWritesTheRequiredSettingsAlone(t *testing.T) {
-	got, err := Encode(Settings{Format: 1, Owner: "Lee", PageLimit: DefaultPageLimit})
+func TestParseRefusesFormat1sPageLimitFromFormat2(t *testing.T) {
+	text := "format = 2\nowner = \"Lee\"\npage_limit = 800\n"
 
-	if want := "format = 1\nowner = \"Lee\"\n"; err != nil || string(got) != want {
-		t.Errorf("Encode(format 1, owner Lee) = %q, %v; want %q", got, err, want)
+	_, err := Parse([]byte(text))
+
+	const (
+		want    = ".ledger.toml: page_limit is a setting of format 1, and the record is format 2, where each page has its own limit, in page_limits"
+		wantFix = `give each page that needs one its own limit in page_limits, as page_limits = { ".ledger/product.md" = 800 }`
+	)
+	gone, ok := errors.AsType[*pageLimitError](err)
+	if !ok || err.Error() != want || gone.Fix() != wantFix {
+		t.Fatalf("Parse(%q) error = %v; want %q, fix %q", text, err, want, wantFix)
+	}
+}
+
+func TestEncodeWritesTheRequiredSettingsAlone(t *testing.T) {
+	got, err := Encode(Settings{Format: 2, Owner: "Lee"})
+
+	if want := "format = 2\nowner = \"Lee\"\n"; err != nil || string(got) != want {
+		t.Errorf("Encode(format 2, owner Lee) = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestEncodeWritesPageLimitsLastOnALineOfItsOwn(t *testing.T) {
+	s := Settings{Format: 2, Owner: "Lee", Frozen: []string{".ledger/history/"}, PageLimits: map[string]int{".ledger/product.md": 500, "CLAUDE.md": 80}}
+
+	got, err := Encode(s)
+
+	want := "format = 2\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\npage_limits = { \".ledger/product.md\" = 500, \"CLAUDE.md\" = 80 }\n"
+	if err != nil || string(got) != want {
+		t.Errorf("Encode(%+v) = %q, %v; want %q", s, got, err, want)
 	}
 }
 
@@ -154,14 +205,14 @@ func TestEncodeIsReadBackAsWhatItEncoded(t *testing.T) {
 		name string
 		s    Settings
 	}{
-		{"the required settings", Settings{Format: 1, Owner: `Lee "the owner"`, PageLimit: DefaultPageLimit}},
+		{"the required settings", Settings{Format: 2, Owner: `Lee "the owner"`}},
 		{"every setting", Settings{
-			Format:    2,
-			Owner:     "Lee",
-			People:    []string{"Dalia", "Sam"},
-			Pages:     []string{"CLAUDE.md"},
-			Frozen:    []string{".ledger/history/"},
-			PageLimit: 500,
+			Format:     2,
+			Owner:      "Lee",
+			People:     []string{"Dalia", "Sam"},
+			Pages:      []string{"CLAUDE.md"},
+			Frozen:     []string{".ledger/history/"},
+			PageLimits: map[string]int{".ledger/product.md": 500, "docs/a \"quoted\" page.md": 90},
 		}},
 	}
 	for _, tt := range tests {

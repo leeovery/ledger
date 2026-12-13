@@ -15,9 +15,10 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 		Short: "Move the record to the format this Ledger writes",
 		Long: "Move the record from the format .ledger.toml names to the one this Ledger writes, through each numbered " +
 			"migration in turn. Every other command refuses to write until it has. The migrations run in memory, the log " +
-			"they leave must load, and then every file they changed is written together, .ledger.toml last; any failure " +
-			"writes nothing, and says which migration failed and why. It prints each migration applied. A record of a " +
-			"newer format is refused: upgrade Ledger instead.",
+			"they leave must load and the settings they leave must read, and then every file they changed is written, " +
+			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
+			"which migration failed and why. It prints each migration applied, and what it did. A record of a newer " +
+			"format is refused: upgrade Ledger instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
