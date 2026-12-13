@@ -208,7 +208,7 @@ func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (
 		if err != nil {
 			return subjectView{}, false, err
 		}
-		tree, err := p.SeenWorkingTree(ctx, repo.Runner, append([]string{project.Dir}, beyondLedger(p.WorkingTree(), p)...), looked(p.WorkingTree(), p))
+		tree, err := workingTree(ctx, repo, p)
 		if err != nil {
 			return subjectView{}, false, err
 		}
@@ -237,6 +237,13 @@ func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (
 		holdings = sp.IndexHoldings(repo.Runner, tree)
 	}
 	return subjectView{tree: tree, holdings: holdings, p: sp, tip: src.tip, what: src.what}, true, nil
+}
+
+// workingTree is the working tree as a check of it reads it: .ledger/, and
+// beyond it the pages, the frozen files and the evidence p's settings and
+// log name.
+func workingTree(ctx context.Context, repo git.Repo, p project.Project) (project.Tree, error) {
+	return p.SeenWorkingTree(ctx, repo.Runner, append([]string{project.Dir}, beyondLedger(p.WorkingTree(), p)...), looked(p.WorkingTree(), p))
 }
 
 // source is where the index's or a commit's files are listed from: list

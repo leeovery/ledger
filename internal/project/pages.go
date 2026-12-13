@@ -6,16 +6,14 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// PlanPage is the plan, from the repository's root.
-const PlanPage = Dir + "/plan.md"
-
 // CurrentPicture are the pages every project has, by their paths from the
-// repository's root: .ledger/product.md, plan.md and glossary.md.
+// repository's root: .ledger/product.md, now.md and glossary.md.
 func CurrentPicture() []string {
-	return []string{Dir + "/product.md", PlanPage, Dir + "/glossary.md"}
+	return []string{record.ProductPage, record.NowPage, record.GlossaryPage}
 }
 
 // defaultPatterns are the patterns of the pages every project has, beside

@@ -232,7 +232,7 @@ func TestInitSetsUpAFreshRepository(t *testing.T) {
 			created(".ledger/sessions/"),
 			created(".ledger/research/"),
 			created(".ledger/product.md"),
-			created(".ledger/plan.md"),
+			created(".ledger/now.md"),
 			created(".ledger/glossary.md"),
 			created(".git/hooks/pre-commit"),
 			created(".git/hooks/pre-merge-commit"),
@@ -259,7 +259,7 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		{".ledger.toml", "format = 2\nowner = \"Lee\"\n"},
 		{".ledger/record.jsonl", ""},
 		{".ledger/product.md", "# Product\n"},
-		{".ledger/plan.md", "# Plan\n\n## Where we are\n"},
+		{".ledger/now.md", "# Now\n"},
 		{".ledger/glossary.md", "# Glossary\n"},
 		{"CLAUDE.md", "## The design record\n\nThe design record is kept with Ledger, in `.ledger/`.\n\n" +
 			"- `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.\n" +
@@ -273,6 +273,17 @@ func TestInitWritesEachFilesText(t *testing.T) {
 				t.Errorf("%s = %q, want %q", tt.file, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestInitWritesNowMdInPlaceOfPlanMd(t *testing.T) {
+	r := newRepo(t)
+	if _, err := r.init(t, ""); err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(r.root, ".ledger", "plan.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(".ledger/plan.md: %v; want no such file", err)
 	}
 }
 

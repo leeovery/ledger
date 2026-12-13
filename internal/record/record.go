@@ -12,6 +12,14 @@ import (
 // Dir is the record's folder, at the repository's root.
 const Dir = ".ledger"
 
+// The current picture's pages, the pages every project has, by their paths
+// from the repository's root.
+const (
+	ProductPage  = Dir + "/product.md"
+	NowPage      = Dir + "/now.md"
+	GlossaryPage = Dir + "/glossary.md"
+)
+
 // LogFile is the log's name in Dir.
 const LogFile = "record.jsonl"
 

@@ -22,7 +22,7 @@ type Settings struct {
 	// People are those beyond the owner who decide or answer; Claude is
 	// always one, unnamed.
 	People []string
-	// Pages are checked beyond .ledger/product.md, plan.md and glossary.md.
+	// Pages are checked beyond .ledger/product.md, now.md and glossary.md.
 	Pages []string
 	// Frozen are files, or folders of them, that never change once committed.
 	Frozen []string

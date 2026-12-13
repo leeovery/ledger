@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/agent"
+	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
@@ -30,7 +31,7 @@ func newAgentCommand(deps Deps) *cobra.Command {
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off, what is in force and running, what waits on the owner, with the first ten of their open " +
-			"questions, and the first ten live specs, each with its sign-off and the open questions it cites. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
+			"questions, and the first ten live specs, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
 			"add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice. " +
 			"The session-start hook prints the same.",
@@ -80,6 +81,9 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
+		if st.pastLimit, err = check.PagesPastLimit(ctx, repo, p); err != nil {
+			return err
+		}
 		writeStanding(out, st, record.DateOf(deps.Now()))
 	}
 	writeFormat(out, p)
@@ -131,13 +135,14 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 }
 
 // standingView is what the summary shows: the record replayed, the days
-// with a session file, the live specs, and what's wrong with git's hooks or
-// the default branch, a line each.
+// with a session file, the live specs, the pages past their limits, and
+// what's wrong with git's hooks or the default branch, a line each.
 type standingView struct {
-	state   *record.State
-	days    []record.Date
-	specs   project.Specs
-	reports []string
+	state     *record.State
+	days      []record.Date
+	specs     project.Specs
+	pastLimit []check.PastLimit
+	reports   []string
 }
 
 // readStanding replays the project's record, and finds the days with a
@@ -182,9 +187,9 @@ func writePractice(out *lines, owner string, kinds record.Kinds) {
 func writeStanding(out *lines, st standingView, today record.Date) {
 	out.say("# Where the record stands")
 	if len(st.days) == 0 {
-		out.say("read first: %s; there's no session file yet", project.PlanPage)
+		out.say("read first: %s; there's no session file yet", record.NowPage)
 	} else {
-		out.say("read first: %s, then %s, the latest session file", project.PlanPage, project.SessionFile(st.days[len(st.days)-1]))
+		out.say("read first: %s, then %s, the latest session file", record.NowPage, project.SessionFile(st.days[len(st.days)-1]))
 	}
 	started := "not started"
 	if slices.Contains(st.days, today) {
@@ -197,6 +202,20 @@ func writeStanding(out *lines, st standingView, today record.Date) {
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)
 	writeLiveSpecs(out, st.specs, st.state)
+	writePastLimit(out, st.pastLimit)
+}
+
+// writePastLimit names each page past its limit, with its length and its
+// limit, in one line; with none, it says nothing.
+func writePastLimit(out *lines, past []check.PastLimit) {
+	if len(past) == 0 {
+		return
+	}
+	named := make([]string, len(past))
+	for i, pl := range past {
+		named[i] = fmt.Sprintf("%s (%d lines, limit %d)", pl.Page, pl.Lines, pl.Limit)
+	}
+	out.say("pages past their limit: %s", strings.Join(named, ", "))
 }
 
 // writeLiveSpecs counts the live specs, then lists the first of them, a line

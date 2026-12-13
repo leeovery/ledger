@@ -1,5 +1,5 @@
 # Where the record stands
-read first: .ledger/plan.md, then .ledger/sessions/2026-12-11.md, the latest session file
+read first: .ledger/now.md, then .ledger/sessions/2026-12-11.md, the latest session file
 today's session file: .ledger/sessions/2026-12-11.md, started
 in the record: 4 decisions in force, 11 questions open, 1 finding in force, 0 experiments running
 waiting on Lee:
@@ -20,16 +20,16 @@ live specs: none
 
 # How to keep the record
 
-The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; product.md, plan.md and glossary.md, the current picture. Lee is the owner: your calls wait on Lee's agreement, and questions go to Lee unless they say otherwise.
+The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; product.md, now.md and glossary.md, the current picture. Lee is the owner: your calls wait on Lee's agreement, and questions go to Lee unless they say otherwise.
 
 ## When to record
 - Talk freely, and record when something settles, not every turn. Before a compaction, flush whatever has settled.
-- In the same sitting: add the entry, update product.md and plan.md, and write it into today's session file. Decisions made while planning or building go into the record the same day.
+- In the same sitting: add the entry, update product.md and now.md, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 
 ## The files
 - One session file a day: sessions/<YYYY-MM-DD>.md. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.
 - product.md holds what's decided, or plainly open, each point citing its ids. A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to Lee as a question, never into product.md.
-- plan.md: rewrite "where we are" in place; never append to it.
+- now.md: rewrite "where we are" in place; never append to it.
 - Only `ledger add` writes record.jsonl. Never edit it.
 
 ## Whose decision it is

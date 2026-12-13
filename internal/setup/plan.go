@@ -125,15 +125,10 @@ func (p *plan) missingFolders() error {
 }
 
 // pageText is a new page: a heading, its file's name capitalised, such as
-// "# Product" for product.md. The plan's "where we are" part, which the
-// practice says to rewrite in place, comes with it.
+// "# Product" for product.md.
 func pageText(page string) string {
 	name := strings.TrimSuffix(path.Base(page), path.Ext(page))
-	text := "# " + strings.ToUpper(name[:1]) + name[1:] + "\n"
-	if name == "plan" {
-		text += "\n## Where we are\n"
-	}
-	return text
+	return "# " + strings.ToUpper(name[:1]) + name[1:] + "\n"
 }
 
 // gitHooks plans Ledger's git hooks in git's own hooks folder, as hookPlan

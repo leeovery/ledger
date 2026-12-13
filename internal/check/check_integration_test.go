@@ -964,7 +964,7 @@ func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
 	r.link("CLAUDE.md", "AGENTS.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past the page_limit of 2"}}})
+	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past its limit of 2"}}})
 }
 
 func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {

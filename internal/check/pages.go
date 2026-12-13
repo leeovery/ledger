@@ -142,21 +142,54 @@ func unmatched(ctx context.Context, h project.Holdings, beside project.Tree, e s
 	return fmt.Sprintf("pages entry %q matches no file, so it checks nothing: name a file there is, or take the entry out", e), nil
 }
 
-// pageLengths report each page longer than its limit in s, by the path it
-// was read by.
+// PastLimit is a page that runs past its limit: its path as the pages list
+// it, and its length and its limit, in lines.
+type PastLimit struct {
+	Page  string
+	Lines int
+	Limit int
+}
+
+// pastLimit is the page at listed, holding text, and whether it runs past
+// its limit in s. A page with no limit never does.
+func pastLimit(s settings.Settings, listed, text string) (PastLimit, bool) {
+	limit, limited := s.PageLimit(listed)
+	if !limited {
+		return PastLimit{}, false
+	}
+	n := 0
+	for range markdown.Lines(text) {
+		n++
+	}
+	return PastLimit{Page: listed, Lines: n, Limit: limit}, n > limit
+}
+
+// PagesPastLimit are the pages the working tree holds, as a check of it
+// reads them, that run past their limits in p's settings, in order.
+func PagesPastLimit(ctx context.Context, repo git.Repo, p project.Project) ([]PastLimit, error) {
+	tree, err := workingTree(ctx, repo, p)
+	if err != nil {
+		return nil, err
+	}
+	var past []PastLimit
+	for _, listed := range p.Pages().In(tree) {
+		data, err := fs.ReadFile(tree, listed)
+		if err != nil {
+			return nil, err
+		}
+		if pl, over := pastLimit(p.Settings, listed, string(data)); over {
+			past = append(past, pl)
+		}
+	}
+	return past, nil
+}
+
+// pageLengths report each page past its limit in s.
 func pageLengths(pages []page, s settings.Settings) []Finding {
 	var reports []Finding
 	for _, p := range pages {
-		limit, limited := s.PageLimit(p.listed())
-		if !limited {
-			continue
-		}
-		n := 0
-		for range markdown.Lines(p.text) {
-			n++
-		}
-		if n > limit {
-			reports = append(reports, p.finding(0, fmt.Sprintf("%d lines, past the page_limit of %d", n, limit)))
+		if pl, over := pastLimit(s, p.listed(), p.text); over {
+			reports = append(reports, p.finding(0, fmt.Sprintf("%d lines, past its limit of %d", pl.Lines, pl.Limit)))
 		}
 	}
 	return reports
