@@ -389,6 +389,10 @@ func (e *NewerFormatError) Error() string {
 // Fix is what lets Ledger read the record.
 func (e *NewerFormatError) Fix() string { return "upgrade Ledger" }
 
+// migrateNow is what heals a record at an older format, said by every
+// command that meets one, so a session heals at its next command.
+const migrateNow = "run ledger migrate now, do the steps it prints, and commit"
+
 // olderFormatError is a record at a format older than the one this Ledger
 // writes.
 type olderFormatError struct {
@@ -401,8 +405,26 @@ func (e *olderFormatError) Error() string {
 		settings.File, e.format, e.writes)
 }
 
-// Fix moves the record to the format this Ledger writes.
-func (e *olderFormatError) Fix() string { return "ledger migrate" }
+// Fix moves the record to the format this Ledger writes, then writes again.
+func (e *olderFormatError) Fix() string { return migrateNow + ", then run this command again" }
+
+// OlderNotice is what a command that reads the record says beside what it
+// read, where the record's format, as its settings stood when the project
+// was opened, is older than the one this Ledger writes; "" where it isn't.
+func (p Project) OlderNotice() string {
+	return OlderNotice(p.Settings.Format, p.writes)
+}
+
+// OlderNotice is what a reader says of a record of format, to a Ledger that
+// writes the format writes, where it is older; "" where it isn't, or where
+// format is 0, as no settings were read: a record's format is 1 or more.
+func OlderNotice(format, writes int) string {
+	if format == 0 || format >= writes {
+		return ""
+	}
+	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s, then run this command again",
+		format, writes, migrateNow)
+}
 
 // Writable is the problem with writing the record, as its settings stood when
 // the project was opened, where its format is older than the one this Ledger

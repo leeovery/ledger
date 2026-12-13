@@ -87,6 +87,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
 		Now:         func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
 		Out:         &out,
+		Err:         &errOut,
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
 		Checker:     check.Checker{Git: l.git},
 		Renumberer:  renumber.Renumberer{Git: l.git},

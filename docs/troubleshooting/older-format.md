@@ -1,21 +1,37 @@
 # The record is at an older format
 
-Every command that writes, such as `ledger add`, refuses with this message:
+Every command that writes, such as `ledger add`, refuses:
 
-```text
+```console
+$ ledger add < entry.json
 ledger: .ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it can be read but not written until it's migrated
-fix: ledger migrate
+fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
+```
+
+Every command that reads, such as `ledger show`, goes on. It prints what you asked for, with one line on stderr first:
+
+```console
+$ ledger show D1
+ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
 The summary at each session start says the same, after where the record stands.
 
 ## Cause: you upgraded Ledger
 
-The Ledger you now run writes a later format than the record is in. It reads the record as it stands, so every command that reads still works. It won't write until the record is in its own format.
+The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. The reader's notice goes on stderr only, so `--json` output and exit codes stay as they were. No command writes until the record is in this Ledger's format.
 
 ## Fix: run ledger migrate
 
-Claude runs the migration itself, before anything else, once the summary gives this fix. It follows the next steps the migration prints, then commits, without asking you. You can also run it yourself:
+Claude migrates at the first command that names `ledger migrate`, whichever command it is, without asking you. Claude then:
+
+1. runs `ledger migrate` at once, before anything else;
+2. follows the next steps the migration prints;
+3. commits;
+4. runs `ledger agent` again, and rereads the practice;
+5. runs the command that named it again.
+
+You can also run it yourself:
 
 ```sh
 # Move the record to the format this Ledger writes

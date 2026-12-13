@@ -33,6 +33,9 @@ type Result struct {
 	// Nothing is a subject holding no settings, and nothing keeping them:
 	// there was nothing to check, which the one report says.
 	Nothing bool
+	// Format is the record's format, as the subject's settings name it; 0
+	// where it was judged without them.
+	Format int
 }
 
 // Refused reports whether the check found a problem.
@@ -152,6 +155,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	return Result{
 		Problems: slices.Concat(kept, blank, judged.problems),
 		Reports:  slices.Concat(judged.reports, renumbered, hooks),
+		Format:   v.p.Settings.Format,
 	}, nil
 }
 

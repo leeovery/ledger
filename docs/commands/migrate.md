@@ -10,11 +10,22 @@ ledger migrate
 ```
 
 ```text
-format 3: nothing to rewrite: format 3 adds the keep entry, which says an affected entry still holds
+format 3: nothing to rewrite
 migrated the record from format 2 to format 3
+format 3 brings the keep entry: where an entry the summary names as affected still holds, a keep names what it rests on now, and the summary stops naming it
+once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
-It prints each migration it applies, then the formats it moved between. Run again, it prints `nothing to migrate: the record is format 3, the format this Ledger writes`.
+The output comes in four parts:
+
+1. a line for each migration it applies, with any next steps;
+2. the formats it moved between;
+3. what each format applied brings, in a line or two for Claude;
+4. one line telling Claude to run `ledger agent` again, and reread the practice.
+
+Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
+
+Run again, it prints `nothing to migrate: the record is format 3, the format this Ledger writes`.
 
 ## Usage
 
@@ -24,7 +35,7 @@ ledger migrate [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | Prints the formats before and after, and each migration applied, as JSON |
+| `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
 | `--help` | Prints the help |
 
 ## The move to format 3
@@ -54,7 +65,14 @@ The fix depends on the two files:
 
 ## How a migration runs
 
-`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, `ledger add` and the other commands that write refuse, with the fix `ledger migrate`. Commands that only read still work.
+`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, every command that reads or writes the record names it:
+
+| If the command | Then |
+|---|---|
+| Writes, such as `ledger add` | It refuses, and its fix says to migrate now, then run it again |
+| Reads, such as `ledger show` | It prints what you asked, with a notice on stderr to migrate now |
+
+Claude runs `ledger migrate` at once when any command names it, without asking you. [The record is at an older format](../troubleshooting/older-format.md) shows both messages.
 
 A migration writes all or nothing:
 
@@ -62,7 +80,7 @@ A migration writes all or nothing:
 - it then writes every file it changed together, the `format` line of `.ledger.toml` last;
 - if any step fails, it writes nothing, and names the migration and why.
 
-It prints a line for each migration it applies, then the formats it moved between.
+It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`.
 
 A record at a newer format than this Ledger knows is refused. Upgrade Ledger instead.
 

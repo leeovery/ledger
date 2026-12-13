@@ -20,7 +20,9 @@ const planPage = record.Dir + "/plan.md"
 // and mend what names plan.md.
 func toFormat2() Migration {
 	return Migration{
-		To:    2,
+		To: 2,
+		Brings: "pages with one job each and a limit of their own: now.md holds what's in flight, one line per thread, " +
+			"and page_limits in .ledger.toml sets each page's limit",
 		Reads: []Part{Settings},
 		Files: []string{planPage, record.NowPage},
 		Apply: applyFormat2,

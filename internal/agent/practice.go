@@ -51,7 +51,8 @@ const practice = `# How to keep the record
 The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {owner} is the owner: your calls wait on {owner}'s agreement, and questions go to {owner} unless they say otherwise.
 
 ## When the record needs migrating
-- If the summary above gives ` + "`ledger migrate`" + ` as a fix, run it before anything else. Do the next steps it prints, then commit.
+- Whenever the summary above or any ledger command names ` + "`ledger migrate`" + `, run it at once, before anything else. Do the next steps it prints, and commit.
+- Then run ` + "`ledger agent`" + ` again and reread the practice, which you read before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.
 - Don't ask {owner} first: a migration is mechanical, and git can undo it.
 
 ## When to record

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"time"
 
@@ -32,6 +33,9 @@ type Deps struct {
 	Locate func(ctx context.Context) (project.Project, error)
 	Now    func() time.Time
 	Out    io.Writer // data: what a pipe or a script reads
+	// Err is for notices: what the person reads beside the data, which a
+	// pipe never takes.
+	Err io.Writer
 	// ReadFile reads a file a command line names, from the working folder.
 	ReadFile    func(name string) ([]byte, error)
 	Checker     check.Checker
@@ -64,19 +68,45 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
-	root.AddCommand(newAddCommand(deps), newShowCommand(deps))
-	root.AddCommand(newOverviewCommand(deps))
-	root.AddCommand(newAreaCommand(deps))
-	root.AddCommand(newListCommand(deps))
-	root.AddCommand(newAffectedCommand(deps))
-	root.AddCommand(newSearchCommand(deps))
-	root.AddCommand(newCheckCommand(deps))
-	root.AddCommand(newRefsCommand(deps))
+	// A writer refuses a record at an older format, and the summary and
+	// migrate say the format themselves: only readers give the notice.
+	reads := deps
+	reads.Open = openNoticingOlder(deps.Open, deps.Err)
+	root.AddCommand(newAddCommand(deps), newShowCommand(reads))
+	root.AddCommand(newOverviewCommand(reads))
+	root.AddCommand(newAreaCommand(reads))
+	root.AddCommand(newListCommand(reads))
+	root.AddCommand(newAffectedCommand(reads))
+	root.AddCommand(newSearchCommand(reads))
+	root.AddCommand(newCheckCommand(reads))
+	root.AddCommand(newRefsCommand(reads))
 	root.AddCommand(newRenumberCommand(deps))
 	root.AddCommand(newSetupCommand(deps))
 	root.AddCommand(newInitCommand(deps))
 	root.AddCommand(newMigrateCommand(deps))
-	root.AddCommand(newAgentCommand(deps))
+	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
 	return root
+}
+
+// openNoticingOlder is open for a command that reads the record: where the
+// record is at an older format than this Ledger writes, it says so on w, a
+// line, and to migrate now, then goes on, so a session heals at its next
+// command whichever it is.
+func openNoticingOlder(open func(ctx context.Context) (project.Project, error), w io.Writer) func(ctx context.Context) (project.Project, error) {
+	return func(ctx context.Context) (project.Project, error) {
+		p, err := open(ctx)
+		if err != nil {
+			return p, err
+		}
+		sayNotice(w, p.OlderNotice())
+		return p, nil
+	}
+}
+
+// sayNotice writes notice on w, a line, where there is one.
+func sayNotice(w io.Writer, notice string) {
+	if notice != "" {
+		_, _ = fmt.Fprintf(w, "ledger: %s\n", notice) // a failed notice leaves what the command reads unharmed
+	}
 }

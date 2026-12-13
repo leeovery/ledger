@@ -46,6 +46,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, writes) },
 		Now:         time.Now,
 		Out:         stdout,
+		Err:         stderr,
 		ReadFile:    os.ReadFile,
 		Checker:     check.Checker{Git: git.Exec{}},
 		Renumberer:  renumber.Renumberer{Git: git.Exec{}},

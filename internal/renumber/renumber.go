@@ -36,13 +36,18 @@ type Renumberer struct {
 // note of the moves, isn't asked about. Where the log holds a
 // renumbering of HEAD's not yet committed, it finds that again, as Pending
 // does, so its moves and questions stand until they're committed. It runs
-// once a rebase has finished, and refuses while one is under way. It holds
+// once a rebase has finished, and refuses while one is under way. It refuses
+// a record of a format other than this Ledger's first, before reading git,
+// whatever git's state. It holds
 // the log's lock from reading the log to writing it, and refuses, under it,
 // where the record's format isn't the one this Ledger writes; where nothing
 // moves, it writes nothing. On the default branch with no remote, nothing
 // is a branch's own, so it moves nothing; where git names no default
 // branch, it refuses.
 func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, error) {
+	if err := p.Writable(); err != nil {
+		return Result{}, err
+	}
 	repo := p.Git(r.Git)
 	rebasing, err := repo.Rebasing(ctx)
 	if err != nil {

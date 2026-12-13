@@ -1,1 +1,1 @@
-{"from":1,"to":3,"applied":[{"format":2,"did":"retitled t as two"},{"format":3,"did":"retitled two as three"}]}
+{"from":1,"to":3,"applied":[{"format":2,"did":"retitled t as two","brings":"entries titled two"},{"format":3,"did":"retitled two as three","brings":"entries titled three"}]}

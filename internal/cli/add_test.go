@@ -97,16 +97,6 @@ func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
 	}
 }
 
-func TestShowReadsARecordOfAnOlderFormat(t *testing.T) {
-	l := newLedger(t)
-	l.add(dec())
-	l.writes = 3
-
-	if code, stdout, stderr := l.run(t.Context(), "", "show", "D1"); code != 0 || stdout == "" || stderr != "" {
-		t.Errorf("ledger show D1 of an older record = %d, stdout %q, stderr %q; want D1 shown", code, stdout, stderr)
-	}
-}
-
 func TestAddSaysWhyItRefusedAnEntry(t *testing.T) {
 	tests := []struct {
 		name  string
