@@ -12,7 +12,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Everything it writes and prints is for Claude: its output, markdown, log and code. Lee works through Claude and review surfaces (D27).
 - It covers discussion and design, and stops before planning (D5). What it hands off is the spec, signed off: one or many, each citing its decisions. Cutting it into a plan and building it are the owner's choice, from asking Claude to build it to a fuller build practice (D45).
 - From old Ledger it takes the guard on the record's files, relies_on and affected, reasons on replacements, findings that say how they're known, experiments designed before they run, the closing read, and migrations (D8). It leaves out phases and gates, the trust arithmetic, search by meaning, the state branch, the inbox and roadmap, and boot (D9).
-- An affected entry that still holds is settled by a keep entry, naming what it rests on now; affected reads the latest grounds (D78). Not yet built.
+- An affected entry that still holds is settled by a keep entry, naming what it rests on now; affected reads the latest grounds (D78). It comes with format 3, which adds nothing else (D79 (Claude's call)).
 - No plugins until a project needs one; a project script reads Ledger's JSON output instead (D15).
 - The README leads with the structure Ledger gives Claude: its headline is "A light, opinionated structure for everything you and Claude decide.", and "Why Ledger?" opens on how Claude writes things down without it, with the benefits in Lee's order (D37). Its only art is the logo, a grid of squares filling from the diagonal, since nothing Ledger prints is for a person to look at (D35).
 
@@ -56,6 +56,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D65).
 - The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, the first ten open questions for the owner, the live specs and the pages past their limit. It's as long as it needs to be, with what's used at one moment behind a sub-verb it names (D66).
 - When the summary gives `ledger migrate` as a fix, the project's own Claude migrates the record before anything else, follows the steps it prints and commits, without asking the owner (D73).
+- The practice reads "pow" as a piece of work, and the glossaries define it (D80).
 - The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
 - Pages follow decisions as they settle, not the build. Scrapping a piece of work is one decision replacing its decisions; the check then names each page line to take out (D58). A live spec goes with its sign-off, the scrapping naming the last commit that held it; a built spec stays (D70, D72).
 - `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).
