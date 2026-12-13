@@ -1,5 +1,5 @@
 # Where the record stands
-Ledger can't read the record, so mend it before anything else; ledger check names each problem:
+Ledger can't read the record or one of its pages, so mend what this names before anything else:
 .ledger/record.jsonl:1: not JSON: invalid character 'o' in literal null (expecting 'u'), at byte 2
 
 # How to keep the record

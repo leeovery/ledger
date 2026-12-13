@@ -166,11 +166,11 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports
 	return standingView{state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
 }
 
-// writeUnreadable says, where the summary would be, that the record or its
-// project can't be read: why, and the fix where the error gives one.
+// writeUnreadable says, where the summary would be, that the record or one
+// of its pages can't be read: why, and the fix where the error gives one.
 func writeUnreadable(out *lines, err error) {
 	out.say("# Where the record stands")
-	out.say("Ledger can't read the record, so mend it before anything else; ledger check names each problem:")
+	out.say("Ledger can't read the record or one of its pages, so mend what this names before anything else:")
 	out.say("%s", messageOf(err))
 	if fix := fixOf(err); fix != "" {
 		out.say("fix: %s", fix)

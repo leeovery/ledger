@@ -261,7 +261,7 @@ func TestAgentSaysAPageItCantReadAndStillPrintsThePractice(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "Ledger can't read the record") ||
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "Ledger can't read the record or one of its pages") ||
 		!strings.Contains(stdout, ".ledger/glossary.md") || !strings.Contains(stdout, "\n# How to keep the record\n") {
 		t.Errorf("ledger agent = %d, stderr %q, with the glossary unreadable:\n%s\nwant it to say it can't read the glossary, then the practice", code, stderr, stdout)
 	}
