@@ -55,7 +55,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D65).
 - The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, the first ten open questions for the owner, the live specs and the pages past their limit. It's as long as it needs to be, with what's used at one moment behind a sub-verb it names (D66).
 - The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
-- Pages follow decisions as they settle, not the build. Scrapping a piece of work is one decision replacing its decisions; the check then names each page line to take out (D58).
+- Pages follow decisions as they settle, not the build. Scrapping a piece of work is one decision replacing its decisions; the check then names each page line to take out (D58). A live spec goes with its sign-off; a built spec stays (D70 (Claude's call)).
 - `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).
 
 ## Moving projects across
