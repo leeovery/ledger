@@ -93,7 +93,7 @@ func (p *plan) ledger(owner string, format int) error {
 	for _, dir := range recordFolders() {
 		p.folder(dir)
 	}
-	for _, page := range project.CurrentPicture() {
+	for _, page := range project.CurrentPicture(format) {
 		p.create(page, []byte(pageText(page)), filePerm)
 	}
 	return nil

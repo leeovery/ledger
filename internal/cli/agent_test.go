@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -220,9 +221,48 @@ func TestAgentLeavesThePagesPastTheirLimitOutWithNone(t *testing.T) {
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), strings.Repeat("- A thread.\n", 45))
 
-	_, stdout, _ := l.run(t.Context(), "", "agent")
+	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(stdout, "past their limit") {
-		t.Errorf("ledger agent with now.md under the limit page_limits gives it:\n%s\nwant no line of pages past their limit", stdout)
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "\nlive specs: ") || strings.Contains(stdout, "past their limit") {
+		t.Errorf("ledger agent = %d, stderr %q, with now.md under the limit page_limits gives it:\n%s\nwant the live specs and no line of pages past their limit", code, stderr, stdout)
+	}
+}
+
+func TestAgentNamesThePageOfWhatIsInFlightAtTheRecordsFormat(t *testing.T) {
+	tests := []struct {
+		format int
+		page   string
+	}{
+		{1, ".ledger/plan.md"},
+		{2, ".ledger/now.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.page, func(t *testing.T) {
+			l := newLedger(t)
+			write(t, filepath.Join(l.root, ".ledger.toml"), fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
+
+			_, stdout, _ := l.run(t.Context(), "", "agent")
+
+			want := "\nread first: " + tt.page + ", then .ledger/sessions/2026-12-01.md, the latest session file\n"
+			if !strings.Contains(stdout, want) {
+				t.Errorf("ledger agent at format %d:\n%s\nwant it to hold %q", tt.format, stdout, want)
+			}
+		})
+	}
+}
+
+func TestAgentSaysAPageItCantReadAndStillPrintsThePractice(t *testing.T) {
+	l := newLedger(t)
+	glossary := filepath.Join(l.root, ".ledger", "glossary.md")
+	write(t, glossary, "# Glossary\n")
+	if err := os.Chmod(glossary, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := l.run(t.Context(), "", "agent")
+
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "Ledger can't read the record") ||
+		!strings.Contains(stdout, ".ledger/glossary.md") || !strings.Contains(stdout, "\n# How to keep the record\n") {
+		t.Errorf("ledger agent = %d, stderr %q, with the glossary unreadable:\n%s\nwant it to say it can't read the glossary, then the practice", code, stderr, stdout)
 	}
 }

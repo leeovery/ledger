@@ -34,7 +34,7 @@ func pagesOf(t *testing.T, entries ...string) Pages {
 	for i, e := range entries {
 		quoted[i] = strconv.Quote(e)
 	}
-	text := "format = 1\nowner = \"Lee\"\npages = [" + strings.Join(quoted, ", ") + "]\n"
+	text := "format = 2\nowner = \"Lee\"\npages = [" + strings.Join(quoted, ", ") + "]\n"
 	p, ok, err := Project{writes: record.Format}.As(fstest.MapFS{".ledger.toml": {Data: []byte(text)}}, "the tree")
 	if err != nil || !ok {
 		t.Fatalf("As(pages = %q) = %v, %v", entries, ok, err)
@@ -297,5 +297,37 @@ func TestSeenWorkingTreeListsTheFilesGitSeesThatAreThere(t *testing.T) {
 	if tree.Holds("docs/deleted.md") || !tree.Holds("docs/gone.txt") {
 		t.Errorf("Holds(docs/deleted.md, docs/gone.txt) = %v, %v; want a file looked at gone, and one not looked at held as git lists it",
 			tree.Holds("docs/deleted.md"), tree.Holds("docs/gone.txt"))
+	}
+}
+
+func TestTheCurrentPictureFollowsTheFormat(t *testing.T) {
+	tests := []struct {
+		format      int
+		inFlight    string
+		notInFlight string
+	}{
+		{1, ".ledger/plan.md", ".ledger/now.md"},
+		{2, ".ledger/now.md", ".ledger/plan.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.inFlight, func(t *testing.T) {
+			text := fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format)
+			p, ok, err := Project{writes: record.Format}.As(fstest.MapFS{".ledger.toml": {Data: []byte(text)}}, "the tree")
+			if err != nil || !ok {
+				t.Fatalf("As(format = %d) = %v, %v", tt.format, ok, err)
+			}
+
+			want := []string{".ledger/product.md", tt.inFlight, ".ledger/glossary.md"}
+			if got := CurrentPicture(tt.format); !slices.Equal(got, want) {
+				t.Errorf("CurrentPicture(%d) = %q, want %q", tt.format, got, want)
+			}
+			if got := InFlight(tt.format); got != tt.inFlight {
+				t.Errorf("InFlight(%d) = %q, want %q", tt.format, got, tt.inFlight)
+			}
+			if pages := p.Pages(); !pages.Holds(tt.inFlight) || pages.Holds(tt.notInFlight) {
+				t.Errorf("at format %d, Holds(%s) = %v and Holds(%s) = %v; want true and false",
+					tt.format, tt.inFlight, pages.Holds(tt.inFlight), tt.notInFlight, pages.Holds(tt.notInFlight))
+			}
+		})
 	}
 }

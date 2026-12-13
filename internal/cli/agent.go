@@ -76,14 +76,11 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, hooks.Reports())
+	st, err := readStanding(ctx, p, repo, hooks.Reports())
 	if err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		if st.pastLimit, err = check.PagesPastLimit(ctx, repo, p); err != nil {
-			return err
-		}
 		writeStanding(out, st, record.DateOf(deps.Now()))
 	}
 	writeFormat(out, p)
@@ -141,14 +138,15 @@ type standingView struct {
 	state     *record.State
 	days      []record.Date
 	specs     project.Specs
+	inFlight  string // the page of what is in flight, at the record's format
 	pastLimit []check.PastLimit
 	reports   []string
 }
 
 // readStanding replays the project's record, and finds the days with a
-// session file and the live specs; reports are what's wrong with git's
-// hooks or the default branch.
-func readStanding(ctx context.Context, p project.Project, reports []string) (standingView, error) {
+// session file, the live specs and the pages past their limits; reports are
+// what's wrong with git's hooks or the default branch.
+func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports []string) (standingView, error) {
 	state, err := p.Loader().Load(ctx)
 	if err != nil {
 		return standingView{}, err
@@ -161,7 +159,11 @@ func readStanding(ctx context.Context, p project.Project, reports []string) (sta
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{state: state, days: days, specs: specs.Live(), reports: reports}, nil
+	past, err := check.PagesPastLimit(ctx, repo, p)
+	if err != nil {
+		return standingView{}, err
+	}
+	return standingView{state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
 }
 
 // writeUnreadable says, where the summary would be, that the record or its
@@ -187,9 +189,9 @@ func writePractice(out *lines, owner string, kinds record.Kinds) {
 func writeStanding(out *lines, st standingView, today record.Date) {
 	out.say("# Where the record stands")
 	if len(st.days) == 0 {
-		out.say("read first: %s; there's no session file yet", record.NowPage)
+		out.say("read first: %s; there's no session file yet", st.inFlight)
 	} else {
-		out.say("read first: %s, then %s, the latest session file", record.NowPage, project.SessionFile(st.days[len(st.days)-1]))
+		out.say("read first: %s, then %s, the latest session file", st.inFlight, project.SessionFile(st.days[len(st.days)-1]))
 	}
 	started := "not started"
 	if slices.Contains(st.days, today) {

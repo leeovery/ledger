@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -105,6 +106,28 @@ func TestPagesNameNoRangeOfIDs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("a page naming ranges has problems %q, want %q", got, want)
+	}
+}
+
+func TestThePageOfWhatIsInFlightIsTheFormats(t *testing.T) {
+	tests := []struct {
+		format int
+		page   string
+	}{
+		{1, ".ledger/plan.md"},
+		{2, ".ledger/now.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.page, func(t *testing.T) {
+			p := newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
+			tree := ledgerTree(nil, ".ledger/plan.md", "- see D9\n", ".ledger/now.md", "- see D9\n")
+
+			j, err := judge(t.Context(), inCommit(p, tree))
+
+			if err != nil || len(j.problems) != 1 || j.problems[0].File != tt.page {
+				t.Errorf("judge() at format %d = %+v, %v; want one problem, in %s", tt.format, j.problems, err, tt.page)
+			}
+		})
 	}
 }
 
