@@ -103,20 +103,49 @@ func TestMigrationToFormat2MovesPlanToNowItsTextUnchanged(t *testing.T) {
 	}
 }
 
+func TestMigrationToFormat2KeepsPlansMode(t *testing.T) {
+	for _, mode := range []os.FileMode{0o600, 0o664} {
+		t.Run(mode.String(), func(t *testing.T) {
+			p := newProject(t, 2)
+			write(t, p.Root, planFile, plan)
+			if err := os.Chmod(filepath.Join(p.Root, planFile), mode); err != nil {
+				t.Fatal(err)
+			}
+			m := migrate.Migrator{Migrations: migrate.Migrations()}
+
+			if _, err := m.Migrate(t.Context(), p); err != nil {
+				t.Fatal(err)
+			}
+
+			if info, err := os.Stat(filepath.Join(p.Root, nowFile)); err != nil || info.Mode().Perm() != mode {
+				t.Errorf("%s, renamed from plan.md at %v, = %v, %v; want it at %v", nowFile, mode, info, err, mode)
+			}
+		})
+	}
+}
+
 func TestMigrationToFormat2Refuses(t *testing.T) {
+	const both = "the migration to format 2 failed: .ledger/plan.md and .ledger/now.md both exist, so plan.md can't be renamed to now.md; nothing was written"
 	tests := []struct {
 		name     string
 		settings string
-		now      bool
+		now      string // now.md's text, where there is one
 		want     string
 		wantFix  string
 	}{
 		{
 			name:     "both plan.md and now.md",
 			settings: settings1,
-			now:      true,
-			want:     "the migration to format 2 failed: .ledger/plan.md and .ledger/now.md both exist, so plan.md can't be renamed to now.md; nothing was written",
+			now:      "# Now\n",
+			want:     both,
 			wantFix:  "delete one, keeping in the other what's current, then run ledger migrate again",
+		},
+		{
+			name:     "both plan.md and now.md, the same byte for byte",
+			settings: settings1,
+			now:      plan,
+			want:     both,
+			wantFix:  "the two are the same, byte for byte, as a migration cut short leaves them, so deleting .ledger/plan.md is safe; then run ledger migrate again",
 		},
 		{
 			name:     "both page_limit and page_limits",
@@ -130,8 +159,8 @@ func TestMigrationToFormat2Refuses(t *testing.T) {
 			p := newProject(t, 2)
 			write(t, p.Root, settings.File, tt.settings)
 			write(t, p.Root, planFile, plan)
-			if tt.now {
-				write(t, p.Root, nowFile, "# Now\n")
+			if tt.now != "" {
+				write(t, p.Root, nowFile, tt.now)
 			}
 			before := snapshot(t, p.Root)
 			m := migrate.Migrator{Migrations: migrate.Migrations()}

@@ -63,14 +63,16 @@ func (l pageLimitsTOML) inline() string {
 }
 
 // cleaned are the limits, each by its page's path cleaned, nil where there
-// are none, and a problem for each limit below 1 and each page named twice.
+// are none, and a problem for each path outside the repository, each limit
+// below 1 and each page named twice.
 func (l pageLimitsTOML) cleaned() (map[string]int, []string) {
 	if len(l) == 0 {
 		return nil, nil
 	}
 	limits := make(map[string]int, len(l))
-	var problems []string
-	for _, page := range slices.Sorted(maps.Keys(l)) {
+	pages := slices.Sorted(maps.Keys(l))
+	problems := paths("page_limits", pages)
+	for _, page := range pages {
 		limit, clean := l[page], path.Clean(page)
 		if limit < 1 {
 			problems = append(problems, fmt.Sprintf("page_limits: the limit of %q must be 1 or more, not %d", page, limit))

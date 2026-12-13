@@ -120,6 +120,12 @@ func TestParseRefuses(t *testing.T) {
 			want: `.ledger.toml: page_limits: the limit of ".ledger/now.md" must be 1 or more, not 0`,
 		},
 		{
+			name: "a page_limits path outside the repository",
+			text: "format = 2\nowner = \"Lee\"\npage_limits = { \"../x.md\" = 5, \"/abs.md\" = 5 }\n",
+			want: `.ledger.toml: page_limits path "../x.md" must be inside the repository, from its root` + "\n" +
+				`.ledger.toml: page_limits path "/abs.md" must be inside the repository, from its root`,
+		},
+		{
 			name: "a page given two limits",
 			text: "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50, \"./.ledger/now.md\" = 60 }\n",
 			want: ".ledger.toml: page_limits names .ledger/now.md twice",

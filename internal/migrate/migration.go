@@ -26,11 +26,22 @@ type Texts map[string][]byte
 
 // Change is what a migration makes of the files it was handed: the texts it
 // writes, each a file it was handed or one it adds; the files it removes,
-// each one it was handed; and a line saying what it did.
+// each one it was handed; the files it moves, each by the path it was handed
+// it at, to a path it may write, its text and its mode going with it; and a
+// line saying what it did.
 type Change struct {
 	Write  Texts
 	Remove []string
+	Move   map[string]string // each file's new path, by its old one
 	Did    string
+}
+
+// writesAndRemoves are the paths c writes and those it removes, each move a
+// write to its new path and a removal of its old one.
+func (c Change) writesAndRemoves() (writes, removes []string) {
+	writes = slices.Concat(c.Write.paths(), slices.Sorted(maps.Values(c.Move)))
+	removes = slices.Concat(c.Remove, slices.Sorted(maps.Keys(c.Move)))
+	return writes, removes
 }
 
 // Migration moves the record from the format before To to To. Apply is pure:
@@ -73,30 +84,41 @@ func (m Migration) handed(texts Texts, parts map[Part][]string) Texts {
 	return in
 }
 
-// run applies m to in, the texts it was handed, refusing a change to a file
-// it may not change: a write to a file it wasn't handed, but one of its
-// Files it adds; a removal of a file it wasn't handed; and a write to a file
-// it removes.
+// run applies m to in, the texts it was handed, refusing a change it may
+// not make.
 func (m Migration) run(in Texts) (Change, error) {
 	c, err := m.Apply(in.clone())
 	if err != nil {
 		return Change{}, err
 	}
-	for _, f := range c.Write.paths() {
+	if err := m.ensureAllowed(in, c); err != nil {
+		return Change{}, err
+	}
+	return c, nil
+}
+
+// ensureAllowed refuses, in c, a write to a file m wasn't handed, in in, but
+// one of its Files it adds; two writes to one file; a write to a file it
+// removes; and a removal of a file it wasn't handed.
+func (m Migration) ensureAllowed(in Texts, c Change) error {
+	writes, removes := c.writesAndRemoves()
+	for i, f := range writes {
 		_, handed := in[f]
 		switch {
 		case !handed && !slices.Contains(m.Files, f):
-			return Change{}, fmt.Errorf("it wrote %s, which it doesn't read", f)
-		case slices.Contains(c.Remove, f):
-			return Change{}, fmt.Errorf("it both wrote and removed %s", f)
+			return fmt.Errorf("it wrote %s, which it doesn't read", f)
+		case slices.Contains(writes[:i], f):
+			return fmt.Errorf("it wrote %s twice", f)
+		case slices.Contains(removes, f):
+			return fmt.Errorf("it both wrote and removed %s", f)
 		}
 	}
-	for _, f := range c.Remove {
+	for _, f := range removes {
 		if _, handed := in[f]; !handed {
-			return Change{}, fmt.Errorf("it removed %s, which it wasn't handed", f)
+			return fmt.Errorf("it removed %s, which it wasn't handed", f)
 		}
 	}
-	return c, nil
+	return nil
 }
 
 // clone is a copy of t a migration can change without touching t.
