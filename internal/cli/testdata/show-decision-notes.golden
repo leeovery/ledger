@@ -1,0 +1,9 @@
+D1 decision, 2026-12-11, by Lee, in ipad
+said: sessions/2026-12-01.md#the-ipad-key
+title: Hold the globe key
+text: x
+
+note, 2026-12-11, by Claude: Built in cmd/fumi/keys.go, cited by no spec.
+note, 2026-12-11, by Lee: Kept for the history.
+replaced by D2, 2026-12-11, by Lee: new-fact
+in force now: D2

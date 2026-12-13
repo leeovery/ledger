@@ -33,6 +33,7 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 		out.say("parts: %s", strings.Join(ids(h.Parts), ", "))
 	}
 	out.say("")
+	writeNotes(out, h.Notes)
 	writeForce(out, h.Force)
 	writeAgreement(out, h.Agreement)
 	writeAnswering(out, h.Answering)
@@ -58,6 +59,12 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 func writeCitingSpecs(out *lines, indent string, specs []string) {
 	if len(specs) > 0 {
 		out.say("%scited by specs: %s", indent, strings.Join(specs, ", "))
+	}
+}
+
+func writeNotes(out *lines, notes []record.Entry) {
+	for _, n := range notes {
+		out.event("note", n, n.Text)
 	}
 }
 
@@ -101,9 +108,7 @@ func writeAnswering(out *lines, a *record.Answering) {
 		return
 	}
 	out.say("for %s", a.For)
-	for _, n := range a.Notes {
-		out.event("note", n, n.Text)
-	}
+	writeNotes(out, a.Notes)
 	if a.Open {
 		out.say("open")
 		return

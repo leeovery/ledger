@@ -16,6 +16,7 @@ type History struct {
 	Kind       Kind
 	Area       Area    // where it is now, after any retag
 	Retags     []Entry // the retags that moved it, in order
+	Notes      []Entry // on a decision; a question's are in its Answering
 	Force      *Force
 	Agreement  *Agreement
 	Answering  *Answering
@@ -105,6 +106,8 @@ func (s *State) history(id ID) History {
 	}
 	if kind.changedBy(TypeAnswer) {
 		h.Answering = s.answering(id)
+	} else if kind.changedBy(TypeNote) {
+		h.Notes = s.entries(s.notes[id])
 	}
 	if kind.changedBy(TypeProgress) {
 		h.Trial = &Trial{Status: s.status[id], Progress: s.entries(s.progress[id])}
