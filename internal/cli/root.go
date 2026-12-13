@@ -99,9 +99,14 @@ func openNoticingOlder(open func(ctx context.Context) (project.Project, error), 
 		if err != nil {
 			return p, err
 		}
-		if notice := p.OlderNotice(); notice != "" {
-			_, _ = fmt.Fprintf(w, "ledger: %s\n", notice) // a failed notice leaves what the command reads unharmed
-		}
+		sayNotice(w, p.OlderNotice())
 		return p, nil
+	}
+}
+
+// sayNotice writes notice on w, a line, where there is one.
+func sayNotice(w io.Writer, notice string) {
+	if notice != "" {
+		_, _ = fmt.Fprintf(w, "ledger: %s\n", notice) // a failed notice leaves what the command reads unharmed
 	}
 }

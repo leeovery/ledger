@@ -111,7 +111,7 @@ func TestCheckJudgesWhatItsFlagsName(t *testing.T) {
 	const commit = "c0ffeec0ffeec0ffeec0ffeec0ffeec0ffeec0ff"
 	tree := func(cites string) map[string]string {
 		return map[string]string{
-			".ledger.toml":         "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n",
+			".ledger.toml":         "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n",
 			".ledger/record.jsonl": line("D1"),
 			sessionPath:            session,
 			".ledger/product.md":   "- A point (" + cites + ").\n",
@@ -152,7 +152,7 @@ func TestCheckOfTheIndexOrACommitReadsTheSettingsItHoldsAlone(t *testing.T) {
 		v0     = "rev-parse --verify --quiet --end-of-options v0^{commit}"
 	)
 	setUp := map[string]string{
-		".ledger.toml":         "format = 1\nowner = \"Lee\"\n",
+		".ledger.toml":         "format = 3\nowner = \"Lee\"\n",
 		".ledger/record.jsonl": "",
 		".ledger/product.md":   "- A point (D8).\n",
 	}

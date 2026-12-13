@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/check"
+	"github.com/leeovery/ledger/internal/project"
 )
 
 // errRefused is a check that found a problem, which it has already shown.
@@ -45,6 +46,11 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			result, err := deps.Checker.Check(cmd.Context(), p, subject)
 			if err != nil {
 				return err
+			}
+			if subject.FromGit() {
+				// Located, not opened, so the format is known only from the
+				// settings the subject holds.
+				sayNotice(deps.Err, project.OlderNotice(result.Format, p.Writes()))
 			}
 			if asJSON {
 				err = writeJSON(deps.Out, checkResult(result))

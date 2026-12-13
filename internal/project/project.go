@@ -412,11 +412,18 @@ func (e *olderFormatError) Fix() string { return migrateNow + ", then run this c
 // read, where the record's format, as its settings stood when the project
 // was opened, is older than the one this Ledger writes; "" where it isn't.
 func (p Project) OlderNotice() string {
-	if p.Settings.Format >= p.writes {
+	return OlderNotice(p.Settings.Format, p.writes)
+}
+
+// OlderNotice is what a reader says of a record of format, to a Ledger that
+// writes the format writes, where it is older; "" where it isn't, or where
+// format is 0, as no settings were read: a record's format is 1 or more.
+func OlderNotice(format, writes int) string {
+	if format == 0 || format >= writes {
 		return ""
 	}
-	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s, then carry on",
-		p.Settings.Format, p.writes, migrateNow)
+	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s, then run this command again",
+		format, writes, migrateNow)
 }
 
 // Writable is the problem with writing the record, as its settings stood when

@@ -12,7 +12,7 @@ Every command that reads, such as `ledger show`, goes on. It prints what you ask
 
 ```console
 $ ledger show D1
-ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then carry on
+ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
 The summary at each session start says the same, after where the record stands.

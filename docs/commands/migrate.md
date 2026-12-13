@@ -65,7 +65,7 @@ The fix depends on the two files:
 
 ## How a migration runs
 
-`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, every other command names it:
+`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, every command that reads or writes the record names it:
 
 | If the command | Then |
 |---|---|

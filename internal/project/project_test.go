@@ -299,13 +299,19 @@ func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
 // migrateFix is the fix a writer gives for a record at an older format.
 const migrateFix = "run ledger migrate now, do the steps it prints, and commit, then run this command again"
 
+func TestOlderNoticeSaysNothingOfAFormatNotRead(t *testing.T) {
+	if got := OlderNotice(0, 2); got != "" {
+		t.Errorf("OlderNotice(0, 2) = %q, want nothing", got)
+	}
+}
+
 func TestOlderNoticeSaysToMigrateNowOnlyForAnOlderRecord(t *testing.T) {
 	tests := []struct {
 		name   string
 		format int
 		want   string
 	}{
-		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2: run ledger migrate now, do the steps it prints, and commit, then carry on"},
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2: run ledger migrate now, do the steps it prints, and commit, then run this command again"},
 		{"a record at this Ledger's format", 2, ""},
 	}
 	for _, tt := range tests {

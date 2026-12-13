@@ -245,7 +245,7 @@ const migrateFix = "fix: run ledger migrate now, do the steps it prints, and com
 
 // olderNotice is the line a reader gives on stderr for a record at format 3,
 // to a Ledger that writes format 4.
-const olderNotice = "ledger: the record is format 3, older than this Ledger, which writes format 4: run ledger migrate now, do the steps it prints, and commit, then carry on\n"
+const olderNotice = "ledger: the record is format 3, older than this Ledger, which writes format 4: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 
 func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 	refused := "ledger: .ledger.toml: the record is format 3, older than this Ledger, which writes format 4, so it can be read but not written until it's migrated\n" +
@@ -262,6 +262,7 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 			l, _ := rebased(t)
 			return l
 		}, "", []string{"renumber"}},
+		{"renumber, before git is read, with nothing committed", newLedger, "", []string{"renumber"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -296,6 +297,7 @@ func TestAReaderOfAnOlderRecordGoesOnWithANoticeOnStderr(t *testing.T) {
 		{"refs", ".ledger/sessions/2026-12-01.md"},
 		{"check"},
 		{"check", "--json"},
+		{"check", "--staged"},
 		{"agent", "close"},
 		{"agent", "spec"},
 	}
@@ -303,6 +305,10 @@ func TestAReaderOfAnOlderRecordGoesOnWithANoticeOnStderr(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
 			history(l)
+			l.git.Index(map[string]string{
+				".ledger.toml":         read(t, l.root, ".ledger.toml"),
+				".ledger/record.jsonl": read(t, l.root, ".ledger/record.jsonl"),
+			})
 			wantCode, wantStdout, wantStderr := l.run(t.Context(), "", args...)
 			l.writes = 4
 

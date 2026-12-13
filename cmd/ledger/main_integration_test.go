@@ -75,7 +75,7 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 
 	code, stdout, stderr := ledger(t, "", "list", "--json")
 
-	notice := "ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then carry on\n"
+	notice := "ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
 		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
 	}
