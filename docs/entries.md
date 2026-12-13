@@ -199,7 +199,7 @@ It also needs `type`, `by` and `said`. Never give `date`.
 
 A keep says an entry still holds, and names what it rests on now. `ledger affected` and the summary read the latest keep's `relies_on` in place of the entry's own. Nothing else about the entry changes. A keep may come at any time, even for an entry that isn't affected.
 
-Of the decisions, Claude keeps only its own calls, because a Claude's call can't change another decision. Anyone but Claude may keep any decision, and anyone may keep a question, finding or experiment. A keep naming a replaced entry, or relying on one, is refused.
+Of the decisions, Claude keeps only its own calls, because a Claude's call can't change another decision. Anyone but Claude may keep any decision, and anyone may keep a question, finding or experiment. A keep naming an entry no longer in force or open, or relying on one, is refused.
 
 ## Shared fields
 

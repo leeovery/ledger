@@ -52,7 +52,7 @@ func (s *State) ensureKeeper(e Entry) error {
 	if kept.By == Claude {
 		whose = "agreed by " + s.rules.Owner
 	}
-	return fmt.Errorf("a keep by Claude names only a call of Claude's own, and %s is %s: %s keeps it", e.ID, whose, s.rules.Owner)
+	return fmt.Errorf("a keep by Claude names only a call of Claude's own, and %s is %s: someone other than Claude keeps it", e.ID, whose)
 }
 
 // gone words why id, an entry the record made, is no longer in force or

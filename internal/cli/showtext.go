@@ -71,7 +71,7 @@ func writeNotes(out *lines, notes []record.Entry) {
 
 func writeKeeps(out *lines, keeps []record.Entry) {
 	for _, k := range keeps {
-		out.event("kept", k, "relies on "+strings.Join(ids(k.ReliesOn), ", "))
+		out.event("kept", k, "now relies on "+strings.Join(ids(k.ReliesOn), ", "))
 	}
 }
 

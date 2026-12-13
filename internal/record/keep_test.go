@@ -142,25 +142,25 @@ func TestAddRefusesAKeep(t *testing.T) {
 			name:  "Claude keeping the owner's decision",
 			given: []obj{dec(), finding()},
 			entry: keep("D1", "F1").with("by", "Claude"),
-			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is Lee's: Lee keeps it",
+			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is Lee's: someone other than Claude keeps it",
 		},
 		{
 			name:  "Claude keeping a call agreed when made",
 			given: []obj{dec("by", "Claude", "agreed", ids("Lee")), finding()},
 			entry: keep("D1", "F1").with("by", "Claude"),
-			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is agreed by Lee: Lee keeps it",
+			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is agreed by Lee: someone other than Claude keeps it",
 		},
 		{
 			name:  "Claude keeping a call agreed later",
 			given: []obj{dec("by", "Claude"), change("agree", "ids", ids("D1")), finding()},
 			entry: keep("D1", "F1").with("by", "Claude"),
-			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is agreed by Lee: Lee keeps it",
+			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is agreed by Lee: someone other than Claude keeps it",
 		},
 		{
 			name:  "Claude keeping one of the people's decisions",
 			given: []obj{dec("by", "Dalia"), finding()},
 			entry: keep("D1", "F1").with("by", "Claude"),
-			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is Dalia's: Lee keeps it",
+			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is Dalia's: someone other than Claude keeps it",
 		},
 		{
 			name:  "someone beyond the owner, Claude and the people",
@@ -336,4 +336,23 @@ func reliantIDs(list []Reliant) []ID {
 		out[i] = r.ID
 	}
 	return out
+}
+
+func TestAKeepGroundsAnEntryMadeWithoutReliesOn(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		dec(),     // D1, resting on nothing
+		finding(), // F1
+		keep("D1", "F1"),
+	)
+	if got := reliantIDs(w.history(w.state(), "F1").ReliedOnBy); !slices.Equal(got, ids2("D1")) {
+		t.Errorf("History(F1).ReliedOnBy = %v, want [D1]: the keep rests D1 on F1", got)
+	}
+
+	w.must(finding("replaces", ids("F1"), "reason", "new-fact")) // F2
+
+	got := w.state().Affected()
+	if len(got) != 1 || got[0].History.Entry.ID != "D1" || !slices.Equal(got[0].Lapsed, []Lapsed{{ID: "F1", ReplacedBy: "F2", Head: "F2"}}) {
+		t.Errorf("Affected() = %v, want D1 relying on F1, replaced by F2", AffectedIDs(got))
+	}
 }
