@@ -19,12 +19,10 @@ diff_exclude = [
     '.ledger/**',
     '.claude/**',
     '.agntc/**',
-    '.githooks/**',
     'CLAUDE.md',
     '**/*_test.go',
     '**/testdata/**',
     'internal/git/gittest/**',
-    "design/",
     ".tick/",
     ".ledger.toml",
 ]
