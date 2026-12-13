@@ -9,13 +9,9 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// The pages the migration to format 2 moves and limits, by path from the
-// repository's root, as format 1 named them and format 2 does.
-const (
-	planPage    = record.Dir + "/plan.md"
-	nowPage     = record.Dir + "/now.md"
-	productPage = record.Dir + "/product.md"
-)
+// planPage is format 1's plan.md, from the repository's root, which the
+// migration to format 2 renames to now.md.
+const planPage = record.Dir + "/plan.md"
 
 // toFormat2 is the migration to format 2, where each page has one job and a
 // limit of its own: plan.md becomes now.md, what is in flight, its text
@@ -26,7 +22,7 @@ func toFormat2() Migration {
 	return Migration{
 		To:    2,
 		Reads: []Part{Settings},
-		Files: []string{planPage, nowPage},
+		Files: []string{planPage, record.NowPage},
 		Apply: applyFormat2,
 	}
 }
@@ -35,19 +31,19 @@ func applyFormat2(in Texts) (Change, error) {
 	c := Change{Write: Texts{}}
 	var did []string
 	if plan, ok := in[planPage]; ok {
-		if _, ok := in[nowPage]; ok {
+		if _, ok := in[record.NowPage]; ok {
 			return Change{}, bothPlansError{}
 		}
-		c.Write[nowPage], c.Remove = plan, []string{planPage}
-		did = append(did, fmt.Sprintf("renamed %s to %s", planPage, nowPage))
+		c.Write[record.NowPage], c.Remove = plan, []string{planPage}
+		did = append(did, fmt.Sprintf("renamed %s to %s", planPage, record.NowPage))
 	}
-	moved, err := settings.MovePageLimit(in[settings.File], productPage)
+	moved, err := settings.MovePageLimit(in[settings.File], record.ProductPage)
 	if err != nil {
 		return Change{}, err
 	}
 	if !bytes.Equal(moved, in[settings.File]) {
 		c.Write[settings.File] = moved
-		did = append(did, "moved page_limit into page_limits, as the limit of "+productPage)
+		did = append(did, "moved page_limit into page_limits, as the limit of "+record.ProductPage)
 	}
 	if len(did) == 0 {
 		did = []string{fmt.Sprintf("found no %s to rename and no page_limit to move", planPage)}
@@ -62,7 +58,7 @@ func applyFormat2(in Texts) (Change, error) {
 type bothPlansError struct{}
 
 func (bothPlansError) Error() string {
-	return fmt.Sprintf("%s and %s both exist, so plan.md can't be renamed to now.md", planPage, nowPage)
+	return fmt.Sprintf("%s and %s both exist, so plan.md can't be renamed to now.md", planPage, record.NowPage)
 }
 
 // Fix leaves one of them.

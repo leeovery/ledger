@@ -20,13 +20,6 @@ const (
 	defaultPageLimit = 300
 )
 
-// The pages whose default limit isn't defaultPageLimit, by path from the
-// repository's root: now.md, and each spec, a .md file in specsDir.
-const (
-	nowPage  = record.Dir + "/now.md"
-	specsDir = record.Dir + "/specs"
-)
-
 // pageLimitsFormat is the format from which each page has a limit of its
 // own, in page_limits, and format 1's one page_limit is refused.
 const pageLimitsFormat = 2
@@ -41,9 +34,9 @@ func (s Settings) PageLimit(p string) (lines int, limited bool) {
 		return limit, true
 	}
 	switch {
-	case p == nowPage:
+	case p == record.NowPage:
 		return defaultNowLimit, true
-	case path.Dir(p) == specsDir && path.Ext(p) == ".md":
+	case record.IsLiveSpec(p):
 		return 0, false
 	}
 	return defaultPageLimit, true
@@ -121,7 +114,7 @@ func (e *pageLimitError) Error() string {
 // Fix moves the limit into page_limits.
 func (e *pageLimitError) Fix() string {
 	return fmt.Sprintf("give each page that needs one its own limit in page_limits, as page_limits = %s",
-		pageLimitsTOML{record.Dir + "/product.md": e.limit}.inline())
+		pageLimitsTOML{record.ProductPage: e.limit}.inline())
 }
 
 // pageLimitLine is a line setting page_limit alone: its indent, the key and
