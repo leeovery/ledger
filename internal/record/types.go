@@ -44,13 +44,14 @@ const (
 	TypeExperiment Type = "experiment"
 	TypeProgress   Type = "progress"
 	TypeRetag      Type = "retag"
+	TypeKeep       Type = "keep"
 )
 
 // Types are the entry types.
 func Types() []Type {
 	return []Type{
 		TypeDecision, TypeQuestion, TypeNote, TypeAnswer, TypeAssign, TypeAgree,
-		TypeFinding, TypeExperiment, TypeProgress, TypeRetag,
+		TypeFinding, TypeExperiment, TypeProgress, TypeRetag, TypeKeep,
 	}
 }
 

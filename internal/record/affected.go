@@ -4,7 +4,7 @@ package record
 // replaced.
 type Affected struct {
 	History History
-	Lapsed  []Lapsed // what it relies on that was replaced, in its relies_on's order
+	Lapsed  []Lapsed // what it rests on now that was replaced, in the order its grounds name them
 }
 
 // Lapsed is an entry relied on that has been replaced: by what, and what
@@ -15,8 +15,9 @@ type Lapsed struct {
 	Head       ID
 }
 
-// Affected are the entries in force or open that rely on something since
-// replaced, in the order made.
+// Affected are the entries in force or open that rest on something since
+// replaced, in the order made. What an entry rests on is its latest keep's
+// relies_on, else its own.
 func (s *State) Affected() []Affected {
 	var out []Affected
 	for _, id := range s.pick(s.Live) {
@@ -27,13 +28,12 @@ func (s *State) Affected() []Affected {
 	return out
 }
 
-// lapsed are the entries id relies on that have been replaced by something
-// other than id itself: an entry replacing what it relies on, at once or at
-// the end of a line of replacements, stands in its place.
+// lapsed are the entries id rests on now that have been replaced by
+// something other than id itself: an entry replacing what it relies on, at
+// once or at the end of a line of replacements, stands in its place.
 func (s *State) lapsed(id ID) []Lapsed {
-	e, _ := s.entry(id)
 	var out []Lapsed
-	for _, r := range e.ReliesOn {
+	for _, r := range s.grounds(id) {
 		if by, ok := s.ReplacedBy(r); ok && s.Head(r) != id {
 			out = append(out, Lapsed{ID: r, ReplacedBy: by.ID, Head: s.Head(r)})
 		}

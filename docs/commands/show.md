@@ -42,6 +42,7 @@ After the blank line comes:
 - whether the owner has agreed it, for a decision Claude made;
 - the notes, for a decision or a question;
 - the answer, for a question;
+- each keep, and what it rests on now;
 - each move of the status, for an experiment;
 - each move to another area;
 - what relies on it;

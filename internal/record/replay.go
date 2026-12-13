@@ -65,6 +65,8 @@ func (s *State) ensure(e Entry) error {
 		return s.ensureProgress(e)
 	case TypeRetag:
 		return s.ensureEach(e.Type, "retag of", e.IDs)
+	case TypeKeep:
+		return s.ensureKeep(e)
 	}
 	return nil
 }
@@ -153,9 +155,7 @@ func (s *State) record(l Line) {
 		s.made[e.ID] = i
 		s.highest[kind.Prefix] = max(s.highest[kind.Prefix], e.ID.Number())
 		s.area[e.ID] = e.Area
-	}
-	for _, r := range e.ReliesOn {
-		s.reliedOnBy[r] = append(s.reliedOnBy[r], e.ID)
+		s.rely(e.ID)
 	}
 	for _, r := range e.Replaces {
 		s.replacedBy[r] = i
@@ -194,6 +194,10 @@ func (s *State) record(l Line) {
 			s.area[id] = e.Area
 			s.retags[id] = append(s.retags[id], i)
 		}
+	case TypeKeep:
+		s.unrely(e.ID)
+		s.keeps[e.ID] = append(s.keeps[e.ID], i)
+		s.rely(e.ID)
 	case TypeFinding:
 	}
 }

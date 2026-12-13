@@ -1,6 +1,6 @@
 # Entries: every field `ledger add` takes
 
-An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists the fields each of the ten entry types takes, and what `ledger add` refuses. Claude writes entries as you talk, so you'll mostly read them, not write them.
+An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists the fields each of the eleven entry types takes, and what `ledger add` refuses. Claude writes entries as you talk, so you'll mostly read them, not write them.
 
 ```sh
 # Sam changes their mind on billing
@@ -27,25 +27,25 @@ For a decision, question, finding or experiment, never give `id`. Never give `da
 
 | Field | Needed on | Holds |
 |---|---|---|
-| `type` | Every entry | One of the ten types below |
+| `type` | Every entry | One of the eleven types below |
 | `by` | Every entry | Who made it: the owner, `Claude`, or one of `people` |
 | `said` | Every entry but a retag | The heading where it settled, in a session file or a frozen file |
 | `area` | A decision, question, finding or experiment | A free label, such as `billing` |
-| `id` | A note, answer or progress entry | The id of an existing entry it changes |
+| `id` | A note, answer, progress or keep entry | The id of an existing entry it changes |
 | `date` | Never given | The day it was added, such as `2026-12-12`. `ledger add` gives it |
 
 An entry missing a field it needs is refused, such as `missing area`.
 
 ## Four kinds of id
 
-Four types make an id. The other six change an entry already made, and name it in `id` or `ids`.
+Four types make an id. The other seven change an entry already made, and name it in `id` or `ids`.
 
 | Prefix | Kind | Made by | Changed by |
 |---|---|---|---|
-| D | Decision | `decision` | `note`, `agree`, `retag`, and a later decision that replaces or updates it |
-| Q | Question | `question` | `note`, `answer`, `assign`, `retag` |
-| F | Finding | `finding` | `retag`, and a later finding that replaces it |
-| E | Experiment | `experiment` | `progress`, `retag` |
+| D | Decision | `decision` | `note`, `agree`, `retag`, `keep`, and a later decision that replaces or updates it |
+| Q | Question | `question` | `note`, `answer`, `assign`, `retag`, `keep` |
+| F | Finding | `finding` | `retag`, `keep`, and a later finding that replaces it |
+| E | Experiment | `experiment` | `progress`, `retag`, `keep` |
 
 The ids of each kind count up from 1, such as D1, D2 and D3. A number is never used twice, and a gap is allowed. R ids are research reports, numbered by file name: `research/01-survey.md` is R1. An entry draws on a report by naming it in `sources`.
 
@@ -187,6 +187,19 @@ It also needs `type` and `by`, and takes no `said`. Never give `date`.
 | `ids` | Yes | A list of ids, of one kind or several |
 | `area` | Yes | The area they move to |
 | `why` | Yes | Why they move |
+
+### keep
+
+It also needs `type`, `by` and `said`. Never give `date`.
+
+| Field | Needed | Holds |
+|---|---|---|
+| `id` | Yes | The existing entry it keeps, in force or open |
+| `relies_on` | Yes | A list of ids it rests on now, each in force or open |
+
+A keep says an entry still holds, and names what it rests on now. `ledger affected` and the summary read the latest keep's `relies_on` in place of the entry's own. Nothing else about the entry changes. A keep may come at any time, even for an entry that isn't affected.
+
+Of the decisions, Claude keeps only its own calls, because a Claude's call can't change another decision. Anyone but Claude may keep any decision, and anyone may keep a question, finding or experiment. A keep naming a replaced entry, or relying on one, is refused.
 
 ## Shared fields
 

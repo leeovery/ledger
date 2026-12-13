@@ -2,7 +2,7 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced. `ledger affected` lists them, and the summary names them.
+**Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
 **Agreed:** a decision Claude made that the owner has agreed. The owner is named in `agreed` on the decision, or in a later agree entry. An agreed decision is no longer a Claude's call.
 
@@ -33,6 +33,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 **Format:** the version of the layout the record is written in, set by `format` in `.ledger.toml`. If a newer Ledger moves the format on, `ledger migrate` brings the record up to it.
 
 **In force:** a decision or finding that no later entry has replaced. A decision that's been updated is still in force.
+
+**Keep entry:** an entry saying an entry in force or open still holds, naming in `relies_on` what it rests on now. Ledger reads the latest keep's `relies_on` in place of the entry's own, and nothing else about the entry changes.
 
 **Kind:** one of the four sorts of entry that make an id. Each has a prefix, and its ids run up from 1:
 
@@ -102,6 +104,6 @@ Ledger checks every id a page cites before each commit.
 
 **The summary:** the first part of what `ledger agent` prints, before the practice. It says what to read first, how much is in force and running, and what waits on the owner. It then lists the live specs, and any page past its limit.
 
-**Type:** what an entry is, named in its `type` field. There are ten. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress and retag change an entry already made.
+**Type:** what an entry is, named in its `type` field. There are eleven. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag and keep change an entry already made.
 
 **Updated:** a decision that a later decision names in `updates`, adding to it. Both stay in force.

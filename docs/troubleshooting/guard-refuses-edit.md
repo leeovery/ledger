@@ -26,6 +26,7 @@ What you meant to do decides the entry:
 | Change a decision or finding | A new one that names it in `replaces`, with a reason |
 | Add to a question | A note |
 | Move entries to another area | A retag |
+| Say an affected entry still holds | A keep |
 
 A mistake stays in the log, and the entry that replaces it says it `was-wrong`. Anyone reading later sees both.
 

@@ -103,8 +103,8 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			examples = append(examples, line)
 		}
 	}
-	if len(examples) != 11 {
-		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 10 entry types", len(examples))
+	if len(examples) != 12 {
+		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 11 entry types", len(examples))
 	}
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {

@@ -34,6 +34,7 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 	}
 	out.say("")
 	writeNotes(out, h.Notes)
+	writeKeeps(out, h.Keeps)
 	writeForce(out, h.Force)
 	writeAgreement(out, h.Agreement)
 	writeAnswering(out, h.Answering)
@@ -65,6 +66,12 @@ func writeCitingSpecs(out *lines, indent string, specs []string) {
 func writeNotes(out *lines, notes []record.Entry) {
 	for _, n := range notes {
 		out.event("note", n, n.Text)
+	}
+}
+
+func writeKeeps(out *lines, keeps []record.Entry) {
+	for _, k := range keeps {
+		out.event("kept", k, "relies on "+strings.Join(ids(k.ReliesOn), ", "))
 	}
 }
 
