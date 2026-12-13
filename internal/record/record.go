@@ -21,6 +21,10 @@ const (
 	GlossaryPage = Dir + "/glossary.md"
 )
 
+// RoadmapPage is the page of what a project might build, next and later,
+// by its path from the repository's root. A project need not have one.
+const RoadmapPage = Dir + "/roadmap.md"
+
 // LogFile is the log's name in Dir.
 const LogFile = "record.jsonl"
 

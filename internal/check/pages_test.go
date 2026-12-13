@@ -156,8 +156,9 @@ func TestEachPageIsCheckedAndEachProblemNamesItsLine(t *testing.T) {
 	}
 }
 
-func TestTheAreasPagesAndLiveSpecsAreCheckedByDefaultAndBuiltSpecsAreNot(t *testing.T) {
+func TestTheRoadmapAreasPagesAndLiveSpecsAreCheckedByDefaultAndBuiltSpecsAreNot(t *testing.T) {
 	tree := ledgerTree(cited(),
+		".ledger/roadmap.md", "## Next\n- (D3)\n## Later\n- (D1)\n",
 		".ledger/product/keys.md", "- (D1)\n",
 		".ledger/specs/billing.md", "- (Q2)\n",
 		".ledger/specs/built/first.md", "- (D1)\n",
@@ -166,6 +167,7 @@ func TestTheAreasPagesAndLiveSpecsAreCheckedByDefaultAndBuiltSpecsAreNot(t *test
 	got := problems(t, tree)
 
 	want := []Finding{
+		{File: ".ledger/roadmap.md", Line: 4, Text: "cites D1, which is out of force: cite D3, which stands in its place"},
 		{File: ".ledger/product/keys.md", Line: 1, Text: "cites D1, which is out of force: cite D3, which stands in its place"},
 		{File: ".ledger/specs/billing.md", Line: 1, Text: "cites Q2, which was dropped"},
 	}
@@ -199,7 +201,7 @@ func TestSettingsNamingADefaultPatternAreNotRefusedOnceItMatchesNothing(t *testi
 
 func TestADefaultPatternMatchingNoFileIsFine(t *testing.T) {
 	if got := problems(t, ledgerTree(cited())); len(got) != 0 {
-		t.Errorf("judge() with no areas' pages or specs = %+v, want no problems", got)
+		t.Errorf("judge() with no roadmap, areas' pages or specs = %+v, want no problems", got)
 	}
 }
 
@@ -296,6 +298,7 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 		product, strings.Repeat("- A point.\n", 301),
 		".ledger/glossary.md", strings.Repeat("- A word.\n", 300),
 		".ledger/now.md", strings.Repeat("- A thread.\n", 41),
+		".ledger/roadmap.md", strings.Repeat("- An item.\n", 301),
 		".ledger/specs/billing.md", strings.Repeat("- A step.\n", 1000),
 	)
 
@@ -304,9 +307,21 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 	want := []Finding{
 		{File: product, Text: "301 lines, past its limit of 300"},
 		{File: ".ledger/now.md", Text: "41 lines, past its limit of 40"},
+		{File: ".ledger/roadmap.md", Text: "301 lines, past its limit of 300"},
 	}
 	if err != nil || !reflect.DeepEqual(j.reports, want) {
 		t.Errorf("judge() reports %+v, %v; want %+v", j.reports, err, want)
+	}
+}
+
+func TestALimitInPageLimitsLiftsTheRoadmaps(t *testing.T) {
+	p := newProject(t, leeOwns+"page_limits = { \".ledger/roadmap.md\" = 400 }\n")
+	tree := ledgerTree(nil, ".ledger/roadmap.md", strings.Repeat("- An item.\n", 301))
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	if err != nil || len(j.problems) != 0 || len(j.reports) != 0 {
+		t.Errorf("judge() = problems %+v, reports %+v, %v; want none", j.problems, j.reports, err)
 	}
 }
 

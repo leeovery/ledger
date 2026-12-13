@@ -62,6 +62,23 @@ func TestPracticeNamesNowMdAndNeverPlanMd(t *testing.T) {
 	}
 }
 
+func TestPracticeGivesNowMdThePhaseAndRoadmapMdNextAndLater(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		"roadmap.md if there is one",
+		"now.md's first line under its heading is the project's phase",
+		"Next is the decided work queued, piece by piece in the order it is to be built. Later is what's possible: open questions, and decisions not yet scheduled.",
+		"Each line in roadmap.md cites its decision or question.",
+		"When work on an item starts, the item leaves roadmap.md for now.md. An item dropped from Later leaves roadmap.md too. Nothing is on both pages.",
+		"The order of one piece of work's own steps belongs in its spec. No page lists what's done",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
 func TestPracticeSendsClaudeToTheSpecPracticeOnceWorkNeedsASpec(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 

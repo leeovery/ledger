@@ -38,6 +38,7 @@ Every entry names in `by` the owner, Claude, or one of `people`. If you take a n
 Every project has these pages, with no setting:
 
 - `.ledger/product.md`, `now.md` and `glossary.md`;
+- `.ledger/roadmap.md`, if there is one;
 - each Markdown file in `.ledger/product/`, a page for each area that outgrows `product.md`;
 - each Markdown file in `.ledger/specs/`, a live spec.
 

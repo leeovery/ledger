@@ -48,7 +48,7 @@ func words[W ~string](members []W) []string {
 // and experiment E1 designed but not run.
 const practice = `# How to keep the record
 
-The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; and the pages, the current picture: product.md, now.md, glossary.md, product/<area>.md and the live specs in specs/. {owner} is the owner: your calls wait on {owner}'s agreement, and questions go to {owner} unless they say otherwise.
+The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {owner} is the owner: your calls wait on {owner}'s agreement, and questions go to {owner} unless they say otherwise.
 
 ## When the record needs migrating
 - If the summary above gives ` + "`ledger migrate`" + ` as a fix, run it before anything else. Do the next steps it prints, then commit.
@@ -78,8 +78,12 @@ Each page has one job.
 - product.md is the whole product as decided, never the current talk. It is an index: one line a point, by area, each citing its ids; a point plainly open cites its question.
 - When an area outgrows product.md, move it to a page of its own, product/<area>.md, and leave one line in product.md naming that page.
 - The detail of what's built goes into its spec, and how it's done stays in the code. Neither goes into product.md.
-- now.md holds one line per thread being talked about or built: where it stands, what's next, and its spec if it has one. Delete a thread's line when the thread is done.
-- now.md never holds history: the session files and the record keep it. An idea not yet a thread is an open question, not a line in now.md.
+- now.md holds one line per thread under way, build or talk: where it stands, what's next, and its spec if it has one. Delete a thread's line when the thread is done.
+- now.md's first line under its heading is the project's phase, such as shaping, design or build.
+- roadmap.md holds what the project might build, once it has such things, in two sections. Next is the decided work queued, piece by piece in the order it is to be built. Later is what's possible: open questions, and decisions not yet scheduled.
+- Each line in roadmap.md cites its decision or question. When work on an item starts, the item leaves roadmap.md for now.md. An item dropped from Later leaves roadmap.md too. Nothing is on both pages.
+- An idea not yet a thread is an open question, never a line in now.md.
+- The order of one piece of work's own steps belongs in its spec. No page lists what's done or holds history: the record, the session files and specs/built/ keep it.
 - glossary.md keeps one meaning a word.
 - A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to {owner} as a question, never into product.md.
 

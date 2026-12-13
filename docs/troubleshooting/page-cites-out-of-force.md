@@ -12,6 +12,7 @@ $ git commit -m "Bill yearly"
 D2 replaced D1, so D1 is out of force. A page describes the product as it stands, so it may cite only what holds now. Before each commit, Ledger checks every id each page cites. The pages are:
 
 - `.ledger/product.md`, `now.md` and `glossary.md`;
+- `.ledger/roadmap.md`, if there is one;
 - each Markdown file in `.ledger/product/`;
 - each live spec, in `.ledger/specs/`;
 - any file `pages` in `.ledger.toml` names.

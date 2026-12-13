@@ -147,37 +147,38 @@ func TestPagesHolds(t *testing.T) {
 func TestPagesUnderAreWhereEachEntryCanMatch(t *testing.T) {
 	got := pagesOf(t, "CLAUDE.md", "docs/*.md", "design/*/x.md", "*.md").Under()
 
-	want := []string{".ledger/product.md", ".ledger/now.md", ".ledger/glossary.md", ".ledger/product", ".ledger/specs", "CLAUDE.md", "docs", "design", "."}
+	want := []string{".ledger/product.md", ".ledger/now.md", ".ledger/glossary.md", ".ledger/roadmap.md", ".ledger/product", ".ledger/specs", "CLAUDE.md", "docs", "design", "."}
 	if !slices.Equal(got, want) {
 		t.Errorf("Under() = %q, want %q", got, want)
 	}
 }
 
-// specsTree is a repository's files: the current picture, an area's own
-// page, a live spec and a built one, and files beside them that are no page.
+// specsTree is a repository's files: the current picture, the roadmap, an
+// area's own page, a live spec and a built one, and files beside them that
+// are no page.
 func specsTree() listedTree {
 	files := []string{
-		".ledger/glossary.md", ".ledger/now.md", ".ledger/product.md", ".ledger/product/keys.md", ".ledger/product/notes.txt",
+		".ledger/glossary.md", ".ledger/now.md", ".ledger/product.md", ".ledger/product/keys.md", ".ledger/product/notes.txt", ".ledger/roadmap.md",
 		".ledger/specs/billing.md", ".ledger/specs/built/first.md", "docs/flow.md",
 	}
 	return listedTree{FS: fstest.MapFS{}, files: files}
 }
 
-func TestPagesInHoldTheAreasPagesAndTheLiveSpecsByDefault(t *testing.T) {
+func TestPagesInHoldTheRoadmapTheAreasPagesAndTheLiveSpecsByDefault(t *testing.T) {
 	tests := []struct {
 		name    string
 		entries []string
 		want    []string
 	}{
 		{"with no settings' pages", nil, nil},
-		{"with the settings naming the defaults too, each file once", []string{".ledger/specs/*.md", ".ledger/product/keys.md"}, nil},
+		{"with the settings naming the defaults too, each file once", []string{".ledger/specs/*.md", ".ledger/product/keys.md", ".ledger/roadmap.md"}, nil},
 		{"with a page of the settings' own", []string{"docs/*.md"}, []string{"docs/flow.md"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := pagesOf(t, tt.entries...).In(specsTree())
 
-			want := append([]string{".ledger/product.md", ".ledger/now.md", ".ledger/glossary.md", ".ledger/product/keys.md", ".ledger/specs/billing.md"}, tt.want...)
+			want := append([]string{".ledger/product.md", ".ledger/now.md", ".ledger/glossary.md", ".ledger/roadmap.md", ".ledger/product/keys.md", ".ledger/specs/billing.md"}, tt.want...)
 			if !slices.Equal(got, want) {
 				t.Errorf("Pages(%q).In() = %q, want %q", tt.entries, got, want)
 			}
@@ -188,10 +189,10 @@ func TestPagesInHoldTheAreasPagesAndTheLiveSpecsByDefault(t *testing.T) {
 func TestPagesUnmatchedNeverHoldAnEntryThatIsADefaultPattern(t *testing.T) {
 	tree := listedTree{FS: fstest.MapFS{}, files: []string{".ledger/product.md", ".ledger/specs/built/first.md"}}
 
-	got := pagesOf(t, ".ledger/specs/*.md", "./.ledger/product/*.md", "docs/*.md").Unmatched(tree)
+	got := pagesOf(t, ".ledger/specs/*.md", "./.ledger/product/*.md", ".ledger/roadmap.md", "docs/*.md").Unmatched(tree)
 
 	if want := []string{"docs/*.md"}; !slices.Equal(got, want) {
-		t.Errorf("Unmatched() in a tree with no live specs nor areas' pages = %q, want %q", got, want)
+		t.Errorf("Unmatched() in a tree with no roadmap, live specs nor areas' pages = %q, want %q", got, want)
 	}
 }
 
@@ -201,6 +202,7 @@ func TestPagesHoldTheDefaultsButNoBuiltSpec(t *testing.T) {
 		path string
 		want bool
 	}{
+		{".ledger/roadmap.md", true},
 		{".ledger/product/keys.md", true},
 		{".ledger/specs/billing.md", true},
 		{".ledger/specs/built/first.md", false},
