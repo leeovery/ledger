@@ -242,10 +242,10 @@ func TestAddRefuses(t *testing.T) {
 			want:  "new entry: a note on Q9, which does not exist",
 		},
 		{
-			name:  "a note on a decision",
-			given: []obj{dec()},
-			entry: change("note", "id", "D1", "text", "t"),
-			want:  "new entry: a note on D1, which is not a question",
+			name:  "a note on a finding",
+			given: []obj{finding()},
+			entry: change("note", "id", "F1", "text", "t"),
+			want:  "new entry: a note on F1, which is not a decision or a question",
 		},
 		{
 			name:  "an answer to a question that doesn't exist",

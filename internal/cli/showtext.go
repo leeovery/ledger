@@ -11,10 +11,11 @@ import (
 )
 
 // writeHistory shows an entry and its history as compact text: a line naming
-// it and the area it is in now, a line for each of its fields, a blank line,
-// then a line for each thing that has happened to it, each said as what
-// happened, its date, and by whom, and last the specs citing it, by their
-// paths from .ledger/, where any do.
+// it and the area it is in now, a line for each of its fields, a line naming
+// a question's parts where it has any, a blank line, then a line for each
+// thing that has happened to it, each said as what happened, its date, and
+// by whom, and last the specs citing it, by their paths from .ledger/, where
+// any do.
 func writeHistory(w io.Writer, h record.History, specs []string) error {
 	out := &lines{w: w}
 	e := h.Entry
@@ -28,7 +29,11 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 			out.say("%s: %s", f.Name, fieldText(f))
 		}
 	}
+	if len(h.Parts) > 0 {
+		out.say("parts: %s", strings.Join(ids(h.Parts), ", "))
+	}
 	out.say("")
+	writeNotes(out, h.Notes)
 	writeForce(out, h.Force)
 	writeAgreement(out, h.Agreement)
 	writeAnswering(out, h.Answering)
@@ -54,6 +59,12 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 func writeCitingSpecs(out *lines, indent string, specs []string) {
 	if len(specs) > 0 {
 		out.say("%scited by specs: %s", indent, strings.Join(specs, ", "))
+	}
+}
+
+func writeNotes(out *lines, notes []record.Entry) {
+	for _, n := range notes {
+		out.event("note", n, n.Text)
 	}
 }
 
@@ -97,9 +108,7 @@ func writeAnswering(out *lines, a *record.Answering) {
 		return
 	}
 	out.say("for %s", a.For)
-	for _, n := range a.Notes {
-		out.event("note", n, n.Text)
-	}
+	writeNotes(out, a.Notes)
 	if a.Open {
 		out.say("open")
 		return

@@ -124,3 +124,27 @@ func TestTheRecordHandsOutItsOwnCopies(t *testing.T) {
 		t.Errorf("Lines() = %+v after its copies changed, want %+v", got, want)
 	}
 }
+
+func TestHistoryOfADecisionHoldsItsNotesInTheOrderMade(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		dec(), question(),
+		change("note", "by", "Claude", "id", "D1", "text", "built in keys.go"),
+		change("note", "id", "Q1", "text", "leaning"),
+		change("note", "id", "D1", "text", "kept"),
+	)
+	s := w.state()
+
+	d, q := w.history(s, "D1"), w.history(s, "Q1")
+
+	var texts []string
+	for _, n := range d.Notes {
+		texts = append(texts, n.Text)
+	}
+	if want := []string{"built in keys.go", "kept"}; !slices.Equal(texts, want) {
+		t.Errorf("History(D1).Notes = %v, want %v", texts, want)
+	}
+	if q.Notes != nil || len(q.Answering.Notes) != 1 {
+		t.Errorf("History(Q1) notes = %v, answering's %v; want none, and one in its answering", q.Notes, q.Answering.Notes)
+	}
+}
