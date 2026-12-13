@@ -26,7 +26,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Design branches rebase onto main; `ledger renumber` gives a branch's own entries the next free ids in the log after a rebase, and prints the lines of pages and session files to fix by hand (D63).
 - No one-way doors: who made a decision is its `by` (D16).
 - `product.md` stays one line a point. An area that outgrows it gets a page of its own; the detail of what's built goes into specs; product-level documents, such as an architecture, are pages too (D48).
-- Each page has one job: `product.md` is the whole product as decided, an index; `plan.md` becomes `now.md`, one line per thread in flight, deleted when done; the glossary keeps one meaning a word (D55).
+- Each page has one job: `product.md` is the whole product as decided, an index; `now.md` holds one line per thread in flight, deleted when done; the glossary keeps one meaning a word (D55).
 - Decisions belong to the product and name no piece of work. A piece of work lives in Ledger only as its spec, which cites the decisions it draws on, written when the owner agrees to build or started earlier as a draft (D54).
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
 

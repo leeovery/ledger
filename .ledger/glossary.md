@@ -9,7 +9,7 @@ Ledger's own words, one meaning each.
 - **Finding:** a fact the design rests on, not a choice, saying how it's known: read, documented, measured or seen in a spike (D7).
 - **Experiment:** a measurement designed before it runs, with a prediction and a decision rule (D8).
 - **Session file:** one file per day of talk, only added to at its end (D7).
-- **The current picture:** `product.md`, `plan.md` and the glossary, rewritten as things change, citing only what's in force or open (D62).
+- **The current picture:** `product.md`, `now.md` and the glossary, rewritten as things change, citing only what's in force or open (D62).
 - **Claude's call:** a decision of Claude's that Lee hasn't agreed, marked wherever a page cites it (D9).
 - **The practice:** what `ledger agent` prints for Claude: how to keep the record, when to record, whose decision it is, and the entry formats (D65).
 - **The setup guide:** what `ledger setup` prints for Claude: how to set a project up for the owner, check it and put faults right.
