@@ -16,6 +16,7 @@ func TestPageLimit(t *testing.T) {
 		{".ledger/product/ipad.md", 300, true},
 		{"CLAUDE.md", 300, true},
 		{".ledger/now.md", 40, true},
+		{".ledger/roadmap.md", 300, true},
 		{".ledger/specs/pages-and-specs.md", 0, false},
 		{".ledger/glossary.md", 120, true},
 		{"./.ledger/glossary.md", 120, true},

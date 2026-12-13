@@ -89,11 +89,15 @@ The files `ledger init` makes for the record:
 | `.ledger/record.jsonl` | The log: every entry, one a line |
 | `.ledger/sessions/` | One file a day of talk, such as `2026-12-12.md` |
 | `.ledger/product.md` | The product as it stands, citing ids |
-| `.ledger/now.md` | One line a thread in flight, and no history |
+| `.ledger/now.md` | The phase, then one line a thread in flight |
 | `.ledger/glossary.md` | Your project's words, one meaning each |
 | `.ledger/research/` | Research reports, numbered from `01-` |
 
-Two folders appear with their first file. `.ledger/product/` holds a page for an area that outgrows `product.md`. `.ledger/specs/` holds a spec for each piece of work, as [Specs: build from a document you signed off](specs.md) says.
+Two folders and a page appear once they're needed:
+
+- `.ledger/product/` holds a page for an area that outgrows `product.md`.
+- `.ledger/specs/` holds a spec for each piece of work, as [Specs: build from a document you signed off](specs.md) says.
+- `.ledger/roadmap.md` holds what you might build. Next lists decided work in the order it's queued, and Later lists what's possible.
 
 To look something up:
 

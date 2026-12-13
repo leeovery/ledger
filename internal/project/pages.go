@@ -34,10 +34,11 @@ func CurrentPicture(format int) []string {
 }
 
 // defaultPatterns are the patterns of the pages every project has, beside
-// the current picture: the areas' own pages, and the live specs. One that
-// matches no file is fine, as a project has none of either until its first.
+// the current picture: the roadmap, the areas' own pages, and the live
+// specs. One that matches no file is fine, as a project has none of them
+// until its first.
 func defaultPatterns() []string {
-	return []string{Dir + "/product/*.md", SpecsDir + "/*.md"}
+	return []string{record.RoadmapPage, Dir + "/product/*.md", SpecsDir + "/*.md"}
 }
 
 // Pages are the files whose citations a check holds to the record: the
