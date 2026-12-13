@@ -66,6 +66,8 @@ Ledger checks every id a page cites before each commit.
 
 **Part:** a question that belongs to a larger one, naming it in `part_of`. `ledger show` lists a question's parts, and `ledger area` indents each part under its question.
 
+**Pow:** short for piece of work. Either means the same, and Claude reads both.
+
 **Question:** an entry for something not yet settled, with who answers it. That's the owner, unless the question names someone else. Question ids start with Q.
 
 **Refusal:** Ledger stopping a command, a commit or a push, or blocking an edit Claude tries. Where there's a fix, the next line starts `fix:`.

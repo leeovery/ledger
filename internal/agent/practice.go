@@ -61,7 +61,8 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - A change to the product that contradicts a decision in force records a new decision replacing or updating it, the same day, however small the change. A quick fix made outside any design is no exception.
 
 ## When to write a spec
-- A spec is the document a piece of work is built from: specs/<name>.md, citing the decisions it draws on.
+- A spec is the document a piece of work, or pow, is built from: specs/<name>.md, citing the decisions it draws on.
+- The owner may say "pow" for a piece of work: read either as the same thing.
 - Write one only when the build needs a document tying several decisions together: an order to build them in, what mustn't break, or work spanning more than one pull request or session.
 - The test: could an agent build it right from the decisions alone, in one go? If so, build it from the decisions, with no spec.
 - A bug that breaks what a decision says needs no spec and nothing new in the record. A bug whose fix needs a choice gets a decision.
