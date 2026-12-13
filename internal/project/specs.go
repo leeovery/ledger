@@ -85,8 +85,8 @@ func liveSpecFiles(tree fs.FS) ([]string, error) {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && isSpecFile(e.Name()) {
-			files = append(files, path.Join(SpecsDir, e.Name()))
+		if f := path.Join(SpecsDir, e.Name()); !e.IsDir() && record.IsLiveSpec(f) {
+			files = append(files, f)
 		}
 	}
 	return files, nil

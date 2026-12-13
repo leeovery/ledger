@@ -66,7 +66,7 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 			t.Fatal(err)
 		}
 	}
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")
 	t.Chdir(root)
 	return f

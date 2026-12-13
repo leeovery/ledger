@@ -4,7 +4,7 @@ created .ledger/record.jsonl
 created .ledger/sessions/
 created .ledger/research/
 created .ledger/product.md
-created .ledger/plan.md
+created .ledger/now.md
 created .ledger/glossary.md
 created .git/hooks/pre-commit
 created .git/hooks/pre-merge-commit

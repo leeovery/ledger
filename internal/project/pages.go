@@ -6,16 +6,31 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// PlanPage is the plan, from the repository's root.
-const PlanPage = Dir + "/plan.md"
+// planPage is format 1's page of what is in flight, which format 2 renamed
+// now.md.
+const planPage = Dir + "/plan.md"
 
-// CurrentPicture are the pages every project has, by their paths from the
-// repository's root: .ledger/product.md, plan.md and glossary.md.
-func CurrentPicture() []string {
-	return []string{Dir + "/product.md", PlanPage, Dir + "/glossary.md"}
+// nowFormat is the format from which what is in flight is now.md.
+const nowFormat = 2
+
+// InFlight is the page of what is in flight in a record at format, from the
+// repository's root: .ledger/plan.md at format 1, .ledger/now.md from 2.
+func InFlight(format int) string {
+	if format < nowFormat {
+		return planPage
+	}
+	return record.NowPage
+}
+
+// CurrentPicture are the pages every project at format has, by their paths
+// from the repository's root: .ledger/product.md, what is in flight and
+// glossary.md.
+func CurrentPicture(format int) []string {
+	return []string{record.ProductPage, InFlight(format), record.GlossaryPage}
 }
 
 // defaultPatterns are the patterns of the pages every project has, beside
@@ -31,6 +46,7 @@ func defaultPatterns() []string {
 // pattern, whose * stands for any run of characters within one folder's or
 // file's name.
 type Pages struct {
+	picture []string // the current picture, at the project's format
 	entries []string // the settings' pages, cleaned, each once
 }
 
@@ -42,7 +58,7 @@ func (p Project) Pages() Pages {
 			entries = append(entries, e)
 		}
 	}
-	return Pages{entries: entries}
+	return Pages{picture: CurrentPicture(p.Settings.Format), entries: entries}
 }
 
 // pageEntry is a pages entry as it is matched, cleaned.
@@ -85,7 +101,7 @@ func (ps Pages) Links(tree Tree) []git.Link {
 // default pattern's and each entry's matches, in order, each once.
 func (ps Pages) matched(paths []string) []string {
 	var found []string
-	for _, f := range CurrentPicture() {
+	for _, f := range ps.picture {
 		if slices.Contains(paths, f) {
 			found = append(found, f)
 		}
@@ -125,7 +141,7 @@ func (ps Pages) Unmatched(tree Tree) []string {
 
 // Holds reports whether f, a path from the repository's root, is a page.
 func (ps Pages) Holds(f string) bool {
-	if slices.Contains(CurrentPicture(), f) {
+	if slices.Contains(ps.picture, f) {
 		return true
 	}
 	return !notPage(f) && slices.ContainsFunc(ps.patterns(), func(e string) bool { return matches(e, f) })
@@ -135,7 +151,7 @@ func (ps Pages) Holds(f string) bool {
 // lies, "." for the whole repository, for listing what a tree holds of
 // them.
 func (ps Pages) Under() []string {
-	under := CurrentPicture()
+	under := slices.Clone(ps.picture)
 	for _, e := range ps.patterns() {
 		parts := strings.Split(e, "/")
 		fixed := slices.IndexFunc(parts, func(part string) bool { return strings.Contains(part, "*") })

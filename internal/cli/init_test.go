@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // newRepo is a repository's main checkout that isn't set up for Ledger, in
@@ -27,7 +28,7 @@ func newRepo(t *testing.T) *ledger {
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n")
 	fake.Exit("rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml", 1).Stdout(branchTips, "")
-	return &ledger{t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t)}
+	return &ledger{t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t), writes: record.Format}
 }
 
 // hooksOn is what init says where git's hooks are Ledger's, on.

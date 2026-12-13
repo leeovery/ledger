@@ -31,11 +31,11 @@ func line(id string, fields ...string) string {
 }
 
 // troubled is a project whose record has a problem in the log and one in a
-// page, with a page past page_limit and its git hooks not turned on.
+// page, with a page past its limit and its git hooks not turned on.
 func troubled(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\npage_limit = 2\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\npage_limits = { \".ledger/product.md\" = 2 }\n")
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"),
 		line("D1")+line("D2", "said", q("sessions/2026-12-01.md#nowhere")))
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), "- A point (D9).\n- Another (D1).\n- A third.\n")

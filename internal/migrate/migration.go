@@ -4,6 +4,7 @@
 package migrate
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 )
@@ -16,30 +17,108 @@ const (
 	Log      Part = iota + 1 // .ledger/record.jsonl
 	Pages                    // the three pages and the settings' pages, those that exist
 	Sessions                 // .ledger/sessions/<date>.md
+	Settings                 // .ledger.toml
 )
 
 // Texts are files, each by its path from the repository's root, with its
 // text.
 type Texts map[string][]byte
 
+// Change is what a migration makes of the files it was handed: the texts it
+// writes, each a file it was handed or one it adds; the files it removes,
+// each one it was handed; the files it moves, each by the path it was handed
+// it at, to a path it may write, its text and its mode going with it; and a
+// line saying what it did.
+type Change struct {
+	Write  Texts
+	Remove []string
+	Move   map[string]string // each file's new path, by its old one
+	Did    string
+}
+
+// writesAndRemoves are the paths c writes and those it removes, each move a
+// write to its new path and a removal of its old one.
+func (c Change) writesAndRemoves() (writes, removes []string) {
+	writes = slices.Concat(c.Write.paths(), slices.Sorted(maps.Values(c.Move)))
+	removes = slices.Concat(c.Remove, slices.Sorted(maps.Keys(c.Move)))
+	return writes, removes
+}
+
 // Migration moves the record from the format before To to To. Apply is pure:
-// given the texts of the parts it reads, it returns the texts it changes,
-// each one it was given, and a line saying what it did.
+// given the texts of the parts it reads, and of each of Files there is, it
+// returns what it changes.
 type Migration struct {
 	To    int
 	Reads []Part
-	Apply func(in Texts) (out Texts, did string, err error)
+	// Files are files it reads beyond its parts, each by its path from the
+	// repository's root, handed to it where it exists: the only files it may
+	// add, where it isn't.
+	Files []string
+	Apply func(in Texts) (Change, error)
 }
 
 // Migrations are the migrations this Ledger ships, each numbered by the format
-// it moves the record to. Format 1 is the first, so there are none yet.
+// it moves the record to, from format 1, the first.
 func Migrations() []Migration {
-	return []Migration{}
+	return []Migration{toFormat2()}
 }
 
 // reads reports whether the migration reads part.
 func (m Migration) reads(part Part) bool {
 	return slices.Contains(m.Reads, part)
+}
+
+// handed are the texts of the files m reads, of those texts holds: its
+// parts', parts naming each part's files, and those of its Files there are.
+func (m Migration) handed(texts Texts, parts map[Part][]string) Texts {
+	paths := slices.Clone(m.Files)
+	for _, part := range m.Reads {
+		paths = append(paths, parts[part]...)
+	}
+	in := make(Texts)
+	for _, f := range paths {
+		if text, ok := texts[f]; ok {
+			in[f] = text
+		}
+	}
+	return in
+}
+
+// run applies m to in, the texts it was handed, refusing a change it may
+// not make.
+func (m Migration) run(in Texts) (Change, error) {
+	c, err := m.Apply(in.clone())
+	if err != nil {
+		return Change{}, err
+	}
+	if err := m.ensureAllowed(in, c); err != nil {
+		return Change{}, err
+	}
+	return c, nil
+}
+
+// ensureAllowed refuses, in c, a write to a file m wasn't handed, in in, but
+// one of its Files it adds; two writes to one file; a write to a file it
+// removes; and a removal of a file it wasn't handed.
+func (m Migration) ensureAllowed(in Texts, c Change) error {
+	writes, removes := c.writesAndRemoves()
+	for i, f := range writes {
+		_, handed := in[f]
+		switch {
+		case !handed && !slices.Contains(m.Files, f):
+			return fmt.Errorf("it wrote %s, which it doesn't read", f)
+		case slices.Contains(writes[:i], f):
+			return fmt.Errorf("it wrote %s twice", f)
+		case slices.Contains(removes, f):
+			return fmt.Errorf("it both wrote and removed %s", f)
+		}
+	}
+	for _, f := range removes {
+		if _, handed := in[f]; !handed {
+			return fmt.Errorf("it removed %s, which it wasn't handed", f)
+		}
+	}
+	return nil
 }
 
 // clone is a copy of t a migration can change without touching t.

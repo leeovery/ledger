@@ -7,7 +7,7 @@ Each session file dated 2026-12-03 or later, whole:
 - .ledger/sessions/2026-12-03.md
 - .ledger/sessions/2026-12-05.md
 
-Then the record: .ledger/product.md and .ledger/plan.md; `ledger overview`; `ledger area NAME` and `ledger show ID` for what the files touch; `ledger search WORDS` to find an entry by its words.
+Then the record: .ledger/product.md and .ledger/now.md; `ledger overview`; `ledger area NAME` and `ledger show ID` for what the files touch; `ledger search WORDS` to find an entry by its words.
 
 ## Look for
 - Said and settled in the talk, but never recorded: a decision with no entry, or an answer Lee gave that never landed.

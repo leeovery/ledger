@@ -20,7 +20,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	gitIn(t, root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	t.Chdir(filepath.Join(root, ".ledger", "sessions"))
 
@@ -38,18 +38,28 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	}
 }
 
-func TestMigrateInARealRepositoryAtTheFirstFormatHasNothingToMove(t *testing.T) {
+func TestMigrateInARealRepositoryMovesAFormat1RecordToFormat2(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	gitIn(t, root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\npage_limit = 3000\n")
+	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
+	write(t, filepath.Join(root, ".ledger", "plan.md"), "# Plan\n\n## Where we are\n")
 	t.Chdir(root)
 
 	code, stdout, stderr := ledger(t, "", "migrate")
 
-	want := "nothing to migrate: the record is format 1, the format this Ledger writes\n"
-	if code != 0 || stdout != want || stderr != "" {
-		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	if want := "migrated the record from format 1 to format 2\n"; code != 0 || !strings.HasSuffix(stdout, want) || stderr != "" {
+		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, ending %q, and nothing", code, stdout, stderr, want)
+	}
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
+		t.Errorf(".ledger.toml reads %q, want %q", got, want)
+	}
+	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {
+		t.Errorf(".ledger/now.md reads %q, want plan.md's text", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".ledger", "plan.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(".ledger/plan.md is still there: %v", err)
 	}
 }
 
@@ -112,6 +122,15 @@ func write(t *testing.T, path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestInitThenCheckInARealRepository(t *testing.T) {

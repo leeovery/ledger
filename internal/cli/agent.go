@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/agent"
+	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
@@ -30,7 +31,7 @@ func newAgentCommand(deps Deps) *cobra.Command {
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off, what is in force and running, what waits on the owner, with the first ten of their open " +
-			"questions, and the first ten live specs, each with its sign-off and the open questions it cites. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
+			"questions, and the first ten live specs, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
 			"add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice. " +
 			"The session-start hook prints the same.",
@@ -75,7 +76,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, hooks.Reports())
+	st, err := readStanding(ctx, p, repo, hooks.Reports())
 	if err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
@@ -131,19 +132,21 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 }
 
 // standingView is what the summary shows: the record replayed, the days
-// with a session file, the live specs, and what's wrong with git's hooks or
-// the default branch, a line each.
+// with a session file, the live specs, the pages past their limits, and
+// what's wrong with git's hooks or the default branch, a line each.
 type standingView struct {
-	state   *record.State
-	days    []record.Date
-	specs   project.Specs
-	reports []string
+	state     *record.State
+	days      []record.Date
+	specs     project.Specs
+	inFlight  string // the page of what is in flight, at the record's format
+	pastLimit []check.PastLimit
+	reports   []string
 }
 
 // readStanding replays the project's record, and finds the days with a
-// session file and the live specs; reports are what's wrong with git's
-// hooks or the default branch.
-func readStanding(ctx context.Context, p project.Project, reports []string) (standingView, error) {
+// session file, the live specs and the pages past their limits; reports are
+// what's wrong with git's hooks or the default branch.
+func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports []string) (standingView, error) {
 	state, err := p.Loader().Load(ctx)
 	if err != nil {
 		return standingView{}, err
@@ -156,14 +159,18 @@ func readStanding(ctx context.Context, p project.Project, reports []string) (sta
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{state: state, days: days, specs: specs.Live(), reports: reports}, nil
+	past, err := check.PagesPastLimit(ctx, repo, p)
+	if err != nil {
+		return standingView{}, err
+	}
+	return standingView{state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
 }
 
-// writeUnreadable says, where the summary would be, that the record or its
-// project can't be read: why, and the fix where the error gives one.
+// writeUnreadable says, where the summary would be, that the record or one
+// of its pages can't be read: why, and the fix where the error gives one.
 func writeUnreadable(out *lines, err error) {
 	out.say("# Where the record stands")
-	out.say("Ledger can't read the record, so mend it before anything else; ledger check names each problem:")
+	out.say("Ledger can't read the record or one of its pages, so mend what this names before anything else:")
 	out.say("%s", messageOf(err))
 	if fix := fixOf(err); fix != "" {
 		out.say("fix: %s", fix)
@@ -182,9 +189,9 @@ func writePractice(out *lines, owner string, kinds record.Kinds) {
 func writeStanding(out *lines, st standingView, today record.Date) {
 	out.say("# Where the record stands")
 	if len(st.days) == 0 {
-		out.say("read first: %s; there's no session file yet", project.PlanPage)
+		out.say("read first: %s; there's no session file yet", st.inFlight)
 	} else {
-		out.say("read first: %s, then %s, the latest session file", project.PlanPage, project.SessionFile(st.days[len(st.days)-1]))
+		out.say("read first: %s, then %s, the latest session file", st.inFlight, project.SessionFile(st.days[len(st.days)-1]))
 	}
 	started := "not started"
 	if slices.Contains(st.days, today) {
@@ -197,6 +204,20 @@ func writeStanding(out *lines, st standingView, today record.Date) {
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)
 	writeLiveSpecs(out, st.specs, st.state)
+	writePastLimit(out, st.pastLimit)
+}
+
+// writePastLimit names each page past its limit, with its length and its
+// limit, in one line; with none, it says nothing.
+func writePastLimit(out *lines, past []check.PastLimit) {
+	if len(past) == 0 {
+		return
+	}
+	named := make([]string, len(past))
+	for i, pl := range past {
+		named[i] = fmt.Sprintf("%s (%d lines, limit %d)", pl.Page, pl.Lines, pl.Limit)
+	}
+	out.say("pages past their limit: %s", strings.Join(named, ", "))
 }
 
 // writeLiveSpecs counts the live specs, then lists the first of them, a line

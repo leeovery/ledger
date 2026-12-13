@@ -34,7 +34,7 @@ func newProject(t *testing.T, toml string) project.Project {
 	return p
 }
 
-const leeOwns = "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n"
+const leeOwns = "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n"
 
 // locator is git finding the checkout at root.
 type locator struct{ root string }

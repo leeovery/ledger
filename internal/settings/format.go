@@ -41,20 +41,29 @@ func OwnerOf(text []byte) string {
 // to format and nothing else: comments, order, and every other setting kept
 // as written.
 func SetFormat(text []byte, format int) ([]byte, error) {
-	var out []byte
-	found := 0
-	for line := range bytes.Lines(text) {
-		if m := formatLine.FindSubmatch(line); m != nil {
-			found++
-			line = bytes.Join([][]byte{m[1], []byte(strconv.Itoa(format)), m[2]}, nil)
-		}
-		out = append(out, line...)
-	}
-	if found != 1 {
+	out, one := setLine(text, formatLine, func(m [][]byte) []byte {
+		return bytes.Join([][]byte{m[1], []byte(strconv.Itoa(format)), m[2]}, nil)
+	})
+	if !one {
 		return nil, fmt.Errorf("%s: there's no one line that sets format alone, as format = 1, to change to format %d", File, format)
 	}
 	if got, ok := FormatOf(out); !ok || got != format {
 		return nil, fmt.Errorf("%s: changing its format line didn't set format to %d", File, format)
 	}
 	return out, nil
+}
+
+// setLine is text with each line line matches made anew by set, from the
+// line's submatches, and whether line matched exactly one.
+func setLine(text []byte, line *regexp.Regexp, set func(submatches [][]byte) []byte) ([]byte, bool) {
+	var out []byte
+	found := 0
+	for l := range bytes.Lines(text) {
+		if m := line.FindSubmatch(l); m != nil {
+			found++
+			l = set(m)
+		}
+		out = append(out, l...)
+	}
+	return out, found == 1
 }

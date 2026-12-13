@@ -97,13 +97,13 @@ type Checker struct {
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
 // when their removal is the one problem. Otherwise it finds every problem
-// there is, and reports a page past the settings' page_limit, a heading, an
-// evidence path or a research report the log names that isn't there, the
-// working tree's log renumbered and not yet committed, and git hooks not
-// turned on. Where git names no default branch, it says so only in
-// refusing two entries with one id, which renumber needs one to mend. While a rebase is under way, it reports two entries with one id
-// rather than refusing them. Its error is a failure to look, never a problem
-// found.
+// there is, and reports a page past its limit, a heading, an evidence path
+// or a research report the log names that isn't there, the working tree's
+// log renumbered and not yet committed, and git hooks not turned on. Where
+// git names no default branch, it says so only in refusing two entries with
+// one id, which renumber needs one to mend. While a rebase is under way, it
+// reports two entries with one id rather than refusing them. Its error is a
+// failure to look, never a problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -208,7 +208,7 @@ func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (
 		if err != nil {
 			return subjectView{}, false, err
 		}
-		tree, err := p.SeenWorkingTree(ctx, repo.Runner, append([]string{project.Dir}, beyondLedger(p.WorkingTree(), p)...), looked(p.WorkingTree(), p))
+		tree, err := workingTree(ctx, repo, p)
 		if err != nil {
 			return subjectView{}, false, err
 		}
@@ -237,6 +237,13 @@ func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (
 		holdings = sp.IndexHoldings(repo.Runner, tree)
 	}
 	return subjectView{tree: tree, holdings: holdings, p: sp, tip: src.tip, what: src.what}, true, nil
+}
+
+// workingTree is the working tree as a check of it reads it: .ledger/, and
+// beyond it the pages, the frozen files and the evidence p's settings and
+// log name.
+func workingTree(ctx context.Context, repo git.Repo, p project.Project) (project.Tree, error) {
+	return p.SeenWorkingTree(ctx, repo.Runner, append([]string{project.Dir}, beyondLedger(p.WorkingTree(), p)...), looked(p.WorkingTree(), p))
 }
 
 // source is where the index's or a commit's files are listed from: list

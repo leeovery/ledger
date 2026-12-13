@@ -82,7 +82,7 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 // ledger plans the settings, at format, the record's folder, its empty log,
 // its folders and its three pages.
 func (p *plan) ledger(owner string, format int) error {
-	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner, PageLimit: settings.DefaultPageLimit})
+	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner})
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func (p *plan) ledger(owner string, format int) error {
 	for _, dir := range recordFolders() {
 		p.folder(dir)
 	}
-	for _, page := range project.CurrentPicture() {
+	for _, page := range project.CurrentPicture(format) {
 		p.create(page, []byte(pageText(page)), filePerm)
 	}
 	return nil
@@ -125,15 +125,10 @@ func (p *plan) missingFolders() error {
 }
 
 // pageText is a new page: a heading, its file's name capitalised, such as
-// "# Product" for product.md. The plan's "where we are" part, which the
-// practice says to rewrite in place, comes with it.
+// "# Product" for product.md.
 func pageText(page string) string {
 	name := strings.TrimSuffix(path.Base(page), path.Ext(page))
-	text := "# " + strings.ToUpper(name[:1]) + name[1:] + "\n"
-	if name == "plan" {
-		text += "\n## Where we are\n"
-	}
-	return text
+	return "# " + strings.ToUpper(name[:1]) + name[1:] + "\n"
 }
 
 // gitHooks plans Ledger's git hooks in git's own hooks folder, as hookPlan

@@ -78,7 +78,7 @@ func TestHookSessionStartOnSettingsThatWontReadSaysSo(t *testing.T) {
 	code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
 	want := "# Where the record stands\n" +
-		"Ledger can't read the record, so mend it before anything else; ledger check names each problem:\n" +
+		"Ledger can't read the record or one of its pages, so mend what this names before anything else:\n" +
 		".ledger.toml: owner is missing: whose agreement Claude's calls wait on\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger hook session-start on settings without an owner = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)

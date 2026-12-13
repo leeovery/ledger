@@ -31,6 +31,28 @@ func TestBuiltSpecIsWhereALiveSpecsPathLiesOnceBuilt(t *testing.T) {
 	}
 }
 
+func TestIsLiveSpec(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{".ledger/specs/keys.md", true},
+		{"./.ledger/specs/keys.md", true},
+		{".ledger/specs/built/keys.md", false},
+		{".ledger/specs/drafts/keys.md", false},
+		{".ledger/specs/keys.txt", false},
+		{"specs/keys.md", false},
+		{".ledger/product/keys.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := IsLiveSpec(tt.path); got != tt.want {
+				t.Errorf("IsLiveSpec(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 // builtWorld is a record's files holding one built spec, specs/built/keys.md,
 // with the built specs frozen, as every project freezes them.
 func builtWorld(t *testing.T) *world {

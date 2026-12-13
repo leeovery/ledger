@@ -49,7 +49,7 @@ You are a fresh reader, sent to read this project's design record against the ta
 Each session file{scope}, whole:
 {files}
 
-Then the record: .ledger/product.md and .ledger/plan.md; ` + "`ledger overview`" + `; ` + "`ledger area NAME`" + ` and ` + "`ledger show ID`" + ` for what the files touch; ` + "`ledger search WORDS`" + ` to find an entry by its words.
+Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" + `; ` + "`ledger area NAME`" + ` and ` + "`ledger show ID`" + ` for what the files touch; ` + "`ledger search WORDS`" + ` to find an entry by its words.
 
 ## Look for
 - Said and settled in the talk, but never recorded: a decision with no entry, or an answer {owner} gave that never landed.
