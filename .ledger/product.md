@@ -22,8 +22,8 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - One log for every entry, in the order made, `.ledger/record.jsonl` (D10, D26).
 - Ids numbered by kind with fixed prefixes: D decisions, Q questions, F findings, E experiments, R research reports. No question letters: a question's subject is its area, and who answers it is its `for` (D11).
 - Ids stay linear: a sub-question names its parent in `part_of` (D21).
-- A project can't add its own kind yet, but kinds are a table inside Ledger, so one can come later as a setting (D22).
-- Design branches rebase onto main; `ledger renumber` gives a branch's own entries the next free ids after a rebase (D24).
+- A project can't add its own kind yet, but kinds are a table inside Ledger, which takes their fields when one comes (D64).
+- Design branches rebase onto main; `ledger renumber` gives a branch's own entries the next free ids in the log after a rebase, and prints the lines of pages and session files to fix by hand (D63).
 - No one-way doors: who made a decision is its `by` (D16).
 - `product.md` stays one line a point. An area that outgrows it gets a page of its own; the detail of what's built goes into specs; product-level documents, such as an architecture, are pages too (D48).
 - Each page has one job: `product.md` is the whole product as decided, an index; `plan.md` becomes `now.md`, one line per thread in flight, deleted when done; the glossary keeps one meaning a word (D55).
@@ -38,21 +38,21 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 ## Checks
 
-- A check blocks a commit only for the record's own integrity, and for `product.md`, `plan.md` and the glossary citing only what's in force or open. Everything else it reports (D12), such as a page grown past a set size (D26).
+- A check blocks a commit only for the record's own integrity, and for the pages citing only what's in force or open. Everything else it reports, a missing heading, report or evidence file among it (D62), such as a page grown past a set size (D26).
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
 ## Commands
 
 - `setup`, `init`, `migrate`; `add`, the only writer, under a lock; `overview`, `area`, `show`, `list`, `affected`, `search`, `refs`; `check`, `renumber`; `agent`, `agent close`, `hook` (D26).
 - `ledger refs` takes a file or piped text and says where each id in it stands, never blocking (D13).
-- `ledger setup` prints the guide Claude follows to set a project up for the owner, and nothing else, looking at no repository; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D44).
+- `ledger setup` prints the guide Claude follows to set a project up for the owner, and nothing else, looking at no repository; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D65).
 - Output is compact plain text, with `--json` on every read command (D28).
 
 ## How Claude learns it
 
-- The README gives one line to paste into Claude Code: install Ledger, then run `ledger setup` and follow it. The guide has Claude confirm the owner, run `ledger init`, check it worked, put any fault right with the owner, commit, say it's done, then run `ledger agent` and carry on with the conversation; the owner needn't learn any of it (D44).
-- A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D44).
-- The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, and the first ten open questions for the owner, all under about a page (D29).
+- The README gives one line to paste into Claude Code: install Ledger, then run `ledger setup` and follow it. The guide has Claude confirm the owner, run `ledger init`, put any fault right with the owner, run `ledger check`, commit, say it's done, then run `ledger agent` and carry on with the conversation; the owner needn't learn any of it (D65).
+- A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D65).
+- The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, the first ten open questions for the owner, the live specs and the pages past their limit. It's as long as it needs to be, with what's used at one moment behind a sub-verb it names (D66).
 - The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
 - Pages follow decisions as they settle, not the build. Scrapping a piece of work is one decision replacing its decisions; the check then names each page line to take out (D58).
 - `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).

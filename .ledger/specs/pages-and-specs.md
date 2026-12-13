@@ -12,7 +12,7 @@ Written for Claude and its agents. Build it as `.ledger/specs/built/first-build.
 4. Each page has its own size limit, reported to Claude alone (D59).
 5. The session-start summary lists live specs (D46, D56).
 6. `ledger show` and `ledger area` name the specs citing each entry (D57).
-7. `ledger agent`'s practice teaches the pages, specs, sign-off and sizes, in about a page with the summary (D29).
+7. `ledger agent` teaches the pages and sizes, and a new `ledger agent spec` teaches specs, the audit before one and sign-off (D66).
 8. The views draw the tree of questions (D21).
 9. The docs follow.
 
@@ -52,7 +52,6 @@ The first migration moves a project from format 1 to format 2.
 - `ledger agent`'s summary lists each spec in `.ledger/specs/`, not `specs/built/`, one line each: its path from `.ledger/`, whether it's signed off and by which decision, and the open questions it cites. For example: `specs/pages-and-specs.md: signed off by D61` or `specs/billing.md: not signed off; cites open Q7`.
 - Signed off means a decision in force names the spec in its `evidence`. The decision's own words give the commit and whether the owner read it (D56); Ledger reads neither.
 - At most ten specs, then a count of the rest, as the open questions are. With none, the line says so.
-- The summary and the practice together stay under about a page (D29).
 
 ## 6. Reads name the specs citing an entry
 
@@ -63,16 +62,22 @@ The first migration moves a project from format 1 to format 2.
 
 ## 7. The practice
 
-`ledger agent` prints about 71 lines and 1,000 words on this record today, two pages where D29 says about one. With what follows added, the summary and the practice together come to about 50 lines and 700 words on this record. To get there, the example of each entry moves to `ledger agent entries`, which the practice names where it says how to add one, and the rest is tightened. The practice gains these, in its own plain style:
+`ledger agent` is as long as it needs to be for Ledger to be used correctly (D66). Its top level keeps what every session uses; what's used at one moment sits behind a sub-verb the top level names where it applies: `ledger agent close`, as now, and a new `ledger agent spec`. Each part keeps its own plain style.
+
+The top level gains:
 
 - **The pages, each with one job (D55):** `product.md` is the whole product as decided, an index, one line a point by area, each citing its ids; an area that outgrows it gets `product/<area>.md` and leaves one line (D48). `now.md` holds one line per thread being talked about or built: where it stands, what's next, its spec; a line goes when its thread is done, and it never holds history. The glossary keeps one meaning a word.
-- **Pages follow decisions as they settle, not the build (D58).** A change that contradicts a decision in force records a new decision the same day, however small (D49).
-- **Specs (D46):** write `specs/<name>.md` when the owner agrees to build, or start it earlier as a draft when the piece of work is plain. It cites the decisions it draws on. Before writing one, a fresh agent reads the area's decisions in force against the code, and each disagreement is settled by a decision (D50).
+- **Pages follow decisions as they settle, not the build (D58).** A change that contradicts a decision in force records a new decision the same day, however small, a quick fix outside any design included (D49). Neither is taught today.
+- **Sizes (D59):** a page past its limit is yours to tidy: move an area out, move detail into a spec, delete finished threads, or, if the page is right, raise its limit in `page_limits` a little above its size, with the reason in today's session file. Never raise it with the owner.
+- **A line on specs:** when the owner agrees to build, or a spec is live, read `ledger agent spec`.
+
+`ledger agent spec` prints:
+
+- **Specs (D46):** write `specs/<name>.md` when the owner agrees to build, or start it earlier as a draft when the piece of work is plain. It cites the decisions it draws on.
+- **The audit first (D50):** before writing a spec, a fresh agent reads the decisions in force in the areas it touches against the code and reports where they disagree; each disagreement is settled, by a new decision or a fix, before the spec is written. Then the brief to give that agent, as `close` gives the closing read's: read only, the areas, the commands to read them, report only disagreements with file and line, confirmed in the code.
 - **Sign-off (D56):** a decision naming the spec in `evidence` and the commit it was agreed at; the owner's whenever the owner says to go ahead, having read it or not, saying which; Claude's call only when Claude goes ahead with no word.
 - **Building and built:** a call made while building is recorded the same day and the spec follows it. Once built, `git mv` the spec into `specs/built/` and delete its `now.md` line. A decision found built but cited by no spec gets a note saying where it was built (D57).
 - **Scrapping (D58):** one decision replaces the work's decisions; the check then names each page line to take out; open questions are answered dropped; the `now.md` line goes.
-- **The audit before a spec (D50)** and **contradicting changes (D49)**, as above, are new to the practice: neither is taught today.
-- **Sizes (D59):** a page past its limit is yours to tidy: move an area out, move detail into a spec, delete finished threads, or, if the page is right, raise its limit in `page_limits` a little above its size, with the reason in today's session file. Never raise it with the owner.
 
 ## 8. The tree of questions
 
@@ -89,7 +94,7 @@ A question that is part of another names it in `part_of`, and the views draw the
 
 ## Tests
 
-- Each behaviour above tested as the repo tests its neighbours: the defaults, both halves of the migration and its refusal, the limits and their defaults, the summary's lines, the reads' text and JSON, the tree, and `ledger agent`'s length on a record of this one's size.
+- Each behaviour above tested as the repo tests its neighbours: the defaults, both halves of the migration and its refusal, the limits and their defaults, the summary's lines, the reads' text and JSON, the tree, and `ledger agent spec`'s text.
 - The migration on a copy of a real format 1 record, `page_limit` set and not.
 
 ## Not in this build
