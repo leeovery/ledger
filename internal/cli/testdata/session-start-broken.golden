@@ -35,11 +35,11 @@ Each page has one job.
 - When an area outgrows product.md, move it to a page of its own, product/<area>.md, and leave one line in product.md naming that page.
 - The detail of what's built goes into its spec, and how it's done stays in the code. Neither goes into product.md.
 - now.md holds one line per thread under way, build or talk: where it stands, what's next, and its spec if it has one. Delete a thread's line when the thread is done.
-- now.md's first line is the project's phase, such as shaping, design or build.
-- roadmap.md holds what the project might build, once it has such things, in two sections. Next is what's decided and queued, in order. Later is what's possible: open questions, and decisions not yet scheduled.
-- Each line in roadmap.md cites its decision or question. An item moves out of Next into now.md when work starts, and leaves roadmap.md once built or dropped.
+- now.md's first line under its heading is the project's phase, such as shaping, design or build.
+- roadmap.md holds what the project might build, once it has such things, in two sections. Next is the decided work queued, piece by piece in the order it is to be built. Later is what's possible: open questions, and decisions not yet scheduled.
+- Each line in roadmap.md cites its decision or question. When work on an item starts, the item leaves roadmap.md for now.md. An item dropped from Later leaves roadmap.md too. Nothing is on both pages.
 - An idea not yet a thread is an open question, never a line in now.md.
-- The order decided work is built in belongs in its spec. No page lists what's done or holds history: the record, the session files and specs/built/ keep it.
+- The order of one piece of work's own steps belongs in its spec. No page lists what's done or holds history: the record, the session files and specs/built/ keep it.
 - glossary.md keeps one meaning a word.
 - A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to Lee as a question, never into product.md.
 

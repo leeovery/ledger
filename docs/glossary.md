@@ -45,7 +45,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
-**`now.md`:** the page of what's in flight, `.ledger/now.md`. Its first line is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
+**`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 
 **Open:** a question not yet answered, or an experiment planned or running.
 
@@ -76,7 +76,7 @@ Ledger checks every id a page cites before each commit.
 
 **Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
 
-**`roadmap.md`:** the page of what you might build, `.ledger/roadmap.md`, which a project has only once it needs one. Its Next section lists the decided work queued to build, in order. Its Later section lists what's possible: open questions, and decisions not yet scheduled. Each line cites its decision or question, and goes once the work is built or dropped.
+**`roadmap.md`:** the page of what you might build, `.ledger/roadmap.md`, which a project has only once it needs one. Next lists decided pieces of work in the order they're to be built. Later lists what's possible: open questions, and decisions not yet scheduled. Each line cites a decision or question, and leaves for `now.md` once work on it starts, or goes once it's dropped from Later. Nothing is on both pages.
 
 **Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start`, which prints the summary and the practice when you start a new session, after a `/clear` and after a compaction. A resumed session gets nothing.
 

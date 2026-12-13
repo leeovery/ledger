@@ -97,7 +97,7 @@ Two folders and a page appear once they're needed:
 
 - `.ledger/product/` holds a page for an area that outgrows `product.md`.
 - `.ledger/specs/` holds a spec for each piece of work, as [Specs: build from a document you signed off](specs.md) says.
-- `.ledger/roadmap.md` holds what you might build. Next lists decided work in the order it's queued, and Later lists what's possible.
+- `.ledger/roadmap.md` holds what you might build. Next lists decided pieces of work in the order they're to be built, and Later lists what's possible.
 
 To look something up:
 
