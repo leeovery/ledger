@@ -41,7 +41,7 @@ This file is re-read after every compaction, and the session-start hook prints `
 ## Building
 
 - Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". Claude writes each spec in `.ledger/specs/` and builds from it once Lee signs it off, read or not.
-- Build through the orchestrate skill, from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
+- Build through the build skill, at grade 1 (Claude merges each reviewed PR, as below), from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
 - Pull requests: Lee (11 Dec, merging the first): "merge and keep going. either merge as you go or stack. its your call". Claude merges each build pull request once it's reviewed, the full suite has passed and it's marked ready, then pulls main and cleans up.
 
 ## Releasing with mint
