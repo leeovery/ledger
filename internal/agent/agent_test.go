@@ -54,6 +54,43 @@ func TestPracticeNamesSourcesAndEvidence(t *testing.T) {
 	}
 }
 
+func TestPracticeNamesNowMdAndNeverPlanMd(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	if !strings.Contains(got, "now.md holds one line per thread") || strings.Contains(got, "plan.md") || strings.Contains(got, "where we are") {
+		t.Errorf("Practice() doesn't give now.md its job, or still names plan.md or \"where we are\":\n%s", got)
+	}
+}
+
+func TestPracticeSendsClaudeToTheSpecPracticeWhenBuildingIsAgreed(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "When Sam agrees to build, or a spec is live in specs/, read `ledger agent spec` first"
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
+func TestPracticeKeepsPageSizesFromTheOwner(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "Never bring a page's size up with Sam."
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
+func TestSpecNamesTheOwnerGivenAndLeavesNoPlaceholder(t *testing.T) {
+	got := agent.Spec("Sam")
+
+	if strings.Contains(got, "Lee") || !strings.Contains(got, "Sam is the owner") {
+		t.Errorf("Spec(Sam) names Lee, or not Sam the owner:\n%s", got)
+	}
+	if left := regexp.MustCompile(`\{[a-z]+\}`).FindAllString(got, -1); len(left) > 0 {
+		t.Errorf("Spec() leaves the placeholders %q", left)
+	}
+}
+
 func TestBriefListsEachSessionFileToRead(t *testing.T) {
 	got := agent.Brief(agent.Close{Owner: "Sam", Files: []string{".ledger/sessions/2026-12-01.md", ".ledger/sessions/2026-12-02.md"}})
 

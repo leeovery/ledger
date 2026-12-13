@@ -155,6 +155,46 @@ func TestAgentClose(t *testing.T) {
 	}
 }
 
+func TestAgentSpec(t *testing.T) {
+	l := newLedger(t)
+
+	code, stdout, stderr := l.run(t.Context(), "", "agent", "spec")
+
+	if code != 0 || stderr != "" {
+		t.Fatalf("ledger agent spec = %d, stderr %q", code, stderr)
+	}
+	checkGolden(t, "agent-spec", stdout)
+}
+
+// Each example the spec practice gives is one ledger add takes, so Claude
+// can copy any of them.
+func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n")
+	l.add(
+		dec(), // D1
+		dec(), // D2
+		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
+	)
+	_, practice, _ := l.run(t.Context(), "", "agent", "spec")
+
+	var examples []string
+	for line := range strings.Lines(practice) {
+		if strings.HasPrefix(line, `{"type":`) {
+			examples = append(examples, line)
+		}
+	}
+	if len(examples) != 3 {
+		t.Fatalf("the spec practice gives %d examples, want 3: a sign-off, a scrapping and a question dropped", len(examples))
+	}
+	for _, e := range examples {
+		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
+			t.Errorf("ledger add %s = %d: %s", e, code, stderr)
+		}
+	}
+}
+
 func TestAgentCloseRefuses(t *testing.T) {
 	tests := []struct {
 		name     string
