@@ -151,6 +151,44 @@ func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 	}
 }
 
+// A replaced entry's evidence is history, so the files it names may go
+// (D71); its said is still looked for.
+func TestJudgeLooksForEvidenceOnlyWhileItsEntryIsInForce(t *testing.T) {
+	signOff := dec("D1", "evidence", `["specs/billing.md"]`)
+	tests := []struct {
+		name string
+		log  []string
+		want []Finding
+	}{
+		{"in force", []string{signOff}, []Finding{{File: logPath, Line: 1, Text: "evidence specs/billing.md is not in this commit"}}},
+		{"replaced", []string{signOff, dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := judgeAll(t, ledgerTree(tt.log))
+
+			if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, tt.want) {
+				t.Errorf("judge() with the spec gone, its sign-off %s = problems %+v, reports %+v; want reports %+v", tt.name, got.problems, got.reports, tt.want)
+			}
+		})
+	}
+}
+
+func TestJudgeStillLooksForAReplacedEntrysSaid(t *testing.T) {
+	tree := ledgerTree([]string{
+		dec("D1", "said", q("sessions/2026-12-01.md#nowhere")),
+		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
+	})
+
+	got := judgeAll(t, tree)
+
+	want := []Finding{{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; ` +
+		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
+	if !reflect.DeepEqual(got.reports, want) {
+		t.Errorf("judge() with a replaced entry's said naming no heading = reports %+v, want %+v", got.reports, want)
+	}
+}
+
 func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
 	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), dec("D2", "by", q("Natasha"))})
 

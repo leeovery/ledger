@@ -23,8 +23,8 @@ type judged struct {
 // entry's said and cites are in a place's form, naming a session file or a
 // frozen one, and the ids it names exist; no session file uses a heading
 // twice; and each page cites only what is in force or open. It reports a
-// heading, an evidence path or a research report the log names that the
-// subject lacks, which add refuses as a line is written, but a file deleted
+// heading, an evidence path of an entry in force or a research report the
+// log names that the subject lacks, which add refuses as a line is written, but a file deleted
 // or a rebase can make true of any line; a page past its limit; and, while a
 // rebase is under way, two entries with one id, which renumber gives ids of
 // their own once it has finished. Where it refuses them, and git names no
@@ -96,9 +96,17 @@ func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record
 	var j logJudged
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
-		j.missing = append(j.missing, logProblems(record.Missing(ctx, l, files, reports)...)...)
 	}
 	state, err := record.Replay(lines, rules)
+	// A log that doesn't replay can't say which entries are in force, so
+	// each one's evidence is looked for.
+	missing := record.Missing
+	if err == nil {
+		missing = state.Missing
+	}
+	for _, l := range lines {
+		j.missing = append(j.missing, logProblems(missing(ctx, l, files, reports)...)...)
+	}
 	if err != nil {
 		return nil, record.Reports{}, j.unreplayed(err), nil
 	}
