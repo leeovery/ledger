@@ -6,6 +6,10 @@ Ledger can't read the record or one of its pages, so mend what this names before
 
 The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; and the pages, the current picture: product.md, now.md, glossary.md, product/<area>.md and the live specs in specs/. Lee is the owner: your calls wait on Lee's agreement, and questions go to Lee unless they say otherwise.
 
+## When the record needs migrating
+- If the summary above gives `ledger migrate` as a fix, run it before anything else. Do the next steps it prints, then commit.
+- Don't ask Lee first: a migration is mechanical, and git can undo it.
+
 ## When to record
 - Talk freely, and record when something settles, not every turn. Before a compaction, flush whatever has settled.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
