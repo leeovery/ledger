@@ -19,7 +19,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - A bug that breaks what a decision says needs no spec and nothing new in the record. A bug whose fix needs a choice gets a decision.
 - A small tweak or feature is built from its one or two decisions. Work that grows past that gets its spec then.
 - Say in a line in the chat which way you're taking it; Lee can overrule. Whether Lee will read the spec never decides it.
-- When Lee agrees to build, or a spec is live in specs/, read `ledger agent spec` first: it says how a spec is audited, written, signed off, built and scrapped.
+- Once you've judged a piece of work needs a spec, as above, read `ledger agent spec` before you start its draft or write it. Read it too whenever a spec is live in specs/. It says how a spec is audited, written, signed off, built and scrapped.
 
 ## The files
 - One session file a day: sessions/<YYYY-MM-DD>.md. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.

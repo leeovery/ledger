@@ -173,8 +173,9 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n")
 	l.add(
-		dec(), // D1
-		dec(), // D2
+		dec(),                      // D1, the billing work's
+		dec(),                      // D2, the billing work's
+		dec("area", q("accounts")), // D3, another area's
 		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")

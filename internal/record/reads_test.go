@@ -41,6 +41,7 @@ func standings(t *testing.T) *State {
 		progress("dropped", "id", "E4", "why", "the audio moved"),
 		question("text", "A pedal?"), // Q6, dropped
 		change("answer", "id", "Q6", "dropped", "No one asked for a pedal."),
+		change("note", "by", "Claude", "id", "D8", "text", "Built in internal/keys/any.go"),
 	)
 	return w.state()
 }
@@ -285,6 +286,7 @@ func TestSearch(t *testing.T) {
 		{"a why", []string{"nodded"}, false, ids2("D5")},
 		{"what a decision rules out", []string{"a pedal"}, false, ids2("D8")},
 		{"a question's notes", []string{"leaning"}, false, ids2("Q1")},
+		{"a decision's notes", []string{"internal/keys"}, false, ids2("D8")},
 		{"an answer's drop", []string{"asked"}, true, ids2("Q6")},
 		{"an experiment's progress", []string{"presses"}, true, ids2("E3")},
 		{"an experiment's own text", []string{"every press"}, false, ids2("E1", "E2")},
