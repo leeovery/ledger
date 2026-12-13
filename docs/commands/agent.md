@@ -53,7 +53,7 @@ The practice follows. It covers:
 - how to keep each file and page;
 - what to do when a page runs past its limit;
 - whose decision it is;
-- how to read the record;
+- how to read the record, and the note for a decision built but cited by no spec;
 - branches;
 - one example of each entry type;
 - what to do when Ledger lacks something a project needs.

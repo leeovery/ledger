@@ -49,7 +49,7 @@ After the blank line comes:
 
 A question that other questions name in `part_of` lists them after `parts:`, beside the entry. With `--json`, each entry has a `specs` list, and a question has a `parts` list. Each list is empty when there are none.
 
-If Claude finds a decision built but cited by no spec, Claude adds a note to the decision naming where it was built. A built spec is frozen, so it can't gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
+If Claude finds a decision built but cited by no spec, Claude adds a note to the decision naming where it was built. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
 
 ## Exit codes
 

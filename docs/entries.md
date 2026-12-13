@@ -93,7 +93,7 @@ It also needs `type`, `by` and `said`. Never give `date`.
 | `id` | Yes | The existing question or decision it adds to |
 | `text` | Yes | The note, such as a lean on an open question, or where a decision was built |
 
-A note on a decision usually says where it was built, if no spec cites it. A note on a finding or an experiment is refused.
+A note on a decision usually says where it was built, if no spec cites it. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. A note on a finding or an experiment is refused.
 
 ### answer
 
