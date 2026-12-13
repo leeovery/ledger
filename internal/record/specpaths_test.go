@@ -1,7 +1,9 @@
 package record
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -65,13 +67,45 @@ func TestAPathNamingASpecInNeitherPlaceIsStillReported(t *testing.T) {
 	}
 }
 
-func TestSignedOffFindsABuiltSpecByItsLivePath(t *testing.T) {
+func TestASaidNamingASpecsHeadingIsRefusedLiveOrBuilt(t *testing.T) {
+	tests := []string{"specs/keys.md#order", "specs/billing.md#order"}
+	w := builtWorld(t)
+	w.files.text["specs/billing.md"] = "# Billing\n\n## Order\n"
+	for _, said := range tests {
+		t.Run(said, func(t *testing.T) {
+			l := Line{Num: 2, Entry: Entry{Said: said}}
+
+			got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+
+			file := strings.TrimSuffix(said, "#order")
+			want := []string{fmt.Sprintf(".ledger/record.jsonl:2: said %s, but %s is not a session file, nor frozen in .ledger.toml", said, file)}
+			if !slices.Equal(got, want) {
+				t.Errorf("Places and Missing(said %s) = %q,\nwant %q", said, got, want)
+			}
+		})
+	}
+}
+
+func TestSignedOffFindsABuiltSpecByItsLivePathAlone(t *testing.T) {
+	tests := []struct {
+		file   string
+		want   ID
+		wantOK bool
+	}{
+		{"specs/built/keys.md", "D1", true},
+		{"specs/built/other.md", "", false},
+		{"specs/built/2026/keys.md", "", false},
+	}
 	w := builtWorld(t)
 	w.must(dec("title", "Keys signed off", "evidence", ids("specs/keys.md")))
+	s := w.state()
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			got, ok := s.SignedOff(tt.file)
 
-	got, ok := w.state().SignedOff("specs/built/keys.md")
-
-	if got != "D1" || !ok {
-		t.Errorf("SignedOff(specs/built/keys.md) = %q, %v, want D1, true", got, ok)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("SignedOff(%q) with evidence specs/keys.md = %q, %v, want %q, %v", tt.file, got, ok, tt.want, tt.wantOK)
+			}
+		})
 	}
 }

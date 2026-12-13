@@ -125,8 +125,8 @@ func insideLedger(p string) bool {
 
 // Places are the problems with how the entry on line l writes its said and
 // cites: each must be in a place's form, naming a session file's heading,
-// or a heading in a file frozen names, a spec's path frozen where it lies
-// once built. They are the line's own text and the settings, so they hold
+// or a heading in a file frozen names, a cites naming a spec frozen where
+// it lies once built. They are the line's own text and the settings, so they hold
 // wherever the line is; whether the place is there is Missing's.
 func Places(l Line, frozen func(path string) bool) []error {
 	var found []error
@@ -135,18 +135,29 @@ func Places(l Line, frozen func(path string) bool) []error {
 		switch {
 		case !ok:
 			found = append(found, l.refuse(fmt.Errorf("%s must be %s, not %q", field, placeForm, s)))
-		case !session && !frozenOnceBuilt(p.File, frozen):
+		case !session && !placeFrozen(field, p.File, frozen):
 			found = append(found, l.refuse(fmt.Errorf("%s %s, but %s is not a session file, nor frozen in .ledger.toml", field, s, p.File)))
 		}
 	}
 	return found
 }
 
-// frozenOnceBuilt reports whether frozen freezes the file at p, from
-// .ledger/, or, where p names a spec, the file it lies at once built.
-func frozenOnceBuilt(p string, frozen func(path string) bool) bool {
-	built, ok := BuiltSpec(p)
+// placeFrozen reports whether frozen freezes the file at p, from .ledger/,
+// that the field names a heading in, or, for a cites naming a spec, the
+// file it lies at once built.
+func placeFrozen(field, p string, frozen func(path string) bool) bool {
+	built, ok := builtPlace(field, p)
 	return frozen(p) || ok && frozen(built)
+}
+
+// builtPlace is where the file at p, from .ledger/, that the field names a
+// heading in lies once built: a cites follows a spec into the built specs
+// (D69), and a said, naming where something settled, never does.
+func builtPlace(field, p string) (string, bool) {
+	if field != "cites" {
+		return "", false
+	}
+	return BuiltSpec(p)
 }
 
 // places are the entry's said, then each of its cites, by field.
@@ -329,11 +340,11 @@ func meantFromRoot(ctx context.Context, evidence, p string, files Files) (string
 // none where Places refuses it.
 func locate(field, s string, files Files) error {
 	p, session, ok := parsePlace(s)
-	if !ok || !session && !frozenOnceBuilt(p.File, files.Frozen) {
+	if !ok || !session && !placeFrozen(field, p.File, files.Frozen) {
 		return nil
 	}
 	headings, err := files.Headings(p.File)
-	if built, isSpec := BuiltSpec(p.File); isSpec && errors.Is(err, fs.ErrNotExist) {
+	if built, follows := builtPlace(field, p.File); follows && errors.Is(err, fs.ErrNotExist) {
 		headings, err = files.Headings(built)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
