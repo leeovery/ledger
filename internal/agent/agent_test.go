@@ -62,12 +62,25 @@ func TestPracticeNamesNowMdAndNeverPlanMd(t *testing.T) {
 	}
 }
 
-func TestPracticeSendsClaudeToTheSpecPracticeWhenBuildingIsAgreed(t *testing.T) {
+func TestPracticeSendsClaudeToTheSpecPracticeOnceWorkNeedsASpec(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
-	want := "When Sam agrees to build, or a spec is live in specs/, read `ledger agent spec` first"
+	for _, want := range []string{
+		"Once you've judged a piece of work needs a spec, as above, read `ledger agent spec` before you start its draft or write it.",
+		"Read it too whenever a spec is live in specs/.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
+func TestSpecTellsTheAuditAnUnbuiltDecisionIsNoDisagreement(t *testing.T) {
+	got := agent.Spec("Sam")
+
+	want := "A decision the code doesn't carry out yet is not a disagreement: report only code that does otherwise than a decision says."
 	if !strings.Contains(got, want) {
-		t.Errorf("Practice() never says %q", want)
+		t.Errorf("Spec() never tells the audit %q", want)
 	}
 }
 
