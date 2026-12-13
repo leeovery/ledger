@@ -67,13 +67,15 @@ Confirm each one in the code before you report it: open the file and read the li
 {"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D3","text":"Built in internal/accounts/signin.go; no spec cites it."}
 
 ## Scrapping
-- To scrap a piece of work, record one decision that replaces each of its decisions in force, its spec's sign-off among them, with a reason.
-- If its spec is live, remove it with git rm .ledger/specs/<name>.md. Git and the log keep its history.
+- If the work has a live spec, first find the last commit that holds it, with git log -1 --format=%h -- .ledger/specs/<name>.md.
+- To scrap the work, record one decision that replaces each of its decisions in force, its spec's sign-off among them, with a reason.
+- That decision's text names the commit, as "specs/<name>.md was last at <commit>", so git show <commit>:.ledger/specs/<name>.md brings the spec back.
+- Then remove the live spec with git rm .ledger/specs/<name>.md.
 - Never remove a built spec: it is frozen, and later decisions replace its decisions without touching it.
 - ` + "`ledger check`" + ` then names each page line still citing a replaced decision. Take each one out.
 - Answer each of the work's open questions dropped, saying why.
 - Delete the work's line in now.md. The session files and the log keep its history.
 - Here D1 and D2 are the billing work's decisions, and D4 the sign-off above:
-{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed.","replaces":["D1","D2","D4"],"reason":"changed-mind"}
+{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D1","D2","D4"],"reason":"changed-mind"}
 {"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q1","dropped":"Billing is scrapped."}
 `

@@ -25,8 +25,8 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			"pages cite only what is in force or open. It checks the working tree; with --staged, what the next commit " +
 			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. It prints " +
 			"each problem and exits 1 if there is one, and reports without failing a page past its limit, a heading, an " +
-			"evidence path or a research report the log names that isn't there, which ledger add refuses as a line is " +
-			"written, and git hooks not turned on.",
+			"entry in force's evidence path or a research report the log names that isn't there, which ledger add refuses as a line is " +
+			"written, and git hooks not turned on. A replaced entry's evidence is history, so its files may go.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags.commitGiven = cmd.Flags().Changed("commit")

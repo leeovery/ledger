@@ -180,23 +180,52 @@ func (e Entry) places() iter.Seq2[string, string] {
 // with no file. Add refuses each, when the line is written; a check reports
 // them on any line, as a file named may since have gone.
 func Missing(ctx context.Context, l Line, files Files, reports Reports) []error {
+	return slices.Concat(unplaced(l, files), absentEvidence(ctx, l, files), unreportedIn(ctx, l, files, reports))
+}
+
+// Missing are the problems with what the entry on line l names beside the
+// log, as the package's Missing finds them, but for the evidence of an
+// entry out of force: that is history, and the files it names may go (D71).
+func (s *State) Missing(ctx context.Context, l Line, files Files, reports Reports) []error {
+	var evidence []error
+	if s.InForce(l.Entry.ID) {
+		evidence = absentEvidence(ctx, l, files)
+	}
+	return slices.Concat(unplaced(l, files), evidence, unreportedIn(ctx, l, files, reports))
+}
+
+// unplaced are the problems with the said and cites of the entry on line l
+// that Places takes but that name no heading.
+func unplaced(l Line, files Files) []error {
 	var found []error
-	note := func(err error) {
-		if err != nil {
+	for field, s := range l.Entry.places() {
+		if err := locate(field, s, files); err != nil {
 			found = append(found, l.refuse(err))
 		}
 	}
-	e := l.Entry
-	for field, s := range e.places() {
-		note(locate(field, s, files))
+	return found
+}
+
+// absentEvidence are the problems with the evidence of the entry on line l:
+// no path a commit can hold, or one the subject lacks.
+func absentEvidence(ctx context.Context, l Line, files Files) []error {
+	var found []error
+	for _, ev := range l.Entry.Evidence {
+		if err := present(ctx, ev, files); err != nil {
+			found = append(found, l.refuse(err))
+		}
 	}
-	for _, ev := range e.Evidence {
-		note(present(ctx, ev, files))
-	}
-	for _, list := range e.idLists() {
+	return found
+}
+
+// unreportedIn are the problems with the research reports the entry on line
+// l names that have no file.
+func unreportedIn(ctx context.Context, l Line, files Files, reports Reports) []error {
+	var found []error
+	for _, list := range l.Entry.idLists() {
 		for _, id := range *list.ids {
 			if id.Prefix() == ResearchPrefix && !reports.Has(id.Number()) {
-				note(unreported(ctx, list.field, id, files))
+				found = append(found, l.refuse(unreported(ctx, list.field, id, files)))
 			}
 		}
 	}
