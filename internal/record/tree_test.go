@@ -59,6 +59,23 @@ func TestTreeListsEachPartUnderItsParent(t *testing.T) {
 	}
 }
 
+func TestTreeFollowsARetag(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		question(), // Q1
+		question("part_of", "Q1", "area", "keys"), // Q2, retagged into its parent's area
+		question("area", "keys"),                  // Q3, retagged into its part's area
+		question("part_of", "Q3"),                 // Q4
+		retag("ids", ids("Q2", "Q3"), "area", "ipad"),
+	)
+
+	got := drawn(questionsIn(t, w.state(), "ipad").Tree())
+
+	if want := "Q1(Q2) Q3(Q4)"; got != want {
+		t.Errorf("Tree() after a retag = %s, want %s: each part under its parent in the area it is in now", got, want)
+	}
+}
+
 func TestTreeShowsEachQuestionOfALoop(t *testing.T) {
 	w := newWorld(t)
 	w.raw(question("id", "Q1", "date", "2026-12-01", "part_of", "Q2"))

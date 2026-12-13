@@ -52,8 +52,11 @@ func TestOtherReadsLeavePartsOut(t *testing.T) {
 	tree(l)
 
 	for _, args := range [][]string{{"list", "--json"}, {"search", "key", "--json"}} {
-		_, stdout, _ := l.run(t.Context(), "", args...)
+		code, stdout, stderr := l.run(t.Context(), "", args...)
 
+		if code != 0 || stderr != "" {
+			t.Fatalf("ledger %s = %d, stderr %q", strings.Join(args, " "), code, stderr)
+		}
 		if strings.Contains(stdout, `"parts"`) {
 			t.Errorf("ledger %s = %s, want no parts", strings.Join(args, " "), stdout)
 		}
