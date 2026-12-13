@@ -258,7 +258,7 @@ func TestAgentNamesEachPagePastItsOwnLimitInOneLineAfterTheLiveSpecs(t *testing.
 
 func TestAgentLeavesThePagesPastTheirLimitOutWithNone(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), strings.Repeat("- A thread.\n", 45))
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")

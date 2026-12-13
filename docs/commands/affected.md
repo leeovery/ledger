@@ -29,11 +29,14 @@ ledger affected [--json]
 
 ## Settling an affected entry
 
-An entry names what it rests on in `relies_on`. Ledger never changes an affected entry. You and Claude settle it in one of three ways:
+An entry names what it rests on in `relies_on`. Ledger never changes an affected entry. You and Claude settle it in one of two ways:
 
-- keep it as it is, with a keep entry;
-- replace it;
-- add an entry that relies on the new one.
+| If the entry | Add |
+|---|---|
+| Still holds | A keep entry, naming what it rests on now |
+| No longer holds | A new entry that replaces it |
+
+A new entry that relies on the replacement doesn't settle it. The old entry stays affected until it's kept or replaced.
 
 ```sh
 # E1 still holds, resting on F2 now

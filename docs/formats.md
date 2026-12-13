@@ -7,7 +7,7 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 `ledger init` writes the format into `.ledger.toml`, beside the owner:
 
 ```toml
-format = 2
+format = 3
 owner = "Sam"
 ```
 
@@ -19,7 +19,7 @@ Ledger reads `format` before any other setting, and compares it with the format 
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
 | Older than this Ledger writes | Yes | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-This Ledger writes format 2. A record set up by an earlier Ledger is at format 1 until you migrate it.
+This Ledger writes format 3. A record set up by an earlier Ledger is at format 1 or 2 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -47,6 +47,10 @@ git add -A && git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 3: the keep entry
+
+The move from format 2 to format 3 rewrites nothing but the `format` line. Format 3 adds the keep entry, which says an affected entry still holds. A Ledger from before it can't read a keep entry. At format 3, that Ledger asks you to upgrade, instead of calling the log broken.
 
 ## Format 2: now.md and page limits
 

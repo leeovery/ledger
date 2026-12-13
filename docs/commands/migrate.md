@@ -10,11 +10,11 @@ ledger migrate
 ```
 
 ```text
-format 2: renamed .ledger/plan.md to .ledger/now.md, and moved page_limit into page_limits, as the limit of .ledger/product.md; next, trim now.md to what's in flight, one line per thread, and fix any page or CLAUDE.md line that names plan.md
-migrated the record from format 1 to format 2
+format 3: nothing to rewrite: format 3 adds the keep entry, which says an affected entry still holds
+migrated the record from format 2 to format 3
 ```
 
-It prints each migration it applies, then the formats it moved between. Run again, it prints `nothing to migrate: the record is format 2, the format this Ledger writes`.
+It prints each migration it applies, then the formats it moved between. Run again, it prints `nothing to migrate: the record is format 3, the format this Ledger writes`.
 
 ## Usage
 
@@ -27,9 +27,13 @@ ledger migrate [--json]
 | `--json` | Prints the formats before and after, and each migration applied, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 3
+
+The migration to format 3 changes only the `format` line. Format 3 adds the keep entry, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
+
 ## The move to format 2
 
-The migration to format 2 does two things, and rewrites no prose:
+A record at format 1 moves to format 2 first. The migration to format 2 does two things, and rewrites no prose:
 
 - it renames `.ledger/plan.md` to `.ledger/now.md`, its text unchanged;
 - it moves `page_limit = N` in `.ledger.toml` into `page_limits = { ".ledger/product.md" = N }`.

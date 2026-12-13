@@ -3,7 +3,7 @@
 Every command that writes, such as `ledger add`, refuses with this message:
 
 ```text
-ledger: .ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated
+ledger: .ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it can be read but not written until it's migrated
 fix: ledger migrate
 ```
 
@@ -25,7 +25,7 @@ ledger migrate
 git add -A && git commit -m "Migrate the record"
 ```
 
-From format 1, the migration renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
+From format 2, the migration changes only the `format` line. From format 1, it first renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
 
 Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
 

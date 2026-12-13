@@ -58,7 +58,7 @@ Every command exits with one of these codes:
 Without `--json`, an error goes to standard error. Each line of it starts `ledger:`, then any fix follows on a line starting `fix:`. Here `.ledger.toml` names a format newer than this Ledger knows:
 
 ```text
-ledger: .ledger.toml: the record is format 3, newer than this Ledger, which knows format 2 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+ledger: .ledger.toml: the record is format 4, newer than this Ledger, which knows format 3 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
 fix: upgrade Ledger
 ```
 
