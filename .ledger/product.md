@@ -39,6 +39,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 ## Checks
 
 - A check blocks a commit only for the record's own integrity, and for `product.md`, `plan.md` and the glossary citing only what's in force or open. Everything else it reports (D12), such as a page grown past a set size (D26).
+- Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
 ## Commands
 
@@ -53,6 +54,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D44).
 - The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, and the first ten open questions for the owner, all under about a page (D29).
 - The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
+- Pages follow decisions as they settle, not the build. Scrapping a piece of work is one decision replacing its decisions; the check then names each page line to take out (D58).
 - `ledger agent` tells a session that finds Ledger lacking to open an issue or a pull request on Ledger's repository, without asking Lee; what comes in decides plugins and the core (D23).
 
 ## Moving projects across
