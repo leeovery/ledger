@@ -10,10 +10,11 @@ ledger migrate
 ```
 
 ```text
-nothing to migrate: the record is format 1, the format this Ledger writes
+format 2: renamed .ledger/plan.md to .ledger/now.md, and moved page_limit into page_limits, as the limit of .ledger/product.md; next, trim now.md to what's in flight, one line per thread, and fix any page or CLAUDE.md line that names plan.md
+migrated the record from format 1 to format 2
 ```
 
-It prints each migration it applies, or that there is nothing to migrate.
+It prints each migration it applies, then the formats it moved between. Run again, it prints `nothing to migrate: the record is format 2, the format this Ledger writes`.
 
 ## Usage
 
@@ -26,9 +27,30 @@ ledger migrate [--json]
 | `--json` | Prints the formats before and after, and each migration applied, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 2
+
+The migration to format 2 does two things, and rewrites no prose:
+
+- it renames `.ledger/plan.md` to `.ledger/now.md`, its text unchanged;
+- it moves `page_limit = N` in `.ledger.toml` into `page_limits = { ".ledger/product.md" = N }`.
+
+If either is missing, it skips that half, and its line says what it found. If both `plan.md` and `now.md` exist, it stops and writes nothing:
+
+```text
+ledger: the migration to format 2 failed: .ledger/plan.md and .ledger/now.md both exist, so plan.md can't be renamed to now.md; nothing was written
+fix: the two are the same, byte for byte, as a migration cut short leaves them, so deleting .ledger/plan.md is safe; then run ledger migrate again
+```
+
+The fix depends on the two files:
+
+| If the fix says | Then |
+|---|---|
+| `the two are the same, byte for byte` | Delete `plan.md`, then run `ledger migrate` again |
+| `delete one, keeping in the other what's current` | Keep what's current in one file, delete the other, then run it again |
+
 ## How a migration runs
 
-Format 1 is the first, so today there is nothing to migrate. If a newer Ledger moves the format on, `ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, `ledger add` and the other commands that write refuse, with the fix `ledger migrate`. Commands that only read still work.
+`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, `ledger add` and the other commands that write refuse, with the fix `ledger migrate`. Commands that only read still work.
 
 A migration writes all or nothing:
 

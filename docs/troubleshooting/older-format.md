@@ -7,7 +7,7 @@ ledger: .ledger.toml: the record is format 1, older than this Ledger, which writ
 fix: ledger migrate
 ```
 
-The format numbers here show the shape only, because no format 2 exists yet. The summary at each session start says the same, after where the record stands.
+The summary at each session start says the same, after where the record stands.
 
 ## Cause: you upgraded Ledger
 
@@ -22,6 +22,8 @@ ledger migrate
 # Commit what it changed
 git add -A && git commit -m "Migrate the record"
 ```
+
+From format 1, the migration renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
 
 Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
 

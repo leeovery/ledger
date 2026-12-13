@@ -15,7 +15,7 @@ ledger agent
 
 ```text
 # Where the record stands
-read first: .ledger/plan.md, then .ledger/sessions/2026-12-12.md, the latest session file
+read first: .ledger/now.md, then .ledger/sessions/2026-12-12.md, the latest session file
 today's session file: .ledger/sessions/2026-12-12.md, started
 in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 waiting on Sam:
@@ -23,6 +23,7 @@ open questions for Sam: 1, all below
 - Q1: Do refunds pro-rate?
 Claude's calls not agreed: D3
 affected: E1
+live specs: none
 ```
 
 The practice follows, under `# How to keep the record`. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists what the practice covers.
@@ -39,15 +40,17 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 
 | Line | Tells Claude |
 |---|---|
-| `read first` | `plan.md`, then the latest session file |
+| `read first` | `now.md`, then the latest session file |
 | `today's session file` | Whether today's file is started |
 | `git hooks are off` | Shown only if they're off, with the fix |
 | `in the record` | Counts in force, open and running |
 | `open questions for Sam` | The count, then the first ten |
 | `Claude's calls not agreed` | Decisions waiting on Sam to agree |
 | `affected` | Entries in force or open that rest on something since replaced |
+| `live specs` | Each spec in `.ledger/specs/`, its sign-off and the open questions it cites |
+| `pages past their limit` | Shown only if one is, with its lines and its limit |
 
-In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. If a git hook is missing, the summary says so, with the fix:
+In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If a git hook is missing, the summary says so, with the fix:
 
 ```text
 git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init
@@ -57,7 +60,8 @@ git hooks are off, so nothing checks the record before a push: .git/hooks/pre-pu
 
 - The session-start hook runs `ledger hook session-start`, which prints the same text as `ledger agent`.
 - The practice lives in the binary, so upgrading Ledger updates it in every project.
-- The summary and the practice together run to about 70 lines, most of them the practice. Each open question for Sam adds a line, up to ten.
+- The summary and the practice together run to about 100 lines, most of them the practice. Each open question for Sam adds a line, up to ten, and so does each live spec.
+- A page past its limit is for Claude to tidy, and Claude never raises it with you. Your time goes on the product, not on the size of a file.
 - If Ledger can't read the record, the error takes the place of the summary, and the practice still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
 
 ## Reference

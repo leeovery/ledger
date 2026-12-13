@@ -42,7 +42,7 @@ Four types make an id. The other six change an entry already made, and name it i
 
 | Prefix | Kind | Made by | Changed by |
 |---|---|---|---|
-| D | Decision | `decision` | `agree`, `retag`, and a later decision that replaces or updates it |
+| D | Decision | `decision` | `note`, `agree`, `retag`, and a later decision that replaces or updates it |
 | Q | Question | `question` | `note`, `answer`, `assign`, `retag` |
 | F | Finding | `finding` | `retag`, and a later finding that replaces it |
 | E | Experiment | `experiment` | `progress`, `retag` |
@@ -90,8 +90,10 @@ It also needs `type`, `by` and `said`. Never give `date`.
 
 | Field | Needed | Holds |
 |---|---|---|
-| `id` | Yes | The existing question it adds to |
-| `text` | Yes | The note, such as a lean on an open question |
+| `id` | Yes | The existing question or decision it adds to |
+| `text` | Yes | The note, such as a lean on an open question, or where a decision was built |
+
+A note on a decision usually says where it was built, if no spec cites it. A note on a finding or an experiment is refused.
 
 ### answer
 
@@ -194,6 +196,8 @@ It also needs `type` and `by`, and takes no `said`. Never give `date`.
 | `related` | A list of ids of any kind, or research reports |
 | `evidence` | A list of files or folders, each a path from `.ledger/` that must exist. A web address or a path starting `~` is kept, never checked. An absolute path, or one outside the repository, is refused |
 | `cites` | A list of further places, in the same form as `said` |
+
+A path in `evidence` or `cites` naming a spec, such as `specs/billing.md`, still finds the spec once it moves into `specs/built/`. So a sign-off keeps pointing at its spec after the work is built.
 
 ## Replacing an entry
 

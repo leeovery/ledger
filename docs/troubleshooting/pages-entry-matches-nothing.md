@@ -9,7 +9,7 @@ $ git commit -m "Check the design doc"
 
 ## Cause: the entry names nothing to check
 
-`pages` in `.ledger.toml` lists further files to check, beyond the three pages in `.ledger/`. An entry is a path, or a pattern whose `*` matches files in one folder, not below it:
+`pages` in `.ledger.toml` lists further files to check, beyond the pages every project has in `.ledger/`. An entry is a path, or a pattern whose `*` matches files in one folder, not below it:
 
 ```toml
 pages = ["CLAUDE.md", "docs/*.md"]
@@ -36,7 +36,7 @@ The refusal names its reason after the entry:
 | `holds nothing git would commit` | Add a file to the folder, or name a file |
 | `matches no file, so it checks nothing` | Fix the path, or take the entry out |
 
-An entry may name files under `.ledger/`, such as `.ledger/spec.md`. It can't name `.ledger.toml` or the log.
+An entry may name files under `.ledger/`, such as `.ledger/architecture.md`. It can't name `.ledger.toml` or the log.
 
 ## Related
 

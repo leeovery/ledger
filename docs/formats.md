@@ -7,7 +7,7 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 `ledger init` writes the format into `.ledger.toml`, beside the owner:
 
 ```toml
-format = 1
+format = 2
 owner = "Sam"
 ```
 
@@ -19,7 +19,7 @@ Ledger reads `format` before any other setting, and compares it with the format 
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
 | Older than this Ledger writes | Yes | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-The first release writes format 1. No migration exists yet, so no record is older today.
+This Ledger writes format 2. A record set up by an earlier Ledger is at format 1 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -47,6 +47,15 @@ git add -A && git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 2: now.md and page limits
+
+The move from format 1 to format 2 changes two things:
+
+- `.ledger/plan.md` becomes `.ledger/now.md`, its text unchanged;
+- one `page_limit` for every page becomes `page_limits`, a limit for each page, starting with `product.md`.
+
+`ledger migrate` rewrites no prose. Its line tells Claude to trim `now.md` to what's in flight, and to fix any page or `CLAUDE.md` line that names `plan.md`.
 
 Only two commands change a line already in the log: `ledger migrate` and `ledger renumber`.
 

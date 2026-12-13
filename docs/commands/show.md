@@ -11,15 +11,17 @@ ledger show Q1
 
 ```text
 Q1 question, 2026-12-12, by Claude, in billing
-said: sessions/2026-12-12.md#billing
+said: sessions/2026-12-12.md#refunds
 text: Do refunds pro-rate?
+parts: Q2
 
 for Sam
 note, 2026-12-12, by Claude: Leaning yes, by the day.
 open
+cited by specs: specs/billing.md
 ```
 
-It prints the entry as recorded, then a blank line, then what has happened to it since.
+It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q2 names Q1 in `part_of`, so `parts` lists Q2. The spec `specs/billing.md` cites Q1.
 
 ## Usage
 
@@ -38,11 +40,16 @@ After the blank line comes:
 
 - what replaced or updated it, and what is in force now;
 - whether the owner has agreed it, for a decision Claude made;
-- the notes and the answer, for a question;
+- the notes, for a decision or a question;
+- the answer, for a question;
 - each move of the status, for an experiment;
 - each move to another area;
-- what relies on it.
+- what relies on it;
+- every spec citing it, live or built, after `cited by specs:`.
 
+A question that other questions name in `part_of` lists them after `parts:`, beside the entry. With `--json`, each entry has a `specs` list, and a question has a `parts` list. Each list is empty when there are none.
+
+If Claude finds a decision built but cited by no spec, Claude adds a note to the decision naming where it was built. A built spec is frozen, so it can't gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
 ## Exit codes
 
 | Code | When |

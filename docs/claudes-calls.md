@@ -72,7 +72,7 @@ Instead, the call names what it rests on in `relies_on`. Claude decides by itsel
 | What waits on Sam, calls included | `ledger overview` |
 | Whether one decision is agreed | `ledger show D3` |
 
-`ledger show D3` ends with `Claude's call, not yet agreed by Sam` until Sam agrees. After that, the line reads `agreed, 2026-12-12, by Sam`.
+Until Sam agrees, the history `ledger show D3` prints says `Claude's call, not yet agreed by Sam`. After that, the line reads `agreed, 2026-12-12, by Sam`.
 
 ## Good to know
 

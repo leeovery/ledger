@@ -29,7 +29,8 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 
 - The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger renumber` or `ledger migrate` made it.
 - A heading used twice in one session file is refused.
-- Each page is read for ids. Citing an id that doesn't exist, a decision or finding out of force, or an answered question is refused.
+- Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, or an answered question is refused.
+- A built spec, in `.ledger/specs/built/`, is frozen: once committed, a change to it is refused.
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
 - A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
 - A push that rewrites the log, a session file or a frozen file on the default branch is refused, even with `--force`.
@@ -38,18 +39,30 @@ A renumbering passes because Ledger works out what `ledger renumber` makes of th
 
 ## Reported, never refused
 
-Some faults aren't the commit's to fix, such as a research report deleted long ago. Ledger prints these with `report:` in front, and still exits 0. Here `page_limit` in `.ledger.toml` is 3, not the default 800:
+Some faults aren't the commit's to fix, such as a research report deleted long ago. Ledger prints these with `report:` in front, and still exits 0. Here `now.md` has run past its limit of 40 lines:
 
 ```text
-report: .ledger/product.md: 4 lines, past the page_limit of 3
+report: .ledger/now.md: 45 lines, past its limit of 40
 ```
 
 `ledger check` reports:
 
 - a session section, an `evidence` path or a research report that an entry names but that is no longer there;
-- a page longer than `page_limit` lines;
+- a page longer than its limit;
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
 - git hooks that are off, or that Ledger can't confirm.
+
+## Page sizes are Claude's
+
+Each page has a limit in lines, so no page grows too long for Claude to read whole. A page past its limit is reported to Claude alone, and never refuses a commit. Claude tidies it, or raises its limit, without raising it with you.
+
+| Page | Limit |
+|---|---|
+| `.ledger/now.md` | 40 lines |
+| A live spec in `.ledger/specs/` | None |
+| Any other page | 300 lines |
+
+`page_limits` in `.ledger.toml` sets a page's own limit, as [Settings: what `.ledger.toml` holds](settings.md) shows.
 
 ## The hooks outside your files
 
