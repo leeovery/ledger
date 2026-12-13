@@ -17,8 +17,8 @@ func TestMigrationToFormat3ChangesNothingButTheFormat(t *testing.T) {
 
 	r, err := m.Migrate(t.Context(), p)
 
-	did := "nothing to rewrite: format 3 adds the keep entry, which says an affected entry still holds"
-	want := migrate.Report{From: 2, To: 3, Applied: []migrate.Applied{{To: 3, Did: did}}}
+	brings := "the keep entry: where an entry the summary names as affected still holds, a keep names what it rests on now, and the summary stops naming it"
+	want := migrate.Report{From: 2, To: 3, Applied: []migrate.Applied{{To: 3, Did: "nothing to rewrite", Brings: brings}}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() of a format 2 record = %+v, %v; want %+v", r, err, want)
 	}

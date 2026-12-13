@@ -48,7 +48,7 @@ The summary says:
 
 The practice follows. It covers:
 
-- running `ledger migrate` when the summary gives it as a fix;
+- running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
 - when to record;
 - when to write a spec;
 - how to keep each file and page;

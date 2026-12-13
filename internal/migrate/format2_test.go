@@ -66,7 +66,8 @@ func TestMigrationToFormat2(t *testing.T) {
 
 			r, err := m.Migrate(t.Context(), p)
 
-			want := migrate.Report{From: 1, To: 2, Applied: []migrate.Applied{{To: 2, Did: tt.wantDid}}}
+			brings := "pages with one job each and a limit of their own: now.md holds what's in flight, one line per thread, and page_limits in .ledger.toml sets each page's limit"
+			want := migrate.Report{From: 1, To: 2, Applied: []migrate.Applied{{To: 2, Did: tt.wantDid, Brings: brings}}}
 			if err != nil || !reflect.DeepEqual(r, want) {
 				t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
 			}

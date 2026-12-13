@@ -58,8 +58,9 @@ func newProject(t *testing.T, writes int) project.Project {
 // renameIn is the migration to format to that rewrites old as new in the log.
 func renameIn(to int, old, new string) migrate.Migration {
 	return migrate.Migration{
-		To:    to,
-		Reads: []migrate.Part{migrate.Log},
+		To:     to,
+		Brings: "titles of " + new,
+		Reads:  []migrate.Part{migrate.Log},
 		Apply: func(in migrate.Texts) (migrate.Change, error) {
 			text := bytes.ReplaceAll(in[logFile], []byte(old), []byte(new))
 			return migrate.Change{Write: migrate.Texts{logFile: text}, Did: "renamed " + old + " to " + new}, nil
@@ -94,8 +95,8 @@ func TestMigrateAppliesEachMigrationInOrderOfItsFormat(t *testing.T) {
 	r, err := m.Migrate(t.Context(), p)
 
 	want := migrate.Report{From: 1, To: 3, Applied: []migrate.Applied{
-		{To: 2, Did: `renamed "one" to "two"`},
-		{To: 3, Did: `renamed "two" to "three"`},
+		{To: 2, Did: `renamed "one" to "two"`, Brings: `titles of "two"`},
+		{To: 3, Did: `renamed "two" to "three"`, Brings: `titles of "three"`},
 	}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
@@ -462,6 +463,14 @@ func TestMigrateReadsTheFormatUnderTheLock(t *testing.T) {
 			t.Errorf("Migrate() after another migrated the record = %+v, %v; want %+v", r, err, want)
 		}
 	})
+}
+
+func TestEachShippedMigrationSaysWhatItsFormatBrings(t *testing.T) {
+	for _, m := range migrate.Migrations() {
+		if m.Brings == "" {
+			t.Errorf("the migration to format %d says nothing of what the format brings", m.To)
+		}
+	}
 }
 
 func TestTheShippedMigrationsReachTheFormatThisLedgerWrites(t *testing.T) {

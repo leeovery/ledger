@@ -49,8 +49,8 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 
 	code, stdout, stderr := ledger(t, "", "migrate")
 
-	if want := "migrated the record from format 1 to format 3\n"; code != 0 || !strings.HasSuffix(stdout, want) || stderr != "" {
-		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, ending %q, and nothing", code, stdout, stderr, want)
+	if want := "migrated the record from format 1 to format 3\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
 	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 3\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
@@ -60,6 +60,33 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 	}
 	if _, err := os.Stat(filepath.Join(root, ".ledger", "plan.md")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf(".ledger/plan.md is still there: %v", err)
+	}
+}
+
+func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
+	isolate(t)
+	root := t.TempDir()
+	gitIn(t, root, "init", "--quiet")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
+	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
+	t.Chdir(root)
+	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`
+
+	code, stdout, stderr := ledger(t, "", "list", "--json")
+
+	notice := "ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then carry on\n"
+	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
+		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
+	}
+	if code, _, stderr := ledger(t, input, "add"); code != 1 || !strings.HasSuffix(stderr, "then run this command again\n") {
+		t.Fatalf("ledger add = %d, stderr %q; want 1, saying to migrate then run it again", code, stderr)
+	}
+	if code, _, stderr := ledger(t, "", "migrate"); code != 0 || stderr != "" {
+		t.Fatalf("ledger migrate = %d, stderr %q; want 0 and nothing", code, stderr)
+	}
+	if code, stdout, stderr := ledger(t, input, "add"); code != 0 || stdout != "D1\n" || stderr != "" {
+		t.Errorf("ledger add after migrating = %d, stdout %q, stderr %q; want 0, D1 and nothing", code, stdout, stderr)
 	}
 }
 

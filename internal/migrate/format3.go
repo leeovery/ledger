@@ -5,11 +5,13 @@ package migrate
 // read a keep says to upgrade, rather than call the log broken.
 func toFormat3() Migration {
 	return Migration{
-		To:    3,
+		To: 3,
+		Brings: "the keep entry: where an entry the summary names as affected still holds, a keep names what it rests on now, " +
+			"and the summary stops naming it",
 		Apply: applyFormat3,
 	}
 }
 
 func applyFormat3(Texts) (Change, error) {
-	return Change{Did: "nothing to rewrite: format 3 adds the keep entry, which says an affected entry still holds"}, nil
+	return Change{Did: "nothing to rewrite"}, nil
 }

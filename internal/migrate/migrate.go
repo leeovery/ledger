@@ -25,11 +25,12 @@ type Migrator struct {
 	Migrations []Migration // one to each format after the first, up to the one this Ledger writes
 }
 
-// Applied is a migration that ran: the format it moved the record to, and
-// what it did.
+// Applied is a migration that ran: the format it moved the record to, what
+// it did, and what that format brings.
 type Applied struct {
-	To  int
-	Did string
+	To     int
+	Did    string
+	Brings string
 }
 
 // Report is what Migrate did: the record's format before and after, and each
@@ -182,7 +183,7 @@ func apply(before Texts, parts map[Part][]string, steps []Migration) (migrated, 
 			return migrated{}, nil, fmt.Errorf("the migration to format %d failed: %w", step.To, err)
 		}
 		files.take(c)
-		applied = append(applied, Applied{To: step.To, Did: c.Did})
+		applied = append(applied, Applied{To: step.To, Did: c.Did, Brings: step.Brings})
 	}
 	return files, applied, nil
 }

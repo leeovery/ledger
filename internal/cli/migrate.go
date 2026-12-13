@@ -17,7 +17,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"migration in turn. Every other command refuses to write until it has. The migrations run in memory, the log " +
 			"they leave must load and the settings they leave must read, and then every file they changed is written, " +
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
-			"which migration failed and why. It prints each migration applied, and what it did. A record of a newer " +
+			"which migration failed and why. It prints each migration applied, and what it did, then what each format applied " +
+			"brings, and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
 			"format is refused: upgrade Ledger instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -39,8 +40,9 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-// writeMigrate prints each migration applied, then the format the record
-// moved to; or that it is at this Ledger's format already.
+// writeMigrate prints each migration applied, the format the record moved
+// to, what each format applied brings, then to reread the practice; or that
+// the record is at this Ledger's format already.
 func writeMigrate(w io.Writer, r migrate.Report) error {
 	out := &lines{w: w}
 	if r.From == r.To {
@@ -51,6 +53,10 @@ func writeMigrate(w io.Writer, r migrate.Report) error {
 		out.say("format %d: %s", a.To, a.Did)
 	}
 	out.say("migrated the record from format %d to format %d", r.From, r.To)
+	for _, a := range r.Applied {
+		out.say("format %d brings %s", a.To, a.Brings)
+	}
+	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
 	return out.err
 }
 
@@ -64,17 +70,18 @@ type MigrateResult struct {
 }
 
 // AppliedMigrate is a migration applied: the format it moved the record to,
-// and what it did.
+// what it did, and what that format brings.
 type AppliedMigrate struct {
 	Format int    `json:"format"`
 	Did    string `json:"did"`
+	Brings string `json:"brings"`
 }
 
 // migrateResult maps what migrate did into what migrate --json shows.
 func migrateResult(r migrate.Report) MigrateResult {
 	applied := make([]AppliedMigrate, len(r.Applied))
 	for i, a := range r.Applied {
-		applied[i] = AppliedMigrate{Format: a.To, Did: a.Did}
+		applied[i] = AppliedMigrate{Format: a.To, Did: a.Did, Brings: a.Brings}
 	}
 	return MigrateResult{From: r.From, To: r.To, Applied: applied}
 }

@@ -25,7 +25,9 @@ const firstQuestions = 10
 // firstSpecs is how many live specs the summary lists, for the same reason.
 const firstSpecs = 10
 
-func newAgentCommand(deps Deps) *cobra.Command {
+// newAgentCommand is ledger agent, its summary opening the project by deps,
+// as it says the record's format itself, and the briefs it holds by reads.
+func newAgentCommand(deps, reads Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "agent",
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
@@ -40,7 +42,7 @@ func newAgentCommand(deps Deps) *cobra.Command {
 			return writeBriefing(cmd.Context(), deps)
 		},
 	}
-	cmd.AddCommand(newCloseCommand(deps), newSpecCommand(deps))
+	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads))
 	return cmd
 }
 

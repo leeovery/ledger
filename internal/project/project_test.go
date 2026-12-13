@@ -288,11 +288,38 @@ func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
 	_, err = p.Adder(gittest.New(), fixedNow).Add(t.Context(), []byte(decision))
 
 	want := ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated"
-	if fix := fixOf(err); err == nil || err.Error() != want || fix != "ledger migrate" {
-		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, want, "ledger migrate")
+	if fix := fixOf(err); err == nil || err.Error() != want || fix != migrateFix {
+		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, want, migrateFix)
 	}
 	if s, err := p.Loader().Load(t.Context()); err != nil || len(s.Lines()) != 1 {
 		t.Errorf("Load() = %v; want the record read", err)
+	}
+}
+
+// migrateFix is the fix a writer gives for a record at an older format.
+const migrateFix = "run ledger migrate now, do the steps it prints, and commit, then run this command again"
+
+func TestOlderNoticeSaysToMigrateNowOnlyForAnOlderRecord(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		want   string
+	}{
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2: run ledger migrate now, do the steps it prints, and commit, then carry on"},
+		{"a record at this Ledger's format", 2, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
+			p, err := Open(t.Context(), repoAt(root), 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := p.OlderNotice(); got != tt.want {
+				t.Errorf("OlderNotice() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -337,7 +364,7 @@ func TestFormatWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
 		{
 			name: "an older record", format: 1, writes: 2,
 			want:    ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated",
-			wantFix: "ledger migrate",
+			wantFix: migrateFix,
 		},
 	}
 	for _, tt := range tests {
@@ -361,7 +388,7 @@ func TestWriterReadsTheFormatAgainUnderTheLock(t *testing.T) {
 		wantFix string
 	}{
 		{"moved on by a newer Ledger since the project was opened", "format = 3", "upgrade Ledger"},
-		{"put back to an older format since the project was opened", "format = 1", "ledger migrate"},
+		{"put back to an older format since the project was opened", "format = 1", migrateFix},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

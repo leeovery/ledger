@@ -34,7 +34,7 @@ Your Ledger can't tell whether it would read the newer layout right, so it reads
 
 ## Older format: reads go on
 
-If you upgrade Ledger and the new one writes a later format, every command that reads still works on the record as it stands. Every command that writes refuses until you run `ledger migrate`. The summary at each session start says so too, after where the record stands.
+If you upgrade Ledger and the new one writes a later format, every command that reads still works on the record as it stands. Each one prints a notice on stderr to run `ledger migrate` now. Every command that writes refuses until you run it. The summary at each session start says so too, after where the record stands.
 
 ## Running ledger migrate
 

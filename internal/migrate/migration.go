@@ -48,8 +48,12 @@ func (c Change) writesAndRemoves() (writes, removes []string) {
 // given the texts of the parts it reads, and of each of Files there is, it
 // returns what it changes.
 type Migration struct {
-	To    int
-	Reads []Part
+	To int
+	// Brings is what format To brings, a line or two for Claude, said once
+	// the record is migrated, as the session that migrates it read the
+	// practice before it.
+	Brings string
+	Reads  []Part
 	// Files are files it reads beyond its parts, each by its path from the
 	// repository's root, handed to it where it exists: the only files it may
 	// add, where it isn't.
