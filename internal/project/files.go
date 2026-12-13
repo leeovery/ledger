@@ -43,9 +43,10 @@ func (f Files) Headings(p string) ([]markdown.Heading, error) {
 	return markdown.Headings(string(text)), nil
 }
 
-// Frozen reports whether the settings freeze the file.
+// Frozen reports whether the file never changes once committed: a built
+// spec, or a file the settings freeze.
 func (f Files) Frozen(p string) bool {
-	return f.settings.Freezes(path.Join(Dir, p))
+	return Freezes(f.settings, path.Join(Dir, p))
 }
 
 // Absent is why the subject lacks a file, a link, a submodule, or a folder

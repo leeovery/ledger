@@ -317,6 +317,6 @@ func looked(ledger fs.FS, p project.Project) func(string) bool {
 func checked(p project.Project) func(string) bool {
 	pages := p.Pages()
 	return func(f string) bool {
-		return strings.HasPrefix(f, project.Dir+"/") || pages.Holds(f) || p.Settings.Freezes(f)
+		return strings.HasPrefix(f, project.Dir+"/") || pages.Holds(f) || project.Freezes(p.Settings, f)
 	}
 }

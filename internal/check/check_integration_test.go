@@ -659,6 +659,21 @@ func TestAFrozenFileNeverChangesOnceCommitted(t *testing.T) {
 	}
 }
 
+func TestABuiltSpecNeverChangesOnceCommittedWithNoSettingFreezingIt(t *testing.T) {
+	const built = ".ledger/specs/built/first.md"
+	r := newRepo(t, leeOwns)
+	r.write(built, "# First\n")
+	r.commit()
+	r.branchOff()
+
+	r.stage(built, "# First, rewritten\n")
+
+	want := []Finding{{File: built, Line: 1, Text: "changes what HEAD holds: a frozen file never changes once committed; put HEAD's text back"}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) = %+v, want %+v", got, want)
+	}
+}
+
 func TestEvidenceIsJudgedAsTheSubjectHoldsIt(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.write("pipeline/E1/data.json", "{}\n")

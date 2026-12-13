@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -15,10 +16,14 @@ func newAreaCommand(deps Deps) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "area NAME",
-		Short: "Show an area's decisions and findings in force, open questions and experiments",
+		Short: "Show an area's decisions and findings in force, open questions and experiments, and the specs citing each",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			state, err := loadRecord(cmd, deps)
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			state, err := p.Loader().Load(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -26,14 +31,18 @@ func newAreaCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			specs, err := p.Specs()
+			if err != nil {
+				return err
+			}
 			if asJSON {
-				r, err := areaResult(v)
+				r, err := areaResult(v, specs)
 				if err != nil {
 					return err
 				}
 				return writeJSON(deps.Out, r)
 			}
-			return writeArea(deps.Out, v)
+			return writeArea(deps.Out, v, specs)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the area as JSON")
@@ -42,8 +51,9 @@ func newAreaCommand(deps Deps) *cobra.Command {
 
 // writeArea shows each kind the area holds anything of, under a title that
 // says where its entries stand, a blank line between kinds. A line leaves out
-// what the title says. Where nothing stands in the area, it says so.
-func writeArea(w io.Writer, v record.AreaView) error {
+// what the title says, and the specs citing an entry follow it, indented.
+// Where nothing stands in the area, it says so.
+func writeArea(w io.Writer, v record.AreaView, specs project.Specs) error {
 	out := &lines{w: w}
 	if !slices.ContainsFunc(v.Parts, func(p record.ViewPart) bool { return len(p.Entries) > 0 }) {
 		nones := make([]string, len(v.Parts))
@@ -69,6 +79,7 @@ func writeArea(w io.Writer, v record.AreaView) error {
 				details = details[1:]
 			}
 			out.say("%s", entryLine(h, details...))
+			writeCitingSpecs(out, "  ", specs.Citing(h.Entry.ID))
 		}
 	}
 	return out.err

@@ -406,6 +406,8 @@ func TestFilesFrozen(t *testing.T) {
 	}{
 		{"history/a/log.md", true},
 		{"old.md", true},
+		{"specs/built/first.md", true},
+		{"specs/first.md", false},
 		{"history.md", false},
 		{"older.md", false},
 		{"sessions/2026-12-01.md", false},

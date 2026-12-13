@@ -12,7 +12,8 @@ func newShowCommand(deps Deps) *cobra.Command {
 		Use:   "show ID",
 		Short: "Show an entry and its history",
 		Long: "Show a decision, question, finding or experiment, and what has happened to it since: " +
-			"what replaced or updated it, its agreement, its notes and answer, its progress, and what relies on it.",
+			"what replaced or updated it, its agreement, its notes and answer, its progress, what relies on it, " +
+			"and the specs, live or built, that cite it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := record.ParseID(args[0])
@@ -34,14 +35,19 @@ func newShowCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			specs, err := p.Specs()
+			if err != nil {
+				return err
+			}
 			if asJSON {
 				r, err := showResult(h)
 				if err != nil {
 					return err
 				}
+				r.Specs = specs.Citing(id)
 				return writeJSON(deps.Out, r)
 			}
-			return writeHistory(deps.Out, h)
+			return writeHistory(deps.Out, h, specs.Citing(id))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the entry and its history as JSON")

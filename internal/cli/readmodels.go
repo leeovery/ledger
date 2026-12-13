@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -97,11 +98,15 @@ func overviewResult(o record.Overview) OverviewResult {
 	return r
 }
 
-func areaResult(v record.AreaView) (AreaResult, error) {
+func areaResult(v record.AreaView, specs project.Specs) (AreaResult, error) {
 	var enc historyEncoder
 	r := AreaResult{Area: string(v.Area), Parts: make([]AreaPart, len(v.Parts))}
 	for i, p := range v.Parts {
-		r.Parts[i] = AreaPart{Kind: p.Kind.Name, Holds: viewHolds(p.Kind), Entries: enc.all(p.Entries)}
+		entries := enc.all(p.Entries)
+		for j, h := range p.Entries {
+			entries[j].Specs = specs.Citing(h.Entry.ID)
+		}
+		r.Parts[i] = AreaPart{Kind: p.Kind.Name, Holds: viewHolds(p.Kind), Entries: entries}
 	}
 	return r, enc.err
 }

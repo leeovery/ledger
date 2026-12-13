@@ -29,6 +29,10 @@ type ShowResult struct {
 	Answering  *ShowAnswering   `json:"answering,omitzero"`
 	Trial      *ShowTrial       `json:"trial,omitzero"`
 	ReliedOnBy []ShowReliant    `json:"relied_on_by"`
+	// Specs are the specs, live or built, citing the entry, by their paths
+	// from .ledger/: show and area fill it, empty where none does; the
+	// other reads leave it out.
+	Specs []string `json:"specs,omitzero"`
 }
 
 // ShowForce is whether a decision or finding is in force.

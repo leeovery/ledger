@@ -18,10 +18,18 @@ func CurrentPicture() []string {
 	return []string{Dir + "/product.md", PlanPage, Dir + "/glossary.md"}
 }
 
+// defaultPatterns are the patterns of the pages every project has, beside
+// the current picture: the areas' own pages, and the live specs. One that
+// matches no file is fine, as a project has none of either until its first.
+func defaultPatterns() []string {
+	return []string{Dir + "/product/*.md", SpecsDir + "/*.md"}
+}
+
 // Pages are the files whose citations a check holds to the record: the
-// current picture, and the files the settings' pages name. Each of those is
-// a path from the repository's root, or a pattern, whose * stands for any
-// run of characters within one folder's or file's name.
+// current picture, the default patterns' files, and the files the settings'
+// pages name. Each of those is a path from the repository's root, or a
+// pattern, whose * stands for any run of characters within one folder's or
+// file's name.
 type Pages struct {
 	entries []string // the settings' pages, cleaned, each once
 }
@@ -43,8 +51,8 @@ func pageEntry(e string) string {
 }
 
 // In are the pages tree holds, by path: the current picture's, then each
-// entry's matches, in order, each file once, a file two of them reach,
-// such as a link and its target, under the first.
+// default pattern's and each entry's matches, in order, each file once, a
+// file two of them reach, such as a link and its target, under the first.
 func (ps Pages) In(tree Tree) []string {
 	var found []string
 	reached := make(map[string]bool)
@@ -74,7 +82,7 @@ func (ps Pages) Links(tree Tree) []git.Link {
 }
 
 // matched are the pages among paths: the current picture's, then each
-// entry's matches, in order, each once.
+// default pattern's and each entry's matches, in order, each once.
 func (ps Pages) matched(paths []string) []string {
 	var found []string
 	for _, f := range CurrentPicture() {
@@ -82,7 +90,7 @@ func (ps Pages) matched(paths []string) []string {
 			found = append(found, f)
 		}
 	}
-	for _, e := range ps.entries {
+	for _, e := range ps.patterns() {
 		for _, f := range matching(paths, e) {
 			if !slices.Contains(found, f) {
 				found = append(found, f)
@@ -92,8 +100,15 @@ func (ps Pages) matched(paths []string) []string {
 	return found
 }
 
+// patterns are the default patterns, then the settings' entries.
+func (ps Pages) patterns() []string {
+	return append(defaultPatterns(), ps.entries...)
+}
+
 // Unmatched are the settings' entries that match no file tree holds, nor a
-// link: each would turn the check of its pages off without a word.
+// link: each would turn the check of its pages off without a word. An
+// entry that is a default pattern is never among them, as a default
+// matching nothing is fine.
 func (ps Pages) Unmatched(tree Tree) []string {
 	paths := tree.Files()
 	for _, l := range tree.Links() {
@@ -101,7 +116,7 @@ func (ps Pages) Unmatched(tree Tree) []string {
 	}
 	var none []string
 	for _, e := range ps.entries {
-		if len(matching(paths, e)) == 0 {
+		if !slices.Contains(defaultPatterns(), e) && len(matching(paths, e)) == 0 {
 			none = append(none, e)
 		}
 	}
@@ -113,7 +128,7 @@ func (ps Pages) Holds(f string) bool {
 	if slices.Contains(CurrentPicture(), f) {
 		return true
 	}
-	return !notPage(f) && slices.ContainsFunc(ps.entries, func(e string) bool { return matches(e, f) })
+	return !notPage(f) && slices.ContainsFunc(ps.patterns(), func(e string) bool { return matches(e, f) })
 }
 
 // Under are the paths from the repository's root under which every page
@@ -121,7 +136,7 @@ func (ps Pages) Holds(f string) bool {
 // them.
 func (ps Pages) Under() []string {
 	under := CurrentPicture()
-	for _, e := range ps.entries {
+	for _, e := range ps.patterns() {
 		parts := strings.Split(e, "/")
 		fixed := slices.IndexFunc(parts, func(part string) bool { return strings.Contains(part, "*") })
 		if fixed < 0 {
@@ -139,9 +154,10 @@ func Matching(entry string, tree Tree) []string {
 }
 
 // notPage reports whether f, a path from the repository's root, is a file
-// no page may be: the settings, or the log.
+// no page may be: the settings, the log, or a built spec, which records what
+// was built then, so cites what has since been replaced.
 func notPage(f string) bool {
-	return f == settings.File || f == LogPath
+	return f == settings.File || f == LogPath || IsBuiltSpec(f)
 }
 
 // matching are the files among files that the entry matches, in order;
