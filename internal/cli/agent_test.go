@@ -103,8 +103,8 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			examples = append(examples, line)
 		}
 	}
-	if len(examples) != 10 {
-		t.Fatalf("the practice gives %d examples, want one for each of the 10 entry types", len(examples))
+	if len(examples) != 11 {
+		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 10 entry types", len(examples))
 	}
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
@@ -173,9 +173,8 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n")
 	l.add(
-		dec(),                      // D1, the billing work's
-		dec(),                      // D2, the billing work's
-		dec("area", q("accounts")), // D3, another area's
+		dec(), // D1
+		dec(), // D2
 		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")
@@ -186,8 +185,8 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			examples = append(examples, line)
 		}
 	}
-	if len(examples) != 4 {
-		t.Fatalf("the spec practice gives %d examples, want 4: a sign-off, a note on a decision built, a scrapping and a question dropped", len(examples))
+	if len(examples) != 3 {
+		t.Fatalf("the spec practice gives %d examples, want 3: a sign-off, a scrapping and a question dropped", len(examples))
 	}
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {

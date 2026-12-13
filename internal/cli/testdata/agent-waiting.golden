@@ -66,6 +66,8 @@ Each page has one job.
 
 ## Reading
 - Before deciding, read the area with `ledger area NAME` and each entry you rely on with `ledger show ID`. `ledger search WORDS` finds an entry by its words; `ledger refs FILE` says where each id a file cites stands.
+- `ledger show` and `ledger area` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
+{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D1","text":"Built in internal/billing/bill.go; no spec cites it."}
 - The git hooks run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
 
 ## Branches
@@ -85,7 +87,7 @@ decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_
 {"type":"decision","by":"Lee","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"Lee: \"one bill a month keeps support simple.\"","relies_on":["F1"]}
 question: text; for, who answers it, Lee unless given; part_of, the question it belongs to
 {"type":"question","by":"Claude","said":"sessions/2026-12-11.md#billing","area":"billing","text":"Do refunds pro-rate?"}
-note: id, text, such as your lean on an open question
+note: id, text, such as your lean on an open question, or where a decision was built
 {"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"Q1","text":"Leaning yes, by the day."}
 answer: id; decision, decisions, or dropped saying why
 {"type":"answer","by":"Lee","said":"sessions/2026-12-11.md#billing","id":"Q1","decision":"D1"}

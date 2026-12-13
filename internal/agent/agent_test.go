@@ -93,6 +93,17 @@ func TestPracticeKeepsPageSizesFromTheOwner(t *testing.T) {
 	}
 }
 
+// Work built from its decisions alone never reads ledger agent spec, so the
+// note on a decision built with no spec is taught at the top level.
+func TestPracticeTeachesANoteOnADecisionBuiltWithNoSpec(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "A decision you find built but cited by no spec gets a note naming where it was built"
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
 func TestSpecNamesTheOwnerGivenAndLeavesNoPlaceholder(t *testing.T) {
 	got := agent.Spec("Sam")
 
