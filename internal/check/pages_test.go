@@ -133,6 +133,42 @@ func TestEachPageIsCheckedAndEachProblemNamesItsLine(t *testing.T) {
 	}
 }
 
+func TestTheAreasPagesAndLiveSpecsAreCheckedByDefaultAndBuiltSpecsAreNot(t *testing.T) {
+	tree := ledgerTree(cited(),
+		".ledger/product/keys.md", "- (D1)\n",
+		".ledger/specs/billing.md", "- (Q2)\n",
+		".ledger/specs/built/first.md", "- (D1)\n",
+	)
+
+	got := problems(t, tree)
+
+	want := []Finding{
+		{File: ".ledger/product/keys.md", Line: 1, Text: "cites D1, which is out of force: cite D3, which stands in its place"},
+		{File: ".ledger/specs/billing.md", Line: 1, Text: "cites Q2, which was dropped"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("judge() = %+v;\nwant %+v", got, want)
+	}
+}
+
+func TestSettingsNamingTheDefaultsCheckEachFileOnce(t *testing.T) {
+	p := newProject(t, leeOwns+"pages = [\".ledger/specs/*.md\"]\nfrozen = [\".ledger/specs/built/\"]\n")
+	tree := ledgerTree(cited(), ".ledger/specs/billing.md", "- (D1)\n")
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	want := []Finding{{File: ".ledger/specs/billing.md", Line: 1, Text: "cites D1, which is out of force: cite D3, which stands in its place"}}
+	if err != nil || !reflect.DeepEqual(j.problems, want) {
+		t.Errorf("judge() = %+v, %v;\nwant %+v", j.problems, err, want)
+	}
+}
+
+func TestADefaultPatternMatchingNoFileIsFine(t *testing.T) {
+	if got := problems(t, ledgerTree(cited())); len(got) != 0 {
+		t.Errorf("judge() with no areas' pages or specs = %+v, want no problems", got)
+	}
+}
+
 func TestAPagesEntryMatchingNoFileIsRefused(t *testing.T) {
 	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/missing.md\", \"notes/*.md\", \".ledger/spec.md\"]\n")
 	tree := ledgerTree(cited(), "CLAUDE.md", "# Map\n", ".ledger/spec.md", "- (D3)\n", "notes/a.txt", "text\n")
