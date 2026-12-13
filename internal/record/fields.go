@@ -54,6 +54,8 @@ func ownFields(t Type) fieldSet {
 		return fields("id", "status results why evidence sources related")
 	case TypeRetag:
 		return fields("ids area why", "")
+	case TypeKeep:
+		return fields("id relies_on", "")
 	}
 	return fieldSet{}
 }

@@ -43,10 +43,10 @@ type Kinds struct {
 // experiments.
 func DefaultKinds() Kinds {
 	return Kinds{table: []Kind{
-		{Prefix: "D", Name: "decision", MadeBy: TypeDecision, ChangedBy: []Type{TypeNote, TypeAgree, TypeRetag, TypeDecision}, Stands: StandingForce},
-		{Prefix: "Q", Name: "question", MadeBy: TypeQuestion, ChangedBy: []Type{TypeNote, TypeAnswer, TypeAssign, TypeRetag}, Stands: StandingAnswer},
-		{Prefix: "F", Name: "finding", MadeBy: TypeFinding, ChangedBy: []Type{TypeRetag, TypeFinding}, Stands: StandingForce},
-		{Prefix: "E", Name: "experiment", MadeBy: TypeExperiment, ChangedBy: []Type{TypeProgress, TypeRetag}, Stands: StandingStatus},
+		{Prefix: "D", Name: "decision", MadeBy: TypeDecision, ChangedBy: []Type{TypeNote, TypeAgree, TypeRetag, TypeDecision, TypeKeep}, Stands: StandingForce},
+		{Prefix: "Q", Name: "question", MadeBy: TypeQuestion, ChangedBy: []Type{TypeNote, TypeAnswer, TypeAssign, TypeRetag, TypeKeep}, Stands: StandingAnswer},
+		{Prefix: "F", Name: "finding", MadeBy: TypeFinding, ChangedBy: []Type{TypeRetag, TypeFinding, TypeKeep}, Stands: StandingForce},
+		{Prefix: "E", Name: "experiment", MadeBy: TypeExperiment, ChangedBy: []Type{TypeProgress, TypeRetag, TypeKeep}, Stands: StandingStatus},
 	}}
 }
 

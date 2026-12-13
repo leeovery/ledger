@@ -122,7 +122,7 @@ func dec(id, title string, fields ...string) string {
 func rebased(t *testing.T) (*repo, string) {
 	t.Helper()
 	r := newRepo(t)
-	r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
 	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n\nMain chose D2.\n")
 	r.write(productFile, "- Main's point (D2).\n")
 	mainLog := dec("D1", "t") + dec("D2", "main's")
@@ -181,7 +181,7 @@ func TestRenumberRewritesTheLogAndReportsThePagesAndSessionLines(t *testing.T) {
 
 func TestRenumberTakesALocalDefaultBranchAheadOfTheRemoteAsTheDefaultBranchsText(t *testing.T) {
 	r := newRepo(t)
-	r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
 	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
 	r.write(project.LogPath, dec("D1", "t"))
 	r.commit("main")
@@ -216,7 +216,7 @@ func TestRenumberTakesALocalDefaultBranchAheadOfTheRemoteAsTheDefaultBranchsText
 
 func TestRenumberOnMainAfterAPullRebaseRenumbersAgainstWhatWasPushed(t *testing.T) {
 	r := newRepo(t)
-	r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
 	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
 	r.write(project.LogPath, dec("D1", "t"))
 	r.commit("main")
@@ -243,7 +243,7 @@ func TestRenumberOnMainAfterAPullRebaseRenumbersAgainstWhatWasPushed(t *testing.
 func TestRenumberOnMainWithNoRemoteHasNothingToRenumber(t *testing.T) {
 	r := newRepo(t)
 	r.git("remote", "remove", "origin")
-	r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
 	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
 	log := dec("D1", "t") + dec("D2", "u")
 	r.write(project.LogPath, log)
@@ -288,7 +288,7 @@ func TestRenumberWhereGitNamesNoDefaultBranchSaysSo(t *testing.T) {
 				r.git(args...)
 			}
 			r.git("checkout", "-q", "-B", cmp.Or(tt.branch, "trunk"))
-			r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\n")
+			r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
 			r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
 			log := dec("D1", "t") + dec("D1", "u")
 			r.write(project.LogPath, log)
@@ -328,7 +328,7 @@ func TestTheCommitRenumberMakesPassesTheCheck(t *testing.T) {
 
 func TestABranchLineWhoseEvidenceMainDeletedIsReportedNotRefusedOnceRenumbered(t *testing.T) {
 	r := newRepo(t)
-	r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
 	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
 	r.write("src/x.go", "package x\n")
 	r.write(project.LogPath, dec("D1", "t"))
@@ -408,7 +408,7 @@ func TestRenumberAgainAsksNoMoreAboutALineFixedSince(t *testing.T) {
 
 func TestRenumberAsksOnceOfAFileTwoPagesEntriesReach(t *testing.T) {
 	r := newRepo(t)
-	r.write(".ledger.toml", "format = 2\nowner = \"Lee\"\npages = [\"CLAUDE.md\", \"AGENTS.md\"]\n")
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\npages = [\"CLAUDE.md\", \"AGENTS.md\"]\n")
 	r.write(sessionFile, "# 1 Dec 2026\n\n## The iPad key\n")
 	r.write("AGENTS.md", "# Agents\n")
 	if err := os.Symlink("AGENTS.md", filepath.Join(r.root, "CLAUDE.md")); err != nil {

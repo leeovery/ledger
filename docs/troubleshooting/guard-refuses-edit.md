@@ -9,7 +9,7 @@ ledger: the record is written only by ledger add: pipe the entry to it as one JS
 If the message goes on to say `newer than this Ledger`, the record is at a newer format. Upgrade Ledger first, as [The record is at a newer format](newer-format.md) says:
 
 ```text
-ledger: the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 2, newer than this Ledger, which can't add to it: upgrade Ledger, then use ledger add
+ledger: the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 4, newer than this Ledger, which can't add to it: upgrade Ledger, then use ledger add
 ```
 
 ## Cause: only ledger add writes the log
@@ -26,6 +26,7 @@ What you meant to do decides the entry:
 | Change a decision or finding | A new one that names it in `replaces`, with a reason |
 | Add to a question | A note |
 | Move entries to another area | A retag |
+| Say an affected entry still holds | A keep |
 
 A mistake stays in the log, and the entry that replaces it says it `was-wrong`. Anyone reading later sees both.
 

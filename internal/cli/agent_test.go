@@ -103,8 +103,8 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			examples = append(examples, line)
 		}
 	}
-	if len(examples) != 11 {
-		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 10 entry types", len(examples))
+	if len(examples) != 12 {
+		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 11 entry types", len(examples))
 	}
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
@@ -258,7 +258,7 @@ func TestAgentNamesEachPagePastItsOwnLimitInOneLineAfterTheLiveSpecs(t *testing.
 
 func TestAgentLeavesThePagesPastTheirLimitOutWithNone(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), strings.Repeat("- A thread.\n", 45))
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")

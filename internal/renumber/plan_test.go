@@ -99,6 +99,27 @@ func TestPlanGivesTheBranchsEntriesTheNextFreeIDsAndRewritesEachMention(t *testi
 	}
 }
 
+func TestPlanRenumbersWhatAKeepKeepsAndWhatItReliesOn(t *testing.T) {
+	branch := dec("D2", "title", `"The branch's"`) +
+		dec("D3", "title", `"The branch's next"`) +
+		line("keep", "D2", "relies_on", `["D3","D1"]`) +
+		line("keep", "D1", "relies_on", `["D3"]`)
+
+	got, err := plan(t, mainLog, mainLog+branch)
+	if err != nil {
+		t.Fatalf("Plan() error = %v", err)
+	}
+
+	wantLog := mainLog +
+		dec("D3", "title", `"The branch's"`) +
+		dec("D4", "title", `"The branch's next"`) +
+		line("keep", "D3", "relies_on", `["D4","D1"]`) +
+		line("keep", "D1", "relies_on", `["D4"]`)
+	if string(got.Log) != wantLog {
+		t.Errorf("Plan() gives the log\n%s\nwant\n%s", got.Log, wantLog)
+	}
+}
+
 func TestPlanLeavesAnEntryAlreadyNextItsID(t *testing.T) {
 	got, err := plan(t, mainLog, mainLog+dec("D3", "title", `"one"`)+dec("D5", "title", `"two"`)+question("Q2"))
 

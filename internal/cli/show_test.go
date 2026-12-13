@@ -128,3 +128,29 @@ func TestShowListsADecisionsNotes(t *testing.T) {
 		})
 	}
 }
+
+func TestShowListsAnEntrysKeeps(t *testing.T) {
+	l := newLedger(t)
+	l.add(
+		dec("title", q("Hold the globe key")),
+		dec("title", q("Show a hint while held"), "relies_on", `["D1"]`),
+		dec("title", q("Either key"), "replaces", `["D1"]`, "reason", q("new-fact")),
+		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
+		entry("keep", "by", q("Lee"), "said", q(said), "id", q("D2"), "relies_on", `["D3"]`),
+		entry("keep", "by", q("Lee"), "said", q(said), "id", q("D2"), "relies_on", `["D3","F1"]`),
+	)
+	for _, args := range [][]string{{"show", "D2"}, {"show", "D2", "--json"}} {
+		golden := "show-kept"
+		if len(args) == 3 {
+			golden += ".json"
+		}
+		t.Run(golden, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %v = %d, stderr %q", args, code, stderr)
+			}
+			checkGolden(t, golden, stdout)
+		})
+	}
+}

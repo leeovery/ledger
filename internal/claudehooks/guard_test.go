@@ -165,8 +165,8 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 		name     string
 		settings string
 	}{
-		{"its settings all ones this Ledger knows", "format = 3\nowner = \"Lee\"\n"},
-		{"a setting only a newer Ledger knows", "format = 3\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
+		{"its settings all ones this Ledger knows", "format = 4\nowner = \"Lee\"\n"},
+		{"a setting only a newer Ledger knows", "format = 4\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,10 +174,10 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 			write(t, filepath.Join(g.root, ".ledger.toml"), tt.settings)
 			write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), `{"type":"lens","id":"L1"}`+"\n")
 
-			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 3, newer than this Ledger, " +
+			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 4, newer than this Ledger, " +
 				"which can't add to it: upgrade Ledger, then use ledger add"
 			if err := g.refusal(t); err == nil || err.Error() != want {
-				t.Errorf("Refusal(an edit of a format 3 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
+				t.Errorf("Refusal(an edit of a format 4 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
 			}
 		})
 	}
@@ -185,11 +185,11 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 
 func TestGuardLetsANewerFormatsLogBeMendedDuringARebase(t *testing.T) {
 	g := newGuarded(t)
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
 	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
 
 	if g.blocks(t) {
-		t.Errorf("Refusal(an edit of a format 3 log mid-rebase) = true, want it let through")
+		t.Errorf("Refusal(an edit of a format 4 log mid-rebase) = true, want it let through")
 	}
 }
 

@@ -35,7 +35,7 @@ func line(id string, fields ...string) string {
 func troubled(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\npage_limits = { \".ledger/product.md\" = 2 }\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\npage_limits = { \".ledger/product.md\" = 2 }\n")
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"),
 		line("D1")+line("D2", "said", q("sessions/2026-12-01.md#nowhere")))
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), "- A point (D9).\n- Another (D1).\n- A third.\n")

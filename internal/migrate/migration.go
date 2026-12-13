@@ -60,7 +60,7 @@ type Migration struct {
 // Migrations are the migrations this Ledger ships, each numbered by the format
 // it moves the record to, from format 1, the first.
 func Migrations() []Migration {
-	return []Migration{toFormat2()}
+	return []Migration{toFormat2(), toFormat3()}
 }
 
 // reads reports whether the migration reads part.

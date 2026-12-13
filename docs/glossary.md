@@ -2,7 +2,7 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced. `ledger affected` lists them, and the summary names them.
+**Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
 **Agreed:** a decision Claude made that the owner has agreed. The owner is named in `agreed` on the decision, or in a later agree entry. An agreed decision is no longer a Claude's call.
 
@@ -34,6 +34,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **In force:** a decision or finding that no later entry has replaced. A decision that's been updated is still in force.
 
+**Keep entry:** an entry saying an entry in force or open still holds, naming in `relies_on` what it rests on now. Ledger reads the latest keep's `relies_on` in place of the entry's own, and nothing else about the entry changes.
+
 **Kind:** one of the four sorts of entry that make an id. Each has a prefix, and its ids run up from 1:
 
 | Kind | Ids |
@@ -63,6 +65,8 @@ Ledger checks every id a page cites before each commit.
 **Page limit:** the lines a page may run to before Ledger reports it: 40 for `now.md`, none for a live spec, and 300 for any other page. `page_limits` in `.ledger.toml` sets a page's own limit. A page past its limit is Claude's to tidy, and never refuses a commit.
 
 **Part:** a question that belongs to a larger one, naming it in `part_of`. `ledger show` lists a question's parts, and `ledger area` indents each part under its question.
+
+**Pow:** short for piece of work. Either means the same, and Claude reads both.
 
 **Question:** an entry for something not yet settled, with who answers it. That's the owner, unless the question names someone else. Question ids start with Q.
 
@@ -102,6 +106,6 @@ Ledger checks every id a page cites before each commit.
 
 **The summary:** the first part of what `ledger agent` prints, before the practice. It says what to read first, how much is in force and running, and what waits on the owner. It then lists the live specs, and any page past its limit.
 
-**Type:** what an entry is, named in its `type` field. There are ten. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress and retag change an entry already made.
+**Type:** what an entry is, named in its `type` field. There are eleven. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag and keep change an entry already made.
 
 **Updated:** a decision that a later decision names in `updates`, adding to it. Both stay in force.

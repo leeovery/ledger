@@ -20,7 +20,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	gitIn(t, root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	t.Chdir(filepath.Join(root, ".ledger", "sessions"))
 
@@ -38,7 +38,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	}
 }
 
-func TestMigrateInARealRepositoryMovesAFormat1RecordToFormat2(t *testing.T) {
+func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	gitIn(t, root, "init", "--quiet")
@@ -49,10 +49,10 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToFormat2(t *testing.T) {
 
 	code, stdout, stderr := ledger(t, "", "migrate")
 
-	if want := "migrated the record from format 1 to format 2\n"; code != 0 || !strings.HasSuffix(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 1 to format 3\n"; code != 0 || !strings.HasSuffix(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, ending %q, and nothing", code, stdout, stderr, want)
 	}
-	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 3\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {

@@ -29,11 +29,31 @@ ledger affected [--json]
 
 ## Settling an affected entry
 
-An entry names what it rests on in `relies_on`. Ledger never changes an affected entry. You and Claude settle it in one of three ways:
+An entry names what it rests on in `relies_on`. Ledger never changes an affected entry. You and Claude settle it in one of two ways:
 
-- keep it as it is;
-- replace it;
-- add an entry that relies on the new one.
+| If the entry | Add |
+|---|---|
+| Still holds | A keep entry, naming what it rests on now |
+| No longer holds | A new entry that replaces it |
+
+A new entry that relies on the replacement doesn't settle it. The old entry stays affected until it's kept or replaced.
+
+```sh
+# E1 still holds, resting on F2 now
+ledger add <<'EOF'
+{"type": "keep", "by": "Sam",
+ "said": "sessions/2026-12-13.md#retries",
+ "id": "E1", "relies_on": ["F2"]}
+EOF
+```
+
+```text
+keep E1
+```
+
+Ledger now reads E1 as resting on F2, so `ledger affected` and the summary stop naming it. Nothing else about E1 changes, and `ledger show E1` lists the keep. A later keep overrides an earlier one.
+
+Claude keeps its own calls. A keep of your decision, or of one you agreed, is yours to make.
 
 ## Exit codes
 
