@@ -10,6 +10,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Area:** a free label on each entry that makes an id, such as `billing`. `ledger area billing` shows what's in force and open there. A retag entry moves entries to another area.
 
+**Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. A built spec is frozen, so Ledger no longer checks what it cites. Later decisions replace the decisions it draws on without touching the built spec.
+
 **Claude's call:** a decision Claude made that the owner hasn't agreed. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other refuses any edit Claude makes to the log through its edit tools.
@@ -26,7 +28,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Finding:** an entry for a fact the design rests on, not a choice. It says how the fact is known: read, documented, measured, or seen in a spike. Finding ids start with F.
 
-**Frozen file:** a file you keep for its history, such as notes from before Ledger, named in `frozen` in `.ledger.toml`. Once it's committed, `ledger check` and the hooks refuse any change to it.
+**Frozen file:** a file you keep for its history, such as notes from before Ledger, named in `frozen` in `.ledger.toml`. Every file in `.ledger/specs/built/` is frozen too. Once a frozen file is committed, `ledger check` and the hooks refuse any change to it.
 
 **Format:** the version of the layout the record is written in, set by `format` in `.ledger.toml`. If a newer Ledger moves the format on, `ledger migrate` brings the record up to it.
 
@@ -41,11 +43,25 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 | Finding | F1, F2, F3 and on |
 | Experiment | E1, E2, E3 and on |
 
+**Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
+
+**`now.md`:** the page of what's in flight, `.ledger/now.md`: one line a thread being talked about or built, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
+
 **Open:** a question not yet answered, or an experiment planned or running.
 
 **Out of force:** replaced. See Replaced.
 
-**Page:** a Markdown file that cites the record. The pages are `.ledger/product.md`, `plan.md` and `glossary.md`, and any file that `pages` in `.ledger.toml` names. Ledger checks every id a page cites before each commit.
+**Page:** a Markdown file that cites the record. Every project has these pages:
+
+- `.ledger/product.md`, `now.md` and `glossary.md`;
+- each Markdown file in `.ledger/product/` and `.ledger/specs/`, but not `.ledger/specs/built/`;
+- any file that `pages` in `.ledger.toml` names.
+
+Ledger checks every id a page cites before each commit.
+
+**Page limit:** the lines a page may run to before Ledger reports it: 40 for `now.md`, none for a live spec, and 300 for any other page. `page_limits` in `.ledger.toml` sets a page's own limit. A page past its limit is Claude's to tidy, and never refuses a commit.
+
+**Part:** a question that belongs to a larger one, naming it in `part_of`. `ledger show` lists a question's parts, and `ledger area` indents each part under its question.
 
 **Question:** an entry for something not yet settled, with who answers it. That's the owner, unless the question names someone else. Question ids start with Q.
 
@@ -67,17 +83,21 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Setup prompt:** the few lines in the README's quick start that you paste into Claude Code. They have Claude install Ledger if it's missing, then run `ledger setup` and follow the setup guide.
 
+**Sign-off:** a decision naming a spec in `evidence`, with the commit the spec was agreed at in its text. It is the owner's decision whenever the owner says go ahead, read or not. A spec with a sign-off in force is signed off.
+
+**Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
+
 **The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
 
 **The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger renumber` and `ledger migrate` change a line already there.
 
 **The owner:** the person `owner` names in `.ledger.toml`, such as Sam. Claude's calls wait on the owner to agree them, and questions go to the owner unless they name someone else.
 
-**The practice:** the second part of what `ledger agent` prints, after the summary: how Claude keeps the record. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists its seven sections.
+**The practice:** the second part of what `ledger agent` prints, after the summary: how Claude keeps the record. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists its sections, and `ledger agent spec` prints the practice for specs.
 
 **The record:** the log, the session files and the research reports in `.ledger/`, and the pages that cite them. A page can live outside `.ledger/`, such as `CLAUDE.md`.
 
-**The summary:** the first part of what `ledger agent` prints, before the practice. It says what to read first, how much is in force and running, and what waits on the owner.
+**The summary:** the first part of what `ledger agent` prints, before the practice. It says what to read first, how much is in force and running, and what waits on the owner. It then lists the live specs, and any page past its limit.
 
 **Type:** what an entry is, named in its `type` field. There are ten. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress and retag change an entry already made.
 

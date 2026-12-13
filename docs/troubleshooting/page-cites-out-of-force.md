@@ -9,7 +9,12 @@ $ git commit -m "Bill yearly"
 
 ## Cause: a page still cites the old entry
 
-D2 replaced D1, so D1 is out of force. A page describes the product as it stands, so it may cite only what holds now. Before each commit, Ledger checks every id each page cites. The pages are `.ledger/product.md`, `plan.md` and `glossary.md`, and any file `pages` in `.ledger.toml` names.
+D2 replaced D1, so D1 is out of force. A page describes the product as it stands, so it may cite only what holds now. Before each commit, Ledger checks every id each page cites. The pages are:
+
+- `.ledger/product.md`, `now.md` and `glossary.md`;
+- each Markdown file in `.ledger/product/`;
+- each live spec, in `.ledger/specs/`;
+- any file `pages` in `.ledger.toml` names.
 
 ## Fix: cite what stands in its place
 

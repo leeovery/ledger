@@ -54,6 +54,80 @@ func TestPracticeNamesSourcesAndEvidence(t *testing.T) {
 	}
 }
 
+func TestPracticeNamesNowMdAndNeverPlanMd(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	if !strings.Contains(got, "now.md holds one line per thread") || strings.Contains(got, "plan.md") || strings.Contains(got, "where we are") {
+		t.Errorf("Practice() doesn't give now.md its job, or still names plan.md or \"where we are\":\n%s", got)
+	}
+}
+
+func TestPracticeSendsClaudeToTheSpecPracticeOnceWorkNeedsASpec(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		"Once you've judged a piece of work needs a spec, as above, read `ledger agent spec` before you start its draft or write it.",
+		"Read it too whenever a spec is live in specs/.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
+func TestSpecTellsTheAuditAnUnbuiltDecisionIsNoDisagreement(t *testing.T) {
+	got := agent.Spec("Sam")
+
+	want := "A decision the code doesn't carry out yet is not a disagreement: report only code that does otherwise than a decision says."
+	if !strings.Contains(got, want) {
+		t.Errorf("Spec() never tells the audit %q", want)
+	}
+}
+
+func TestPracticeKeepsPageSizesFromTheOwner(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "Never bring a page's size up with Sam."
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
+// Work built from its decisions alone never reads ledger agent spec, so the
+// note on a decision built with no spec is taught at the top level.
+func TestPracticeTeachesANoteOnADecisionBuiltWithNoSpec(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "A decision you find built but cited by no spec gets a note naming where it was built"
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
+func TestSpecNamesTheOwnerGivenAndLeavesNoPlaceholder(t *testing.T) {
+	got := agent.Spec("Sam")
+
+	if strings.Contains(got, "Lee") || !strings.Contains(got, "Sam is the owner") {
+		t.Errorf("Spec(Sam) names Lee, or not Sam the owner:\n%s", got)
+	}
+	if left := regexp.MustCompile(`\{[a-z]+\}`).FindAllString(got, -1); len(left) > 0 {
+		t.Errorf("Spec() leaves the placeholders %q", left)
+	}
+}
+
+func TestSpecHasTheScrappingDecisionNameTheSpecsLastCommit(t *testing.T) {
+	got := agent.Spec("Sam")
+
+	for _, want := range []string{
+		"git log -1 --format=%h -- .ledger/specs/<name>.md",
+		`"specs/<name>.md was last at <commit>"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Spec() never says %q", want)
+		}
+	}
+}
+
 func TestBriefListsEachSessionFileToRead(t *testing.T) {
 	got := agent.Brief(agent.Close{Owner: "Sam", Files: []string{".ledger/sessions/2026-12-01.md", ".ledger/sessions/2026-12-02.md"}})
 

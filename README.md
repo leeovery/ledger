@@ -87,7 +87,7 @@ From then on, the session-start hook tells Claude where the record stands and ho
 - **Does anything change in how I work?** Very little. You talk with Claude as before, Claude records what settles, and the hooks check the record each time you commit. [Recording](docs/recording.md)
 - **Does everyone on the project need Ledger?** Yes. After a fresh clone, each person pastes the same prompt into Claude Code, because git hooks aren't committed. Claude then runs `ledger init`, which writes them. [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md)
 - **Can others decide too?** Yes. Name them in `people` in `.ledger.toml`, and entries can give them as `by`. [Settings](docs/settings.md)
-- **What's in `.ledger/`?** The log of entries, and one session file for each day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `plan.md` and a glossary. All of it is plain text you commit. [The record](docs/the-record.md)
+- **What's in `.ledger/`?** The log of entries, and one session file for each day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `now.md`, a glossary, and a spec for each larger piece of work you build. All of it is plain text you commit. [The record](docs/the-record.md)
 - **Can I design on a branch?** Yes. Rebase once, right before the branch lands, and `ledger renumber` sorts out any ids that clash. [Branches](docs/branches.md)
 - **My project has its own git hooks. Is that a problem?** Not much. `ledger init` leaves them alone and prints the line to add to each, and Claude adds the lines with your agreement. [Ledger can't confirm the hooks](docs/troubleshooting/hooks-not-confirmed.md)
 

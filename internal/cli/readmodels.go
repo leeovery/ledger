@@ -105,6 +105,7 @@ func areaResult(v record.AreaView, specs project.Specs) (AreaResult, error) {
 		entries := enc.all(p.Entries)
 		for j, h := range p.Entries {
 			entries[j].Specs = specs.Citing(h.Entry.ID)
+			entries[j].Parts = partIDs(h)
 		}
 		r.Parts[i] = AreaPart{Kind: p.Kind.Name, Holds: viewHolds(p.Kind), Entries: entries}
 	}

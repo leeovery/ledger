@@ -16,7 +16,7 @@ created .ledger/record.jsonl
 created .ledger/sessions/
 created .ledger/research/
 created .ledger/product.md
-created .ledger/plan.md
+created .ledger/now.md
 created .ledger/glossary.md
 created .git/hooks/pre-commit
 created .git/hooks/pre-merge-commit
@@ -45,7 +45,7 @@ ledger init [--owner NAME]
 `ledger init` writes:
 
 - `.ledger.toml`, with the format and the owner;
-- the `.ledger/` folder, with an empty log and the three pages;
+- the `.ledger/` folder, with an empty log and the three pages: `product.md`, `now.md` and `glossary.md`;
 - the three git hooks, in the hooks folder inside `.git/`;
 - the two Claude Code hooks, in `.claude/settings.json`;
 - a short section at the end of `CLAUDE.md`.

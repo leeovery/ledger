@@ -6,12 +6,12 @@
 
 ```sh
 # The summary, and the first line of the practice
-ledger agent | head -n 11
+ledger agent | head -n 12
 ```
 
 ```text
 # Where the record stands
-read first: .ledger/plan.md, then .ledger/sessions/2026-12-12.md, the latest session file
+read first: .ledger/now.md, then .ledger/sessions/2026-12-12.md, the latest session file
 today's session file: .ledger/sessions/2026-12-12.md, started
 in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 waiting on Sam:
@@ -19,6 +19,7 @@ open questions for Sam: 1, all below
 - Q1: Do refunds pro-rate?
 Claude's calls not agreed: D3
 affected: E1
+live specs: none
 
 # How to keep the record
 ```
@@ -30,6 +31,7 @@ It prints the summary, then the practice, which this example cuts after its head
 ```text
 ledger agent
 ledger agent close [--area NAME | --since DATE]
+ledger agent spec
 ```
 
 ## The summary and the practice
@@ -40,19 +42,29 @@ The summary says:
 - whether today's session file is started;
 - whether the git hooks are off, and what to do;
 - how much is in force and running;
-- what waits on the owner, with the first ten open questions.
+- what waits on the owner, with the first ten open questions;
+- the first ten live specs, each with the decision signing it off and the open questions it cites;
+- the pages past their limit, if any, in one line.
 
 The practice follows. It covers:
 
 - when to record;
-- how to keep each file;
+- when to write a spec;
+- how to keep each file and page;
+- what to do when a page runs past its limit;
 - whose decision it is;
-- how to read the record;
+- how to read the record, and the note for a decision built but cited by no spec;
 - branches;
 - one example of each entry type;
 - what to do when Ledger lacks something a project needs.
 
 If the record doesn't load, the summary says why, and the practice still prints.
+
+A page past its limit is reported for Claude alone. Claude tidies the page, or raises its limit with the reason in today's session file, and never raises it with you:
+
+```text
+pages past their limit: .ledger/now.md (45 lines, limit 40)
+```
 
 In a project not set up for Ledger, `ledger agent` says so, and exits 1. It teaches nothing about setting up, and names `ledger setup` as the fix:
 
@@ -80,6 +92,23 @@ The agent writes nothing itself, and the session that sent it records what it fi
 | `--since DATE` | Those dated `DATE`, such as 2026-12-11, or later |
 | `--area NAME` | Each file in which an entry of the area was said, and each file such an entry cites |
 
+## The practice for specs
+
+`ledger agent spec` prints how Claude handles a spec. It opens by saying it applies only to work that needs a spec. The top level of the practice tells Claude when to read it:
+
+- once Claude judges a piece of work needs a spec, before starting a draft or writing it;
+- whenever a spec is live in `.ledger/specs/`.
+
+It covers:
+
+- the audit before a spec, with the brief for the fresh agent that runs it;
+- writing a spec, and naming it in `now.md`;
+- the sign-off, made at the commit that holds the spec, with an example entry;
+- building, then moving the spec into `.ledger/specs/built/`;
+- scrapping a piece of work, naming the last commit that held its live spec.
+
+[Specs: build from a document you signed off](../specs.md) shows a spec from start to sign-off.
+
 ## Exit codes
 
 | Code | When |
@@ -91,5 +120,5 @@ The agent writes nothing itself, and the session that sent it records what it fi
 ## Related
 
 - [Session start: Claude begins where you left off](../session-start.md)
-- [Recording: what settles today is written down today](../recording.md)
+- [Specs: build from a document you signed off](../specs.md)
 - [`ledger hook`: what Ledger's git and Claude Code hooks run](hook.md)

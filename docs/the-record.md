@@ -59,7 +59,7 @@ in force now: D2
 - `ledger add` gives each entry its id and today's date. Ids count up within each kind.
 - D1 stays in the log, out of force. Anyone reading it later sees what replaced it, when, and why.
 - An entry names in `said` the section of a session file where it settled. Ledger refuses an entry whose section doesn't exist yet.
-- In the same sitting, Claude updates `product.md` and `plan.md` to cite the new ids. Before a commit, Ledger refuses a page that still cites D1.
+- In the same sitting, Claude updates `product.md` to cite the new ids. Before a commit, Ledger refuses a page that still cites D1.
 
 ## Four kinds of entry
 
@@ -89,9 +89,11 @@ The files `ledger init` makes for the record:
 | `.ledger/record.jsonl` | The log: every entry, one a line |
 | `.ledger/sessions/` | One file a day of talk, such as `2026-12-12.md` |
 | `.ledger/product.md` | The product as it stands, citing ids |
-| `.ledger/plan.md` | The stages, and where you are now |
+| `.ledger/now.md` | One line a thread in flight, and no history |
 | `.ledger/glossary.md` | Your project's words, one meaning each |
 | `.ledger/research/` | Research reports, numbered from `01-` |
+
+Two folders appear with their first file. `.ledger/product/` holds a page for an area that outgrows `product.md`. `.ledger/specs/` holds a spec for each piece of work, as [Specs: build from a document you signed off](specs.md) says.
 
 To look something up:
 

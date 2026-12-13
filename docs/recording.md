@@ -37,10 +37,9 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 ## What happens
 
 - Claude talks freely and records only when something settles, not every turn.
-- Each settled point lands in four places in one sitting:
+- Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
-  - `product.md`, citing the new id;
-  - `plan.md`;
+  - the pages it changes, such as `product.md`, citing the new id;
   - the section of today's session file it settled in.
 - Claude writes one session file a day, `.ledger/sessions/<date>.md`, with a section named for each topic.
 - A heading is never used twice in one file. Once the file is committed, Claude adds only at its end.

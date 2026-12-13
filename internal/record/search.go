@@ -45,6 +45,9 @@ func (s *State) Search(q Query) []History {
 // then that of its notes, its answer and its progress.
 func searchText(h History) string {
 	parts := h.Entry.prose()
+	for _, n := range h.Notes {
+		parts = append(parts, n.prose()...)
+	}
 	if a := h.Answering; a != nil {
 		for _, n := range a.Notes {
 			parts = append(parts, n.prose()...)

@@ -14,6 +14,7 @@ Each doc covers one job. Start with setting up and the record, then read the fea
 - [Session start: Claude begins where you left off](session-start.md): what Claude reads before your first word, and what it tells Claude.
 - [Checks: a broken record never reaches a commit](checks.md): what Ledger refuses before a commit, merge or push, and what it only reports.
 - [Branches: design apart, land with no clashing ids](branches.md): how to rebase a design branch and renumber its entries.
+- [Specs: build from a document you signed off](specs.md): when Claude writes a spec, how you sign it off, and where it goes once built.
 
 ## Reference
 

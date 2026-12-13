@@ -31,16 +31,16 @@ func newAgentCommand(deps Deps) *cobra.Command {
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off, what is in force and running, what waits on the owner, with the first ten of their open " +
-			"questions, and the first ten live specs, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
-			"add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
+			"questions, and the first ten live specs, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
+			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice. " +
-			"The session-start hook prints the same.",
+			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
 		},
 	}
-	cmd.AddCommand(newCloseCommand(deps))
+	cmd.AddCommand(newCloseCommand(deps), newSpecCommand(deps))
 	return cmd
 }
 
@@ -331,4 +331,24 @@ func closeDays(ctx context.Context, p project.Project, c agent.Close) ([]record.
 	days, err := project.SessionDays(p.WorkingTree())
 	// Dates written as 2026-12-11 sort as the days do.
 	return slices.DeleteFunc(days, func(d record.Date) bool { return d < c.Since }), err
+}
+
+func newSpecCommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "spec",
+		Short: "Print how a spec is audited, written, signed off, built and scrapped",
+		Long: "Print the practice of specs, which Claude reads when the owner agrees to build or a spec is live: the audit " +
+			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a " +
+			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			out := &lines{w: deps.Out}
+			out.say("%s", strings.TrimSuffix(agent.Spec(p.Settings.Owner), "\n"))
+			return out.err
+		},
+	}
 }

@@ -29,7 +29,13 @@ ledger search WORDS [--all] [--json]
 
 ## What it searches
 
-An entry matches only if its text holds every word. The text of an entry includes the notes, answer and progress recorded on it. Without `--all`, `ledger search` looks only at what's in force or open:
+An entry matches only if its text holds every word. The text of an entry includes what is recorded on it later:
+
+- the notes on a question or a decision;
+- the answer to a question;
+- the progress of an experiment.
+
+Without `--all`, `ledger search` looks only at what's in force or open:
 
 - decisions and findings in force;
 - open questions;

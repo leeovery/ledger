@@ -3,15 +3,15 @@
 `.ledger.toml` sits at the root of your repository and holds six settings. Only `format` and `owner` are required, and `ledger init` writes both. You add the rest by hand if you need them.
 
 ```toml
-format = 1
+format = 2
 owner = "Sam"
 people = ["Dana"]
 pages = ["CLAUDE.md", "docs/*.md"]
 frozen = [".ledger/history/"]
-page_limit = 500
+page_limits = { ".ledger/product.md" = 340 }
 ```
 
-With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs/` to the record, beside the three pages every project has. Dana can make decisions and answer questions. The files in `.ledger/history/` never change once committed.
+With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs/` to the record, beside the pages every project has. Dana can make decisions and answer questions. The files in `.ledger/history/` never change once committed. `product.md` may run to 340 lines before Ledger reports it.
 
 ## Every key
 
@@ -22,7 +22,7 @@ With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs
 | `people` | Others who decide or answer. Claude is always one, unnamed | None |
 | `pages` | Further pages to check, each a path or a pattern | None |
 | `frozen` | Files, or folders of them, that never change once committed | None |
-| `page_limit` | The lines a page may run to before `ledger check` reports it | `800` |
+| `page_limits` | The lines a page may run to before Ledger reports it, by page | `now.md` 40, a live spec none, any other page 300 |
 
 `ledger init` writes `owner` from `--owner`. Without that flag, it takes the first word of your `user.name` in git. Paths in `.ledger.toml` start at the root of the repository. Paths inside the record start inside `.ledger/`, which [Entries: every field `ledger add` takes](entries.md) covers.
 
@@ -35,12 +35,18 @@ Every entry names in `by` the owner, Claude, or one of `people`. If you take a n
 
 ## Pages and patterns
 
-`.ledger/product.md`, `plan.md` and `glossary.md` are always pages. Each entry in `pages` adds more:
+Every project has these pages, with no setting:
+
+- `.ledger/product.md`, `now.md` and `glossary.md`;
+- each Markdown file in `.ledger/product/`, a page for each area that outgrows `product.md`;
+- each Markdown file in `.ledger/specs/`, a live spec.
+
+`.ledger/specs/built/` is frozen in every project, so a built spec isn't a page. Each entry in `pages` adds more pages:
 
 - a path names one file, such as `CLAUDE.md`;
 - a `*` stands for any run of characters within one name, so `docs/*.md` matches `docs/billing.md` but not `docs/old/billing.md`;
 - there is no `**`, and a pattern never crosses a `/`;
-- an entry may name files under `.ledger/`, such as `.ledger/spec.md`;
+- an entry may name files under `.ledger/`, such as `.ledger/architecture.md`;
 - a file two entries reach is checked once.
 
 An entry that matches no file is refused, because it would turn a check off without a word:
@@ -66,6 +72,18 @@ A link never refuses a commit. Ledger reports a link that leads:
 - nowhere;
 - through a chain of more than eight links.
 
+## Page limits
+
+Each page has a limit in lines, so no page grows too long for Claude to read whole. `page_limits` sets a page's own limit, by its path from the root of the repository:
+
+```toml
+page_limits = { ".ledger/now.md" = 60 }
+```
+
+A page past its limit is reported, never refused. The report is for Claude, who tidies the page or raises its limit, and never raises it with you. A limit on a file that isn't a page does nothing.
+
+Format 1 had one `page_limit` for every page. `ledger migrate` moves it into `page_limits`, as the limit of `product.md`. From format 2, `page_limit` is refused.
+
 ## Frozen files
 
 A frozen file is one you keep for its history, such as notes brought over from before Ledger. Once committed, `ledger check` refuses any change to it. An entry can name a heading in a frozen file in `said`, if the file is under `.ledger/`. [Entries: every field `ledger add` takes](entries.md) shows the form.
@@ -81,8 +99,9 @@ Ledger reads `.ledger.toml` before anything else, and refuses to run if a settin
 | A `format` newer than this Ledger | Refused, with the fix to upgrade Ledger |
 | No `owner`, or an empty one | Refused |
 | An empty name in `people` | Refused |
-| A path in `pages` or `frozen` outside the repository, or absolute | Refused |
-| A `page_limit` below 1 | Refused |
+| A path in `pages`, `frozen` or `page_limits` outside the repository, or absolute | Refused |
+| A limit in `page_limits` below 1 | Refused |
+| `page_limit`, from format 2 | Refused, with the fix to use `page_limits` |
 | `.ledger.toml` or the log in `pages` | Refused: neither is a page |
 | A `pages` entry matching no file | Refused by `ledger check` |
 

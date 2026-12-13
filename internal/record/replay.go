@@ -167,6 +167,9 @@ func (s *State) record(l Line) {
 		}
 	case TypeQuestion:
 		s.forWho[e.ID] = cmp.Or(e.For, s.rules.Owner)
+		if e.PartOf != "" {
+			s.parts[e.PartOf] = append(s.parts[e.PartOf], e.ID)
+		}
 	case TypeNote:
 		s.notes[e.ID] = append(s.notes[e.ID], i)
 	case TypeAnswer:

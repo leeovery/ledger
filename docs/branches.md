@@ -19,7 +19,7 @@ The rebase stops at each commit of yours that conflicts. At each stop:
 3. In a page both sides changed, such as `product.md`, merge the two texts by hand. Keep the points of both sides, and cite each id as it stands before renumbering. Here both sections cite D4. `ledger renumber` asks about those lines after.
 4. Run `git add .ledger`, then `git rebase --continue`.
 
-A page conflict is likely, because Claude updates `product.md` and `plan.md` with every decision.
+A page conflict is likely, because Claude updates `product.md` with every decision.
 
 Once the rebase has finished, renumber:
 
