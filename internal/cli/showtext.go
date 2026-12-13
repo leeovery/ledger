@@ -11,10 +11,11 @@ import (
 )
 
 // writeHistory shows an entry and its history as compact text: a line naming
-// it and the area it is in now, a line for each of its fields, a blank line,
-// then a line for each thing that has happened to it, each said as what
-// happened, its date, and by whom, and last the specs citing it, by their
-// paths from .ledger/, where any do.
+// it and the area it is in now, a line for each of its fields, a line naming
+// a question's parts where it has any, a blank line, then a line for each
+// thing that has happened to it, each said as what happened, its date, and
+// by whom, and last the specs citing it, by their paths from .ledger/, where
+// any do.
 func writeHistory(w io.Writer, h record.History, specs []string) error {
 	out := &lines{w: w}
 	e := h.Entry
@@ -27,6 +28,9 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 		if !inHeader(f.Name) {
 			out.say("%s: %s", f.Name, fieldText(f))
 		}
+	}
+	if len(h.Parts) > 0 {
+		out.say("parts: %s", strings.Join(ids(h.Parts), ", "))
 	}
 	out.say("")
 	writeForce(out, h.Force)

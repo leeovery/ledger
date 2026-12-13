@@ -24,6 +24,7 @@ type State struct {
 	status     map[ID]Status
 	progress   map[ID][]int
 	reliedOnBy map[ID][]ID
+	parts      map[ID][]ID // the questions naming each in part_of, in the order made
 }
 
 // answering is a question's answer, and whom the question was for when it
@@ -49,6 +50,7 @@ func newState(rules Rules) *State {
 		status:     make(map[ID]Status),
 		progress:   make(map[ID][]int),
 		reliedOnBy: make(map[ID][]ID),
+		parts:      make(map[ID][]ID),
 	}
 }
 

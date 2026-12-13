@@ -3,6 +3,7 @@ package record
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // ErrNoEntry is returned, wrapped, for an id that names no entry.
@@ -20,6 +21,7 @@ type History struct {
 	Answering  *Answering
 	Trial      *Trial
 	ReliedOnBy []Reliant
+	Parts      []ID // the questions part of it, in the order made
 }
 
 // Force is whether a decision or finding is in force.
@@ -107,6 +109,7 @@ func (s *State) history(id ID) History {
 	if kind.changedBy(TypeProgress) {
 		h.Trial = &Trial{Status: s.status[id], Progress: s.entries(s.progress[id])}
 	}
+	h.Parts = slices.Clone(s.parts[id])
 	for _, r := range s.reliedOnBy[id] {
 		h.ReliedOnBy = append(h.ReliedOnBy, Reliant{ID: r, ClaudesCall: s.ClaudesCall(r)})
 	}

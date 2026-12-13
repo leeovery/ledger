@@ -33,6 +33,10 @@ type ShowResult struct {
 	// from .ledger/: show and area fill it, empty where none does; the
 	// other reads leave it out.
 	Specs []string `json:"specs,omitzero"`
+	// Parts are the questions part of a question, in the order made: show
+	// and area fill it on a question, empty where it has none; other kinds
+	// and the other reads leave it out.
+	Parts []string `json:"parts,omitzero"`
 }
 
 // ShowForce is whether a decision or finding is in force.
@@ -131,6 +135,15 @@ func (e *encoder) entries(list []record.Entry) []jsontext.Value {
 		out[i] = e.entry(entry)
 	}
 	return out
+}
+
+// partIDs are the parts of the question h is of, for show and area to fill:
+// none for an entry of another kind, so its JSON leaves them out.
+func partIDs(h record.History) []string {
+	if h.Kind.MadeBy != record.TypeQuestion {
+		return nil
+	}
+	return ids(h.Parts)
 }
 
 func ids(list []record.ID) []string {

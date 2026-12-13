@@ -45,6 +45,7 @@ func newShowCommand(deps Deps) *cobra.Command {
 					return err
 				}
 				r.Specs = specs.Citing(id)
+				r.Parts = partIDs(h)
 				return writeJSON(deps.Out, r)
 			}
 			return writeHistory(deps.Out, h, specs.Citing(id))
