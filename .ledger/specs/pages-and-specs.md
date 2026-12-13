@@ -21,7 +21,8 @@ Written for Claude and its agents. Build it as `.ledger/specs/built/first-build.
 - The pages every project has, by path from the repository's root: `.ledger/product.md`, `.ledger/now.md`, `.ledger/glossary.md`, and the patterns `.ledger/product/*.md` and `.ledger/specs/*.md` (D48, D60).
 - A default pattern that matches no file is fine. Only a settings `pages` entry that matches nothing is refused, as now.
 - `.ledger/specs/built/` is frozen in every project, beside the settings' `frozen` (D46). A file under it is not a page, so its citations aren't checked; a change to it once committed is refused, as for any frozen file.
-- A project whose settings also name these is not refused: each file is checked once, as now.
+- A project whose settings also name these is not refused, even once a pattern matches nothing: each file is checked once, as now.
+- A path in `evidence` or `cites` naming `specs/<name>.md` finds the file at `specs/built/<name>.md` once it has moved, so a sign-off still points at its spec (D69 (Claude's call)).
 - `init` creates no `product/` or `specs/` folder. Each appears with its first file.
 
 ## 2. now.md
