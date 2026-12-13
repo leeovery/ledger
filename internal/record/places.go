@@ -125,9 +125,9 @@ func insideLedger(p string) bool {
 
 // Places are the problems with how the entry on line l writes its said and
 // cites: each must be in a place's form, naming a session file's heading,
-// or a heading in a file frozen names. They are the line's own text and the
-// settings, so they hold wherever the line is; whether the place is there
-// is Missing's.
+// or a heading in a file frozen names, a spec's path frozen where it lies
+// once built. They are the line's own text and the settings, so they hold
+// wherever the line is; whether the place is there is Missing's.
 func Places(l Line, frozen func(path string) bool) []error {
 	var found []error
 	for field, s := range l.Entry.places() {
@@ -135,11 +135,18 @@ func Places(l Line, frozen func(path string) bool) []error {
 		switch {
 		case !ok:
 			found = append(found, l.refuse(fmt.Errorf("%s must be %s, not %q", field, placeForm, s)))
-		case !session && !frozen(p.File):
+		case !session && !frozenOnceBuilt(p.File, frozen):
 			found = append(found, l.refuse(fmt.Errorf("%s %s, but %s is not a session file, nor frozen in .ledger.toml", field, s, p.File)))
 		}
 	}
 	return found
+}
+
+// frozenOnceBuilt reports whether frozen freezes the file at p, from
+// .ledger/, or, where p names a spec, the file it lies at once built.
+func frozenOnceBuilt(p string, frozen func(path string) bool) bool {
+	built, ok := BuiltSpec(p)
+	return frozen(p) || ok && frozen(built)
 }
 
 // places are the entry's said, then each of its cites, by field.
@@ -280,6 +287,15 @@ func present(ctx context.Context, evidence string, files Files) error {
 	if why.Held() {
 		return nil
 	}
+	if built, ok := builtFromRoot(p); ok {
+		moved, err := files.Absent(ctx, built)
+		if err != nil {
+			return fmt.Errorf("evidence %s can't be read: %w", evidence, err)
+		}
+		if moved.Held() {
+			return nil
+		}
+	}
 	meant, err := meantFromRoot(ctx, evidence, p, files)
 	switch {
 	case err != nil:
@@ -313,10 +329,13 @@ func meantFromRoot(ctx context.Context, evidence, p string, files Files) (string
 // none where Places refuses it.
 func locate(field, s string, files Files) error {
 	p, session, ok := parsePlace(s)
-	if !ok || !session && !files.Frozen(p.File) {
+	if !ok || !session && !frozenOnceBuilt(p.File, files.Frozen) {
 		return nil
 	}
 	headings, err := files.Headings(p.File)
+	if built, isSpec := BuiltSpec(p.File); isSpec && errors.Is(err, fs.ErrNotExist) {
+		headings, err = files.Headings(built)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s %s, but %s does not exist", field, s, p.File)
 	}

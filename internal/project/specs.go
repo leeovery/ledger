@@ -13,11 +13,11 @@ import (
 )
 
 // SpecsDir holds the live specs, from the repository's root: each a page.
-const SpecsDir = Dir + "/specs"
+const SpecsDir = Dir + "/" + record.SpecsDir
 
 // BuiltSpecsDir holds the built specs, from the repository's root: frozen in
 // every project, and no page.
-const BuiltSpecsDir = SpecsDir + "/built"
+const BuiltSpecsDir = Dir + "/" + record.BuiltSpecsDir
 
 // IsBuiltSpec reports whether f, a path from the repository's root, lies
 // under the built specs' folder.
@@ -50,54 +50,72 @@ func (p Project) Specs() (Specs, error) {
 	return ReadSpecs(p.WorkingTree(), p.Rules().Kinds.Scanner())
 }
 
-// ReadSpecs are the specs tree, rooted at the repository's root, holds: each
-// .md file in the specs' folder and in the built specs' folder, reading what
-// each cites as sc reads a page's citations.
+// ReadSpecs are the specs tree, rooted at the repository's root, holds:
+// each .md file in the specs' folder, then each anywhere under the built
+// specs' folder, reading what each cites as sc reads a page's citations.
 func ReadSpecs(tree fs.FS, sc record.Scanner) (Specs, error) {
+	live, err := liveSpecFiles(tree)
+	if err != nil {
+		return nil, err
+	}
+	built, err := builtSpecFiles(tree)
+	if err != nil {
+		return nil, err
+	}
 	var specs Specs
-	for _, dir := range []string{SpecsDir, BuiltSpecsDir} {
-		read, err := readSpecsIn(tree, dir, sc)
+	for _, f := range slices.Concat(live, built) {
+		text, err := fs.ReadFile(tree, f)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read the spec %s: %w", f, err)
 		}
-		specs = append(specs, read...)
+		specs = append(specs, Spec{Path: strings.TrimPrefix(f, Dir+"/"), Built: IsBuiltSpec(f), Cites: sc.Cites(string(text)).IDs()})
 	}
 	return specs, nil
 }
 
-// readSpecsIn are the specs dir holds, by name; none where there is no dir.
-func readSpecsIn(tree fs.FS, dir string, sc record.Scanner) (Specs, error) {
-	entries, err := fs.ReadDir(tree, dir)
+// liveSpecFiles are the .md files in the specs' folder itself, by name; none
+// where there is no folder.
+func liveSpecFiles(tree fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(tree, SpecsDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list the specs: %w", err)
 	}
-	var specs Specs
+	var files []string
 	for _, e := range entries {
-		if e.IsDir() || path.Ext(e.Name()) != ".md" {
-			continue
+		if !e.IsDir() && isSpecFile(e.Name()) {
+			files = append(files, path.Join(SpecsDir, e.Name()))
 		}
-		f := path.Join(dir, e.Name())
-		text, err := fs.ReadFile(tree, f)
-		if err != nil {
-			return nil, fmt.Errorf("read the spec %s: %w", f, err)
-		}
-		specs = append(specs, Spec{Path: strings.TrimPrefix(f, Dir+"/"), Built: dir == BuiltSpecsDir, Cites: citedIDs(sc, string(text))})
 	}
-	return specs, nil
+	return files, nil
 }
 
-// citedIDs are the ids text cites, each once, in the order first cited.
-func citedIDs(sc record.Scanner, text string) []record.ID {
-	var ids []record.ID
-	for _, c := range sc.Cites(text).Citations {
-		if !slices.Contains(ids, c.ID) {
-			ids = append(ids, c.ID)
+// builtSpecFiles are the .md files anywhere under the built specs' folder,
+// in order; none where there is no folder.
+func builtSpecFiles(tree fs.FS) ([]string, error) {
+	var files []string
+	err := fs.WalkDir(tree, BuiltSpecsDir, func(f string, d fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist) && f == BuiltSpecsDir:
+			return fs.SkipAll
+		case err != nil:
+			return err
+		case !d.IsDir() && isSpecFile(f):
+			files = append(files, f)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the built specs: %w", err)
 	}
-	return ids
+	return files, nil
+}
+
+// isSpecFile reports whether the file named f is a spec, by its extension.
+func isSpecFile(f string) bool {
+	return path.Ext(f) == ".md"
 }
 
 // Live are the specs not yet built, in order.

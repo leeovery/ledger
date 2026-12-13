@@ -185,13 +185,13 @@ func TestPagesInHoldTheAreasPagesAndTheLiveSpecsByDefault(t *testing.T) {
 	}
 }
 
-func TestPagesUnmatchedNeverHoldADefaultPattern(t *testing.T) {
-	tree := listedTree{FS: fstest.MapFS{}, files: []string{".ledger/product.md"}}
+func TestPagesUnmatchedNeverHoldAnEntryThatIsADefaultPattern(t *testing.T) {
+	tree := listedTree{FS: fstest.MapFS{}, files: []string{".ledger/product.md", ".ledger/specs/built/first.md"}}
 
-	got := pagesOf(t, ".ledger/specs/*.md").Unmatched(tree)
+	got := pagesOf(t, ".ledger/specs/*.md", "./.ledger/product/*.md", "docs/*.md").Unmatched(tree)
 
-	if want := []string{".ledger/specs/*.md"}; !slices.Equal(got, want) {
-		t.Errorf("Unmatched() in a tree with no specs = %q, want the settings' entry alone, %q", got, want)
+	if want := []string{"docs/*.md"}; !slices.Equal(got, want) {
+		t.Errorf("Unmatched() in a tree with no live specs nor areas' pages = %q, want %q", got, want)
 	}
 }
 

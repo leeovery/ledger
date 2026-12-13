@@ -163,6 +163,17 @@ func TestSettingsNamingTheDefaultsCheckEachFileOnce(t *testing.T) {
 	}
 }
 
+func TestSettingsNamingADefaultPatternAreNotRefusedOnceItMatchesNothing(t *testing.T) {
+	p := newProject(t, leeOwns+"pages = [\".ledger/specs/*.md\"]\n")
+	tree := ledgerTree(cited(), ".ledger/specs/built/first.md", "- (D1)\n")
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	if err != nil || len(j.problems) != 0 {
+		t.Errorf("judge() with every spec built = %+v, %v; want no problems", j.problems, err)
+	}
+}
+
 func TestADefaultPatternMatchingNoFileIsFine(t *testing.T) {
 	if got := problems(t, ledgerTree(cited())); len(got) != 0 {
 		t.Errorf("judge() with no areas' pages or specs = %+v, want no problems", got)

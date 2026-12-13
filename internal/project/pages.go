@@ -106,8 +106,9 @@ func (ps Pages) patterns() []string {
 }
 
 // Unmatched are the settings' entries that match no file tree holds, nor a
-// link: each would turn the check of its pages off without a word. A
-// default pattern is never among them.
+// link: each would turn the check of its pages off without a word. An
+// entry that is a default pattern is never among them, as a default
+// matching nothing is fine.
 func (ps Pages) Unmatched(tree Tree) []string {
 	paths := tree.Files()
 	for _, l := range tree.Links() {
@@ -115,7 +116,7 @@ func (ps Pages) Unmatched(tree Tree) []string {
 	}
 	var none []string
 	for _, e := range ps.entries {
-		if len(matching(paths, e)) == 0 {
+		if !slices.Contains(defaultPatterns(), e) && len(matching(paths, e)) == 0 {
 			none = append(none, e)
 		}
 	}

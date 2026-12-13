@@ -10,15 +10,17 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// specsFS is a repository holding two live specs and a built one, beside
-// files in their folders that are no spec.
+// specsFS is a repository holding two live specs, and two built, one in a
+// folder of its own, beside files in their folders that are no spec.
 func specsFS() fstest.MapFS {
 	return fstest.MapFS{
-		".ledger/specs/keys.md":        {Data: []byte("# Keys\n\nBuilds D2 and D1, then D2 again.\n\n```\nD9 in fenced code\n```\n\nNot `D8 in a span`, but `Q3` alone.\n")},
-		".ledger/specs/billing.md":     {Data: []byte("# Billing\n\nNothing cited.\n")},
-		".ledger/specs/notes.txt":      {Data: []byte("D7\n")},
-		".ledger/specs/drafts/next.md": {Data: []byte("D6\n")},
-		".ledger/specs/built/first.md": {Data: []byte("# First\n\nBuilt D1.\n")},
+		".ledger/specs/keys.md":              {Data: []byte("# Keys\n\nBuilds D2 and D1, then D2 again.\n\n```\nD9 in fenced code\n```\n\nNot `D8 in a span`, but `Q3` alone.\n")},
+		".ledger/specs/billing.md":           {Data: []byte("# Billing\n\nNothing cited.\n")},
+		".ledger/specs/notes.txt":            {Data: []byte("D7\n")},
+		".ledger/specs/drafts/next.md":       {Data: []byte("D6\n")},
+		".ledger/specs/built/first.md":       {Data: []byte("# First\n\nBuilt D1.\n")},
+		".ledger/specs/built/2026/second.md": {Data: []byte("# Second\n\nBuilt D2.\n")},
+		".ledger/specs/built/2026/notes.txt": {Data: []byte("D3\n")},
 	}
 }
 
@@ -37,6 +39,7 @@ func TestReadSpecsReadsWhatEachCitesAsAPageDoes(t *testing.T) {
 	want := Specs{
 		{Path: "specs/billing.md"},
 		{Path: "specs/keys.md", Cites: []record.ID{"D2", "D1", "Q3"}},
+		{Path: "specs/built/2026/second.md", Built: true, Cites: []record.ID{"D2"}},
 		{Path: "specs/built/first.md", Built: true, Cites: []record.ID{"D1"}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -68,6 +71,7 @@ func TestSpecsCitingAreEverySpecLiveOrBuiltCitingTheID(t *testing.T) {
 	}{
 		{"D1", []string{"specs/keys.md", "specs/built/first.md"}},
 		{"Q3", []string{"specs/keys.md"}},
+		{"D2", []string{"specs/keys.md", "specs/built/2026/second.md"}},
 		{"D9", []string{}},
 	}
 	specs := readSpecs(t)
