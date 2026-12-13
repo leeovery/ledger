@@ -23,11 +23,11 @@ type judged struct {
 // entry's said and cites are in a place's form, naming a session file or a
 // frozen one, and the ids it names exist; no session file uses a heading
 // twice; and each page cites only what is in force or open. It reports a
-// heading, an evidence path of an entry in force or a research report the
-// log names that the subject lacks, which add refuses as a line is written, but a file deleted
-// or a rebase can make true of any line; a page past its limit; and, while a
-// rebase is under way, two entries with one id, which renumber gives ids of
-// their own once it has finished. Where it refuses them, and git names no
+// heading, the evidence path of an entry in force or a research report the
+// log names that the subject lacks, which add refuses as a line is written,
+// but a file deleted or a rebase can make true of any line; a page past its
+// limit; and, while a rebase is under way, two entries with one id, which
+// renumber gives ids of their own once it has finished. Where it refuses them, and git names no
 // default branch, it says renumber needs one, and how to name it.
 func judge(ctx context.Context, v subjectView) (judged, error) {
 	files := project.NewFiles(v.tree, v.p.Settings, v.holdings)

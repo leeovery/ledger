@@ -154,23 +154,43 @@ func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 // A replaced entry's evidence is history, so the files it names may go
 // (D71); its said is still looked for.
 func TestJudgeLooksForEvidenceOnlyWhileItsEntryIsInForce(t *testing.T) {
-	signOff := dec("D1", "evidence", `["specs/billing.md"]`)
+	const gone = `["specs/billing.md"]`
+	reported := []Finding{{File: logPath, Line: 1, Text: "evidence specs/billing.md is not in this commit"}}
 	tests := []struct {
 		name string
 		log  []string
 		want []Finding
 	}{
-		{"in force", []string{signOff}, []Finding{{File: logPath, Line: 1, Text: "evidence specs/billing.md is not in this commit"}}},
-		{"replaced", []string{signOff, dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}, nil},
+		{"a decision in force", []string{dec("D1", "evidence", gone)}, reported},
+		{"a decision replaced", []string{dec("D1", "evidence", gone), dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}, nil},
+		{"a decision only updated", []string{dec("D1", "evidence", gone), dec("D2", "updates", `["D1"]`)}, reported},
+		{"a finding replaced", []string{finding("F1", "evidence", gone), finding("F2", "replaces", `["F1"]`, "reason", q("new-fact"))}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := judgeAll(t, ledgerTree(tt.log))
 
 			if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, tt.want) {
-				t.Errorf("judge() with the spec gone, its sign-off %s = problems %+v, reports %+v; want reports %+v", tt.name, got.problems, got.reports, tt.want)
+				t.Errorf("judge() with %s naming a file that's gone = problems %+v, reports %+v; want reports %+v", tt.name, got.problems, got.reports, tt.want)
 			}
 		})
+	}
+}
+
+// A log that doesn't replay can't say what is in force, so even a replaced
+// entry's evidence is looked for.
+func TestJudgeLooksForEveryEntrysEvidenceWhereTheRecordDoesNotReplay(t *testing.T) {
+	tree := ledgerTree([]string{
+		dec("D1", "evidence", `["specs/billing.md"]`),
+		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
+		dec("D3", "by", q("Natasha")),
+	})
+
+	got := judgeAll(t, tree)
+
+	want := []Finding{{File: logPath, Line: 1, Text: "evidence specs/billing.md is not in this commit"}}
+	if !reflect.DeepEqual(got.reports, want) {
+		t.Errorf("judge() with a log that won't replay = reports %+v, want %+v", got.reports, want)
 	}
 }
 
