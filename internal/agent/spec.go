@@ -11,7 +11,8 @@ func Spec(owner string) string {
 // spec is written for Claude, who reads it when the owner agrees to build or
 // a spec is live. Its examples are entries ledger add accepts, in order, on
 // a record holding the owner's D1 and D2, open question Q1, and the file
-// specs/billing.md: the sign-off is D3, which the scrapping replaces.
+// specs/billing.md: the sign-off is D3, which the scrapping replaces after
+// a note on D2.
 const spec = `# Specs
 
 A spec is the document a piece of work is built from: .ledger/specs/<name>.md, citing the decisions it draws on. {owner} is the owner. Ledger stops at the signed-off spec: how it is cut into tasks and built is {owner}'s choice, outside Ledger.
@@ -57,6 +58,8 @@ Confirm each one in the code before you report it: open the file and read the li
 - A call made while building is recorded the same day, as any decision is, and the spec is rewritten to follow it.
 - Once the work is built, move the spec with git mv .ledger/specs/<name>.md .ledger/specs/built/<name>.md, and delete its thread's line in now.md.
 - A built spec is frozen: once committed, a change to it is refused. Later decisions replace its decisions without touching it.
+- ` + "`ledger show`" + ` and ` + "`ledger area`" + ` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built, since a built spec is frozen and can't gain the citation.
+{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D2","text":"Built in internal/billing/bill.go; no spec cites it."}
 
 ## Scrapping
 - To scrap a piece of work, record one decision that replaces each of its decisions in force, its spec's sign-off among them, with a reason.

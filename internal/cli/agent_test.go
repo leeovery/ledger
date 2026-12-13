@@ -185,8 +185,8 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			examples = append(examples, line)
 		}
 	}
-	if len(examples) != 3 {
-		t.Fatalf("the spec practice gives %d examples, want 3: a sign-off, a scrapping and a question dropped", len(examples))
+	if len(examples) != 4 {
+		t.Fatalf("the spec practice gives %d examples, want 4: a sign-off, a note on a decision built, a scrapping and a question dropped", len(examples))
 	}
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
