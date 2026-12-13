@@ -1,3 +1,4 @@
 format = 1
 owner = "Lee"
-pages = [".ledger/spec.md"]
+pages = [".ledger/specs/*.md"]
+frozen = [".ledger/specs/built/"]

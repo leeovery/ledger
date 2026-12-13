@@ -12,8 +12,8 @@ This file is re-read after every compaction, and the session-start hook prints `
 
 - **`.ledger/product.md`**: Ledger as it stands, by area. Each point names the decisions behind it, and an open point names its question. Rewritten in place whenever a decision changes what it says.
 - **`.ledger/glossary.md`**: Ledger's own words, one meaning each.
-- **`.ledger/spec.md`**: what Claude builds, from the record, for Claude and its agents. Rewritten as decisions change; a page, so its citations are checked.
-- **`.ledger/plan.md`**: the stages, where we are, and what's still to come. "Where we are" is rewritten in place, never appended to.
+- **`.ledger/specs/`**: one spec per piece of work, what Claude builds, citing the decisions it draws on; a page while live. Once built it moves to `specs/built/`, frozen: `first-build.md` is the spec Ledger itself was first built from.
+- **`.ledger/plan.md`**: what's in flight, one line per thread, deleted when done; never history. It becomes `now.md` with format 2.
 - **`.ledger/record.jsonl`**: the record, written only by `ledger add`. Questions moved from Fumi's B and C codes to Q on 12 Dec, each keeping its old id in `origin.was`.
 - **`.ledger/sessions/<date>.md`**: one file per day Ledger is talked about.
 - **`.ledger/research/`**: research reports, R1 up, numbered `01-` up. R1 is the survey of the five copies.
@@ -35,12 +35,12 @@ This file is re-read after every compaction, and the session-start hook prints `
 
 `ledger agent` holds the practice. Beyond it, here:
 
-- When a decision changes what Claude builds, rewrite `spec.md` with `product.md` and `plan.md`.
+- When a decision changes what a live spec builds, rewrite the spec with `product.md` and `plan.md`.
 - **Commit in batches, and push.** The repository is `leeovery/ledger`, public since 12 Dec, design record and all (D39).
 
 ## Building
 
-- Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". No spec review: Claude writes `.ledger/spec.md` and builds from it.
+- Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". Claude writes each spec in `.ledger/specs/` and builds from it once Lee signs it off, read or not.
 - Build through the orchestrate skill, from this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
 - Pull requests: Lee (11 Dec, merging the first): "merge and keep going. either merge as you go or stack. its your call". Claude merges each build pull request once it's reviewed, the full suite has passed and it's marked ready, then pulls main and cleans up.
 
