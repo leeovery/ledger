@@ -47,7 +47,7 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 | `open questions for Sam` | The count, then the first ten |
 | `Claude's calls not agreed` | Decisions waiting on Sam to agree |
 | `affected` | Entries in force or open that rest on something since replaced |
-| `live specs` | Each spec in `.ledger/specs/`, its sign-off and the open questions it cites |
+| `live specs` | The count, then the first ten specs in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
 
 In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If a git hook is missing, the summary says so, with the fix:

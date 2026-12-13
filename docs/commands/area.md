@@ -13,7 +13,7 @@ ledger area billing
 decisions in force:
 D2 2026-12-12: Bill yearly
   cited by specs: specs/billing.md
-D3 (Claude's call) 2026-12-12: Invoices as PDF
+D3 2026-12-12: Invoices as PDF
   cited by specs: specs/billing.md
 D4 2026-12-12: Sign off specs/billing.md
 

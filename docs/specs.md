@@ -1,38 +1,34 @@
 # Specs: build from a document you signed off
 
-When a piece of work needs more than its decisions, Claude writes a spec that ties them together and cites each by id. You sign it off, read or not, and Ledger hands off that spec. You'd want one when work runs in an order, or across more than one pull request.
+Claude writes a spec when work needs more than its decisions. You sign it off, read or not, and Claude builds from it however you choose. While the spec is live, a commit is refused if it cites a decision since replaced, so what's built is what you agreed. Each session start shows whether it's signed off.
 
 ## Try it
 
-You tell Claude to build billing, and Claude says in a line that billing needs a spec. This carries on from [Claude's calls: see what Claude decided without you](claudes-calls.md), after the steps in [Recording: what settles today is written down today](recording.md). The log holds D2, Q1 and D3, agreed.
+This carries on from [Claude's calls: see what Claude decided without you](claudes-calls.md), after the steps in [Recording: what settles today is written down today](recording.md). D2 and D3 are in force, Sam has agreed D3, and Q1 is open. Sam says to Claude:
 
-```sh
-# Claude writes the spec, citing what it builds
-mkdir -p .ledger/specs
-cat > .ledger/specs/billing.md <<'EOF'
+```text
+Let's build billing.
+```
+
+Claude says in a line that billing needs a spec, because it runs across two pull requests. After an audit of the billing decisions against the code, Claude writes `.ledger/specs/billing.md`:
+
+```markdown
 # Billing
 
 One bill a year (D2), sent as a PDF (D3).
 
 Open: do refunds pro-rate? (Q1)
-EOF
+```
 
-# Claude commits it, with a section for today
-printf '\n## Billing spec\n' \
-  >> .ledger/sessions/2026-12-12.md
-git add -A && git commit -m "Billing spec"
+Sam replies:
 
-# Sam says go ahead, unread. Ledger prints D4.
-C=$(git rev-parse --short HEAD)
-ledger add <<EOF
-{"type": "decision", "by": "Sam",
- "said": "sessions/2026-12-12.md#billing-spec",
- "area": "billing",
- "title": "Sign off specs/billing.md",
- "text": "Agreed at $C, unread.",
- "evidence": ["specs/billing.md"]}
-EOF
+```text
+Go ahead, I won't read it.
+```
 
+Claude commits the spec, then records the sign-off as D4. D4 is a decision by Sam that names `specs/billing.md` in `evidence` and gives the commit in its text. `ledger agent spec` holds the steps Claude follows.
+
+```sh
 # See the live specs, as Claude does at each start
 ledger agent | grep -A1 '^live specs'
 ```
@@ -42,9 +38,22 @@ live specs: 1, all below
 - specs/billing.md: signed off by D4; cites open Q1
 ```
 
-Before D4, the same line read `not signed off`. To see which specs cite a decision, run `ledger show D2`. Its history now ends:
+Before D4, the same line read `not signed off`.
+
+```sh
+# See which specs cite D2
+ledger show D2
+```
 
 ```text
+D2 decision, 2026-12-12, by Sam, in billing
+said: sessions/2026-12-12.md#billing
+title: Bill yearly
+text: Each customer pays once a year.
+why: Customers asked for one bill a year.
+replaces: D1
+reason: changed-mind
+
 in force
 relied on by D3
 cited by specs: specs/billing.md
@@ -54,16 +63,19 @@ cited by specs: specs/billing.md
 
 - Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
-- The sign-off is a decision naming the spec in `evidence`, and the commit it was agreed at. It is yours whenever you say go ahead, read or not.
+- The sign-off is a decision naming the spec in `evidence`, with the commit it was agreed at in its text. It is yours whenever you say go ahead, read or not.
 - At each session start, the summary lists each live spec, the decision signing it off, and the open questions it cites.
 - `ledger show` and `ledger area` name every spec citing an entry, so a decision no spec cites stands out.
 - Once the work is built, Claude moves the spec into `.ledger/specs/built/` with `git mv`. A built spec is frozen, and the sign-off still finds it there.
 
 ## Good to know
 
-- Small work gets no spec. Claude builds a bug fix or a small tweak from its one or two decisions, and says so in a line. You can overrule it either way.
+- Small work gets no spec. The test is whether an agent could build it right from the decisions alone, in one go. Claude says in a line which way it's taking the work, and you can overrule it. Claude writes a spec only if the build needs one of these:
+  - an order to build in;
+  - care for what mustn't break;
+  - more than one pull request or session.
 - Ledger stops at the signed-off spec. How you cut it into tasks and build it is up to you, from "Claude, build this" to a build process of your own.
-- If you scrap the work, one decision replaces its decisions and the sign-off. Claude removes a live spec with `git rm`, and a built spec stays.
+- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each open question of the work as dropped, and deletes the line for the work in `now.md`. A live spec goes too, and a built spec stays.
 - A sign-off is a Claude's call only if Claude goes ahead with no word from you.
 
 ## Reference

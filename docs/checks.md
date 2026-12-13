@@ -54,9 +54,9 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 
 ## Page sizes are Claude's
 
-Each page has a limit in lines, so no page grows too long for Claude to read whole. A page past its limit is reported to Claude alone, and never refuses a commit. Claude tidies it, or raises its limit, without raising it with you.
+Each page has a limit in lines, so no page grows too long for Claude to read whole. A page past its limit is reported to Claude alone, and never refuses a commit. Claude tidies it, or raises its limit, without bringing it to you.
 
-| Page | Limit |
+| Page | Default limit |
 |---|---|
 | `.ledger/now.md` | 40 lines |
 | A live spec in `.ledger/specs/` | None |

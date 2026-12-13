@@ -33,7 +33,9 @@ An entry matches only if its text holds every word. The text of an entry include
 
 - the notes on a question or a decision;
 - the answer to a question;
-- the progress of an experiment. Without `--all`, `ledger search` looks only at what's in force or open:
+- the progress of an experiment.
+
+Without `--all`, `ledger search` looks only at what's in force or open:
 
 - decisions and findings in force;
 - open questions;
