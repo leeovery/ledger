@@ -52,7 +52,7 @@ cited by specs: specs/billing.md
 
 ## What happens
 
-- Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place they disagree is settled first, by a new decision or a fix.
+- Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
 - The sign-off is a decision naming the spec in `evidence`, and the commit it was agreed at. It is yours whenever you say go ahead, read or not.
 - At each session start, the summary lists each live spec, the decision signing it off, and the open questions it cites.

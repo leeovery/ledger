@@ -94,11 +94,16 @@ The agent writes nothing itself, and the session that sent it records what it fi
 
 ## The practice for specs
 
-`ledger agent spec` prints how Claude handles a spec. The top level of the practice tells Claude to read it once you agree to build, or while a spec is live. It covers:
+`ledger agent spec` prints how Claude handles a spec. It opens by saying it applies only to work that needs a spec. The top level of the practice tells Claude when to read it:
+
+- once Claude judges a piece of work needs a spec, before starting a draft or writing it;
+- whenever a spec is live in `.ledger/specs/`.
+
+It covers:
 
 - the audit before a spec, with the brief for the fresh agent that runs it;
 - writing a spec, and naming it in `now.md`;
-- the sign-off, with an example entry;
+- the sign-off, made at the commit that holds the spec, with an example entry;
 - building, then moving the spec into `.ledger/specs/built/`;
 - scrapping a piece of work.
 
