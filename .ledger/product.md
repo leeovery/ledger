@@ -32,6 +32,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 ## Specs
 
+- A spec is written only when the build needs a document tying several decisions together; a bug or a small tweak is built from its decisions. Claude says which, and the owner can overrule (D67).
 - One spec per piece of work, in `.ledger/specs/`, checked as a page while it's live; once built it moves to `.ledger/specs/built/`, frozen and out of the citation check (D46).
 - A spec is signed off by a decision naming it and the commit it was agreed at: the owner's whenever the owner says to go ahead, read or not, saying which; Claude's call only when Claude goes ahead with no word. The review happens in a review surface, never in Ledger (D56).
 - `ledger show` and `ledger area` name the specs citing each entry; a decision built but uncited gets a note naming where (D57).

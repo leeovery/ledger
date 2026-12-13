@@ -12,7 +12,7 @@ Written for Claude and its agents. Build it as `.ledger/specs/built/first-build.
 4. Each page has its own size limit, reported to Claude alone (D59).
 5. The session-start summary lists live specs (D46, D56).
 6. `ledger show` and `ledger area` name the specs citing each entry (D57).
-7. `ledger agent` teaches the pages and sizes, and a new `ledger agent spec` teaches specs, the audit before one and sign-off (D66).
+7. `ledger agent` teaches the pages, sizes and when a spec is written (D67), and a new `ledger agent spec` teaches specs, the audit before one and sign-off (D66).
 8. The views draw the tree of questions (D21).
 9. The docs follow.
 
@@ -66,6 +66,7 @@ The first migration moves a project from format 1 to format 2.
 
 The top level gains:
 
+- **When a spec is written (D67):** only when the build needs a document tying several decisions together: an order, what mustn't break, or more than one pull request or session. A bug that breaks what a decision says, or a small tweak one or two decisions describe, is built from its decisions. Say in a line which way you're taking it; the owner can overrule.
 - **The pages, each with one job (D55):** `product.md` is the whole product as decided, an index, one line a point by area, each citing its ids; an area that outgrows it gets `product/<area>.md` and leaves one line (D48). `now.md` holds one line per thread being talked about or built: where it stands, what's next, its spec; a line goes when its thread is done, and it never holds history. The glossary keeps one meaning a word.
 - **Pages follow decisions as they settle, not the build (D58).** A change that contradicts a decision in force records a new decision the same day, however small, a quick fix outside any design included (D49). Neither is taught today.
 - **Sizes (D59):** a page past its limit is yours to tidy: move an area out, move detail into a spec, delete finished threads, or, if the page is right, raise its limit in `page_limits` a little above its size, with the reason in today's session file. Never raise it with the owner.
