@@ -79,13 +79,13 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, error
 	if err != nil {
 		return Report{}, fmt.Errorf("%w; nothing was written", err)
 	}
-	if err := replays(after[record.LogPath], p.Rules()); err != nil {
+	if err := replays(after.texts[record.LogPath], p.Rules()); err != nil {
 		return Report{}, fmt.Errorf("the record migrated from format %d to %d doesn't load: %w; nothing was written", from, to, err)
 	}
-	if after[settings.File], err = settings.SetFormat(after[settings.File], to); err != nil {
+	if after.texts[settings.File], err = settings.SetFormat(after.texts[settings.File], to); err != nil {
 		return Report{}, fmt.Errorf("%w; nothing was written", err)
 	}
-	if _, err := settings.Parse(after[settings.File]); err != nil {
+	if _, err := settings.Parse(after.texts[settings.File]); err != nil {
 		return Report{}, fmt.Errorf("the settings migrated from format %d to %d don't read: %w; nothing was written", from, to, err)
 	}
 	if err := atomicfile.WriteAll(changed(p.Root, before, after)); err != nil {
@@ -171,23 +171,49 @@ func anyReads(steps []Migration, part Part) bool {
 }
 
 // apply runs each step in turn on before, handing each the texts of the
-// files it reads as the steps before it left them, and gives the texts they
-// leave, those of the files they removed taken out. before is left as it is.
-func apply(before Texts, parts map[Part][]string, steps []Migration) (Texts, []Applied, error) {
-	texts := before.clone()
+// files it reads as the steps before it left them, and gives the files they
+// leave. before is left as it is.
+func apply(before Texts, parts map[Part][]string, steps []Migration) (migrated, []Applied, error) {
+	files := migrated{texts: before.clone(), movedFrom: make(map[string]string)}
 	applied := make([]Applied, 0, len(steps))
 	for _, step := range steps {
-		c, err := step.run(step.handed(texts, parts))
+		c, err := step.run(step.handed(files.texts, parts))
 		if err != nil {
-			return nil, nil, fmt.Errorf("the migration to format %d failed: %w", step.To, err)
+			return migrated{}, nil, fmt.Errorf("the migration to format %d failed: %w", step.To, err)
 		}
-		maps.Copy(texts, c.Write)
-		for _, f := range c.Remove {
-			delete(texts, f)
-		}
+		files.take(c)
 		applied = append(applied, Applied{To: step.To, Did: c.Did})
 	}
-	return texts, applied, nil
+	return files, applied, nil
+}
+
+// migrated are the files as migrations leave them: their texts, and for
+// each file they moved, where it lay before them, whose mode it keeps.
+type migrated struct {
+	texts     Texts
+	movedFrom map[string]string
+}
+
+// take makes c of the files: its moves, its writes, then its removals.
+func (m migrated) take(c Change) {
+	for from, to := range c.Move {
+		m.texts[to] = m.texts[from]
+		m.movedFrom[to] = m.origin(from)
+	}
+	maps.Copy(m.texts, c.Write)
+	_, removes := c.writesAndRemoves()
+	for _, f := range removes {
+		delete(m.texts, f)
+	}
+}
+
+// origin is where the file at f lay before the migrations: where they moved
+// it from, or f itself.
+func (m migrated) origin(f string) string {
+	if from, ok := m.movedFrom[f]; ok {
+		return from
+	}
+	return f
 }
 
 // replays is the problem with the log's text, if it doesn't load.
@@ -201,23 +227,25 @@ func replays(log []byte, rules record.Rules) error {
 }
 
 // changed are the files to write, in order: each text after holds that
-// before doesn't, or holds otherwise; then each file before holds that after
-// doesn't, to remove; then the settings, last. So a file a migration moves
-// is written at its new path before its old one goes, and the format moves
-// on only once every other file has.
-func changed(root string, before, after Texts) []atomicfile.File {
+// before doesn't, or holds otherwise, with the mode of the file it was moved
+// from, if it was; then each file before holds that after doesn't, to
+// remove; then the settings, last. So a file a migration moves is written at
+// its new path before its old one goes, and the format moves on only once
+// every other file has.
+func changed(root string, before Texts, after migrated) []atomicfile.File {
 	var writes, removes []atomicfile.File
-	for _, f := range after.paths() {
-		if old, ok := before[f]; f != settings.File && (!ok || !bytes.Equal(old, after[f])) {
-			writes = append(writes, file(at(root, f), after[f]))
+	for _, f := range after.texts.paths() {
+		if old, ok := before[f]; f != settings.File && (!ok || !bytes.Equal(old, after.texts[f])) {
+			writes = append(writes, file(at(root, f), after.texts[f], permOf(at(root, after.origin(f)))))
 		}
 	}
 	for _, f := range before.paths() {
-		if _, ok := after[f]; !ok {
+		if _, ok := after.texts[f]; !ok {
 			removes = append(removes, atomicfile.File{Path: at(root, f), Remove: true})
 		}
 	}
-	return slices.Concat(writes, removes, []atomicfile.File{file(at(root, settings.File), after[settings.File])})
+	settingsAt := at(root, settings.File)
+	return slices.Concat(writes, removes, []atomicfile.File{file(settingsAt, after.texts[settings.File], permOf(settingsAt))})
 }
 
 // at is the path on disk of f, a path from the repository's root at root.
@@ -225,14 +253,18 @@ func at(root, f string) string {
 	return filepath.Join(root, filepath.FromSlash(f))
 }
 
-// file is data to write at path, through any link there, so a page that
-// is a link stays one, keeping the permissions of the file there, or with
-// the usual ones for a new file.
-func file(path string, data []byte) atomicfile.File {
-	perm := os.FileMode(0o644)
+// permOf is the permissions of the file at path, or the usual ones for a
+// new file where there is none.
+func permOf(path string) os.FileMode {
 	if info, err := os.Stat(path); err == nil {
-		perm = info.Mode().Perm()
+		return info.Mode().Perm()
 	}
+	return 0o644
+}
+
+// file is data to write at path with perm, through any link there, so a
+// page that is a link stays one.
+func file(path string, data []byte, perm os.FileMode) atomicfile.File {
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	}

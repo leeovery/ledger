@@ -190,6 +190,35 @@ func TestMigrateMovesAFileAndRewritesTheSettingsBeyondTheirFormat(t *testing.T) 
 	}
 }
 
+func TestMigrateKeepsAFilesModeThroughEachMove(t *testing.T) {
+	p := newProject(t, 3)
+	if err := os.Chmod(filepath.Join(p.Root, productFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, second := ".ledger/first.md", ".ledger/second.md"
+	m := migrate.Migrator{Migrations: []migrate.Migration{
+		changing(2, nil, []string{productFile, first}, migrate.Change{Move: map[string]string{productFile: first}}),
+		changing(3, nil, []string{first, second}, migrate.Change{Move: map[string]string{first: second}}),
+	}}
+
+	if _, err := m.Migrate(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(filepath.Join(p.Root, second))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("%s, moved twice from %s at 0600, = %v, %v; want it at 0600", second, productFile, info, err)
+	}
+	if got := read(t, p.Root, second); got != "# Product\n\n- One (D1).\n" {
+		t.Errorf("%s reads %q, want %s's text", second, got, productFile)
+	}
+	for _, gone := range []string{productFile, first} {
+		if _, err := os.Stat(filepath.Join(p.Root, gone)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is still there after the moves: %v", gone, err)
+		}
+	}
+}
+
 func TestMigrateHandsALaterMigrationTheFilesAnEarlierOneLeft(t *testing.T) {
 	p := newProject(t, 3)
 	moved := ".ledger/moved.md"
@@ -279,6 +308,10 @@ func TestMigrateWritesNothingWhenItFails(t *testing.T) {
 	addsAFileItDoesNotName := changing(2, log, nil, migrate.Change{Write: migrate.Texts{".ledger/now.md": []byte("# Now\n")}})
 	removesAFileItDoesNotRead := changing(2, log, nil, migrate.Change{Remove: []string{productFile}})
 	writesAndRemovesOne := changing(2, log, nil, migrate.Change{Write: migrate.Texts{logFile: nil}, Remove: []string{logFile}})
+	writesOneTwice := changing(2, log, []string{productFile, ".ledger/moved.md"}, migrate.Change{
+		Write: migrate.Texts{".ledger/moved.md": []byte("# Moved\n")},
+		Move:  map[string]string{productFile: ".ledger/moved.md"},
+	})
 	unreadableSettings := changing(2, []migrate.Part{migrate.Settings}, nil, migrate.Change{Write: migrate.Texts{settings.File: []byte(settings1 + "lenses = [\"x\"]\n")}})
 	tests := []struct {
 		name       string
@@ -314,6 +347,11 @@ func TestMigrateWritesNothingWhenItFails(t *testing.T) {
 			name:       "where a migration both writes and removes a file",
 			migrations: []migrate.Migration{writesAndRemovesOne, renameIn(3, `"one"`, `"three"`), renameIn(4, `"three"`, `"four"`)},
 			want:       "the migration to format 2 failed: it both wrote and removed .ledger/record.jsonl; nothing was written",
+		},
+		{
+			name:       "where a migration writes a file twice",
+			migrations: []migrate.Migration{writesOneTwice, renameIn(3, `"one"`, `"three"`), renameIn(4, `"three"`, `"four"`)},
+			want:       "the migration to format 2 failed: it wrote .ledger/moved.md twice; nothing was written",
 		},
 		{
 			name:       "where the settings the migrations leave don't read",

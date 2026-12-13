@@ -12,8 +12,9 @@ import (
 // Dir is the record's folder, at the repository's root.
 const Dir = ".ledger"
 
-// The current picture's pages, the pages every project has, by their paths
-// from the repository's root.
+// The pages every project at this format has, each by its path from the
+// repository's root: the product as decided, what is in flight, and the
+// words' meanings.
 const (
 	ProductPage  = Dir + "/product.md"
 	NowPage      = Dir + "/now.md"
