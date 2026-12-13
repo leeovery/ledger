@@ -9,27 +9,40 @@ import (
 )
 
 // WriteAll puts files in place in order, so the settings, last, change only
-// once every other file has.
-func TestChangedWritesTheFilesThatDifferThenTheSettingsLast(t *testing.T) {
+// once every other file has, and a file moved is at its new path before its
+// old one goes.
+func TestChangedWritesTheFilesThatDifferThenRemovesThoseGoneThenTheSettingsLast(t *testing.T) {
 	root := t.TempDir()
-	before := Texts{".ledger/record.jsonl": []byte("a\n"), ".ledger/product.md": []byte("# P\n"), "CLAUDE.md": []byte("same\n")}
-	after := Texts{".ledger/record.jsonl": []byte("b\n"), ".ledger/product.md": []byte("# Q\n"), "CLAUDE.md": []byte("same\n")}
+	before := Texts{
+		".ledger/record.jsonl": []byte("a\n"), ".ledger/product.md": []byte("# P\n"), "CLAUDE.md": []byte("same\n"),
+		".ledger/plan.md": []byte("# Plan\n"), settings.File: []byte("format = 1\nowner = \"Lee\"\n"),
+	}
+	after := Texts{
+		".ledger/record.jsonl": []byte("b\n"), ".ledger/product.md": []byte("# Q\n"), "CLAUDE.md": []byte("same\n"),
+		".ledger/now.md": []byte("# Plan\n"), settings.File: []byte("format = 2\nowner = \"Lee\"\n"),
+	}
 
-	files := changed(root, before, after, []byte("format = 2\nowner = \"Lee\"\n"))
+	files := changed(root, before, after)
 
-	var paths []string
+	type step struct {
+		path   string
+		remove bool
+	}
+	var got []step
 	for _, f := range files {
-		paths = append(paths, f.Path)
+		got = append(got, step{f.Path, f.Remove})
 	}
-	want := []string{
-		filepath.Join(root, ".ledger", "product.md"),
-		filepath.Join(root, ".ledger", "record.jsonl"),
-		filepath.Join(root, settings.File),
+	want := []step{
+		{filepath.Join(root, ".ledger", "now.md"), false},
+		{filepath.Join(root, ".ledger", "product.md"), false},
+		{filepath.Join(root, ".ledger", "record.jsonl"), false},
+		{filepath.Join(root, ".ledger", "plan.md"), true},
+		{filepath.Join(root, settings.File), false},
 	}
-	if !slices.Equal(paths, want) {
-		t.Errorf("changed() writes %q, want %q", paths, want)
+	if !slices.Equal(got, want) {
+		t.Errorf("changed() = %+v, want %+v", got, want)
 	}
 	if got := string(files[len(files)-1].Data); got != "format = 2\nowner = \"Lee\"\n" {
-		t.Errorf("changed() writes the settings as %q, want the text given", got)
+		t.Errorf("changed() writes the settings as %q, want the text after", got)
 	}
 }

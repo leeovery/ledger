@@ -208,14 +208,45 @@ func TestPagesAreNotCheckedWhenTheRecordDoesNotReplay(t *testing.T) {
 	}
 }
 
-func TestAPagePastThePageLimitIsReportedNotRefused(t *testing.T) {
-	p := newProject(t, leeOwns+"page_limit = 3\n")
-	tree := ledgerTree(nil, product, strings.Repeat("- A point.\n", 4), ".ledger/plan.md", "1\n2\n3")
+func TestAPagePastItsLimitIsReportedNotRefused(t *testing.T) {
+	p := newProject(t, leeOwns+"page_limits = { \".ledger/product.md\" = 3 }\n")
+	tree := ledgerTree(nil, product, strings.Repeat("- A point.\n", 4), ".ledger/plan.md", "1\n2\n3\n4")
 
 	j, err := judge(t.Context(), inCommit(p, tree))
 
 	want := []Finding{{File: product, Text: "4 lines, past the page_limit of 3"}}
 	if err != nil || len(j.problems) != 0 || !reflect.DeepEqual(j.reports, want) {
 		t.Errorf("judge() = problems %+v, reports %+v, %v; want none, and %+v", j.problems, j.reports, err, want)
+	}
+}
+
+func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
+	p := newProject(t, leeOwns+"pages = [\".ledger/now.md\", \".ledger/specs/*.md\"]\n")
+	tree := ledgerTree(nil,
+		product, strings.Repeat("- A point.\n", 301),
+		".ledger/glossary.md", strings.Repeat("- A word.\n", 300),
+		".ledger/now.md", strings.Repeat("- A thread.\n", 41),
+		".ledger/specs/billing.md", strings.Repeat("- A step.\n", 1000),
+	)
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	want := []Finding{
+		{File: product, Text: "301 lines, past the page_limit of 300"},
+		{File: ".ledger/now.md", Text: "41 lines, past the page_limit of 40"},
+	}
+	if err != nil || !reflect.DeepEqual(j.reports, want) {
+		t.Errorf("judge() reports %+v, %v; want %+v", j.reports, err, want)
+	}
+}
+
+func TestALimitOnAFileThatIsNoPageDoesNothing(t *testing.T) {
+	p := newProject(t, leeOwns+"page_limits = { \"docs/notes.md\" = 1 }\n")
+	tree := ledgerTree(nil, "docs/notes.md", "1\n2\n3\n")
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	if err != nil || len(j.problems) != 0 || len(j.reports) != 0 {
+		t.Errorf("judge() = problems %+v, reports %+v, %v; want none", j.problems, j.reports, err)
 	}
 }

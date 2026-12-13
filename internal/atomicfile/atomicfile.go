@@ -1,4 +1,4 @@
-// Package atomicfile replaces files whole.
+// Package atomicfile replaces files whole, and removes them, together.
 package atomicfile
 
 import (
@@ -9,11 +9,13 @@ import (
 	"strings"
 )
 
-// File is a file's new text, and the permissions it takes.
+// File is a file's new text, and the permissions it takes; or, where Remove
+// is set, a file to remove.
 type File struct {
-	Path string
-	Data []byte
-	Perm os.FileMode
+	Path   string
+	Data   []byte
+	Perm   os.FileMode
+	Remove bool
 }
 
 // Write replaces path with data. A reader sees the old file or the new one,
@@ -22,25 +24,45 @@ func Write(path string, data []byte, perm os.FileMode) error {
 	return WriteAll([]File{{Path: path, Data: data, Perm: perm}})
 }
 
-// WriteAll replaces each file whole, in order. It writes every file's new
-// text beside it, synced, before it puts any in place, so a failure while
-// writing them changes nothing, and says so. A failure while putting them in
-// place leaves those before it replaced, and names them.
+// WriteAll replaces each file whole, or removes it, in order. It writes
+// every new text beside its file, synced, before it puts any in place or
+// removes any, so a failure while writing them changes nothing, and says
+// so. A failure while putting them in place leaves those before it changed,
+// and names them.
 func WriteAll(files []File) error {
-	staged := make([]string, 0, len(files))
-	for _, f := range files {
+	staged := make([]string, len(files)) // where each text was written; "" for a file to remove
+	for i, f := range files {
+		if f.Remove {
+			continue
+		}
 		tmp, err := stage(f)
 		if err != nil {
 			return fmt.Errorf("replace %s: %w; nothing was changed", f.Path, errors.Join(err, discard(staged)))
 		}
-		staged = append(staged, tmp)
+		staged[i] = tmp
 	}
 	for i, f := range files {
-		if err := os.Rename(staged[i], f.Path); err != nil {
-			return fmt.Errorf("replace %s: %w; %s", f.Path, errors.Join(err, discard(staged[i:])), replaced(files[:i]))
+		if err := place(f, staged[i]); err != nil {
+			return fmt.Errorf("%s %s: %w; %s", f.verb(), f.Path, errors.Join(err, discard(staged[i:])), changed(files[:i]))
 		}
 	}
 	return nil
+}
+
+// place puts f's text, staged at tmp, in place, or removes f.
+func place(f File, tmp string) error {
+	if f.Remove {
+		return os.Remove(f.Path)
+	}
+	return os.Rename(tmp, f.Path)
+}
+
+// verb is what WriteAll does to f.
+func (f File) verb() string {
+	if f.Remove {
+		return "remove"
+	}
+	return "replace"
 }
 
 // stage writes f's text beside it, synced, and gives where.
@@ -63,13 +85,15 @@ func fill(f *os.File, data []byte, perm os.FileMode) error {
 func discard(staged []string) error {
 	var errs []error
 	for _, tmp := range staged {
-		errs = append(errs, os.Remove(tmp))
+		if tmp != "" {
+			errs = append(errs, os.Remove(tmp))
+		}
 	}
 	return errors.Join(errs...)
 }
 
-// replaced words the files already put in place.
-func replaced(files []File) string {
+// changed words the files already put in place or removed.
+func changed(files []File) string {
 	if len(files) == 0 {
 		return "nothing was changed"
 	}
@@ -77,5 +101,5 @@ func replaced(files []File) string {
 	for i, f := range files {
 		paths[i] = f.Path
 	}
-	return "replaced before it, and nothing after: " + strings.Join(paths, ", ")
+	return "changed before it, and nothing after: " + strings.Join(paths, ", ")
 }

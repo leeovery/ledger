@@ -52,7 +52,7 @@ type ledger struct {
 func newLedger(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")

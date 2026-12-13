@@ -24,6 +24,15 @@ type page struct {
 	text    string
 }
 
+// listed is the page's path as the pages list it: the link it was read
+// through, where it was one.
+func (p page) listed() string {
+	if p.through != "" {
+		return p.through
+	}
+	return p.path
+}
+
 // finding is a finding on the page's line, from 1, or the page as a whole
 // for 0.
 func (p page) finding(line int, text string) Finding {
@@ -133,10 +142,15 @@ func unmatched(ctx context.Context, h project.Holdings, beside project.Tree, e s
 	return fmt.Sprintf("pages entry %q matches no file, so it checks nothing: name a file there is, or take the entry out", e), nil
 }
 
-// pageLengths report each page longer than limit lines.
-func pageLengths(pages []page, limit int) []Finding {
+// pageLengths report each page longer than its limit in s, by the path it
+// was read by.
+func pageLengths(pages []page, s settings.Settings) []Finding {
 	var reports []Finding
 	for _, p := range pages {
+		limit, limited := s.PageLimit(p.listed())
+		if !limited {
+			continue
+		}
 		n := 0
 		for range markdown.Lines(p.text) {
 			n++

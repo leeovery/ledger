@@ -82,7 +82,7 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 // ledger plans the settings, at format, the record's folder, its empty log,
 // its folders and its three pages.
 func (p *plan) ledger(owner string, format int) error {
-	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner, PageLimit: settings.DefaultPageLimit})
+	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner})
 	if err != nil {
 		return err
 	}

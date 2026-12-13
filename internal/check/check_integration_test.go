@@ -942,6 +942,16 @@ func TestAPageThatIsALinkIsCheckedThroughItInEachSubject(t *testing.T) {
 	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}})
 }
 
+func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
+	r := newRepo(t, leeOwns+"pages = [\"CLAUDE.md\"]\npage_limits = { \"CLAUDE.md\" = 2 }\n")
+	r.write(logPath, dec("D1"))
+	r.write("AGENTS.md", "# Agents\n\n- Rests on D1.\n")
+	r.link("CLAUDE.md", "AGENTS.md")
+	r.git("add", "-A")
+
+	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past the page_limit of 2"}}})
+}
+
 func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
 	r := newRepo(t, leeOwns+"pages = [\"CLAUDE.md\", \"*.md\"]\n")
 	r.write(logPath, dec("D1"))
