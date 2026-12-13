@@ -51,8 +51,8 @@ func pageEntry(e string) string {
 }
 
 // In are the pages tree holds, by path: the current picture's, then each
-// default pattern's and each entry's matches, in order, each file once, a file two of them reach,
-// such as a link and its target, under the first.
+// default pattern's and each entry's matches, in order, each file once, a
+// file two of them reach, such as a link and its target, under the first.
 func (ps Pages) In(tree Tree) []string {
 	var found []string
 	reached := make(map[string]bool)
