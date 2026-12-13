@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-13
+
+✨ Added
+- Optional roadmap page (`.ledger/roadmap.md`) for what you might build, with decided work queued under Next and open possibilities under Later — Ledger checks its citations before each commit like any other page.
+- `now.md` now opens with the project's phase, such as shaping, design or build, ahead of its thread lines.
+
+🔧 Changed
+- Claude's record-keeping guidance now covers the roadmap and the phase line, and keeps ideas that aren't yet threads out of `now.md`.
+
 ## [0.2.0] - 2026-12-13
 
 Specs: Claude writes a spec for larger work, you sign it off, and it is built from that document.
