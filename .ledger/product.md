@@ -39,7 +39,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 ## Checks
 
-- A check blocks a commit only for the record's own integrity, and for the pages citing only what's in force or open. Everything else it reports, a missing heading, report or evidence file among it (D62), such as a page grown past a set size (D26).
+- A check blocks a commit only for the record's own integrity, and for the pages citing only what's in force or open. Everything else it reports, a missing heading, report or evidence file among it (D62), evidence only while its entry is in force (D71), such as a page grown past a set size (D26).
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
 ## Commands
