@@ -296,7 +296,7 @@ func (p Project) parse(text []byte) (settings.Settings, error) {
 }
 
 // withSettings is p with the settings s, and the rules they give. The
-// settings and the log are no page.
+// settings, the log and the built specs are no page.
 func (p Project) withSettings(s settings.Settings) (Project, error) {
 	for _, page := range s.Pages {
 		if e := pageEntry(page); notPage(e) {

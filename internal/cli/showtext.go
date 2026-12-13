@@ -13,8 +13,9 @@ import (
 // writeHistory shows an entry and its history as compact text: a line naming
 // it and the area it is in now, a line for each of its fields, a blank line,
 // then a line for each thing that has happened to it, each said as what
-// happened, its date, and by whom.
-func writeHistory(w io.Writer, h record.History) error {
+// happened, its date, and by whom, and last the specs citing it, by their
+// paths from .ledger/, where any do.
+func writeHistory(w io.Writer, h record.History, specs []string) error {
 	out := &lines{w: w}
 	e := h.Entry
 	out.say("%s %s, %s, by %s, in %s", e.ID, h.Kind.Name, e.Date, e.By, h.Area)
@@ -44,7 +45,16 @@ func writeHistory(w io.Writer, h record.History) error {
 		}
 		out.say("relied on by %s", strings.Join(reliants, ", "))
 	}
+	writeCitingSpecs(out, "", specs)
 	return out.err
+}
+
+// writeCitingSpecs names the specs citing an entry, by their paths from
+// .ledger/, after indent; nothing where none does.
+func writeCitingSpecs(out *lines, indent string, specs []string) {
+	if len(specs) > 0 {
+		out.say("%scited by specs: %s", indent, strings.Join(specs, ", "))
+	}
 }
 
 func writeForce(out *lines, f *record.Force) {

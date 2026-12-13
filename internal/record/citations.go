@@ -21,6 +21,19 @@ type Cited struct {
 	Ranges    []Range
 }
 
+// IDs are the ids cited, each once, in the order first cited.
+func (c Cited) IDs() []ID {
+	var ids []ID
+	seen := make(map[ID]bool)
+	for _, ct := range c.Citations {
+		if !seen[ct.ID] {
+			seen[ct.ID] = true
+			ids = append(ids, ct.ID)
+		}
+	}
+	return ids
+}
+
 // marks are the marker of Claude's call as a text writes it after an id,
 // with either apostrophe.
 var marks = []string{" " + ClaudesCall, " " + strings.ReplaceAll(ClaudesCall, "'", "’")}

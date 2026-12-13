@@ -236,7 +236,7 @@ func TestHookSessionStartSaysWhenTheRecordIsOlder(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
-	want := "\naffected: none\n.ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it can be read but not written until it's migrated\n" +
+	want := "\naffected: none\nlive specs: none\n.ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it can be read but not written until it's migrated\n" +
 		"fix: ledger migrate\n\n# How to keep the record\n"
 	if code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0, holding %q", code, stdout, stderr, want)

@@ -76,7 +76,7 @@ type baseText struct {
 // held reports whether a file is one whose committed text a subject keeps:
 // the settings, the log, a session file, or a frozen file.
 func held(f string, s settings.Settings) bool {
-	return f == settings.File || f == project.LogPath || project.IsSession(f) || s.Freezes(f)
+	return f == settings.File || f == project.LogPath || project.IsSession(f) || project.Freezes(s, f)
 }
 
 // heldPaths are where the held files are: the settings, .ledger/, and the
@@ -235,7 +235,7 @@ type rule struct {
 // ruleFor is the rule the file f keeps the committed text by.
 func ruleFor(f string, s settings.Settings) rule {
 	switch {
-	case s.Freezes(f):
+	case project.Freezes(s, f):
 		return rule{keeps: bytes.Equal, says: "a frozen file never changes once committed"}
 	case f == settings.File:
 		return rule{keeps: func(_, _ []byte) bool { return true }, says: "a project set up for Ledger stays set up"}

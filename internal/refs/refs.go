@@ -20,13 +20,8 @@ func (r Ref) Found() bool { return r.History != nil || r.Report }
 // in the order first cited, with where each stands in the record s.
 func Find(text string, ks record.Kinds, s *record.State, reports record.Reports) []Ref {
 	var found []Ref
-	seen := make(map[record.ID]bool)
-	for _, c := range ks.Scanner().Cites(text).Citations {
-		if seen[c.ID] {
-			continue
-		}
-		seen[c.ID] = true
-		found = append(found, stands(c.ID, s, reports))
+	for _, id := range ks.Scanner().Cites(text).IDs() {
+		found = append(found, stands(id, s, reports))
 	}
 	return found
 }

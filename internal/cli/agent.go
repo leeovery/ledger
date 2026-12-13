@@ -21,13 +21,16 @@ import (
 // lists, so it stays under about a page.
 const firstQuestions = 10
 
+// firstSpecs is how many live specs the summary lists, for the same reason.
+const firstSpecs = 10
+
 func newAgentCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "agent",
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
-			"hooks are off, what is in force and running, and what waits on the owner, with the first ten of their open " +
-			"questions. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
+			"hooks are off, what is in force and running, what waits on the owner, with the first ten of their open " +
+			"questions, and the first ten live specs, each with its sign-off and the open questions it cites. Then the practice: when to record, the files, whose decision it is, branches, and the entries ledger " +
 			"add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice. " +
 			"The session-start hook prints the same.",
@@ -128,16 +131,18 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 }
 
 // standingView is what the summary shows: the record replayed, the days
-// with a session file, and what's wrong with git's hooks or the default
-// branch, a line each.
+// with a session file, the live specs, and what's wrong with git's hooks or
+// the default branch, a line each.
 type standingView struct {
 	state   *record.State
 	days    []record.Date
+	specs   project.Specs
 	reports []string
 }
 
 // readStanding replays the project's record, and finds the days with a
-// session file; reports are what's wrong with git's hooks or the default branch.
+// session file and the live specs; reports are what's wrong with git's
+// hooks or the default branch.
 func readStanding(ctx context.Context, p project.Project, reports []string) (standingView, error) {
 	state, err := p.Loader().Load(ctx)
 	if err != nil {
@@ -147,7 +152,11 @@ func readStanding(ctx context.Context, p project.Project, reports []string) (sta
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{state: state, days: days, reports: reports}, nil
+	specs, err := p.Specs()
+	if err != nil {
+		return standingView{}, err
+	}
+	return standingView{state: state, days: days, specs: specs.Live(), reports: reports}, nil
 }
 
 // writeUnreadable says, where the summary would be, that the record or its
@@ -187,6 +196,39 @@ func writeStanding(out *lines, st standingView, today record.Date) {
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)
+	writeLiveSpecs(out, st.specs, st.state)
+}
+
+// writeLiveSpecs counts the live specs, then lists the first of them, a line
+// each: its path from .ledger/, the decision signing it off, and the open
+// questions it cites.
+func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
+	switch {
+	case len(specs) == 0:
+		out.say("live specs: none")
+	case len(specs) > firstSpecs:
+		out.say("live specs: %d, the first %d below", len(specs), firstSpecs)
+		specs = specs[:firstSpecs]
+	default:
+		out.say("live specs: %d, all below", len(specs))
+	}
+	for _, s := range specs {
+		out.say("- %s: %s", s.Path, specStanding(s, state))
+	}
+}
+
+// specStanding words where a live spec stands: signed off and by which
+// decision, or not, then the open questions it cites, if any.
+func specStanding(s project.Spec, state *record.State) string {
+	words := "not signed off"
+	if id, ok := state.SignedOff(s.Path); ok {
+		words = "signed off by " + string(id)
+	}
+	open := slices.DeleteFunc(slices.Clone(s.Cites), func(id record.ID) bool { return !state.Open(id) })
+	if len(open) > 0 {
+		words += "; cites open " + strings.Join(ids(open), ", ")
+	}
+	return words
 }
 
 // firstQuestionsListed counts the owner's open questions, then lists the
