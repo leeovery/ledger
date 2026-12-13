@@ -1,6 +1,6 @@
 # Specs: build from a document you signed off
 
-Claude writes a spec when work needs more than its decisions. You sign it off, read or not, and Claude builds from it however you choose. While the spec is live, a commit is refused if it cites a decision since replaced, so what's built is what you agreed. Each session start shows whether it's signed off.
+Claude writes a spec when work needs more than its decisions. You sign it off, read or not, and Claude builds from it. Until the work is built, Ledger refuses a commit if the spec cites a decision you've since replaced, so the spec never builds on a changed mind. Each session start shows whether the spec is signed off.
 
 ## Try it
 
@@ -10,7 +10,7 @@ This carries on from [Claude's calls: see what Claude decided without you](claud
 Let's build billing.
 ```
 
-Claude says in a line that billing needs a spec, because it runs across two pull requests. After an audit of the billing decisions against the code, Claude writes `.ledger/specs/billing.md`:
+Claude says in a line that billing needs a spec, because it runs across two pull requests. After a fresh agent checks the billing decisions against the code, Claude writes `.ledger/specs/billing.md`:
 
 ```markdown
 # Billing
@@ -63,19 +63,19 @@ cited by specs: specs/billing.md
 
 - Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
-- The sign-off is a decision naming the spec in `evidence`, with the commit it was agreed at in its text. It is yours whenever you say go ahead, read or not.
-- At each session start, the summary lists each live spec, the decision signing it off, and the open questions it cites.
+- The sign-off is a decision naming the spec in `evidence`, with the commit the spec was agreed at in the decision's text. It is yours whenever you say go ahead, read or not.
+- At each session start, the summary lists the live specs. Each of the first ten shows the decision signing it off and the open questions it cites.
 - `ledger show` and `ledger area` name every spec citing an entry, so a decision no spec cites stands out.
 - Once the work is built, Claude moves the spec into `.ledger/specs/built/` with `git mv`. A built spec is frozen, and the sign-off still finds it there.
 
 ## Good to know
 
-- Small work gets no spec. The test is whether an agent could build it right from the decisions alone, in one go. Claude says in a line which way it's taking the work, and you can overrule it. Claude writes a spec only if the build needs one of these:
+- Small work, such as a bug fix or a small tweak, gets no spec. The test is whether an agent could build it right from the decisions alone, in one go. Claude says in a line which way it's taking the work, and you can overrule it. Claude writes a spec only if the build needs one of these:
   - an order to build in;
-  - care for what mustn't break;
+  - what mustn't break;
   - more than one pull request or session.
 - Ledger stops at the signed-off spec. How you cut it into tasks and build it is up to you, from "Claude, build this" to a build process of your own.
-- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each open question of the work as dropped, and deletes the line for the work in `now.md`. Claude deletes a live spec, and the scrapping decision names the last commit that held it, so you can bring it back. A built spec stays.
+- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each of the work's open questions as dropped, and deletes the line for the work in `now.md`. Claude deletes a live spec, and the scrapping decision names the last commit that held it, so you can bring it back. A built spec stays.
 - A sign-off is a Claude's call only if Claude goes ahead with no word from you.
 
 ## Reference

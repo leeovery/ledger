@@ -53,7 +53,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
 - git hooks that are off, or that Ledger can't confirm.
 
-The evidence of a replaced entry is history, so its files may go without a report.
+The evidence a replaced entry names is history, so Ledger stops looking for those files.
 
 ## Page sizes are Claude's
 
