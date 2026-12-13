@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-13
+
+Settle an affected entry that still holds with a new keep entry, instead of replacing it.
+
+✨ Added
+- Keep entries — record that an affected entry still holds and name what it rests on now, and `ledger affected` and the summary stop naming it.
+- `ledger show` lists each keep on an entry, and `--json` output includes a `keeps` field.
+- "pow" is read as short for piece of work in Claude's practice.
+
+🔧 Changed
+- `ledger migrate` now prints what each new format brings and tells Claude to rerun `ledger agent` and reread the practice, and `--json` adds a `brings` field to each migration applied.
+- Commands that read a record at an older format now print a notice on stderr to run `ledger migrate`, and the refusal on writes says to migrate now and rerun the command.
+- Claude now runs `ledger migrate` as soon as any command names it, then rereads the practice and reruns that command.
+- The record format is now 3, and `ledger migrate` moves a format 2 record up by changing only the `format` line.
+
+🐛 Fixed
+- `ledger renumber` now refuses a record at an older format up front, before it looks at git.
+
 ## [0.2.1] - 2026-12-13
 
 ✨ Added
