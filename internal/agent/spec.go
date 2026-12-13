@@ -11,7 +11,7 @@ func Spec(owner string) string {
 // spec is written for Claude, who reads it when the owner agrees to build or
 // a spec is live. Its examples are entries ledger add accepts, in order, on
 // a record holding the owner's D1 and D2, open question Q1, and the file
-// specs/billing.md.
+// specs/billing.md: the sign-off is D3, which the scrapping replaces.
 const spec = `# Specs
 
 A spec is the document a piece of work is built from: .ledger/specs/<name>.md, citing the decisions it draws on. {owner} is the owner. Ledger stops at the signed-off spec: how it is cut into tasks and built is {owner}'s choice, outside Ledger.
@@ -59,10 +59,13 @@ Confirm each one in the code before you report it: open the file and read the li
 - A built spec is frozen: once committed, a change to it is refused. Later decisions replace its decisions without touching it.
 
 ## Scrapping
-- To scrap a piece of work, record one decision that replaces each of its decisions in force, with a reason.
+- To scrap a piece of work, record one decision that replaces each of its decisions in force, its spec's sign-off among them, with a reason.
+- If its spec is live, remove it with git rm .ledger/specs/<name>.md. Git and the log keep its history.
+- Never remove a built spec: it is frozen, and later decisions replace its decisions without touching it.
 - ` + "`ledger check`" + ` then names each page line still citing a replaced decision. Take each one out.
 - Answer each of the work's open questions dropped, saying why.
 - Delete the work's line in now.md. The session files and the log keep its history.
-{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed.","replaces":["D1","D2"],"reason":"changed-mind"}
+- Here D1 and D2 are the work's decisions, and D3 the sign-off above:
+{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed.","replaces":["D1","D2","D3"],"reason":"changed-mind"}
 {"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q1","dropped":"Billing is scrapped."}
 `
