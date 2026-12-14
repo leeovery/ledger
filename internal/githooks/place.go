@@ -33,6 +33,26 @@ type Place struct {
 // Locate finds where git runs the hooks of the repository whose checkout's
 // root is repo.Dir.
 func Locate(ctx context.Context, repo git.Repo) (Place, error) {
+	p, err := locateDir(ctx, repo)
+	if err != nil {
+		return Place{}, err
+	}
+	if p.none() {
+		return p, nil
+	}
+	p.LFS = usesLFS(p.Root, p.Dir)
+	if p.LFS || p.prePushRunsLFS() {
+		if p.LFSInstalled, err = repo.LFSInstalled(ctx); err != nil {
+			return Place{}, err
+		}
+	}
+	return p, nil
+}
+
+// locateDir finds the folder git runs the hooks of the repository whose
+// checkout's root is repo.Dir from, and whether it is git's own, asking
+// nothing of Git LFS.
+func locateDir(ctx context.Context, repo git.Repo) (Place, error) {
 	path, set, err := repo.HooksPath(ctx)
 	if err != nil {
 		return Place{}, err
@@ -51,12 +71,6 @@ func Locate(ctx context.Context, repo git.Repo) (Place, error) {
 		}
 		if sameDir(p.Dir, own) {
 			p.HooksPath, p.Set = "", false
-		}
-	}
-	p.LFS = usesLFS(p.Root, p.Dir)
-	if p.LFS || p.prePushRunsLFS() {
-		if p.LFSInstalled, err = repo.LFSInstalled(ctx); err != nil {
-			return Place{}, err
 		}
 	}
 	return p, nil
