@@ -41,7 +41,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 ## Checks
 
 - A check blocks a commit only for the record's own integrity, and for the pages citing only what's in force or open. Everything else it reports, a missing heading, report or evidence file among it (D62), evidence only while its entry is in force (D71), such as a page grown past a set size (D26).
-- Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it with the rule and where it's set, `init` stops on it, and `migrate` says so (D87). Not yet built.
+- Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it, for the files Ledger reads only (D89), with the rule and where it's set, `init` stops on it, and `migrate` says so (D87). Not yet built.
 - A `core.hooksPath` naming git's own hooks folder counts as unset: init writes Ledger's hooks there (D88). Not yet built.
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
