@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/githooks"
 )
 
 func TestHookSessionStartPrintsWhatAgentPrints(t *testing.T) {
@@ -362,6 +363,132 @@ func TestHookPrePushWithLFSStopsWhereGitLFSIsntOnThePath(t *testing.T) {
 		"install git-lfs, or, where the repository no longer uses Git LFS, remove git's pre-push hook, then ledger init\n"
 	if code != 2 || stdout != "" || stderr != want || len(l.lfs.ran) != 0 {
 		t.Errorf("ledger hook pre-push --lfs without git-lfs = %d, stdout %q, stderr %q, ran %d; want 2, nothing and %q", code, stdout, stderr, len(l.lfs.ran), want)
+	}
+}
+
+const (
+	// rewroteOlderHooks is what a git hook says, rewriting each of Ledger's
+	// git hooks an older Ledger wrote.
+	rewroteOlderHooks = "ledger: rewrote .git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push in the current form, " +
+		"which passes with a warning once ledger is uninstalled\n"
+	// olderHooksReport is the check's report of Ledger's git hooks an older
+	// Ledger wrote.
+	olderHooksReport = "report: Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; " +
+		"ledger init rewrites them\n"
+)
+
+// gitHookRun is a git hook run in a project arranged for it, given git's
+// lines to pre-push.
+type gitHookRun struct {
+	name    string
+	args    []string
+	arrange func(t *testing.T) (l *ledger, stdin string)
+}
+
+// committing is a project whose next commit cites D8, which doesn't exist,
+// so the check refuses it.
+func committing(t *testing.T) (*ledger, string) {
+	t.Helper()
+	l := newLedger(t)
+	noDefaultBranch(l.git.Index(map[string]string{
+		".ledger.toml":         "format = 3\nowner = \"Lee\"\n",
+		".ledger/record.jsonl": "",
+		".ledger/product.md":   "- A point (D8).\n",
+	}))
+	return l, ""
+}
+
+// pushingBad is a push of a commit whose page cites an entry that doesn't
+// exist, so the check refuses it.
+func pushingBad(t *testing.T) (*ledger, string) {
+	t.Helper()
+	l, _, bad := pushed(t)
+	return l, "refs/heads/old " + bad + " refs/heads/feature 0000000000000000000000000000000000000000\n"
+}
+
+// beforeLedger is a project on a branch from before Ledger: neither its
+// next commit nor the one it pushes holds .ledger.toml.
+func beforeLedger(t *testing.T) (*ledger, string) {
+	t.Helper()
+	const before = "2222222222222222222222222222222222222222"
+	l := newLedger(t)
+	noDefaultBranch(l.git.Index(map[string]string{"README.md": "# Old\n"}).
+		Stdout(verify(before), before+"\n").
+		Tree(before, map[string]string{"README.md": "# Old\n"}))
+	return l, "refs/heads/old " + before + " refs/heads/old 0000000000000000000000000000000000000000\n"
+}
+
+// passing is a project whose next commit, and the commit it pushes, pass
+// the check.
+func passing(t *testing.T) (*ledger, string) {
+	t.Helper()
+	l, good, _ := pushed(t)
+	l.git.Index(map[string]string{".ledger.toml": "format = 3\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
+	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
+}
+
+func TestGitHooksRewriteHooksAnOlderLedgerWroteThenCheckAsBefore(t *testing.T) {
+	tests := []gitHookRun{
+		{"pre-commit", []string{"hook", "pre-commit"}, committing},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, committing},
+		{"pre-push", []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}, pushingBad},
+		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger},
+		{"pre-push on a branch from before Ledger", []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}, beforeLedger},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, stdin := tt.arrange(t)
+			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
+			writeLedgersHooks(t, l.root, githooks.Call{Binary: l.binary, Older: true})
+
+			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
+
+			if code != wantCode || stdout != wantStdout || stderr != rewroteOlderHooks+wantStderr {
+				t.Errorf("ledger %q with an older Ledger's hooks = %d, stdout %q, stderr %q\nwant %d, %q and %q",
+					tt.args, code, stdout, stderr, wantCode, wantStdout, rewroteOlderHooks+wantStderr)
+			}
+			for _, name := range githooks.Names() {
+				want := githooks.Call{Binary: l.binary}.Script(name)
+				if got := read(t, l.root, ".git/hooks/"+name); got != want {
+					t.Errorf("after ledger %q, .git/hooks/%s holds %q, want the current form %q", tt.args, name, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestGitHooksGoOnWhereTheyCantRewriteHooksAnOlderLedgerWrote(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a folder's permissions don't hold root back")
+	}
+	tests := []gitHookRun{
+		{"pre-commit", []string{"hook", "pre-commit"}, passing},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing},
+		{"pre-push", []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}, passing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, stdin := tt.arrange(t)
+			older := githooks.Call{Binary: l.binary, Older: true}
+			writeLedgersHooks(t, l.root, older)
+			hooks := filepath.Join(l.root, ".git", "hooks")
+			if err := os.Chmod(hooks, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(hooks, 0o755) })
+
+			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
+
+			if code != 0 || stdout != "" || stderr != olderHooksReport {
+				t.Errorf("ledger %q, unable to rewrite an older Ledger's hooks = %d, stdout %q, stderr %q; want 0, nothing and %q",
+					tt.args, code, stdout, stderr, olderHooksReport)
+			}
+			for _, name := range githooks.Names() {
+				if got, want := read(t, l.root, ".git/hooks/"+name), older.Script(name); got != want {
+					t.Errorf("after ledger %q, .git/hooks/%s holds %q, want it left as %q", tt.args, name, got, want)
+				}
+			}
+		})
 	}
 }
 
