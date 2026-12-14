@@ -31,6 +31,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Talk freely, and record when something settles, not every turn. Before a compaction, flush whatever has settled.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 - Update the pages as each decision settles, not once it is built. Early on nothing is built, and the pages still say what's decided.
+- When work first touches an area the record doesn't cover yet, read that area's existing docs and code first, then record the decisions the work rests on, dated today, with the doc in "evidence". A doc Lee settled gives Lee's decisions; anything else is your own call. The doc's open points become questions. A doc the code was built from moves to specs/built/. Bring in only what the work rests on, never a pass over every area.
 - A change to the product that contradicts a decision in force records a new decision replacing or updating it, the same day, however small the change. A quick fix made outside any design is no exception.
 
 ## When to write a spec

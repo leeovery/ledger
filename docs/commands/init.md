@@ -50,7 +50,7 @@ ledger init [--owner NAME]
 - the two Claude Code hooks, in `.claude/settings.json`;
 - a short section at the end of `CLAUDE.md`.
 
-It never overwrites a file: it merges into `.claude/settings.json` and adds to the end of `CLAUDE.md`.
+It never overwrites a file: it merges into `.claude/settings.json` and adds to the end of `CLAUDE.md`. If the root has no `CLAUDE.md` but `.claude/CLAUDE.md` exists, the section goes there instead.
 
 ## Where the git hooks live
 

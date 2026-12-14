@@ -23,6 +23,10 @@ import (
 // repository's root.
 const ClaudeFile = "CLAUDE.md"
 
+// ClaudeDirFile is where Claude Code also reads the project's instructions
+// from, and where some projects keep their only copy.
+const ClaudeDirFile = ".claude/" + ClaudeFile
+
 // claudeHeading opens Ledger's section of CLAUDE.md, and tells init it is
 // there already.
 const claudeHeading = "## The design record"
@@ -297,22 +301,40 @@ func events(hooks []claudehooks.Hook) string {
 	return strings.Join(names, " and ")
 }
 
-// claudeInstructions plans Ledger's section of CLAUDE.md, at its end, where
-// it isn't there already.
+// claudeInstructions plans Ledger's section of the project's CLAUDE.md, as
+// claudeFile finds it, at its end, where it isn't there already.
 func (p *plan) claudeInstructions() error {
-	f, err := p.read(ClaudeFile)
+	name, err := p.claudeFile()
+	if err != nil {
+		return err
+	}
+	f, err := p.read(name)
 	if err != nil {
 		return err
 	}
 	switch {
 	case !f.there:
-		p.create(ClaudeFile, []byte(claudeSection), filePerm)
+		p.create(name, []byte(claudeSection), filePerm)
 	case slices.Contains(strings.Split(strings.ReplaceAll(string(f.text), "\r\n", "\n"), "\n"), claudeHeading):
-		p.skip(ClaudeFile, "its section on the design record is already there")
+		p.skip(name, "its section on the design record is already there")
 	default:
-		p.change(ClaudeFile, f.write(appended(f.text, claudeSection)), Step{Action: ActionAppended, Detail: "Ledger's section on the design record"})
+		p.change(name, f.write(appended(f.text, claudeSection)), Step{Action: ActionAppended, Detail: "Ledger's section on the design record"})
 	}
 	return nil
+}
+
+// claudeFile is the CLAUDE.md that holds Ledger's section: .claude/CLAUDE.md
+// where it is the project's only one, else the root's.
+func (p *plan) claudeFile() (string, error) {
+	there, err := p.exists(ClaudeFile)
+	if there || err != nil {
+		return ClaudeFile, err
+	}
+	inDir, err := p.exists(ClaudeDirFile)
+	if inDir || err != nil {
+		return ClaudeDirFile, err
+	}
+	return ClaudeFile, nil
 }
 
 // appended is text with section after it, a blank line between.

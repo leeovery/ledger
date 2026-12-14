@@ -17,8 +17,8 @@ func newInitCommand(deps Deps) *cobra.Command {
 		Short: "Set the repository up for Ledger",
 		Long: "Set up the repository the folder is in, from its main checkout: .ledger.toml, the record's folder .ledger/ " +
 			"with an empty log and its pages, Ledger's git hooks in git's own hooks folder, the Claude Code hooks in " +
-			".claude/settings.json, and a section of CLAUDE.md. It keeps every file already there, merging into the settings " +
-			"and adding to CLAUDE.md, and prints what it wrote and what it left, and whether git's hooks check the record. " +
+			".claude/settings.json, and a section of CLAUDE.md, or of .claude/CLAUDE.md where that is the project's only one. " +
+			"It keeps every file already there, merging into the settings and adding to CLAUDE.md, and prints what it wrote and what it left, and whether git's hooks check the record. " +
 			"Each git hook calls ledger by the whole path init finds it at on the PATH, and init writes Ledger's hooks again " +
 			"where that path has changed. It puts Ledger's pre-push in place of Git LFS's own, running it once Ledger's check " +
 			"passes, and writes Ledger's pre-push again to run Git LFS's where the repository has come to use it. It writes no git hook where core.hooksPath is set, or where another of that name is there already: a " +
