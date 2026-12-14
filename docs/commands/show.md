@@ -54,7 +54,7 @@ After the blank line comes:
 - the notes, for a decision or a question;
 - the answer, for a question;
 - each keep, and what it rests on now;
-- each move of the status and each note, for an experiment, with any evidence on the line below;
+- each move of the status and each note, for an experiment, with any evidence, sources and related ids on lines below;
 - each move to another area;
 - what relies on it;
 - every spec citing it, live or built, after `cited by specs:`.

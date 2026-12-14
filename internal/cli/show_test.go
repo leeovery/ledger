@@ -25,7 +25,7 @@ func history(l *ledger) {
 			"prediction", q("Every press arrives."), "rule", q("Ship if 20 of 20 arrive.")),
 		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("running")),
 		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "why", q("The audio moved."),
-			"evidence", `["research/06-willow.md","https://example.com/run/7"]`),
+			"evidence", `["research/06-willow.md","https://example.com/run/7"]`, "sources", `["R6"]`, "related", `["D1","Q1"]`),
 		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("done"), "results", q("20 of 20 arrived.")),
 		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Media keys reach Fumi hidden."),
 			"known", q("measured"), "how", q("Logged each press."), "command", q("log stream"), "result", q("20 of 20")),

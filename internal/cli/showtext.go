@@ -140,11 +140,24 @@ func writeTrial(out *lines, t *record.Trial) {
 			detail = strings.TrimPrefix(detail+"; "+p.Why, "; ")
 		}
 		out.event(cmp.Or(string(p.Status), "note"), p, detail)
-		if len(p.Evidence) > 0 {
-			out.say("  evidence: %s", strings.Join(p.Evidence, "; "))
-		}
+		writeProgressLists(out, p)
 	}
 	out.say("status now: %s", t.Status)
+}
+
+// writeProgressLists writes the lists a progress entry adds, each under its
+// line as show words a list field: its evidence, its sources and what it is
+// related to.
+func writeProgressLists(out *lines, p record.Entry) {
+	lists := []struct {
+		name  string
+		items []string
+	}{{"evidence", p.Evidence}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)}}
+	for _, l := range lists {
+		if len(l.items) > 0 {
+			out.say("  %s: %s", l.name, strings.Join(l.items, "; "))
+		}
+	}
 }
 
 // inHeader reports whether the history's first line shows the field, so the
