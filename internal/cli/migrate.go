@@ -34,8 +34,10 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			}
 			var ignored []ignores.Ignored
 			if r.From != r.To {
+				// The record moved on and is written, so a failure here is a
+				// notice, never the command failing.
 				if ignored, err = ignores.Find(cmd.Context(), p.Git(deps.Git)); err != nil {
-					return fmt.Errorf("the record is migrated, but what of it git ignores can't be read: %w", err)
+					sayNotice(deps.Err, fmt.Sprintf("the record is migrated, but what of it git ignores can't be read: %v", err))
 				}
 			}
 			if asJSON {
