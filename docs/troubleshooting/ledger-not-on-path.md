@@ -53,7 +53,13 @@ git hooks: on, so ledger hook checks the record before each commit, merge and pu
 
 If you uninstalled Ledger for good, the hooks can stay. To be rid of the warning, delete `pre-commit`, `pre-merge-commit` and `pre-push` from `.git/hooks/`.
 
-Hooks written before Ledger warned this way stop every commit instead, and the report says each commit "fails". Install Ledger again, then run `ledger init` to rewrite them.
+Hooks written before Ledger warned this way stop every commit instead. While Ledger is still installed, `ledger check` reports them:
+
+```text
+report: Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; ledger init rewrites them
+```
+
+Run `ledger init` to rewrite them. If Ledger is already gone, the report says each commit "fails": install Ledger again, then run `ledger init`.
 
 ## Related
 
