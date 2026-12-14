@@ -289,6 +289,23 @@ func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
 	}
 }
 
+func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *testing.T) {
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	input := `{"type":"decision","by":"Dalia","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"first","text":"x"}`
+	if code, stdout, stderr := ledger(t, input, "add"); code != 0 {
+		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	f.commit("D1")
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\n")
+	f.decide("second", "the-ipad-key", "")
+	f.commit("D2")
+
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Errorf("git push of main to an empty remote = %v, %q; want it through", err, out)
+	}
+}
+
 func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 	for _, n := range []int{1, 3} {
 		t.Run(map[int]string{1: "a branch of one commit", 3: "a branch of three commits"}[n], func(t *testing.T) {

@@ -453,6 +453,34 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *tes
 	}
 }
 
+func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testing.T) {
+	const zeros = "0000000000000000000000000000000000000000"
+	for _, tt := range []struct {
+		name    string
+		remote  bool // origin is there, holding nothing yet
+		subject Subject
+	}{
+		{"with no remote", false, Commit("HEAD")},
+		{"pushed first to an empty remote", true, Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: zeros})},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			if !tt.remote {
+				r.git("remote", "remove", "origin")
+			}
+			r.write(logPath, dec("D1", "by", q("Dalia")))
+			r.commit()
+			r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
+			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
+			r.commit()
+
+			if got := r.problems(tt.subject); len(got) != 0 {
+				t.Errorf("Check(%+v) of main with Dalia taken out = %+v, want none: main holds every line it has", tt.subject, got)
+			}
+		})
+	}
+}
+
 func TestSessionFilesAreOnlyAddedToAtTheirEnd(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.commit()

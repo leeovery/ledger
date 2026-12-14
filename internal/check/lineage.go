@@ -107,8 +107,12 @@ func lineageOf(ctx context.Context, repo git.Repo, s settings.Settings, subject 
 	if err != nil {
 		return lineage{}, err
 	}
-	l := lineage{onDefault: subject.isCommit() && slices.ContainsFunc(bases, func(b git.Branch) bool { return b.Commit == tip })}
-	if !subject.isCommit() {
+	var l lineage
+	if subject.isCommit() {
+		if l.onDefault, err = onDefault(ctx, repo, d, bases, tip); err != nil {
+			return lineage{}, err
+		}
+	} else {
 		if l.refs, err = headRefs(ctx, repo, treeOf, tip, d.Name); err != nil {
 			return lineage{}, err
 		}
@@ -189,6 +193,19 @@ func pushedRefs(ctx context.Context, repo git.Repo, treeOf func(string) (git.Tre
 		return nil, err
 	}
 	return []ref{defaultRef(tree, push.Remote+"/"+name)}, nil
+}
+
+// onDefault reports whether the default branch holds tip: one of bases
+// is tip, or, where no remote branch holds the default branch yet, its
+// local branch does, checked out or not.
+func onDefault(ctx context.Context, repo git.Repo, d git.DefaultBranch, bases []git.Branch, tip string) (bool, error) {
+	if slices.ContainsFunc(bases, func(b git.Branch) bool { return b.Commit == tip }) {
+		return true, nil
+	}
+	if d.Unshared.Commit == "" {
+		return false, nil
+	}
+	return repo.IsAncestor(ctx, tip, d.Unshared.Commit)
 }
 
 // newFrom is the first line of the subject's log that is its own: past

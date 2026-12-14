@@ -36,6 +36,9 @@ type DefaultBranch struct {
 	// Refs are the refs that hold it, those that exist: the remote branch,
 	// then the local one of its name, unless that is what's checked out.
 	Refs []Branch
+	// Unshared is the local branch of its name, checked out or not, where
+	// no remote branch holds it, as before its first push; zero otherwise.
+	Unshared Branch
 }
 
 // DefaultBranch is the branch work joins, and its refs. The local branch of
@@ -71,6 +74,9 @@ func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
 	local, ok, err := r.Commit(ctx, "refs/heads/"+name)
 	if err != nil || !ok {
 		return d, err
+	}
+	if len(d.Refs) == 0 {
+		d.Unshared = Branch{Name: name, Commit: local}
 	}
 	checkedOut, err := r.checkedOut(ctx)
 	if err != nil || checkedOut == "refs/heads/"+name {
