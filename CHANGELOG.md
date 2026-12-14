@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-14
+
+🔧 Changed
+
+- Git hooks written by an older Ledger are rewritten in the current form on your next commit or push, with a one-line notice — no need to run `ledger init`; a failed rewrite never stops the commit, and hooks in a `core.hooksPath` folder are left untouched.
+
 ## [0.4.0] - 2026-12-14
 
 ✨ Added
