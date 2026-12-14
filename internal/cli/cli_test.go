@@ -57,7 +57,7 @@ func newLedger(t *testing.T) *ledger {
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
 	binary := fakeLedger(t)
-	writeLedgersHooks(t, root, binary)
+	writeLedgersHooks(t, root, githooks.Call{Binary: binary})
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
@@ -202,13 +202,13 @@ func (l *ledger) removeHooks() {
 	}
 }
 
-// writeLedgersHooks writes Ledger's git hooks into git's own hooks folder,
-// .git/hooks at root.
-func writeLedgersHooks(t *testing.T, root, binary string) {
+// writeLedgersHooks writes Ledger's git hooks, each making call, into git's
+// own hooks folder, .git/hooks at root.
+func writeLedgersHooks(t *testing.T, root string, call githooks.Call) {
 	t.Helper()
 	for _, name := range githooks.Names() {
 		path := filepath.Join(root, ".git", "hooks", name)
-		write(t, path, githooks.Call{Binary: binary}.Script(name))
+		write(t, path, call.Script(name))
 		if err := os.Chmod(path, githooks.Perm); err != nil {
 			t.Fatal(err)
 		}

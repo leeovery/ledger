@@ -38,6 +38,7 @@ func newCommitHookCommand(deps Deps, name string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			rewriteOlderHooks(cmd, p.Git(deps.Git))
 			refused, err := checkForHook(cmd, deps, p, check.Index())
 			if err != nil {
 				return err
@@ -72,6 +73,7 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			repo := p.Git(deps.Git)
+			rewriteOlderHooks(cmd, repo)
 			tips, err := githooks.PushedTips(cmd.Context(), repo, bytes.NewReader(lines))
 			if err != nil {
 				return err
@@ -84,6 +86,21 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&lfs, "lfs", false, "run git lfs pre-push once every tip passes, as the hook ledger init puts in place of Git LFS's does")
 	return cmd
+}
+
+// rewriteOlderHooks rewrites Ledger's git hooks an older Ledger wrote in
+// repo in the current form, before the check reads them, saying so on
+// stderr, so an upgrade reaches them without ledger init. It never fails
+// the hook it runs in: where it can't rewrite them, the check's report of
+// them stays, saying what to do. Where there's nothing to check, as on a
+// branch from before Ledger, it still rewrites them, as git's own hooks
+// folder serves every branch.
+func rewriteOlderHooks(cmd *cobra.Command, repo git.Repo) {
+	rewrote, err := githooks.RewriteOlder(cmd.Context(), repo)
+	if err != nil {
+		return
+	}
+	sayNotice(cmd.ErrOrStderr(), githooks.RewroteNotice(rewrote))
 }
 
 // checkPushed checks each tip a push to remote sends, naming on stderr each
