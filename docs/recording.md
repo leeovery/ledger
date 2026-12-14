@@ -48,7 +48,7 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 
 ## Older docs join by area
 
-If your product had design docs before Ledger, those docs stay where they are. Claude imports nothing, and backdates nothing. When work first touches an area the record doesn't cover, Claude reads the docs and code for that area first. Claude then records the decisions the work rests on, dated today and citing the doc. A doc you settled gives your decisions, and the rest become calls Claude made.
+If your product had design docs before Ledger, those docs stay where they are until work first reaches their area. Claude then reads the docs and code for that area, and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
 
 ## Your part
 

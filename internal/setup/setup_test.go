@@ -676,6 +676,13 @@ func TestInitAddsItsSectionToTheCLAUDEmdTheProjectKeeps(t *testing.T) {
 			action:  setup.ActionAppended,
 			other:   ".claude/CLAUDE.md",
 		},
+		{
+			name:    "both, the section in .claude/CLAUDE.md",
+			there:   map[string]string{"CLAUDE.md": "# Shop\n", ".claude/CLAUDE.md": "# Local\n\n## The design record\n"},
+			written: ".claude/CLAUDE.md",
+			action:  setup.ActionSkipped,
+			other:   "CLAUDE.md",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

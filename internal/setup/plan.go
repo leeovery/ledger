@@ -19,13 +19,13 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// ClaudeFile is the project's instructions for Claude, from the
+// claudeFile is the project's instructions for Claude, from the
 // repository's root.
-const ClaudeFile = "CLAUDE.md"
+const claudeFile = "CLAUDE.md"
 
-// ClaudeDirFile is where Claude Code also reads the project's instructions
+// claudeDirFile is where Claude Code also reads the project's instructions
 // from, and where some projects keep their only copy.
-const ClaudeDirFile = ".claude/" + ClaudeFile
+const claudeDirFile = ".claude/" + claudeFile
 
 // claudeHeading opens Ledger's section of CLAUDE.md, and tells init it is
 // there already.
@@ -301,40 +301,39 @@ func events(hooks []claudehooks.Hook) string {
 	return strings.Join(names, " and ")
 }
 
-// claudeInstructions plans Ledger's section of the project's CLAUDE.md, as
-// claudeFile finds it, at its end, where it isn't there already.
+// claudeInstructions plans Ledger's section of the project's CLAUDE.md, at
+// its end: in .claude/CLAUDE.md where that is the project's only one, else
+// in the root's. Where either already holds the section, it adds none.
 func (p *plan) claudeInstructions() error {
-	name, err := p.claudeFile()
+	root, err := p.read(claudeFile)
 	if err != nil {
 		return err
 	}
-	f, err := p.read(name)
+	inDir, err := p.read(claudeDirFile)
 	if err != nil {
 		return err
+	}
+	name, f := claudeFile, root
+	if !root.there && inDir.there {
+		name, f = claudeDirFile, inDir
 	}
 	switch {
+	case hasSection(root.text):
+		p.skip(claudeFile, "its section on the design record is already there")
+	case hasSection(inDir.text):
+		p.skip(claudeDirFile, "its section on the design record is already there")
 	case !f.there:
 		p.create(name, []byte(claudeSection), filePerm)
-	case slices.Contains(strings.Split(strings.ReplaceAll(string(f.text), "\r\n", "\n"), "\n"), claudeHeading):
-		p.skip(name, "its section on the design record is already there")
 	default:
 		p.change(name, f.write(appended(f.text, claudeSection)), Step{Action: ActionAppended, Detail: "Ledger's section on the design record"})
 	}
 	return nil
 }
 
-// claudeFile is the CLAUDE.md that holds Ledger's section: .claude/CLAUDE.md
-// where it is the project's only one, else the root's.
-func (p *plan) claudeFile() (string, error) {
-	there, err := p.exists(ClaudeFile)
-	if there || err != nil {
-		return ClaudeFile, err
-	}
-	inDir, err := p.exists(ClaudeDirFile)
-	if inDir || err != nil {
-		return ClaudeDirFile, err
-	}
-	return ClaudeFile, nil
+// hasSection reports whether text holds Ledger's section's heading on a
+// line of its own.
+func hasSection(text []byte) bool {
+	return slices.Contains(strings.Split(strings.ReplaceAll(string(text), "\r\n", "\n"), "\n"), claudeHeading)
 }
 
 // appended is text with section after it, a blank line between.
