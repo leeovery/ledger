@@ -49,7 +49,7 @@ The summary says:
 The practice follows. It covers:
 
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
-- when to record;
+- when to record, and bringing in an area's past when work first touches that area;
 - when to write a spec;
 - how to keep each file and page;
 - what to do when a page runs past its limit;

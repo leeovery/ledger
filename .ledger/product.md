@@ -48,8 +48,8 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - `setup`, `init`, `migrate`; `add`, the only writer, under a lock; `overview`, `area`, `show`, `list`, `affected`, `search`, `refs`; `check`, `renumber`; `agent`, `agent close`, `hook` (D26).
 - `ledger refs` takes a file or piped text and says where each id in it stands, never blocking (D13).
 - `ledger setup` prints the guide Claude follows to set a project up for the owner, and nothing else, looking at no repository; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D65).
-- A product already under way starts from where it is: nothing is backdated, and its past comes in by area, when work first touches it, from that area's docs and code (D83). Not yet in the guide or the practice.
-- Ledger's section goes in the CLAUDE.md the project already uses, `.claude/CLAUDE.md` when it's the only one (D84). Not yet built.
+- A product already under way starts from where it is: nothing is backdated, and its past comes in by area, when work first touches it, from that area's docs and code (D83).
+- Ledger's section goes in the CLAUDE.md the project already uses, `.claude/CLAUDE.md` when it's the only one (D84).
 - Output is compact plain text, with `--json` on every read command (D28).
 
 ## How Claude learns it

@@ -15,6 +15,7 @@ func TestSetupPrintsTheGuideOutsideAnyProject(t *testing.T) {
 	if code != 0 || stdout != agent.Setup || stderr != "" {
 		t.Errorf("ledger setup outside a project = %d, stdout %q, stderr %q; want 0, the guide, and nothing", code, stdout, stderr)
 	}
+	checkGolden(t, "setup", stdout)
 }
 
 func TestSetupPrintsTheGuideInAProjectSetUp(t *testing.T) {

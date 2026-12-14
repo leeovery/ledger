@@ -44,10 +44,12 @@ ledger setup
 The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and you "the person you're working with". The steps come down to these. Claude:
 
 - confirms with you who the owner is;
-- asks you about any design the project already keeps elsewhere, and moves nothing in;
 - runs `ledger init` in the main checkout, and does what each fix line says, with your agreement;
+- writes `product.md` for a product already under way, naming its areas, each pointing to the docs you already keep;
 - checks the record and the hooks, then commits what init made;
 - tells you what's set up and anything left for you to do, then runs `ledger agent` and carries on where you left off.
+
+Ledger backdates nothing, and your existing docs stay where they are until work first reaches their area. Then a doc the code was built from moves into the record's built specs, and the rest stay.
 
 If `ledger init` refuses, or reports something, its output says what's wrong and how to fix it. Claude reads that and acts on it with you, so the guide doesn't list each case.
 

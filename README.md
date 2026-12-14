@@ -71,8 +71,8 @@ before removing any other ledger in the way.
 Claude then sets Ledger up for you, and you don't need to learn any of it:
 
 - Claude asks you to confirm the owner, the person its questions and unagreed calls wait on, usually you.
-- If the project already keeps its design elsewhere, Claude asks you about it. Ledger moves nothing in.
 - Claude runs `ledger init`, which writes the record and the hooks. If `CLAUDE.md` or `.claude/settings.json` is there already, init adds to that file and never replaces it.
+- If the product is already under way, Claude writes `product.md`, naming its areas and the docs you already keep for each. Your docs stay where they are.
 - Claude checks the record and the hooks, then commits what `ledger init` made.
 - Claude tells you what's set up and anything left for you to do, then carries on where you left off.
 

@@ -164,6 +164,19 @@ func (r repo) read(t *testing.T, name string) string {
 	return string(text)
 }
 
+// readIfThere is the file at name, from the root, and whether it is there.
+func (r repo) readIfThere(t *testing.T, name string) (string, bool) {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(r.root, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text), true
+}
+
 // ran are the git commands run, by their arguments.
 func (r repo) ran() []string {
 	var out []string
@@ -631,6 +644,93 @@ func TestInitAddsToALinkedFileThroughItsLink(t *testing.T) {
 	}
 	if agents := r.read(t, "AGENTS.md"); !strings.HasPrefix(agents, "# Agents\n\n## The design record\n") {
 		t.Errorf("AGENTS.md = %q, want Ledger's section added to it", agents)
+	}
+}
+
+func TestInitAddsItsSectionToTheCLAUDEmdTheProjectKeeps(t *testing.T) {
+	const section = "## The design record\n"
+	tests := []struct {
+		name    string
+		there   map[string]string // files before init
+		written string            // the file given Ledger's section
+		action  setup.Action
+		other   string // the other CLAUDE.md, left as it was, or never made
+	}{
+		{
+			name:    "neither",
+			written: "CLAUDE.md",
+			action:  setup.ActionCreated,
+			other:   ".claude/CLAUDE.md",
+		},
+		{
+			name:    "only .claude/CLAUDE.md",
+			there:   map[string]string{".claude/CLAUDE.md": "# Shop\n"},
+			written: ".claude/CLAUDE.md",
+			action:  setup.ActionAppended,
+			other:   "CLAUDE.md",
+		},
+		{
+			name:    "both",
+			there:   map[string]string{"CLAUDE.md": "# Shop\n", ".claude/CLAUDE.md": "# Local\n"},
+			written: "CLAUDE.md",
+			action:  setup.ActionAppended,
+			other:   ".claude/CLAUDE.md",
+		},
+		{
+			name:    "both, the section in .claude/CLAUDE.md",
+			there:   map[string]string{"CLAUDE.md": "# Shop\n", ".claude/CLAUDE.md": "# Local\n\n## The design record\n"},
+			written: ".claude/CLAUDE.md",
+			action:  setup.ActionSkipped,
+			other:   "CLAUDE.md",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			for name, text := range tt.there {
+				r.write(t, name, text)
+			}
+
+			got, err := r.init(t, "")
+
+			if err != nil {
+				t.Fatalf("Init() error = %v", err)
+			}
+			if last := got.Steps[len(got.Steps)-1]; last.Path != tt.written || last.Action != tt.action {
+				t.Errorf("Init() last step = %+v, want %s %v", last, tt.written, tt.action)
+			}
+			if text := r.read(t, tt.written); !strings.HasPrefix(text, tt.there[tt.written]) || !strings.Contains(text, section) {
+				t.Errorf("%s = %q, want Ledger's section after what was there", tt.written, text)
+			}
+			if text, there := r.readIfThere(t, tt.other); text != tt.there[tt.other] || there != (tt.there[tt.other] != "") {
+				t.Errorf("%s = %q, there %v; want it as it was", tt.other, text, there)
+			}
+		})
+	}
+}
+
+func TestInitAgainFindsItsSectionInDotClaudeCLAUDEmd(t *testing.T) {
+	r := newRepo(t)
+	r.write(t, ".claude/CLAUDE.md", "# Shop\n")
+	if _, err := r.init(t, ""); err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(r.root, ".ledger")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(r.root, ".ledger.toml")); err != nil {
+		t.Fatal(err)
+	}
+	claude := r.read(t, ".claude/CLAUDE.md")
+
+	got, err := r.init(t, "")
+
+	want := setup.Step{Path: ".claude/CLAUDE.md", Action: setup.ActionSkipped, Detail: "its section on the design record is already there"}
+	if err != nil || got.Steps[len(got.Steps)-1] != want {
+		t.Errorf("Init() again = %+v, %v; want its last step %+v", got.Steps, err, want)
+	}
+	if _, there := r.readIfThere(t, "CLAUDE.md"); there || r.read(t, ".claude/CLAUDE.md") != claude {
+		t.Errorf("Init() again changed .claude/CLAUDE.md or made CLAUDE.md, want neither")
 	}
 }
 
