@@ -138,7 +138,20 @@ func TestStatus(t *testing.T) {
 		{
 			name: "Ledger's hook calling a ledger that isn't there", dir: ".git/hooks",
 			hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-commit": githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-commit")}),
+			want:  []string{".git/hooks/pre-commit calls /nowhere/ledger, which isn't there, so every commit goes unchecked until ledger init rewrites it"},
+		},
+		{
+			name: "an older Ledger's hook calling a ledger that isn't there", dir: ".git/hooks",
+			hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-commit": githooks.Call{Binary: "/nowhere/ledger", Older: true}.Script("pre-commit")}),
 			want:  []string{".git/hooks/pre-commit calls /nowhere/ledger, which isn't there, so every commit fails until ledger init rewrites it"},
+		},
+		{
+			name: "an older Ledger's hooks", dir: ".git/hooks",
+			hooks: map[string]string{
+				".git/hooks/pre-commit":       githooks.Call{Binary: bin + "/ledger", Older: true}.Script("pre-commit"),
+				".git/hooks/pre-merge-commit": githooks.Call{Binary: bin + "/ledger", Older: true}.Script("pre-merge-commit"),
+				".git/hooks/pre-push":         githooks.Call{Binary: bin + "/ledger", LFS: true, Older: true}.Script("pre-push"),
+			},
 		},
 		{
 			name: "each of Ledger's hooks calling a ledger that isn't there, named once", dir: ".git/hooks",
@@ -147,7 +160,7 @@ func TestStatus(t *testing.T) {
 				".git/hooks/pre-merge-commit": githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-merge-commit"),
 				".git/hooks/pre-push":         githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-push"),
 			},
-			want: []string{".git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push call /nowhere/ledger, which isn't there, so every commit and push fails until ledger init rewrites them"},
+			want: []string{".git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push call /nowhere/ledger, which isn't there, so every commit and push goes unchecked until ledger init rewrites them"},
 		},
 		{
 			name: "Git LFS's stock pre-push beside Ledger's others", dir: ".git/hooks", hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-push": lfs}),

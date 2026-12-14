@@ -269,6 +269,26 @@ func TestTheHooksBlockACommitTheCheckRefuses(t *testing.T) {
 	}
 }
 
+func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
+	f := newFlow(t)
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	gone := filepath.Join(t.TempDir(), "uninstalled", "ledger")
+	for _, name := range githooks.Names() {
+		write(t, filepath.Join(f.root, ".git", "hooks", name), githooks.Call{Binary: gone}.Script(name))
+	}
+	write(t, filepath.Join(f.root, logFile), strings.Replace(f.read(logFile), "first", "changed", 1))
+	f.git("add", "-A")
+	warning := "ledger: not installed at " + gone + ", so the record isn't checked\n"
+
+	if out, err := f.gitMay("commit", "-q", "-m", "rewrite D1"); err != nil || out != warning {
+		t.Errorf("git commit with ledger gone = %v, %q; want it through, with %q", err, out, warning)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil || out != warning {
+		t.Errorf("git push with ledger gone = %v, %q; want it through, with %q", err, out, warning)
+	}
+}
+
 func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 	for _, n := range []int{1, 3} {
 		t.Run(map[int]string{1: "a branch of one commit", 3: "a branch of three commits"}[n], func(t *testing.T) {

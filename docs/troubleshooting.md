@@ -10,7 +10,7 @@ Ledger speaks in two ways:
 ## Hooks and setup
 
 - [The git hooks are off](troubleshooting/hooks-off.md): `git hooks are off, so nothing checks the record`, often in a fresh clone.
-- [Ledger isn't on the PATH, or another ledger is first](troubleshooting/ledger-not-on-path.md): `isn't on the PATH`, `first on the PATH` or `which isn't there`.
+- [Ledger isn't on the PATH, or another ledger is first](troubleshooting/ledger-not-on-path.md): `isn't on the PATH` or `first on the PATH`. A ledger gone from where the git hooks call it shows `which isn't there` or `not installed at`.
 - [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md): `Ledger can't confirm git's hooks check the record`, with husky, lefthook or `core.hooksPath`.
 - [Git LFS installed after Ledger](troubleshooting/git-lfs-after-ledger.md): `Git LFS is used here`, `git-lfs isn't installed` or `Hook already exists`.
 - [A branch from before Ledger was set up](troubleshooting/branch-before-ledger.md): `this branch is from before Ledger was set up`.

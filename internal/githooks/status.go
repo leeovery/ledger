@@ -29,6 +29,7 @@ type fault struct {
 	path   string // the hook git runs, as shown
 	source string // the file to change so it calls Ledger, as shown
 	binary string // the ledger a hook of Ledger's calls, where that is the fault
+	older  bool   // a hook an older Ledger wrote, which fails where its ledger is gone
 	kind   faultKind
 }
 
@@ -38,7 +39,7 @@ const (
 	fine        faultKind = iota
 	missing               // no file of the name
 	notRunnable           // Ledger's hook, but git can't execute it
-	lostBinary            // Ledger's hook, calling a ledger that isn't there
+	lostBinary            // Ledger's hook, calling a ledger that isn't there, so it checks nothing
 	lfsStock              // Git LFS's own pre-push, which ledger init folds into Ledger's
 	lfsSkipped            // Ledger's pre-push, not running Git LFS's where the repository uses it, and git-lfs is installed
 	lfsAbsent             // Ledger's pre-push, not running Git LFS's where the repository uses it, as git-lfs isn't installed
@@ -68,10 +69,10 @@ func (p Place) Status() Status {
 	s := Status{ledgers: p.Ledgers(), hooksPath: p.HooksPath, inTree: p.inWorkingTree()}
 	for _, name := range Names() {
 		path := filepath.Join(p.Dir, name)
-		script, kind, binary := p.examine(name, path)
+		script, kind, lost := p.examine(name, path)
 		s.lefthook = s.lefthook || strings.Contains(string(script), "lefthook")
 		if kind != fine {
-			s.faults = append(s.faults, fault{name: name, path: p.Shown(path), source: p.Shown(p.source(name)), binary: binary, kind: kind})
+			s.faults = append(s.faults, fault{name: name, path: p.Shown(path), source: p.Shown(p.source(name)), binary: lost.Binary, older: lost.Older, kind: kind})
 		}
 	}
 	if len(s.faults) == 0 && !s.inTree {
@@ -83,35 +84,35 @@ func (p Place) Status() Status {
 
 // examine reads the hook of the name at path: its script, what keeps it
 // from being Ledger's own, running, as the place uses Git LFS; and, where
-// Ledger's calls a ledger that isn't there, which. A hook that can't be
+// Ledger's calls a ledger that isn't there, its call. A hook that can't be
 // read, or a link that leads nowhere, isn't Ledger's.
-func (p Place) examine(name, path string) ([]byte, faultKind, string) {
+func (p Place) examine(name, path string) ([]byte, faultKind, Call) {
 	there, err := There(path)
 	if err == nil && !there {
-		return nil, missing, ""
+		return nil, missing, Call{}
 	}
 	script, err := os.ReadFile(path)
 	if err != nil {
-		return nil, foreign, ""
+		return nil, foreign, Call{}
 	}
 	call, ok := ParseHook(name, script)
 	switch {
 	case !ok && name == PrePush && IsLFSStock(PrePush, script):
-		return script, lfsStock, ""
+		return script, lfsStock, Call{}
 	case !ok:
-		return script, foreign, ""
+		return script, foreign, Call{}
 	case !Runnable(path):
-		return script, notRunnable, ""
+		return script, notRunnable, Call{}
 	case !Runnable(call.Binary):
-		return script, lostBinary, call.Binary
+		return script, lostBinary, call
 	case call.LFS && !p.LFSInstalled:
-		return script, lfsStops, ""
+		return script, lfsStops, Call{}
 	case name == PrePush && p.LFS && !call.LFS && p.LFSInstalled:
-		return script, lfsSkipped, ""
+		return script, lfsSkipped, Call{}
 	case name == PrePush && p.LFS && !call.LFS:
-		return script, lfsAbsent, ""
+		return script, lfsAbsent, Call{}
 	}
-	return script, fine, ""
+	return script, fine, Call{}
 }
 
 // On reports whether git's hooks are Ledger's own, running.
@@ -227,7 +228,8 @@ func (s Status) offLine() string {
 }
 
 // lostLines say which of Ledger's hooks call a ledger that isn't there, a
-// line for each such ledger, naming it once: each such hook fails.
+// line for each such ledger, naming it once: each such hook passes
+// unchecked, or, where an older Ledger wrote any of them, fails.
 func (s Status) lostLines() []string {
 	var binaries []string
 	byBinary := make(map[string][]fault)
@@ -243,15 +245,19 @@ func (s Status) lostLines() []string {
 	lines := make([]string, 0, len(binaries))
 	for _, binary := range binaries {
 		var paths, names []string
+		passes := " goes unchecked"
 		for _, f := range byBinary[binary] {
 			paths, names = append(paths, f.path), append(names, f.name)
+			if f.older {
+				passes = " fails"
+			}
 		}
 		calls, them := " calls ", "it"
 		if len(paths) > 1 {
 			calls, them = " call ", "them"
 		}
 		lines = append(lines, andList(paths)+calls+binary+", which isn't there, so every "+andList(operations(names, ""))+
-			" fails until ledger init rewrites "+them)
+			passes+" until ledger init rewrites "+them)
 	}
 	return lines
 }

@@ -204,12 +204,13 @@ func hookPlan(name, at, binary string, lfs bool) (githooks.Call, Step, error) {
 
 // rewritePlan is what init does with Ledger's own hook making call: write
 // it again, calling binary, where it calls another ledger, or one that
-// isn't there, or, lfs being set, doesn't run Git LFS's; else leave it.
+// isn't there, or, lfs being set, doesn't run Git LFS's, or an older Ledger
+// wrote it; else leave it.
 func rewritePlan(call githooks.Call, binary string, lfs bool) (githooks.Call, Step, error) {
 	moved := binary != "" && call.Binary != binary
 	lost := !githooks.Runnable(call.Binary)
 	lfsAdded := lfs && !call.LFS
-	if !moved && !lost && !lfsAdded {
+	if !moved && !lost && !lfsAdded && !call.Older {
 		return call, Step{Action: ActionSkipped, Detail: "Ledger's hook is already there"}, nil
 	}
 	var why []string
@@ -218,6 +219,9 @@ func rewritePlan(call githooks.Call, binary string, lfs bool) (githooks.Call, St
 	}
 	if lfsAdded {
 		why = append(why, "to run Git LFS's too")
+	}
+	if call.Older {
+		why = append(why, "to pass with a warning where its ledger is gone")
 	}
 	detail := "Ledger's, " + strings.Join(why, " and ")
 	if lfsAdded {
