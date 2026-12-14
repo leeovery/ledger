@@ -18,6 +18,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 ## The record
 
+- Entries already in the record keep whoever made them, though since taken out of people; only a new entry must name someone the settings know now (D90). Not yet built.
 - In `.ledger/` at each project's root, always under that name (D6).
 - Four kinds of entry: decisions, questions, findings and experiments (D7).
 - One log for every entry, in the order made, `.ledger/record.jsonl` (D10, D26).
@@ -43,6 +44,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A check blocks a commit only for the record's own integrity, and for the pages citing only what's in force or open. Everything else it reports, a missing heading, report or evidence file among it (D62), evidence only while its entry is in force (D71), such as a page grown past a set size (D26).
 - Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it, for the files Ledger reads only (D89), with the rule and where it's set, `init` stops on it, and `migrate` says so (D87).
 - A `core.hooksPath` naming git's own hooks folder counts as unset: init writes Ledger's hooks there (D88).
+- Each git hook passes with a warning where Ledger is no longer installed; Ledger has no uninstall command (D91). Not yet built.
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
 ## Commands
