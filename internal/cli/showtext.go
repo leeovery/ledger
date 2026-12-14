@@ -140,6 +140,9 @@ func writeTrial(out *lines, t *record.Trial) {
 			detail = strings.TrimPrefix(detail+"; "+p.Why, "; ")
 		}
 		out.event(cmp.Or(string(p.Status), "note"), p, detail)
+		if len(p.Evidence) > 0 {
+			out.say("  evidence: %s", strings.Join(p.Evidence, "; "))
+		}
 	}
 	out.say("status now: %s", t.Status)
 }

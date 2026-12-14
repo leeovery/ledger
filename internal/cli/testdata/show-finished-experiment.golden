@@ -9,6 +9,7 @@ rule: Ship if 20 of 20 arrive.
 
 running, 2026-12-11, by Claude
 note, 2026-12-11, by Claude: The audio moved.
+  evidence: research/06-willow.md; https://example.com/run/7
 done, 2026-12-11, by Claude: 20 of 20 arrived.
 status now: done
 moved from ipad to keys, 2026-12-11, by Lee: The keys are their own area now.
