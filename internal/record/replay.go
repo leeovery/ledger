@@ -32,9 +32,6 @@ func (s *State) Apply(l Line) error {
 // ensure checks an entry against the rules that hold in order, on the
 // record before it.
 func (s *State) ensure(e Entry) error {
-	if !s.rules.knows(e.By) {
-		return s.rules.unknown("by", e.By)
-	}
 	if err := s.ensureNewID(e); err != nil {
 		return err
 	}
@@ -49,14 +46,12 @@ func (s *State) ensure(e Entry) error {
 		return s.ensureDecision(e)
 	case TypeFinding:
 		return s.ensureReplacing(e)
-	case TypeQuestion:
-		return s.ensureQuestion(e)
 	case TypeNote:
 		return s.ensureChanges(e.Type, "a note on", e.ID)
 	case TypeAnswer:
 		return s.ensureAnswer(e)
 	case TypeAssign:
-		return s.ensureAssign(e)
+		return s.ensureEach(e.Type, "assigning", e.IDs)
 	case TypeAgree:
 		return s.ensureAgree(e)
 	case TypeExperiment:
@@ -67,6 +62,7 @@ func (s *State) ensure(e Entry) error {
 		return s.ensureEach(e.Type, "retag of", e.IDs)
 	case TypeKeep:
 		return s.ensureKeep(e)
+	case TypeQuestion:
 	}
 	return nil
 }

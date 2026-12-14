@@ -133,6 +133,9 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if held.renumberedLog, err = renumberedLog(v.p, held); err != nil {
 		return Result{}, err
 	}
+	if v.newFrom, err = newFrom(held); err != nil {
+		return Result{}, err
+	}
 	kept, err := keeps(v.tree, held, v.p.Settings)
 	if err != nil {
 		return Result{}, err
@@ -194,6 +197,7 @@ type subjectView struct {
 	tip      string
 	what     string // the subject, as a finding names it
 	rebasing bool
+	newFrom  int // the first line of the log that is the subject's own, as newFrom gives it
 }
 
 // view is the subject's view, and whether it holds settings. The index and

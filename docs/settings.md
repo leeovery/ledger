@@ -28,7 +28,7 @@ With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs
 
 ## Who may decide
 
-Every entry names in `by` the owner, Claude, or one of `people`. If you take a name out of `people`, `ledger check` refuses each entry by that person. Whose decision an entry is, and who agrees one, are set out in two docs:
+Every new entry names in `by` the owner, Claude, or one of `people`. If you take a name out of `people`, the entries that person made stay valid, and their open questions stay theirs. Only a new entry by them, or for them, is refused. Whose decision an entry is, and who agrees one, are set out in two docs:
 
 - [Recording: what settles today is written down today](recording.md)
 - [Claude's calls: see what Claude decided without you](claudes-calls.md)

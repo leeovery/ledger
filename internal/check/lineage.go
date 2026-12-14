@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"slices"
 	"strings"
 
@@ -64,6 +65,7 @@ type lineage struct {
 	refs          []ref
 	base          *baseText // for the working tree and the index; nil where there is none
 	renumberedLog text      // none where renumber moves nothing
+	onDefault     bool      // a commit the default branch holds, which adds nothing of its own
 }
 
 // baseText is the default branch's text renumber reads, as HEAD holds it.
@@ -105,7 +107,7 @@ func lineageOf(ctx context.Context, repo git.Repo, s settings.Settings, subject 
 	if err != nil {
 		return lineage{}, err
 	}
-	var l lineage
+	l := lineage{onDefault: subject.isCommit() && slices.ContainsFunc(bases, func(b git.Branch) bool { return b.Commit == tip })}
 	if !subject.isCommit() {
 		if l.refs, err = headRefs(ctx, repo, treeOf, tip, d.Name); err != nil {
 			return lineage{}, err
@@ -187,6 +189,34 @@ func pushedRefs(ctx context.Context, repo git.Repo, treeOf func(string) (git.Tre
 		return nil, err
 	}
 	return []ref{defaultRef(tree, push.Remote+"/"+name)}, nil
+}
+
+// newFrom is the first line of the subject's log that is its own: past
+// every line a ref of the lineage holds. A commit the default branch holds
+// has no line of its own.
+func newFrom(l lineage) (int, error) {
+	if l.onDefault {
+		return math.MaxInt, nil
+	}
+	held := 0
+	for _, rf := range l.refs {
+		old, err := read(rf.tree, project.LogPath)
+		if err != nil {
+			return 0, err
+		}
+		held = max(held, lineCount(old.data))
+	}
+	return held + 1, nil
+}
+
+// lineCount is how many lines text holds, a last line without its line
+// break among them.
+func lineCount(text []byte) int {
+	n := 0
+	for range bytes.Lines(text) {
+		n++
+	}
+	return n
 }
 
 // renumberBase is the default branch's text renumber reads, as tip holds

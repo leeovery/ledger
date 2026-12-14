@@ -272,9 +272,9 @@ func TestAClaudesCallOutOfForceNeedsNoMarker(t *testing.T) {
 }
 
 func TestPagesAreNotCheckedWhenTheRecordDoesNotReplay(t *testing.T) {
-	got := problems(t, ledgerTree([]string{dec("D1", "by", q("Natasha"))}, product, "- (D9)\n"))
+	got := problems(t, ledgerTree([]string{change("assign", "ids", `["Q9"]`, "for", q("Lee"))}, product, "- (D9)\n"))
 
-	want := []Finding{{File: logPath, Line: 1, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`}}
+	want := []Finding{{File: logPath, Line: 1, Text: "assigning Q9, which does not exist"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() = %+v, want %+v", got, want)
 	}

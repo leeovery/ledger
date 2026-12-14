@@ -36,6 +36,28 @@ func TestJudgePassesASoundRecord(t *testing.T) {
 	}
 }
 
+func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
+	tree := ledgerTree([]string{
+		dec("D1", "by", q("Natasha")),
+		question("Q1", "for", q("Natasha")),
+		dec("D2", "by", q("Claude")),
+		dec("D3", "by", q("Natasha")),
+		question("Q2", "for", q("Natasha")),
+	})
+	v := inCommit(newProject(t, leeOwns), tree)
+	v.newFrom = 3
+
+	got, err := judge(t.Context(), v)
+
+	want := []Finding{
+		{File: logPath, Line: 4, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`},
+		{File: logPath, Line: 5, Text: `for must be one of Lee, Claude or Dalia, not "Natasha"`},
+	}
+	if err != nil || !reflect.DeepEqual(got.problems, want) {
+		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
+	}
+}
+
 func TestJudgeNamesALineThatIsNotAnEntryAndReadsNoFurther(t *testing.T) {
 	tree := ledgerTree([]string{dec("D1"), "{\"type\":\"decision\"\n", dec("D3", "related", `["D9"]`)})
 
@@ -183,7 +205,7 @@ func TestJudgeLooksForEveryEntrysEvidenceWhereTheRecordDoesNotReplay(t *testing.
 	tree := ledgerTree([]string{
 		dec("D1", "evidence", `["specs/billing.md"]`),
 		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
-		dec("D3", "by", q("Natasha")),
+		change("assign", "ids", `["Q9"]`, "for", q("Lee")),
 	})
 
 	got := judgeAll(t, tree)
@@ -210,11 +232,11 @@ func TestJudgeStillLooksForAReplacedEntrysSaid(t *testing.T) {
 }
 
 func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), dec("D2", "by", q("Natasha"))})
+	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), change("assign", "ids", `["Q9"]`, "for", q("Lee"))})
 
 	got := judgeAll(t, tree)
 
-	wantProblems := []Finding{{File: logPath, Line: 2, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`}}
+	wantProblems := []Finding{{File: logPath, Line: 2, Text: "assigning Q9, which does not exist"}}
 	wantReports := []Finding{{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; ` +
 		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
 	if !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {

@@ -425,6 +425,34 @@ func TestAPushedTipOfTheDefaultBranchKeepsWhatTheRemoteHeld(t *testing.T) {
 	}
 }
 
+func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(logPath, dec("D1", "by", q("Dalia"))+question("Q1", "for", q("Dalia")))
+	r.commit()
+	r.branchOff()
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
+	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
+	r.git("add", "-A")
+
+	eachSubject(t, r, Result{Format: record.Format})
+
+	r.write(logPath, r.read(logPath)+dec("D3", "by", q("Dalia")))
+	want := []Finding{{File: logPath, Line: 4, Text: `by must be Lee or Claude, not "Dalia"`}}
+	if got := r.problems(WorkingTree()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(working tree) of a new entry by Dalia = %+v, want %+v", got, want)
+	}
+	r.git("commit", "-qam", "x", "--no-verify")
+	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(commit HEAD) of a new entry by Dalia on a branch = %+v, want %+v", got, want)
+	}
+	r.git("checkout", "-q", "main")
+	r.git("merge", "-q", "--ff-only", "feature")
+	r.shareAsMain()
+	if got := r.problems(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(commit HEAD) on main once pushed = %+v, want none: main holds every line it has", got)
+	}
+}
+
 func TestSessionFilesAreOnlyAddedToAtTheirEnd(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.commit()
