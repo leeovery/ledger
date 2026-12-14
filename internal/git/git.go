@@ -145,7 +145,12 @@ func (r Repo) gitWith(ctx context.Context, stdin []byte, args ...string) ([]byte
 // query runs a git command that answers no by exiting 1, as rev-parse
 // --verify --quiet does: what it printed and true for yes, false for no.
 func (r Repo) query(ctx context.Context, args ...string) ([]byte, bool, error) {
-	out, err := r.git(ctx, args...)
+	return r.queryWith(ctx, nil, args...)
+}
+
+// queryWith is query, with stdin piped to the command.
+func (r Repo) queryWith(ctx context.Context, stdin []byte, args ...string) ([]byte, bool, error) {
+	out, err := r.gitWith(ctx, stdin, args...)
 	if err != nil && ctx.Err() == nil && exitedWith(err, 1) {
 		return nil, false, nil
 	}

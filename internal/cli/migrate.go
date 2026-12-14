@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/ignores"
 	"github.com/leeovery/ledger/internal/migrate"
 )
 
@@ -18,7 +20,7 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"they leave must load and the settings they leave must read, and then every file they changed is written, " +
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
 			"which migration failed and why. It prints each migration applied, and what it did, then what each format applied " +
-			"brings, and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
+			"brings, what of the record git ignores, and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
 			"format is refused: upgrade Ledger instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -30,10 +32,16 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return writeJSON(deps.Out, migrateResult(r))
+			var ignored []ignores.Ignored
+			if r.From != r.To {
+				if ignored, err = ignores.Find(cmd.Context(), p.Git(deps.Git)); err != nil {
+					return fmt.Errorf("the record is migrated, but what of it git ignores can't be read: %w", err)
+				}
 			}
-			return writeMigrate(deps.Out, r)
+			if asJSON {
+				return writeJSON(deps.Out, migrateResult(r, ignored))
+			}
+			return writeMigrate(deps.Out, r, ignored)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the formats before and after, and each migration applied, as JSON")
@@ -41,9 +49,10 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 }
 
 // writeMigrate prints each migration applied, the format the record moved
-// to, what each format applied brings, then to reread the practice; or that
-// the record is at this Ledger's format already.
-func writeMigrate(w io.Writer, r migrate.Report) error {
+// to, what each format applied brings, what of the record git ignores, then
+// to reread the practice; or that the record is at this Ledger's format
+// already.
+func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) error {
 	out := &lines{w: w}
 	if r.From == r.To {
 		out.say("nothing to migrate: the record is format %d, the format this Ledger writes", r.To)
@@ -56,17 +65,22 @@ func writeMigrate(w io.Writer, r migrate.Report) error {
 	for _, a := range r.Applied {
 		out.say("format %d brings %s", a.To, a.Brings)
 	}
+	for _, i := range ignored {
+		out.say("report: %s", i.Report())
+	}
 	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
 	return out.err
 }
 
 // MigrateResult is what ledger migrate --json shows: the record's format
-// before and after, and each migration applied, in order. Where the formats
-// are the same, nothing was applied.
+// before and after, each migration applied, in order, and a report of each
+// thing of the record git ignores, left out where there is none. Where the
+// formats are the same, nothing was applied.
 type MigrateResult struct {
 	From    int              `json:"from"`
 	To      int              `json:"to"`
 	Applied []AppliedMigrate `json:"applied"`
+	Reports []string         `json:"reports,omitzero"`
 }
 
 // AppliedMigrate is a migration applied: the format it moved the record to,
@@ -78,10 +92,14 @@ type AppliedMigrate struct {
 }
 
 // migrateResult maps what migrate did into what migrate --json shows.
-func migrateResult(r migrate.Report) MigrateResult {
+func migrateResult(r migrate.Report, ignored []ignores.Ignored) MigrateResult {
 	applied := make([]AppliedMigrate, len(r.Applied))
 	for i, a := range r.Applied {
 		applied[i] = AppliedMigrate{Format: a.To, Did: a.Did, Brings: a.Brings}
 	}
-	return MigrateResult{From: r.From, To: r.To, Applied: applied}
+	var reports []string
+	for _, ig := range ignored {
+		reports = append(reports, ig.Report())
+	}
+	return MigrateResult{From: r.From, To: r.To, Applied: applied, Reports: reports}
 }

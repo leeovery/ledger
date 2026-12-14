@@ -1038,3 +1038,26 @@ func TestABlankLineInTheLogIsRefusedUntilItIsCommitted(t *testing.T) {
 		t.Errorf("Check(the working tree) once the blank line is committed = %+v, want it kept, as committed text is", got)
 	}
 }
+
+func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.commit()
+	r.write(".git/info/exclude", "# git's own lines\n/.ledger/now.md\n")
+	r.write(".ledger/now.md", "# Now\n")
+
+	for _, s := range []Subject{WorkingTree(), Index()} {
+		got := r.check(s)
+
+		want := []Finding{{Text: "git ignores .ledger/now.md by the rule /.ledger/now.md at .git/info/exclude:2, so no commit holds it; " +
+			"remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml"}}
+		if got.Refused() || !reflect.DeepEqual(got.Reports, want) {
+			t.Errorf("Check(%+v), now.md ignored = %+v, want it passed with %+v", s, got, want)
+		}
+	}
+	r.write(".git/info/exclude", "/.ledger/\n")
+	want := []Finding{{Text: "git ignores .ledger/ by the rule /.ledger/ at .git/info/exclude:1, so no commit holds a file added there; " +
+		"remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml"}}
+	if got := r.check(WorkingTree()); got.Refused() || !reflect.DeepEqual(got.Reports, want) {
+		t.Errorf("Check(working tree), .ledger/ ignored, its files tracked = %+v, want it passed with %+v", got, want)
+	}
+}

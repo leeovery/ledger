@@ -78,7 +78,7 @@ Ledger checks every id a page cites before each commit.
 
 **Replaced:** out of force, because a later entry of the same kind names it in `replaces`, with a reason. The replaced entry stays in the log, and `ledger show` says what replaced it.
 
-**Report:** a message that stops nothing. `ledger check`, the git hooks and `ledger init` print it after `report:`, and the summary gives the same words without the prefix.
+**Report:** a message that stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`, and the summary gives the same words without the prefix.
 
 **Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
 

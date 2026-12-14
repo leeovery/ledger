@@ -5,7 +5,7 @@ Ledger says what's wrong and how to mend it, in one or two lines. Each doc below
 Ledger speaks in two ways:
 
 - **A refusal** stops what it guards. A command, a commit or a push exits 1, and an edit Claude tries is blocked. If it has a fix, the next line starts `fix:`.
-- **A report** stops nothing. `ledger check`, the git hooks and `ledger init` print it after `report:`. The summary Claude reads at each session start gives the same words, without the prefix.
+- **A report** stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`. The summary Claude reads at each session start gives the same words, without the prefix.
 
 ## Hooks and setup
 
@@ -19,6 +19,7 @@ Ledger speaks in two ways:
 ## Commits and the record
 
 - [A page cites an entry out of force](troubleshooting/page-cites-out-of-force.md): `which is out of force: cite`, and the other refusals of a page.
+- [Git ignores a file of the record](troubleshooting/record-ignored.md): `git ignores .ledger/`, from a rule in `.gitignore` or `.git/info/exclude`.
 - [A pages entry matches no file](troubleshooting/pages-entry-matches-nothing.md): `pages entry "docs/design.md" matches no file`.
 - [The guard refuses an edit of the log](troubleshooting/guard-refuses-edit.md): `the record is written only by ledger add`.
 - [The record is at a newer format](troubleshooting/newer-format.md): `newer than this Ledger`.

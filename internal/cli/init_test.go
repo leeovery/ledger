@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +28,8 @@ func newRepo(t *testing.T) *ledger {
 		Stdout("rev-parse --path-format=absolute --git-dir --git-common-dir", gitDir+"\n"+gitDir+"\n").
 		Stdout("config --get user.name", "Lee Overy\n").
 		Exit(hooksPath, 1).
-		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n")
+		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n").
+		Exit(folderIgnored, 1).Exit(filesIgnored, 1).Stdout(ignoredUnder, "")
 	fake.Exit("rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml", 1).Stdout(branchTips, "")
 	return &ledger{t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t), writes: record.Format}
 }
@@ -96,6 +99,22 @@ func TestInitWritesItsHooksWhereCoreHooksPathNamesGitsOwnFolder(t *testing.T) {
 	written := "created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n"
 	if code != 0 || stderr != "" || !strings.Contains(stdout, written) || !strings.Contains(stdout, hooksOn) {
 		t.Errorf("ledger init with core.hooksPath naming .git/hooks = %d, stderr %q:\n%s\nwant it to hold %q and %q", code, stderr, stdout, written, hooksOn)
+	}
+}
+
+func TestInitStopsWhereGitIgnoresTheRecord(t *testing.T) {
+	l := newRepo(t)
+	ignoresTheFolder(l)
+
+	code, stdout, stderr := l.run(t.Context(), "", "init")
+
+	want := "ledger: git ignores .ledger/ by the rule /.ledger/ at .git/info/exclude:3, so no commit holds a file added there\n" +
+		"fix: remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml, then ledger init\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger init where git ignores .ledger/ = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+	if _, err := os.Stat(filepath.Join(l.root, ".ledger.toml")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ledger init where git ignores .ledger/ wrote .ledger.toml: %v", err)
 	}
 }
 

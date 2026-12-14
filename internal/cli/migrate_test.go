@@ -66,6 +66,29 @@ func TestMigratePrintsEachMigrationApplied(t *testing.T) {
 	}
 }
 
+func TestMigrateSaysWhatOfTheRecordGitIgnoresAmongItsSteps(t *testing.T) {
+	l := olderRecord(t)
+	ignoresTheFolder(l)
+
+	code, stdout, stderr := l.run(t.Context(), "", "migrate")
+
+	if want := "format 3 brings entries titled three\n" + folderIgnoredReport + reread; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger migrate where git ignores .ledger/ = %d, stderr %q:\n%s\nwant it to end %q", code, stderr, stdout, want)
+	}
+}
+
+func TestMigrateJSONGivesWhatOfTheRecordGitIgnoresAsReports(t *testing.T) {
+	l := olderRecord(t)
+	ignoresTheFolder(l)
+
+	_, stdout, _ := l.run(t.Context(), "", "migrate", "--json")
+
+	report := strings.TrimSuffix(strings.TrimPrefix(folderIgnoredReport, "report: "), "\n")
+	if want := `,"reports":[` + q(report) + "]}\n"; !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger migrate --json where git ignores .ledger/ = %s\nwant it to end %s", stdout, want)
+	}
+}
+
 func TestMigrateMovesTheRecordAndItsFormatOn(t *testing.T) {
 	l := olderRecord(t)
 

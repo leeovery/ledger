@@ -81,6 +81,7 @@ It writes nothing else.
 | `core.hooksPath` names a folder other than git's own | It prints what each hook must run |
 | Another hook of that name is there | It skips that hook, and prints what it must run |
 | The first `ledger` on your `PATH` is a different program from the one you ran | It refuses, and writes nothing |
+| Git ignores `.ledger/` or `.ledger.toml` | It refuses, and writes nothing |
 
 If `core.hooksPath` names git's own hooks folder, such as `.git/hooks`, Ledger treats it as unset and writes its hooks there.
 

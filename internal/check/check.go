@@ -102,11 +102,12 @@ type Checker struct {
 // when their removal is the one problem. Otherwise it finds every problem
 // there is, and reports a page past its limit, a heading, an evidence path
 // or a research report the log names that isn't there, the working tree's
-// log renumbered and not yet committed, and git hooks not turned on. Where
-// git names no default branch, it says so only in refusing two entries with
-// one id, which renumber needs one to mend. While a rebase is under way, it
-// reports two entries with one id rather than refusing them. Its error is a
-// failure to look, never a problem found.
+// log renumbered and not yet committed, what of the record git ignores, and
+// git hooks not turned on. Where git names no default branch, it says so
+// only in refusing two entries with one id, which renumber needs one to
+// mend. While a rebase is under way, it reports two entries with one id
+// rather than refusing them. Its error is a failure to look, never a
+// problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -148,13 +149,17 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	ignored, err := ignoredReport(ctx, repo)
+	if err != nil {
+		return Result{}, err
+	}
 	hooks, err := hooksReport(ctx, repo)
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{
 		Problems: slices.Concat(kept, blank, judged.problems),
-		Reports:  slices.Concat(judged.reports, renumbered, hooks),
+		Reports:  slices.Concat(judged.reports, renumbered, ignored, hooks),
 		Format:   v.p.Settings.Format,
 	}, nil
 }

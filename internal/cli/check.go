@@ -27,7 +27,7 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. It prints " +
 			"each problem and exits 1 if there is one, and reports without failing a page past its limit, a heading, " +
 			"the evidence path of an entry in force or a research report the log names that isn't there, which ledger add " +
-			"refuses as a line is written, and git hooks not turned on. A replaced entry's evidence is history, so its files may go.",
+			"refuses as a line is written, a file of the record or the .ledger/ folder that git ignores, and git hooks not turned on. A replaced entry's evidence is history, so its files may go.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags.commitGiven = cmd.Flags().Changed("commit")

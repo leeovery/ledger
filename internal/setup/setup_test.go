@@ -26,7 +26,13 @@ const (
 	userName  = "config --get user.name"
 	hooksPath = "config --get core.hooksPath"
 	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
-	remotes   = "remote"
+	// folderIgnored, filesIgnored and ignoredUnder are how git is asked
+	// what of the record it ignores: the folder, the files named, and the
+	// files under the folder it doesn't track.
+	folderIgnored = "check-ignore --verbose --stdin -z --no-index"
+	filesIgnored  = "check-ignore --verbose --stdin -z"
+	ignoredUnder  = "ls-files --others --ignored --exclude-standard --full-name -z -- :(top,literal).ledger"
+	remotes       = "remote"
 	// headHolds and branchTips are how git is asked whether HEAD, or a
 	// branch's tip, holds settings.
 	headHolds  = "rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml"
@@ -57,6 +63,7 @@ func newRepo(t *testing.T) repo {
 		Stdout(userName, "Lee Overy\n").
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n").
+		Exit(folderIgnored, 1).Exit(filesIgnored, 1).Stdout(ignoredUnder, "").
 		Exit(headHolds, 1).Stdout(branchTips, "").
 		Stdout(lfsVersion, "git-lfs/3.8.1\n")
 	binary := fakeLedger(t)

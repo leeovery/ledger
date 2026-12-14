@@ -21,12 +21,13 @@ func newInitCommand(deps Deps) *cobra.Command {
 			"It keeps every file already there, merging into the settings and adding to CLAUDE.md, and prints what it wrote and what it left, and whether git's hooks check the record. " +
 			"Each git hook calls ledger by the whole path init finds it at on the PATH, and init writes Ledger's hooks again " +
 			"where that path has changed. It puts Ledger's pre-push in place of Git LFS's own, running it once Ledger's check " +
-			"passes, and writes Ledger's pre-push again to run Git LFS's where the repository has come to use it. It writes no git hook where core.hooksPath is set, or where another of that name is there already: a " +
+			"passes, and writes Ledger's pre-push again to run Git LFS's where the repository has come to use it. It writes no git hook where core.hooksPath names a folder other than git's own hooks folder, or where another of that name is there already: a " +
 			"project whose hooks are its own is told what they must run. It never sets core.hooksPath. Where .ledger.toml is " +
 			"there, it says the repository is set up already, writes any of Ledger's git hooks that are missing or out of " +
 			"date, as in a fresh clone, makes the record's folders git dropped as empty, and writes nothing else. Where git " +
 			"holds settings the working tree doesn't, as on a " +
-			"branch from before Ledger was set up, it refuses rather than start a second record. It writes no hook where the " +
+			"branch from before Ledger was set up, it refuses rather than start a second record. Where git ignores .ledger/, " +
+			"or .ledger.toml or a file under .ledger/ that it doesn't track, it refuses, as no commit would hold it. It writes no hook where the " +
 			"ledger first on the PATH isn't this one.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
