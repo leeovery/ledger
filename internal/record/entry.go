@@ -3,6 +3,7 @@ package record
 import (
 	"cmp"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"slices"
 )
 
@@ -48,7 +49,21 @@ type Entry struct {
 	Related     []ID
 	Cites       []string // further places, in said's form
 	ProductWide bool
-	Origin      jsontext.Value // free-form provenance from an import, kept and shown, never read
+	// Origin is free-form provenance from an import, kept and shown. Only
+	// its was is read, by OldID; nothing else of it ever is.
+	Origin jsontext.Value
+}
+
+// OldID is the id an import kept for the entry in its origin's was, such as
+// B22: none where origin is no object holding was as a string.
+func (e Entry) OldID() string {
+	var o struct {
+		Was string `json:"was"`
+	}
+	if e.Origin.Kind() != '{' || json.Unmarshal(e.Origin, &o) != nil {
+		return ""
+	}
+	return o.Was
 }
 
 // Answered are the decisions an answer names: none where the question was

@@ -16,12 +16,13 @@ format 3 brings the keep entry: where an entry the summary names as affected sti
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
-The output comes in four parts:
+The output comes in five parts:
 
 1. a line for each migration it applies, with any next steps;
 2. the formats it moved between;
 3. what each format applied brings, in a line or two for Claude;
-4. one line telling Claude to run `ledger agent` again, and reread the practice.
+4. a `report:` line for each file of the record that git ignores, if any;
+5. one line telling Claude to run `ledger agent` again, and reread the practice.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
@@ -80,7 +81,7 @@ A migration writes all or nothing:
 - it then writes every file it changed together, the `format` line of `.ledger.toml` last;
 - if any step fails, it writes nothing, and names the migration and why.
 
-It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`.
+It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`. A `reports` list holds each report, if there are any.
 
 A record at a newer format than this Ledger knows is refused. Upgrade Ledger instead.
 

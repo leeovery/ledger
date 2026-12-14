@@ -107,6 +107,40 @@ func TestCheckReportsWithoutFailing(t *testing.T) {
 	}
 }
 
+// ignoresTheFolder has git ignore .ledger/ by a rule in .git/info/exclude,
+// as old Ledger's line did in Fumi.
+func ignoresTheFolder(l *ledger) {
+	l.git.Stdout(folderIgnored, ".git/info/exclude\x003\x00/.ledger/\x00.ledger/\x00")
+}
+
+// folderIgnoredReport is how a check, and migrate, report git ignoring
+// .ledger/ as ignoresTheFolder has it.
+const folderIgnoredReport = "report: git ignores .ledger/ by the rule /.ledger/ at .git/info/exclude:3, so no commit holds a file added there; " +
+	"remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml\n"
+
+func TestCheckReportsWhatOfTheRecordGitIgnoresAndPasses(t *testing.T) {
+	l := newLedger(t)
+	ignoresTheFolder(l)
+
+	code, stdout, stderr := l.run(t.Context(), "", "check")
+
+	if code != 0 || stdout != folderIgnoredReport || stderr != "" {
+		t.Errorf("ledger check where git ignores .ledger/ = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, folderIgnoredReport)
+	}
+}
+
+func TestThePreCommitHookReportsWhatOfTheRecordGitIgnores(t *testing.T) {
+	l := newLedger(t)
+	ignoresTheFolder(l)
+	noDefaultBranch(l.git.Index(map[string]string{".ledger.toml": "format = 3\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""}))
+
+	code, stdout, stderr := l.run(t.Context(), "", "hook", "pre-commit")
+
+	if code != 0 || stdout != "" || stderr != folderIgnoredReport {
+		t.Errorf("ledger hook pre-commit where git ignores .ledger/ = %d, stdout %q, stderr %q; want 0, nothing and %q", code, stdout, stderr, folderIgnoredReport)
+	}
+}
+
 func TestCheckJudgesWhatItsFlagsName(t *testing.T) {
 	const commit = "c0ffeec0ffeec0ffeec0ffeec0ffeec0ffeec0ff"
 	tree := func(cites string) map[string]string {

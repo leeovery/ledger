@@ -83,6 +83,15 @@ func (s *State) History(id ID) (History, error) {
 	return s.history(id), nil
 }
 
+// WithOldID are the histories of the entries whose old id is old, in the
+// order made.
+func (s *State) WithOldID(old string) []History {
+	return s.histories(s.pick(func(id ID) bool {
+		e, _ := s.entry(id)
+		return e.OldID() == old
+	}))
+}
+
 // history is the history of id, an id the record made.
 func (s *State) history(id ID) History {
 	e, _ := s.Entry(id)

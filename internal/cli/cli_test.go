@@ -63,6 +63,10 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
+		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
+		Exit(folderIgnored, 1).
+		Exit(filesIgnored, 1).
+		Stdout(ignoredUnder, "").
 		Stdout("remote", "").
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
@@ -74,6 +78,12 @@ const (
 	unmerged  = "ls-files --unmerged --full-name -z -- :/"
 	hooksPath = "config --get core.hooksPath"
 	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
+	// folderIgnored, filesIgnored and ignoredUnder are how git is asked
+	// what of the record it ignores: the folder, the files named, and the
+	// files under the folder it doesn't track.
+	folderIgnored = "check-ignore --verbose --stdin -z --no-index"
+	filesIgnored  = "check-ignore --verbose --stdin -z"
+	ignoredUnder  = "ls-files --others --ignored --exclude-standard --full-name -z -- :(top,literal).ledger"
 )
 
 // run runs ledger with args and stdin in the project, as run does once its

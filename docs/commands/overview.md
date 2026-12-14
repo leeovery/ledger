@@ -39,6 +39,8 @@ The overview names three lists:
 - decisions Claude made that the owner hasn't agreed;
 - entries affected, because they rely on something since replaced.
 
+If more than ten decisions wait on agreement, the line gives the count, the first ten ids, and `ledger list --unagreed`, which lists them all. The affected line does the same, naming `ledger affected`.
+
 ## Exit codes
 
 | Code | When |

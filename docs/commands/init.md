@@ -78,9 +78,12 @@ It writes nothing else.
 
 | If | Then |
 |---|---|
-| `core.hooksPath` is set | It prints what each hook must run |
+| `core.hooksPath` names a folder other than git's own | It prints what each hook must run |
 | Another hook of that name is there | It skips that hook, and prints what it must run |
 | The first `ledger` on your `PATH` is a different program from the one you ran | It refuses, and writes nothing |
+| Git would ignore `.ledger/`, `.ledger.toml` or a file init writes | It refuses, and writes nothing |
+
+If `core.hooksPath` names git's own hooks folder, such as `.git/hooks`, Ledger treats it as unset and writes its hooks there.
 
 If the repository uses Git LFS, the pre-push hook from Ledger runs the LFS one once the record passes. See [Git LFS installed after Ledger](../troubleshooting/git-lfs-after-ledger.md).
 

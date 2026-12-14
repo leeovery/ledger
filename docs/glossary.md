@@ -49,6 +49,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 
+**Old id:** the id an entry had before an import brought it into the record, such as B22, kept as `was` in the entry's `origin`. `ledger show B22` and `ledger search B22` find the entry by its old id, unless B22 is an id the record has now.
+
 **Open:** a question not yet answered, or an experiment planned or running.
 
 **Out of force:** replaced. See Replaced.
@@ -76,7 +78,7 @@ Ledger checks every id a page cites before each commit.
 
 **Replaced:** out of force, because a later entry of the same kind names it in `replaces`, with a reason. The replaced entry stays in the log, and `ledger show` says what replaced it.
 
-**Report:** a message that stops nothing. `ledger check`, the git hooks and `ledger init` print it after `report:`, and the summary gives the same words without the prefix.
+**Report:** a message that stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`, and the summary gives the same words without the prefix.
 
 **Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
 

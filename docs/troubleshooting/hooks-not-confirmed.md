@@ -16,7 +16,7 @@ report: Ledger can't confirm git's hooks check the record: .husky/_/pre-commit i
 
 Ledger writes its own hooks only into `.git/hooks/`, and never sets `core.hooksPath`. It writes none in these cases:
 
-- `core.hooksPath` is set, as husky or a committed hooks folder sets it.
+- `core.hooksPath` names another folder, as husky or a committed hooks folder sets it. A `core.hooksPath` naming `.git/hooks/` counts as unset.
 - A hook of the same name is already in `.git/hooks/`, as lefthook writes one.
 
 Ledger can't tell from the text of another hook whether the line for Ledger runs, or runs with the input git gives it. So it never judges them, and keeps saying it can't confirm them. A hook kept in the working tree can stop running that line without warning. That happens after any of these:

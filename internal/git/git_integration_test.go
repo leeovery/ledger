@@ -326,6 +326,46 @@ func TestWorkingFilesAreWhatGitSeesInTheWorkingTree(t *testing.T) {
 	}
 }
 
+func TestTheRulesARealGitIgnoresByAndWhereTheyAreSet(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, ".ledger", "record.jsonl"), "{}\n")
+	writeFile(t, filepath.Join(repo, "notes.md"), "tracked\n")
+	commitAll(t, repo, "one")
+	writeFile(t, filepath.Join(repo, ".git", "info", "exclude"), "# git's own lines\n/.ledger/\n")
+	writeFile(t, filepath.Join(repo, ".gitignore"), "*.md\n!keep.md\n")
+	writeFile(t, filepath.Join(repo, ".ledger", "now.md"), "n\n")
+	writeFile(t, filepath.Join(repo, ".ledger", "keep.md"), "k\n")
+	exclude := git.IgnoreRule{Source: ".git/info/exclude", Line: 2, Pattern: "/.ledger/"}
+	markdown := git.IgnoreRule{Source: ".gitignore", Line: 1, Pattern: "*.md"}
+
+	if got, ok, err := r.FolderIgnoredBy(t.Context(), ".ledger"); err != nil || !ok || got != exclude {
+		t.Errorf("FolderIgnoredBy(.ledger), holding a file git tracks = %+v, %v, %v; want %+v", got, ok, err, exclude)
+	}
+	if got, err := r.IgnoredFiles(t.Context(), []string{".ledger"}); err != nil || !slices.Equal(got, []string{".ledger/keep.md", ".ledger/now.md"}) {
+		t.Errorf("IgnoredFiles(.ledger) = %q, %v; want the two git doesn't track", got, err)
+	}
+	got, err := r.IgnoredBy(t.Context(), []string{"notes.md", "new.md", "keep.md", "other.txt"})
+	if want := map[string]git.IgnoreRule{"new.md": markdown}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("IgnoredBy() = %+v, %v; want %+v: a file tracked, let in by a negated rule, or matched by none, left out", got, err, want)
+	}
+	writeFile(t, filepath.Join(repo, ".git", "info", "exclude"), "")
+	if got, ok, err := r.FolderIgnoredBy(t.Context(), ".ledger"); err != nil || ok {
+		t.Errorf("FolderIgnoredBy(.ledger) with no rule for it = %+v, %v, %v; want none", got, ok, err)
+	}
+}
+
+func TestARealGitNamesTheRuleForAFolderNotYetMade(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, ".git", "info", "exclude"), "/.ledger/\n")
+
+	got, ok, err := git.Repo{Runner: git.Exec{}, Dir: repo}.FolderIgnoredBy(t.Context(), ".ledger")
+
+	if want := (git.IgnoreRule{Source: ".git/info/exclude", Line: 1, Pattern: "/.ledger/"}); err != nil || !ok || got != want {
+		t.Errorf("FolderIgnoredBy(.ledger), before it is made = %+v, %v, %v; want %+v", got, ok, err, want)
+	}
+}
+
 func commitAll(t *testing.T, dir, message string) {
 	t.Helper()
 	runGit(t, dir, "add", "-A")

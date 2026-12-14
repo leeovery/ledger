@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"strings"
 
@@ -56,13 +57,27 @@ func summaryCounts(parts []record.SummaryPart) string {
 	return strings.Join(counts, ", ")
 }
 
+// firstWaiting is how many of Claude's calls, and of the affected entries,
+// the summary and the overview list by id, so neither line runs to hundreds.
+const firstWaiting = 10
+
 // writeWaiting shows what waits on the owner: their open questions, as
 // questions words them, then Claude's calls and what is affected, by id.
 func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Waiting)) {
 	out.say("waiting on %s:", w.Owner)
 	questions(out, w)
-	out.say("Claude's calls not agreed: %s", idList(record.IDsOf(w.Calls)))
-	out.say("affected: %s", idList(record.AffectedIDs(w.Affected)))
+	out.say("Claude's calls not agreed: %s", firstIDs(record.IDsOf(w.Calls), "ledger list --unagreed"))
+	out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), "ledger affected"))
+}
+
+// firstIDs words ids as a list, or none; past firstWaiting of them, as their
+// count, the first of them, and the command that lists them all.
+func firstIDs(list []record.ID, command string) string {
+	if len(list) <= firstWaiting {
+		return idList(list)
+	}
+	return fmt.Sprintf("%d, the first %d: %s; %s lists them all",
+		len(list), firstWaiting, strings.Join(ids(list[:firstWaiting]), ", "), command)
 }
 
 // questionIDs words the owner's open questions by id.

@@ -426,6 +426,19 @@ func (p *plan) folder(name string) {
 	p.report.Steps = append(p.report.Steps, Step{Path: name + "/", Action: ActionCreated})
 }
 
+// recordPaths are the paths of the record p writes, from the root:
+// .ledger.toml, and the files and folders under .ledger/; a folder's ends
+// in /.
+func (p *plan) recordPaths() []string {
+	var paths []string
+	for _, s := range p.report.Steps {
+		if s.Path == settings.File || strings.HasPrefix(s.Path, project.Dir+"/") {
+			paths = append(paths, s.Path)
+		}
+	}
+	return paths
+}
+
 // create plans a file init creates.
 func (p *plan) create(name string, text []byte, perm fs.FileMode) {
 	p.change(name, atomicfile.File{Path: p.at(name), Data: text, Perm: perm}, Step{Action: ActionCreated})

@@ -41,6 +41,13 @@ type ShowResult struct {
 	Parts []string `json:"parts,omitzero"`
 }
 
+// ShowOldIDResult is what ledger show --json shows for an id no entry has
+// now: the id, and each entry an import kept it for as its old id.
+type ShowOldIDResult struct {
+	OldID   string       `json:"old_id"`
+	Entries []ShowResult `json:"entries"`
+}
+
 // ShowForce is whether a decision or finding is in force.
 type ShowForce struct {
 	InForce    bool           `json:"in_force"`

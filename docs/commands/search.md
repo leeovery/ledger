@@ -35,6 +35,8 @@ An entry matches only if its text holds every word. The text of an entry include
 - the answer to a question;
 - the progress of an experiment.
 
+A word equal to the old id of an entry, such as `B22`, matches that entry too. An import keeps the old id as `was` in the `origin` of the entry.
+
 Without `--all`, `ledger search` looks only at what's in force or open:
 
 - decisions and findings in force;

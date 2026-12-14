@@ -23,6 +23,17 @@ cited by specs: specs/billing.md
 
 It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q2 names Q1 in `part_of`, so `parts` lists Q2. The spec `specs/billing.md` cites Q1.
 
+## Old ids from an import
+
+If no entry has the id you give, `ledger show` looks for it as an old id. An import keeps the old id as `was` in the `origin` of the entry. Session files and research reports from before a move cite these ids.
+
+```text
+B22 is the old id of Q5
+Q5 question, 2026-12-12, by Sam, in billing
+```
+
+The first line says the id was an old one, then the entry follows as usual. If several entries carry the old id, `ledger show` prints each, a blank line between. An id the record has now always wins over an old id. With `--json`, it prints `old_id` and an `entries` list.
+
 ## Usage
 
 ```text
@@ -43,7 +54,7 @@ After the blank line comes:
 - the notes, for a decision or a question;
 - the answer, for a question;
 - each keep, and what it rests on now;
-- each move of the status, for an experiment;
+- each move of the status and each note, for an experiment, with any evidence, sources and related ids on lines below;
 - each move to another area;
 - what relies on it;
 - every spec citing it, live or built, after `cited by specs:`.

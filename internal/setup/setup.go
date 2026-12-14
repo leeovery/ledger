@@ -14,6 +14,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/ignores"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
@@ -81,8 +82,9 @@ type Initialiser struct {
 
 // Init sets the repository up for Ledger, owned by owner, or where owner is
 // "" by the first word of git's user.name. It refuses a linked worktree, a
-// .ledger/ that isn't Ledger's, and a repository with no owner to name, and
-// writes nothing where it refuses or fails before its writes. Where git
+// .ledger/ that isn't Ledger's, a repository where git ignores the record,
+// and a repository with no owner to name, and writes nothing where it
+// refuses or fails before its writes. Where git
 // holds settings the working tree doesn't, as on a branch from before
 // Ledger was set up, it refuses rather than start a second record. Every
 // file is planned before the first is written, then all are written
@@ -114,6 +116,9 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if err := ensureNoneIgnored(ctx, repo, p.recordPaths()); err != nil {
+		return Report{}, err
+	}
 	if err := p.write(); err != nil {
 		return Report{}, err
 	}
@@ -131,6 +136,9 @@ func mendHooks(ctx context.Context, repo git.Repo, root string, ledger binary) (
 		return Report{}, err
 	}
 	if err := p.gitHooks(ctx, repo); err != nil {
+		return Report{}, err
+	}
+	if err := ensureNoneIgnored(ctx, repo, p.recordPaths()); err != nil {
 		return Report{}, err
 	}
 	if err := p.write(); err != nil {
@@ -163,6 +171,18 @@ func setUp(ctx context.Context, repo git.Repo, p project.Project) (bool, error) 
 		why: fmt.Sprintf("%s/ is already at %s, with no %s beside it, so it isn't Ledger's, and init writes nothing over it", project.Dir, p.Root, settings.File),
 		fix: fmt.Sprintf("move %s/ aside, then ledger init", project.Dir),
 	}
+}
+
+// ensureNoneIgnored refuses a repository where git ignores the record's
+// folder, a file of the record it doesn't track, or one of planned, the
+// paths of the record init is about to write, as ignores finds them: no
+// commit would hold them.
+func ensureNoneIgnored(ctx context.Context, repo git.Repo, planned []string) error {
+	found, err := ignores.Find(ctx, repo, planned...)
+	if err != nil || len(found) == 0 {
+		return err
+	}
+	return &refusedError{why: ignores.Why(found), fix: ignores.Fix(found) + ", then ledger init"}
 }
 
 // ensureMainCheckout refuses a linked worktree: the settings and the git

@@ -51,6 +51,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - an `evidence` path that an entry in force names but that is no longer there;
 - a page longer than its limit;
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
+- a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
 - git hooks that are off, or that Ledger can't confirm.
 
 The evidence a replaced entry names is history, so Ledger stops looking for those files.
@@ -71,7 +72,7 @@ Each page has a limit in lines, so no page grows too long for Claude to read who
 
 `ledger init` writes three hooks into git's own hooks folder, usually `.git/hooks/`, outside the working tree. [`ledger init`: set a repository up for Ledger](commands/init.md) says why they live there.
 
-If `core.hooksPath` is set, as husky sets it, or a hook of the same name is already there, `ledger init` writes no hook in its place. Each such hook must run Ledger first, as [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md) sets out.
+If `core.hooksPath` names another folder, as husky sets it, or a hook of the same name is already there, `ledger init` writes no hook in its place. Each such hook must run Ledger first, as [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md) sets out.
 
 ## Good to know
 
