@@ -47,6 +47,51 @@ func TestAgentListsEveryOpenQuestionWhenTenOrFewer(t *testing.T) {
 	}
 }
 
+// claudesCallsOnD1 is D1, then n of Claude's calls relying on it, then D1
+// replaced, so each call is affected too.
+func claudesCallsOnD1(l *ledger, n int) {
+	l.add(dec("title", q("One key")))
+	for i := range n {
+		l.add(dec("by", q("Claude"), "title", q(fmt.Sprintf("Call %d", i+1)), "relies_on", `["D1"]`))
+	}
+	l.add(dec("title", q("Either key"), "replaces", `["D1"]`, "reason", q("new-fact")))
+}
+
+func TestTheSummaryAndOverviewListTheFirstTenCallsAndAffected(t *testing.T) {
+	tests := []struct {
+		name  string
+		calls int
+		want  string
+	}{
+		{
+			name:  "ten",
+			calls: 10,
+			want: "Claude's calls not agreed: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n" +
+				"affected: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n",
+		},
+		{
+			name:  "eleven",
+			calls: 11,
+			want: "Claude's calls not agreed: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger list --unagreed lists them all\n" +
+				"affected: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger affected lists them all\n",
+		},
+	}
+	for _, tt := range tests {
+		for _, command := range []string{"agent", "overview"} {
+			t.Run(tt.name+"/"+command, func(t *testing.T) {
+				l := newLedger(t)
+				claudesCallsOnD1(l, tt.calls)
+
+				_, stdout, _ := l.run(t.Context(), "", command)
+
+				if !strings.Contains(stdout, tt.want) {
+					t.Errorf("ledger %s with %d calls:\n%s\nwant it to hold %q", command, tt.calls, stdout, tt.want)
+				}
+			})
+		}
+	}
+}
+
 func TestAgentSaysTheGitHooksAreOffInGithooksWords(t *testing.T) {
 	l := newLedger(t)
 	l.removeHooks()
