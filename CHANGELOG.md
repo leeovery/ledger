@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-14
+
+✨ Added
+- `ledger show` and `ledger search` find an entry by its old id from an import, such as `B22`.
+- Git hooks pass with a one-line warning where Ledger has been uninstalled, instead of failing every commit and push.
+- Ledger reports when git ignores a file of the record or the `.ledger/` folder, in `check`, the git hooks and `migrate`, and `init` refuses to write until the rule is mended.
+- Setup writes `product.md` for a product already under way, naming its areas and pointing to the docs you already keep, and the practice brings an area's past into the record when work first touches it.
+- `ledger init` adds its section to `.claude/CLAUDE.md` where that is the project's only one.
+
+🔧 Changed
+- Entries by someone since taken out of `people` stay valid, and only new entries by or for them are refused.
+- `ledger init` rewrites hooks an older Ledger wrote, and `check` and the summary report them once, in one line.
+- The summary and overview list at most ten of Claude's unagreed calls and ten affected entries, with the count and the command that lists them all.
+- A `core.hooksPath` naming git's own hooks folder counts as unset, so Ledger writes its hooks there.
+
+🐛 Fixed
+- `ledger show` prints the evidence, sources and related ids on an experiment's progress.
+- A commit that `main` holds before its first push no longer has its entries by someone since taken out of `people` refused by `check --commit` or the first push.
+
 ## [0.3.0] - 2026-12-13
 
 Settle an affected entry that still holds with a new keep entry, instead of replacing it.
