@@ -46,6 +46,10 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 - `ledger add` gives each entry its id and today's date, and prints the id.
 - Before a compaction, Claude records whatever has settled, so nothing is lost with the old context.
 
+## Older docs join by area
+
+If your product had design docs before Ledger, those docs stay where they are. Claude imports nothing, and backdates nothing. When work first touches an area the record doesn't cover, Claude reads the docs and code for that area first. Claude then records the decisions the work rests on, dated today and citing the doc. A doc you settled gives your decisions, and the rest become calls Claude made.
+
 ## Your part
 
 Claude keeps the record, and you steer it:
