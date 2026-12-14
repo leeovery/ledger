@@ -187,6 +187,70 @@ func TestInitThenCheckInARealRepository(t *testing.T) {
 	}
 }
 
+// freshRepo is a repository set up for no one, in the working folder, whose
+// .gitignore holds ignore.
+func freshRepo(t *testing.T, ignore string) string {
+	t.Helper()
+	isolate(t)
+	root := t.TempDir()
+	gitIn(t, root, "init", "--quiet")
+	gitIn(t, root, "config", "user.name", "Lee Overy")
+	write(t, filepath.Join(root, ".gitignore"), ignore)
+	t.Chdir(root)
+	return root
+}
+
+func TestInitStopsWhereGitWouldIgnoreAFileItWrites(t *testing.T) {
+	root := freshRepo(t, "*.jsonl\n")
+
+	code, stdout, stderr := ledger(t, "", "init")
+
+	want := "ledger: git ignores .ledger/record.jsonl by the rule *.jsonl at .gitignore:1, so no commit holds it\n" +
+		"fix: remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml, then ledger init\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger init, *.jsonl ignored = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".ledger")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ledger init, *.jsonl ignored, made .ledger/: %v", err)
+	}
+}
+
+func TestAFileOfTheProjectsOwnIgnoredInTheRecordsFolderIsNoneOfLedgersBusiness(t *testing.T) {
+	root := freshRepo(t, ".DS_Store\n")
+	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
+	}
+	write(t, filepath.Join(root, ".ledger", ".DS_Store"), "finder\n")
+
+	code, stdout, stderr := ledger(t, "", "check")
+
+	if code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check, a .DS_Store ignored in .ledger/ = %d, stdout %q, stderr %q; want 0 and nothing to report", code, stdout, stderr)
+	}
+	if code, stdout, stderr := ledger(t, "", "init"); code != 0 || !strings.HasPrefix(stdout, "already set up: ") {
+		t.Errorf("ledger init again, a .DS_Store ignored in .ledger/ = %d, stdout %q, stderr %q; want it set up already", code, stdout, stderr)
+	}
+}
+
+func TestOneRuleIgnoringManySessionFilesIsReportedOnce(t *testing.T) {
+	root := freshRepo(t, "")
+	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
+	}
+	write(t, filepath.Join(root, ".gitignore"), "# notes\nsessions/\n")
+	for _, day := range []string{"2026-12-01", "2026-12-02", "2026-12-03"} {
+		write(t, filepath.Join(root, ".ledger", "sessions", day+".md"), "# A day\n")
+	}
+
+	code, stdout, stderr := ledger(t, "", "check")
+
+	want := "report: git ignores 3 files of the record by the rule sessions/ at .gitignore:2, .ledger/sessions/2026-12-01.md among them, " +
+		"so no commit holds them; remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger check, sessions/ ignored = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
 func TestInitRefusesInALinkedWorktree(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()

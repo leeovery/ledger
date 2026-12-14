@@ -6,6 +6,7 @@ package ignores
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -14,44 +15,90 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// Ignored is the record's folder, or a file of the record git doesn't
-// track, that git ignores, and the rule it ignores it by.
+// Ignored is what one rule of git's ignores of the record: the record's
+// folder alone, or the files, and folders init makes, that git doesn't
+// track.
 type Ignored struct {
-	Path string // from the repository's root; the folder's ends in /
-	Rule git.IgnoreRule
+	// Paths are from the repository's root, in the order found; a folder's
+	// ends in /.
+	Paths []string
+	Rule  git.IgnoreRule
 }
 
-// Find is what git ignores of the record in the checkout at repo.Dir: the
-// record's folder itself, so that a file added there would be ignored; and
-// .ledger.toml, and, where the folder isn't ignored, each file under it,
-// that git ignores and doesn't track. A file need not be there yet to be
-// found, so init can ask before it writes.
-func Find(ctx context.Context, repo git.Repo) ([]Ignored, error) {
+// Find is what git ignores of the record in the checkout at repo.Dir, a
+// finding for each rule. It asks about the record's folder itself, so that
+// a file added there would be ignored; then .ledger.toml, the paths
+// planned, which init is about to write and which need not be there yet,
+// and, where the folder isn't ignored, each file under it that Ledger reads
+// and git ignores and doesn't track: the log and the Markdown files. Any
+// other file there is the project's own, such as a .DS_Store ignored on
+// purpose. Where the folder is ignored, it stands for every path in it.
+func Find(ctx context.Context, repo git.Repo, planned ...string) ([]Ignored, error) {
 	var found []Ignored
-	rule, ok, err := repo.FolderIgnoredBy(ctx, record.Dir)
-	if err != nil {
+	paths := []string{settings.File}
+	rule, folderIgnored, err := repo.FolderIgnoredBy(ctx, record.Dir)
+	switch {
+	case err != nil:
 		return nil, err
-	}
-	files := []string{settings.File}
-	if ok {
-		found = append(found, Ignored{Path: record.Dir + "/", Rule: rule})
-	} else {
-		under, err := repo.IgnoredFiles(ctx, []string{record.Dir})
+	case folderIgnored:
+		found = append(found, Ignored{Paths: []string{record.Dir + "/"}, Rule: rule})
+	default:
+		more, err := inFolder(ctx, repo, planned)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, under...)
+		paths = withNew(paths, more)
 	}
-	rules, err := repo.IgnoredBy(ctx, files)
+	rules, err := repo.IgnoredBy(ctx, paths)
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range files {
-		if rule, ok := rules[f]; ok {
-			found = append(found, Ignored{Path: f, Rule: rule})
+	return append(found, byRule(paths, rules)...), nil
+}
+
+// inFolder are the paths in the record's folder Find asks git about, where
+// the folder isn't ignored: those planned, then the files Ledger reads
+// there that git ignores and doesn't track.
+func inFolder(ctx context.Context, repo git.Repo, planned []string) ([]string, error) {
+	under, err := repo.IgnoredFiles(ctx, []string{record.Dir})
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(planned, slices.DeleteFunc(under, notRead)), nil
+}
+
+// withNew is paths with each of more it doesn't hold added, in order.
+func withNew(paths, more []string) []string {
+	for _, p := range more {
+		if !slices.Contains(paths, p) {
+			paths = append(paths, p)
 		}
 	}
-	return found, nil
+	return paths
+}
+
+// notRead reports whether Ledger never reads the file at p, under the
+// record's folder: anything but the log and the Markdown files.
+func notRead(p string) bool {
+	return p != record.LogPath && path.Ext(p) != ".md"
+}
+
+// byRule groups the paths rules ignores by the rule, in the order of each
+// rule's first path.
+func byRule(paths []string, rules map[string]git.IgnoreRule) []Ignored {
+	var found []Ignored
+	for _, p := range paths {
+		rule, ok := rules[p]
+		if !ok {
+			continue
+		}
+		if i := slices.IndexFunc(found, func(f Ignored) bool { return f.Rule == rule }); i >= 0 {
+			found[i].Paths = append(found[i].Paths, p)
+		} else {
+			found = append(found, Ignored{Paths: []string{p}, Rule: rule})
+		}
+	}
+	return found
 }
 
 // Report words i as check and migrate say it: what git ignores, by which
@@ -60,14 +107,18 @@ func (i Ignored) Report() string {
 	return i.Why() + "; " + Fix([]Ignored{i})
 }
 
-// Why words what git ignores, by which rule and where it is set, and what
-// that costs.
+// Why words what git ignores by the rule, where the rule is set, and what
+// that costs: several paths by their count, and the first of them.
 func (i Ignored) Why() string {
-	costs := "so no commit holds it"
-	if strings.HasSuffix(i.Path, "/") {
-		costs = "so no commit holds a file added there"
+	rule := fmt.Sprintf("by the rule %s at %s:%d", i.Rule.Pattern, i.Rule.Source, i.Rule.Line)
+	switch first := i.Paths[0]; {
+	case len(i.Paths) > 1:
+		return fmt.Sprintf("git ignores %d files of the record %s, %s among them, so no commit holds them", len(i.Paths), rule, first)
+	case strings.HasSuffix(first, "/"):
+		return fmt.Sprintf("git ignores %s %s, so no commit holds a file added there", first, rule)
+	default:
+		return fmt.Sprintf("git ignores %s %s, so no commit holds it", first, rule)
 	}
-	return fmt.Sprintf("git ignores %s by the rule %s at %s:%d, %s", i.Path, i.Rule.Pattern, i.Rule.Source, i.Rule.Line, costs)
 }
 
 // Why words each of found as Ignored.Why does, together.
@@ -83,12 +134,10 @@ func Why(found []Ignored) string {
 // file in past a rule is never the fix, as the next file added there is
 // ignored all the same.
 func Fix(found []Ignored) string {
-	rules := make([]string, 0, len(found))
+	rules := make(map[git.IgnoreRule]bool)
 	for _, f := range found {
-		rules = append(rules, fmt.Sprintf("%s:%d", f.Rule.Source, f.Rule.Line))
+		rules[f.Rule] = true
 	}
-	slices.Sort(rules)
-	rules = slices.Compact(rules)
 	if len(rules) == 1 {
 		return "remove that rule, or narrow it so it ignores nothing in " + record.Dir + "/ or " + settings.File
 	}

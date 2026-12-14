@@ -102,9 +102,6 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	if err := ensureNoneIgnored(ctx, repo); err != nil {
-		return Report{}, err
-	}
 	if set {
 		return mendHooks(ctx, repo, proj.Root, ledger)
 	}
@@ -117,6 +114,9 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	}
 	p, err := planFor(ctx, repo, proj, owner, ledger)
 	if err != nil {
+		return Report{}, err
+	}
+	if err := ensureNoneIgnored(ctx, repo, p.recordPaths()); err != nil {
 		return Report{}, err
 	}
 	if err := p.write(); err != nil {
@@ -136,6 +136,9 @@ func mendHooks(ctx context.Context, repo git.Repo, root string, ledger binary) (
 		return Report{}, err
 	}
 	if err := p.gitHooks(ctx, repo); err != nil {
+		return Report{}, err
+	}
+	if err := ensureNoneIgnored(ctx, repo, p.recordPaths()); err != nil {
 		return Report{}, err
 	}
 	if err := p.write(); err != nil {
@@ -171,10 +174,11 @@ func setUp(ctx context.Context, repo git.Repo, p project.Project) (bool, error) 
 }
 
 // ensureNoneIgnored refuses a repository where git ignores the record's
-// folder, or a file of the record it doesn't track, as ignores finds them:
-// no commit would hold what init writes there.
-func ensureNoneIgnored(ctx context.Context, repo git.Repo) error {
-	found, err := ignores.Find(ctx, repo)
+// folder, a file of the record it doesn't track, or one of planned, the
+// paths of the record init is about to write, as ignores finds them: no
+// commit would hold them.
+func ensureNoneIgnored(ctx context.Context, repo git.Repo, planned []string) error {
+	found, err := ignores.Find(ctx, repo, planned...)
 	if err != nil || len(found) == 0 {
 		return err
 	}

@@ -23,7 +23,13 @@ Git skips any file it doesn't track that a rule ignores. The report names the ru
 - `.git/info/exclude`, which stays on your machine;
 - your own excludes file, which git's `core.excludesFile` names.
 
-A file git already tracks is still committed, so Ledger names only an ignored file git doesn't track. An ignored `.ledger/` folder is named even if git tracks the files in it, because git skips the next file added there.
+Ledger names only what it reads, and only what git doesn't track:
+
+- the `.ledger/` folder, even if git tracks the files in it, because git skips the next file added there;
+- `.ledger.toml`, the log, and the Markdown files in `.ledger/`;
+- for `ledger init`, each file and folder it is about to write.
+
+Any other file in `.ledger/`, such as a `.DS_Store`, is your own, so Ledger says nothing of it. If one rule ignores several files, the report counts them and names one.
 
 ## Fix: remove or narrow the rule
 

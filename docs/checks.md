@@ -51,7 +51,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - an `evidence` path that an entry in force names but that is no longer there;
 - a page longer than its limit;
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
-- a file of the record that git ignores, or the `.ledger/` folder itself, naming the rule and where it is set;
+- a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
 - git hooks that are off, or that Ledger can't confirm.
 
 The evidence a replaced entry names is history, so Ledger stops looking for those files.

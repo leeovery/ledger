@@ -27,7 +27,7 @@ func newInitCommand(deps Deps) *cobra.Command {
 			"date, as in a fresh clone, makes the record's folders git dropped as empty, and writes nothing else. Where git " +
 			"holds settings the working tree doesn't, as on a " +
 			"branch from before Ledger was set up, it refuses rather than start a second record. Where git ignores .ledger/, " +
-			"or .ledger.toml or a file under .ledger/ that it doesn't track, it refuses, as no commit would hold it. It writes no hook where the " +
+			"or would ignore .ledger.toml or a file of the record init writes, it refuses, as no commit would hold it. It writes no hook where the " +
 			"ledger first on the PATH isn't this one.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
