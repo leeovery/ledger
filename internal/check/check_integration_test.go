@@ -337,6 +337,7 @@ func TestTheIndexAndACommitAreJudgedByTheSettingsTheyHold(t *testing.T) {
 	const leeAlone = "format = 1\nowner = \"Lee\"\n"
 	r := newRepo(t, leeAlone)
 	r.commit()
+	r.git("checkout", "-q", "-b", "feature")
 	r.stage(logPath, dec("D1", "by", q("Dalia")))
 	r.write(".ledger.toml", leeOwns)
 	dalia := []Finding{{File: logPath, Line: 1, Text: `by must be Lee or Claude, not "Dalia"`}}
