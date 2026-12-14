@@ -85,8 +85,8 @@ func TestErrorsAreOneJSONDocumentWithJSON(t *testing.T) {
 	}{
 		{
 			name: "a usage error",
-			args: []string{"show", "--json", "d1"},
-			want: `{"error":{"kind":"usage","message":"\"d1\" is not an id, such as D12"}}` + "\n",
+			args: []string{"show", "--json", "D1", "D2"},
+			want: `{"error":{"kind":"usage","message":"accepts 1 arg(s), received 2"}}` + "\n",
 		},
 		{
 			name: "a parse failure, before any flag is read",

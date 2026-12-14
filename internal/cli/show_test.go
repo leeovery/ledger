@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -153,5 +154,62 @@ func TestShowListsAnEntrysKeeps(t *testing.T) {
 			}
 			checkGolden(t, golden, stdout)
 		})
+	}
+}
+
+// moved is a record from a move: D1 and Q1 were both B22 before it, and D2
+// was D1, an id the record has now.
+func moved(l *ledger) {
+	l.add(
+		dec("title", q("One key"), "origin", `{"was":"B22","from":"fumi"}`),
+		dec("title", q("Toggle it"), "origin", `{"was":"D1"}`),
+		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "origin", `{"was":"B22"}`),
+	)
+}
+
+func TestShowFindsAnEntryByItsOldID(t *testing.T) {
+	tests := []struct {
+		golden string
+		args   []string
+	}{
+		{golden: "show-old-id", args: []string{"show", "B22"}},
+		{golden: "show-old-id.json", args: []string{"show", "B22", "--json"}},
+	}
+	l := newLedger(t)
+	moved(l)
+	for _, tt := range tests {
+		t.Run(tt.golden, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %v = %d, stderr %q", tt.args, code, stderr)
+			}
+			checkGolden(t, tt.golden, stdout)
+		})
+	}
+}
+
+func TestShowPrefersACurrentIDToAnOldOne(t *testing.T) {
+	l := newLedger(t)
+	moved(l)
+
+	code, stdout, stderr := l.run(t.Context(), "", "show", "D1")
+
+	if code != 0 || stderr != "" {
+		t.Fatalf("ledger show D1 = %d, stderr %q", code, stderr)
+	}
+	if want := "D1 decision, "; !strings.HasPrefix(stdout, want) || strings.Contains(stdout, "old id") {
+		t.Errorf("ledger show D1, where D2 was D1:\n%s\nwant D1 alone, starting %q", stdout, want)
+	}
+}
+
+func TestSearchFindsAnEntryByItsOldID(t *testing.T) {
+	l := newLedger(t)
+	moved(l)
+
+	code, stdout, stderr := l.run(t.Context(), "", "search", "b22", "which")
+
+	if want := "Q1 2026-12-11, ipad, open, for Lee: Which key?\n"; code != 0 || stderr != "" || stdout != want {
+		t.Errorf("ledger search b22 which = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
 }

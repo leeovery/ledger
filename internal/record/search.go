@@ -27,14 +27,15 @@ func ParseWords(asked []string) (Words, error) {
 
 // Search are the entries in force or open, or with q.All every entry, whose
 // text holds every word of q, in any case, in the order made. An entry's
-// text is its own prose with its notes', its answer's and its progress's.
+// text is its own prose with its notes', its answer's and its progress's. A
+// word equal to an entry's old id, in any case, matches it as well.
 func (s *State) Search(q Query) []History {
 	var out []History
 	for _, id := range s.madeIDs() {
 		if !q.All && !s.Live(id) {
 			continue
 		}
-		if h := s.history(id); holdsAll(searchText(h), q.Words) {
+		if h := s.history(id); holdsAll(searchText(h), strings.ToLower(h.Entry.OldID()), q.Words) {
 			out = append(out, h)
 		}
 	}
@@ -64,10 +65,10 @@ func searchText(h History) string {
 	return strings.ToLower(strings.Join(parts, "\n"))
 }
 
-// holdsAll reports whether text holds every word.
-func holdsAll(text string, words Words) bool {
+// holdsAll reports whether text holds every word, or the word is oldID.
+func holdsAll(text, oldID string, words Words) bool {
 	for _, w := range words {
-		if !strings.Contains(text, w) {
+		if w != oldID && !strings.Contains(text, w) {
 			return false
 		}
 	}

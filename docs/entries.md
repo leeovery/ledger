@@ -69,7 +69,7 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `agreed` | No | A list holding the owner, if the owner agreed a decision by Claude as it stood |
 | `sources`, `evidence`, `related`, `cites` | No | See shared fields below |
 | `product_wide` | No | `true` to mark it product-wide. Ledger keeps and shows it, but never acts on it |
-| `origin` | No | Any JSON, from an import. Ledger keeps and shows it, but never acts on it |
+| `origin` | No | Any JSON, from an import. Ledger keeps and shows it. A `was` string in it is the old id, and Ledger reads nothing else of it |
 
 A decision by Claude without the owner in `agreed` is a Claude's call. It can't replace or update a decision. It should name what it rests on in `relies_on`, though Ledger doesn't enforce that.
 
