@@ -29,6 +29,7 @@ type fault struct {
 	path   string // the hook git runs, as shown
 	source string // the file to change so it calls Ledger, as shown
 	binary string // the ledger a hook of Ledger's calls, where that is the fault
+	older  bool   // a hook an older Ledger wrote, which fails where its ledger is gone
 	kind   faultKind
 }
 
@@ -38,11 +39,12 @@ const (
 	fine        faultKind = iota
 	missing               // no file of the name
 	notRunnable           // Ledger's hook, but git can't execute it
-	lostBinary            // Ledger's hook, calling a ledger that isn't there
+	lostBinary            // Ledger's hook, calling a ledger that isn't there, so it checks nothing
 	lfsStock              // Git LFS's own pre-push, which ledger init folds into Ledger's
 	lfsSkipped            // Ledger's pre-push, not running Git LFS's where the repository uses it, and git-lfs is installed
 	lfsAbsent             // Ledger's pre-push, not running Git LFS's where the repository uses it, as git-lfs isn't installed
 	lfsStops              // Ledger's pre-push running Git LFS's, where git-lfs isn't installed, so every push stops
+	outdated              // Ledger's hook as an older Ledger wrote it, which fails once its ledger is gone
 	foreign               // a hook that isn't Ledger's own
 )
 
@@ -68,10 +70,10 @@ func (p Place) Status() Status {
 	s := Status{ledgers: p.Ledgers(), hooksPath: p.HooksPath, inTree: p.inWorkingTree()}
 	for _, name := range Names() {
 		path := filepath.Join(p.Dir, name)
-		script, kind, binary := p.examine(name, path)
+		script, kind, lost := p.examine(name, path)
 		s.lefthook = s.lefthook || strings.Contains(string(script), "lefthook")
 		if kind != fine {
-			s.faults = append(s.faults, fault{name: name, path: p.Shown(path), source: p.Shown(p.source(name)), binary: binary, kind: kind})
+			s.faults = append(s.faults, fault{name: name, path: p.Shown(path), source: p.Shown(p.source(name)), binary: lost.Binary, older: lost.Older, kind: kind})
 		}
 	}
 	if len(s.faults) == 0 && !s.inTree {
@@ -83,35 +85,37 @@ func (p Place) Status() Status {
 
 // examine reads the hook of the name at path: its script, what keeps it
 // from being Ledger's own, running, as the place uses Git LFS; and, where
-// Ledger's calls a ledger that isn't there, which. A hook that can't be
+// Ledger's calls a ledger that isn't there, its call. A hook that can't be
 // read, or a link that leads nowhere, isn't Ledger's.
-func (p Place) examine(name, path string) ([]byte, faultKind, string) {
+func (p Place) examine(name, path string) ([]byte, faultKind, Call) {
 	there, err := There(path)
 	if err == nil && !there {
-		return nil, missing, ""
+		return nil, missing, Call{}
 	}
 	script, err := os.ReadFile(path)
 	if err != nil {
-		return nil, foreign, ""
+		return nil, foreign, Call{}
 	}
 	call, ok := ParseHook(name, script)
 	switch {
 	case !ok && name == PrePush && IsLFSStock(PrePush, script):
-		return script, lfsStock, ""
+		return script, lfsStock, Call{}
 	case !ok:
-		return script, foreign, ""
+		return script, foreign, Call{}
 	case !Runnable(path):
-		return script, notRunnable, ""
+		return script, notRunnable, Call{}
 	case !Runnable(call.Binary):
-		return script, lostBinary, call.Binary
+		return script, lostBinary, call
 	case call.LFS && !p.LFSInstalled:
-		return script, lfsStops, ""
+		return script, lfsStops, Call{}
 	case name == PrePush && p.LFS && !call.LFS && p.LFSInstalled:
-		return script, lfsSkipped, ""
+		return script, lfsSkipped, Call{}
 	case name == PrePush && p.LFS && !call.LFS:
-		return script, lfsAbsent, ""
+		return script, lfsAbsent, Call{}
+	case call.Older && p.Ledgers():
+		return script, outdated, Call{}
 	}
-	return script, fine, ""
+	return script, fine, Call{}
 }
 
 // On reports whether git's hooks are Ledger's own, running.
@@ -123,7 +127,7 @@ func (s Status) On() bool {
 // own, with pre-push's Git LFS's alone at fault.
 func (s Status) checks() bool {
 	return !s.none && !s.lapsing && !slices.ContainsFunc(s.faults, func(f fault) bool {
-		return s.own(f) || !slices.Contains([]faultKind{lfsSkipped, lfsAbsent, lfsStops}, f.kind)
+		return s.own(f) || !slices.Contains([]faultKind{lfsSkipped, lfsAbsent, lfsStops, outdated}, f.kind)
 	})
 }
 
@@ -175,7 +179,7 @@ func (s Status) reports(own string) []string {
 	}
 	lines := []string{s.offLine()}
 	lines = append(lines, s.lostLines()...)
-	lines = append(lines, s.lfsLine(), s.lapsingLine(), own)
+	lines = append(lines, s.outdatedLine(), s.lfsLine(), s.lapsingLine(), own)
 	return slices.DeleteFunc(lines, func(line string) bool { return line == "" })
 }
 
@@ -211,7 +215,7 @@ func (s Status) offLine() string {
 		case lfsStock:
 			why = append(why, f.path+" is Git LFS's alone")
 			needsInit = true
-		case fine, lostBinary, lfsSkipped, lfsAbsent, lfsStops, foreign:
+		case fine, lostBinary, lfsSkipped, lfsAbsent, lfsStops, outdated, foreign:
 			continue
 		}
 		names = append(names, f.name)
@@ -226,34 +230,56 @@ func (s Status) offLine() string {
 		andList(why) + "; " + andList(mends)
 }
 
+// lostCall is a ledger that isn't there, called by hooks of one form.
+type lostCall struct {
+	binary string
+	older  bool
+}
+
 // lostLines say which of Ledger's hooks call a ledger that isn't there, a
-// line for each such ledger, naming it once: each such hook fails.
+// line for each such ledger and form of hook, naming it once: each such
+// hook passes unchecked, or, where an older Ledger wrote it, fails.
 func (s Status) lostLines() []string {
-	var binaries []string
-	byBinary := make(map[string][]fault)
+	var calls []lostCall
+	byCall := make(map[lostCall][]fault)
 	for _, f := range s.faults {
 		if f.kind != lostBinary || s.own(f) {
 			continue
 		}
-		if _, seen := byBinary[f.binary]; !seen {
-			binaries = append(binaries, f.binary)
+		c := lostCall{binary: f.binary, older: f.older}
+		if _, seen := byCall[c]; !seen {
+			calls = append(calls, c)
 		}
-		byBinary[f.binary] = append(byBinary[f.binary], f)
+		byCall[c] = append(byCall[c], f)
 	}
-	lines := make([]string, 0, len(binaries))
-	for _, binary := range binaries {
+	lines := make([]string, 0, len(calls))
+	for _, c := range calls {
 		var paths, names []string
-		for _, f := range byBinary[binary] {
+		for _, f := range byCall[c] {
 			paths, names = append(paths, f.path), append(names, f.name)
 		}
-		calls, them := " calls ", "it"
+		verb, them := " calls ", "it"
 		if len(paths) > 1 {
-			calls, them = " call ", "them"
+			verb, them = " call ", "them"
 		}
-		lines = append(lines, andList(paths)+calls+binary+", which isn't there, so every "+andList(operations(names, ""))+
-			" fails until ledger init rewrites "+them)
+		passes := " goes unchecked"
+		if c.older {
+			passes = " fails"
+		}
+		lines = append(lines, andList(paths)+verb+c.binary+", which isn't there, so every "+andList(operations(names, ""))+
+			passes+" until ledger init rewrites "+them)
 	}
 	return lines
+}
+
+// outdatedLine says, once for them all, that an older Ledger wrote some of
+// Ledger's hooks, which still check the record but fail once its ledger is
+// gone.
+func (s Status) outdatedLine() string {
+	if !slices.ContainsFunc(s.faults, func(f fault) bool { return f.kind == outdated }) {
+		return ""
+	}
+	return "Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; ledger init rewrites them"
 }
 
 // lfsLine says, where the repository uses Git LFS, that Ledger's pre-push
@@ -270,7 +296,7 @@ func (s Status) lfsLine() string {
 			return "Git LFS is used here, but git-lfs isn't installed, so a push sends no LFS objects; install git-lfs, then run ledger init"
 		case lfsStops:
 			return f.path + " runs Git LFS's pre-push, but git-lfs isn't installed, so every push stops; install git-lfs"
-		case fine, missing, notRunnable, lostBinary, lfsStock, foreign:
+		case fine, missing, notRunnable, lostBinary, lfsStock, outdated, foreign:
 		}
 	}
 	return ""

@@ -58,18 +58,21 @@ Each git hook is a short script in git's own hooks folder, usually `.git/hooks/`
 
 ```text
 #!/bin/sh
-exec '/opt/homebrew/bin/ledger' hook pre-push "$@"
+ledger='/opt/homebrew/bin/ledger'
+[ -x "$ledger" ] && exec "$ledger" hook pre-push "$@"
+printf '%s\n' "ledger: not installed at $ledger, so the record isn't checked" >&2
 ```
 
 - The hooks sit outside the working tree, so no checkout, reset or old branch removes them.
 - Each calls `ledger` by the full path `ledger init` finds on your `PATH`, so a Git app started from the Dock still runs it.
 - The checks live in Ledger itself, so an upgrade reaches every project.
+- If that `ledger` is gone, as after `brew uninstall ledger`, each hook prints the warning and lets the commit or push through.
 
 ## Running it again
 
 If `.ledger.toml` is there already, `ledger init` says the repository is set up. It then does only what a fresh clone needs:
 
-- it writes the git hooks that are missing or out of date;
+- it writes the git hooks that are missing or out of date, including those an older Ledger wrote;
 - it makes the record's folders that git dropped as empty.
 
 It writes nothing else.

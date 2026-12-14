@@ -134,8 +134,8 @@ func TestReplayRefuses(t *testing.T) {
 		},
 		{
 			name:  "a rule broken by a line, naming it",
-			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D2", "date", "2026-12-01", "by", "Natasha")},
-			want:  `.ledger/record.jsonl:2: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+			lines: []obj{dec("id", "D1", "date", "2026-12-01"), change("assign", "date", "2026-12-01", "ids", ids("Q9"), "for", "Dalia")},
+			want:  ".ledger/record.jsonl:2: assigning Q9, which does not exist",
 		},
 	}
 	for _, tt := range tests {

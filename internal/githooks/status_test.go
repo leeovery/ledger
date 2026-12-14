@@ -84,6 +84,7 @@ func TestStatus(t *testing.T) {
 		inTree  = "; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against force pushes on the remote"
 		gone    = ""
 		run     = "'" + bin + "/ledger'"
+		older   = "Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; ledger init rewrites them"
 	)
 	lfs := lfsStock("pre-push")
 	all := func(dir string) string {
@@ -138,7 +139,38 @@ func TestStatus(t *testing.T) {
 		{
 			name: "Ledger's hook calling a ledger that isn't there", dir: ".git/hooks",
 			hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-commit": githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-commit")}),
+			want:  []string{".git/hooks/pre-commit calls /nowhere/ledger, which isn't there, so every commit goes unchecked until ledger init rewrites it"},
+		},
+		{
+			name: "an older Ledger's hook calling a ledger that isn't there", dir: ".git/hooks",
+			hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-commit": githooks.Call{Binary: "/nowhere/ledger", Older: true}.Script("pre-commit")}),
 			want:  []string{".git/hooks/pre-commit calls /nowhere/ledger, which isn't there, so every commit fails until ledger init rewrites it"},
+		},
+		{
+			name: "an older Ledger's hooks", dir: ".git/hooks",
+			hooks: map[string]string{
+				".git/hooks/pre-commit":       githooks.Call{Binary: bin + "/ledger", Older: true}.Script("pre-commit"),
+				".git/hooks/pre-merge-commit": githooks.Call{Binary: bin + "/ledger", Older: true}.Script("pre-merge-commit"),
+				".git/hooks/pre-push":         githooks.Call{Binary: bin + "/ledger", LFS: true, Older: true}.Script("pre-push"),
+			},
+			want: []string{older},
+		},
+		{
+			name: "one of Ledger's hooks as an older Ledger wrote it", dir: ".git/hooks",
+			hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-push": githooks.Call{Binary: bin + "/ledger", Older: true}.Script("pre-push")}),
+			want:  []string{older},
+		},
+		{
+			name: "Ledger's hooks calling a ledger that isn't there, one as an older Ledger wrote it", dir: ".git/hooks",
+			hooks: map[string]string{
+				".git/hooks/pre-commit":       githooks.Call{Binary: "/nowhere/ledger", Older: true}.Script("pre-commit"),
+				".git/hooks/pre-merge-commit": githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-merge-commit"),
+				".git/hooks/pre-push":         githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-push"),
+			},
+			want: []string{
+				".git/hooks/pre-commit calls /nowhere/ledger, which isn't there, so every commit fails until ledger init rewrites it",
+				".git/hooks/pre-merge-commit and .git/hooks/pre-push call /nowhere/ledger, which isn't there, so every merge and push goes unchecked until ledger init rewrites them",
+			},
 		},
 		{
 			name: "each of Ledger's hooks calling a ledger that isn't there, named once", dir: ".git/hooks",
@@ -147,7 +179,7 @@ func TestStatus(t *testing.T) {
 				".git/hooks/pre-merge-commit": githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-merge-commit"),
 				".git/hooks/pre-push":         githooks.Call{Binary: "/nowhere/ledger"}.Script("pre-push"),
 			},
-			want: []string{".git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push call /nowhere/ledger, which isn't there, so every commit and push fails until ledger init rewrites them"},
+			want: []string{".git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push call /nowhere/ledger, which isn't there, so every commit and push goes unchecked until ledger init rewrites them"},
 		},
 		{
 			name: "Git LFS's stock pre-push beside Ledger's others", dir: ".git/hooks", hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-push": lfs}),
@@ -406,5 +438,27 @@ func TestInitLines(t *testing.T) {
 				t.Errorf("InitLines() = %q\nwant %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestInitLinesOfHooksAnOlderLedgerWroteSayTheyCheckAndToRewriteThem(t *testing.T) {
+	root := t.TempDir()
+	fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").Stdout(locate, checkout(root))
+	ledger := filepath.Join(root, bin, "ledger")
+	writeFile(t, ledger, "#!/bin/sh\n", 0o755)
+	for _, name := range githooks.Names() {
+		writeFile(t, filepath.Join(root, ".git", "hooks", name), githooks.Call{Binary: ledger, Older: true}.Script(name), 0o755)
+	}
+	status, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"git hooks: on, so ledger hook checks the record before each commit, merge and push",
+		"report: Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; ledger init rewrites them",
+	}
+	if got := status.InitLines(""); !slices.Equal(got, want) {
+		t.Errorf("InitLines() = %q\nwant %q", got, want)
 	}
 }

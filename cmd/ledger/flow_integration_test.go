@@ -269,6 +269,43 @@ func TestTheHooksBlockACommitTheCheckRefuses(t *testing.T) {
 	}
 }
 
+func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
+	f := newFlow(t)
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	gone := filepath.Join(t.TempDir(), "uninstalled", "ledger")
+	for _, name := range githooks.Names() {
+		write(t, filepath.Join(f.root, ".git", "hooks", name), githooks.Call{Binary: gone}.Script(name))
+	}
+	write(t, filepath.Join(f.root, logFile), strings.Replace(f.read(logFile), "first", "changed", 1))
+	f.git("add", "-A")
+	warning := "ledger: not installed at " + gone + ", so the record isn't checked\n"
+
+	if out, err := f.gitMay("commit", "-q", "-m", "rewrite D1"); err != nil || out != warning {
+		t.Errorf("git commit with ledger gone = %v, %q; want it through, with %q", err, out, warning)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil || out != warning {
+		t.Errorf("git push with ledger gone = %v, %q; want it through, with %q", err, out, warning)
+	}
+}
+
+func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *testing.T) {
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	input := `{"type":"decision","by":"Dalia","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"first","text":"x"}`
+	if code, stdout, stderr := ledger(t, input, "add"); code != 0 {
+		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	f.commit("D1")
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\n")
+	f.decide("second", "the-ipad-key", "")
+	f.commit("D2")
+
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Errorf("git push of main to an empty remote = %v, %q; want it through", err, out)
+	}
+}
+
 func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 	for _, n := range []int{1, 3} {
 		t.Run(map[int]string{1: "a branch of one commit", 3: "a branch of three commits"}[n], func(t *testing.T) {

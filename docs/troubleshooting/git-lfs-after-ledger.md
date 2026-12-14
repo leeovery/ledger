@@ -13,7 +13,9 @@ $ git lfs install
 Hook already exists: pre-push
 
 	#!/bin/sh
-	exec '/opt/homebrew/bin/ledger' hook pre-push "$@"
+	ledger='/opt/homebrew/bin/ledger'
+	[ -x "$ledger" ] && exec "$ledger" hook pre-push "$@"
+	printf '%s\n' "ledger: not installed at $ledger, so the record isn't checked" >&2
 
 To resolve this, either:
   1: run `git lfs update --manual` for instructions on how to merge hooks.

@@ -25,15 +25,22 @@ Each git hook calls ledger by its whole path, such as `/opt/homebrew/bin/ledger`
 | A ledger not on the PATH | Put its folder on the PATH, then `ledger init` |
 | A ledger behind another | Run plain `ledger init`, or put this one first |
 
-## The hooks call a ledger that moved
+## The hooks call a ledger that moved or is gone
 
-If ledger moves after `ledger init`, the hooks still call the old path. `ledger check` and the summary at each session start report it:
+If ledger moves or is uninstalled after `ledger init`, the hooks still call the old path. Each commit and push then goes through unchecked, with this warning:
 
-```text
-report: .git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push call /usr/local/bin/ledger, which isn't there, so every commit and push fails until ledger init rewrites them
+```console
+$ git commit -m "Add the pricing page"
+ledger: not installed at /usr/local/bin/ledger, so the record isn't checked
 ```
 
-Every commit fails until you mend it. Run `ledger init` again with the new ledger on the PATH. It rewrites each hook to call the new path:
+If ledger moved, `ledger check` and the summary at each session start report it too:
+
+```text
+report: .git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push call /usr/local/bin/ledger, which isn't there, so every commit and push goes unchecked until ledger init rewrites them
+```
+
+Run `ledger init` again with the new ledger on the PATH. It rewrites each hook to call the new path:
 
 ```console
 $ ledger init
@@ -43,6 +50,16 @@ rewrote .git/hooks/pre-merge-commit: Ledger's, to call /opt/homebrew/bin/ledger
 rewrote .git/hooks/pre-push: Ledger's, to call /opt/homebrew/bin/ledger
 git hooks: on, so ledger hook checks the record before each commit, merge and push
 ```
+
+If you uninstalled Ledger for good, the hooks can stay. To be rid of the warning, delete `pre-commit`, `pre-merge-commit` and `pre-push` from `.git/hooks/`.
+
+Hooks written before Ledger warned this way stop every commit instead. While Ledger is still installed, `ledger check` reports them:
+
+```text
+report: Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; ledger init rewrites them
+```
+
+Run `ledger init` to rewrite them. If Ledger is already gone, the report says each commit "fails": install Ledger again, then run `ledger init`.
 
 ## Related
 

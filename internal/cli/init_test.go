@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -155,8 +156,8 @@ func TestInitSaysWhatItDidWithGitLFSsPrePushAndAHookCallingAnotherLedger(t *test
 		}
 	}
 	hooks := map[string]string{
-		"pre-commit":       "#!/bin/sh\nexec '/usr/local/Cellar/ledger/0.1.0/bin/ledger' hook pre-commit\n",
-		"pre-merge-commit": "#!/bin/sh\nexec '" + l.binary + "' hook pre-merge-commit\n",
+		"pre-commit":       githooks.Call{Binary: "/usr/local/Cellar/ledger/0.1.0/bin/ledger"}.Script(githooks.PreCommit),
+		"pre-merge-commit": githooks.Call{Binary: l.binary}.Script(githooks.PreMergeCommit),
 		"pre-push": "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but 'git-lfs' was not found on your path.\"; exit 2; }\n" +
 			"git lfs pre-push \"$@\"\n",
 	}

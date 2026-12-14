@@ -143,8 +143,8 @@ func TestHistoryInARealRepository(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
 	commitAll(t, repo, "one")
 	head := commitOf(t, r, "HEAD")
-	if got, err := r.DefaultBranch(ctx); err != nil || !reflect.DeepEqual(got, git.DefaultBranch{Name: "main"}) {
-		t.Errorf("DefaultBranch() on main, with no remote = %+v, %v; want no refs: the local main is what's checked out", got, err)
+	if got, err := r.DefaultBranch(ctx); err != nil || !reflect.DeepEqual(got, git.DefaultBranch{Name: "main", Unshared: git.Branch{Name: "main", Commit: head}}) {
+		t.Errorf("DefaultBranch() on main, with no remote = %+v, %v; want no refs, the local main being what's checked out, and main unshared", got, err)
 	}
 	runGit(t, repo, "remote", "add", "origin", t.TempDir())
 	runGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")

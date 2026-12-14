@@ -44,7 +44,7 @@ const Claude Person = "Claude"
 const ClaudesCall = "(Claude's call)"
 
 // Rules are what a replay judges entries by: the kinds of entry, and who
-// may decide and answer.
+// may decide and answer in a new entry, as EnsurePeople holds it.
 type Rules struct {
 	Kinds  Kinds
 	Owner  Person   // whose agreement Claude's calls wait on
@@ -79,6 +79,23 @@ func (r Rules) ParsePerson(field, who string) (Person, error) {
 		return p, nil
 	}
 	return "", r.unknown(field, Person(who))
+}
+
+// EnsurePeople refuses an entry that names, as who made it or who answers
+// a question, someone who isn't the owner, Claude or one of the people now.
+// Only a new entry is held to it: one already in the record keeps whoever
+// it names, though they have since left the people.
+func (r Rules) EnsurePeople(e Entry) error {
+	named := []struct {
+		field string
+		who   Person
+	}{{"by", e.By}, {"for", e.For}}
+	for _, n := range named {
+		if n.who != "" && !r.knows(n.who) {
+			return r.unknown(n.field, n.who)
+		}
+	}
+	return nil
 }
 
 // unknown is the error for a field naming someone the rules don't know.

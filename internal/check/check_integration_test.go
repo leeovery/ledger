@@ -337,6 +337,7 @@ func TestTheIndexAndACommitAreJudgedByTheSettingsTheyHold(t *testing.T) {
 	const leeAlone = "format = 1\nowner = \"Lee\"\n"
 	r := newRepo(t, leeAlone)
 	r.commit()
+	r.git("checkout", "-q", "-b", "feature")
 	r.stage(logPath, dec("D1", "by", q("Dalia")))
 	r.write(".ledger.toml", leeOwns)
 	dalia := []Finding{{File: logPath, Line: 1, Text: `by must be Lee or Claude, not "Dalia"`}}
@@ -422,6 +423,62 @@ func TestAPushedTipOfTheDefaultBranchKeepsWhatTheRemoteHeld(t *testing.T) {
 		Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: "1234567890123456789012345678901234567890"}))
 	if want := "origin holds main at 1234567890123456789012345678901234567890, which this clone hasn't fetched: fetch, then push again"; err == nil || err.Error() != want {
 		t.Errorf("Check() pushed over a commit this clone lacks error = %v, want %q", err, want)
+	}
+}
+
+func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(logPath, dec("D1", "by", q("Dalia"))+question("Q1", "for", q("Dalia")))
+	r.commit()
+	r.branchOff()
+	r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
+	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
+	r.git("add", "-A")
+
+	eachSubject(t, r, Result{Format: record.Format})
+
+	r.write(logPath, r.read(logPath)+dec("D3", "by", q("Dalia")))
+	want := []Finding{{File: logPath, Line: 4, Text: `by must be Lee or Claude, not "Dalia"`}}
+	if got := r.problems(WorkingTree()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(working tree) of a new entry by Dalia = %+v, want %+v", got, want)
+	}
+	r.git("commit", "-qam", "x", "--no-verify")
+	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(commit HEAD) of a new entry by Dalia on a branch = %+v, want %+v", got, want)
+	}
+	r.git("checkout", "-q", "main")
+	r.git("merge", "-q", "--ff-only", "feature")
+	r.shareAsMain()
+	if got := r.problems(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(commit HEAD) on main once pushed = %+v, want none: main holds every line it has", got)
+	}
+}
+
+func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testing.T) {
+	const zeros = "0000000000000000000000000000000000000000"
+	for _, tt := range []struct {
+		name    string
+		remote  bool // origin is there, holding nothing yet
+		subject Subject
+	}{
+		{"with no remote", false, Commit("HEAD")},
+		{"pushed first to an empty remote", true, Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: zeros})},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			if !tt.remote {
+				r.git("remote", "remove", "origin")
+			}
+			r.write(logPath, dec("D1", "by", q("Dalia")))
+			r.commit()
+			r.write(".ledger.toml", "format = 3\nowner = \"Lee\"\n")
+			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
+			r.commit()
+
+			if got := r.problems(tt.subject); len(got) != 0 {
+				t.Errorf("Check(%+v) of main with Dalia taken out = %+v, want none: main holds every line it has", tt.subject, got)
+			}
+		})
 	}
 }
 

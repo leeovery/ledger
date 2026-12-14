@@ -27,9 +27,13 @@ type Adder struct {
 // replays the record with it, and appends it. It refuses the entry, and
 // writes nothing, if it breaks a rule, names an id that doesn't exist, or
 // names a heading, an evidence path or a research report that isn't there,
-// as Places and Missing find them.
+// as Places and Missing find them, or names someone who isn't the owner,
+// Claude or one of the people now.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 	e, err := entryFromInput(input, a.Rules.Kinds)
+	if err == nil {
+		err = a.Rules.EnsurePeople(e)
+	}
 	if err != nil {
 		return Entry{}, Line{}.refuse(err)
 	}

@@ -122,7 +122,13 @@ func TestDefaultBranch(t *testing.T) {
 			"the local master where there is no remote",
 			gittest.New().Stdout(remotes, "").Exit(verify("refs/heads/main"), 1).
 				Stdout(verify("refs/heads/master"), localTip+"\n").Stdout(checkedOut, onAFeature),
-			git.DefaultBranch{Name: "master", Refs: []git.Branch{{Name: "master", Commit: localTip}}},
+			git.DefaultBranch{Name: "master", Refs: []git.Branch{{Name: "master", Commit: localTip}}, Unshared: git.Branch{Name: "master", Commit: localTip}},
+		},
+		{
+			"the local main unshared where it's what's checked out and the remote has none",
+			gittest.New().Stdout(remotes, "origin\n").Exit(originHEAD, 1).Exit(verify("refs/remotes/origin/main"), 1).
+				Stdout(verify("refs/heads/main"), localTip+"\n").Stdout(checkedOut, "refs/heads/main\n"),
+			git.DefaultBranch{Name: "main", Unshared: local},
 		},
 		{
 			"none where there is neither",

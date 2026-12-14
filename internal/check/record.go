@@ -21,7 +21,8 @@ type judged struct {
 
 // judge judges the record as the subject holds it: the log replays; each
 // entry's said and cites are in a place's form, naming a session file or a
-// frozen one, and the ids it names exist; no session file uses a heading
+// frozen one, and the ids it names exist; each line the subject adds names
+// only the people the settings know now; no session file uses a heading
 // twice; and each page cites only what is in force or open. It reports a
 // heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
@@ -42,7 +43,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	if err != nil {
 		return judged{}, err
 	}
-	state, reports, l, err := judgeLog(ctx, v.tree, files, v.p.Rules())
+	state, reports, l, err := judgeLog(ctx, v.tree, files, v.p.Rules(), v.newFrom)
 	if err != nil {
 		return judged{}, err
 	}
@@ -78,9 +79,11 @@ type clash struct {
 	refused, waits Finding
 }
 
-// judgeLog judges the log and what its entries name. It gives the record
-// replayed, or nil where it doesn't replay, and the research reports.
-func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record.Rules) (*record.State, record.Reports, logJudged, error) {
+// judgeLog judges the log and what its entries name, holding each line from
+// newFrom on, the subject's own, to the people the rules know now. It gives
+// the record replayed, or nil where it doesn't replay, and the research
+// reports.
+func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record.Rules, newFrom int) (*record.State, record.Reports, logJudged, error) {
 	log, err := read(tree, project.LogPath)
 	if err != nil {
 		return nil, record.Reports{}, logJudged{}, err
@@ -96,6 +99,9 @@ func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record
 	var j logJudged
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
+		if err := rules.EnsurePeople(l.Entry); err != nil && l.Num >= newFrom {
+			j.problems = append(j.problems, logProblems(&record.LineError{Num: l.Num, Err: err})...)
+		}
 	}
 	state, err := record.Replay(lines, rules)
 	// A log that doesn't replay can't say which entries are in force, so

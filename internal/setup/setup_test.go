@@ -284,8 +284,8 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		{"CLAUDE.md", "## The design record\n\nThe design record is kept with Ledger, in `.ledger/`.\n\n" +
 			"- `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.\n" +
 			"- Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.\n"},
-		{".git/hooks/pre-commit", "#!/bin/sh\nexec '" + r.binary + "' hook pre-commit\n"},
-		{".git/hooks/pre-push", "#!/bin/sh\nexec '" + r.binary + "' hook pre-push \"$@\"\n"},
+		{".git/hooks/pre-commit", githooks.Call{Binary: r.binary}.Script(githooks.PreCommit)},
+		{".git/hooks/pre-push", githooks.Call{Binary: r.binary}.Script(githooks.PrePush)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -352,7 +352,7 @@ func TestInitPutsLedgersPrePushInPlaceOfGitLFSs(t *testing.T) {
 	if got.Steps[9] != want || !got.Hooks.On() {
 		t.Errorf("Init() = %+v, hooks %q; want %+v, and the hooks on", got.Steps[9], strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
 	}
-	if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push --lfs \"$@\"\n"; hook != want {
+	if hook, want := r.read(t, ".git/hooks/pre-push"), (githooks.Call{Binary: r.binary, LFS: true}.Script(githooks.PrePush)); hook != want {
 		t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
 	}
 }
@@ -384,13 +384,15 @@ func TestInitLeavesAHookOfThatNameAndSaysLedgerCantConfirmIt(t *testing.T) {
 }
 
 func TestInitRewritesLedgersHooksThatCallAnotherLedger(t *testing.T) {
+	const old = "/usr/local/Cellar/ledger/0.1.0/bin/ledger"
 	tests := []struct {
 		name   string
-		before string // the pre-push there, calling OLD
-		want   string // the pre-push after, calling NEW
+		before githooks.Call // the pre-push there
+		why    string        // why init rewrites it, beyond the ledger it calls
 	}{
-		{"Ledger's pre-push", "#!/bin/sh\nexec 'OLD' hook pre-push \"$@\"\n", "#!/bin/sh\nexec 'NEW' hook pre-push \"$@\"\n"},
-		{"Ledger's pre-push running Git LFS's", "#!/bin/sh\nexec 'OLD' hook pre-push --lfs \"$@\"\n", "#!/bin/sh\nexec 'NEW' hook pre-push --lfs \"$@\"\n"},
+		{"Ledger's pre-push", githooks.Call{Binary: old}, ""},
+		{"Ledger's pre-push running Git LFS's", githooks.Call{Binary: old, LFS: true}, ""},
+		{"an older Ledger's pre-push", githooks.Call{Binary: old, Older: true}, " and to pass with a warning where its ledger is gone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -398,23 +400,44 @@ func TestInitRewritesLedgersHooksThatCallAnotherLedger(t *testing.T) {
 			r.setUp(t)
 			r.ledgersHook(t, "pre-commit", r.binary)
 			r.ledgersHook(t, "pre-merge-commit", r.binary)
-			old := "/usr/local/Cellar/ledger/0.1.0/bin/ledger"
-			r.gitHook(t, "pre-push", strings.ReplaceAll(tt.before, "OLD", old))
+			r.gitHook(t, "pre-push", tt.before.Script(githooks.PrePush))
 
 			got, err := r.init(t, "")
 
 			want := []setup.Step{
 				{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
 				{Path: ".git/hooks/pre-merge-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
-				{Path: ".git/hooks/pre-push", Action: setup.ActionRewritten, Detail: "Ledger's, to call " + r.binary},
+				{Path: ".git/hooks/pre-push", Action: setup.ActionRewritten, Detail: "Ledger's, to call " + r.binary + tt.why},
 			}
 			if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
 				t.Errorf("Init() = %+v, %v, hooks %q; want %+v, and the hooks on", got.Steps, err, strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
 			}
-			if hook, want := r.read(t, ".git/hooks/pre-push"), strings.ReplaceAll(tt.want, "NEW", r.binary); hook != want {
-				t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
+			after := githooks.Call{Binary: r.binary, LFS: tt.before.LFS}.Script(githooks.PrePush)
+			if hook := r.read(t, ".git/hooks/pre-push"); hook != after {
+				t.Errorf(".git/hooks/pre-push = %q, want %q", hook, after)
 			}
 		})
+	}
+}
+
+func TestInitRewritesHooksAnOlderLedgerWrote(t *testing.T) {
+	r := newRepo(t)
+	r.setUp(t)
+	for _, name := range githooks.Names() {
+		r.gitHook(t, name, githooks.Call{Binary: r.binary, Older: true}.Script(name))
+	}
+
+	got, err := r.init(t, "")
+
+	var want []setup.Step
+	for _, name := range githooks.Names() {
+		want = append(want, setup.Step{Path: ".git/hooks/" + name, Action: setup.ActionRewritten, Detail: "Ledger's, to pass with a warning where its ledger is gone"})
+		if hook, script := r.read(t, ".git/hooks/"+name), (githooks.Call{Binary: r.binary}.Script(name)); hook != script {
+			t.Errorf(".git/hooks/%s = %q, want %q", name, hook, script)
+		}
+	}
+	if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
+		t.Errorf("Init() = %+v, %v; want %+v, and the hooks on", got.Steps, err, want)
 	}
 }
 
@@ -490,7 +513,7 @@ func TestInitWritesPrePushToRunGitLFSsWhereTheRepositoryUsesIt(t *testing.T) {
 		if err != nil || got.Steps[9] != (setup.Step{Path: ".git/hooks/pre-push", Action: setup.ActionCreated}) || !got.Hooks.On() {
 			t.Errorf("Init() = %+v, %v; want pre-push created, and the hooks on", got, err)
 		}
-		if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push --lfs \"$@\"\n"; hook != want {
+		if hook, want := r.read(t, ".git/hooks/pre-push"), (githooks.Call{Binary: r.binary, LFS: true}.Script(githooks.PrePush)); hook != want {
 			t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
 		}
 	})
@@ -508,7 +531,7 @@ func TestInitWritesPrePushToRunGitLFSsWhereTheRepositoryUsesIt(t *testing.T) {
 		if lines := got.Hooks.InitLines(r.binary); err != nil || got.Steps[9] != (setup.Step{Path: ".git/hooks/pre-push", Action: setup.ActionCreated}) || !slices.Equal(lines, want) {
 			t.Errorf("Init() = %+v, %v, saying %q; want pre-push created, saying %q", got.Steps, err, lines, want)
 		}
-		if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push \"$@\"\n"; hook != want {
+		if hook, want := r.read(t, ".git/hooks/pre-push"), (githooks.Call{Binary: r.binary}.Script(githooks.PrePush)); hook != want {
 			t.Errorf(".git/hooks/pre-push = %q, want the plain hook, %q", hook, want)
 		}
 	})
@@ -526,7 +549,7 @@ func TestInitWritesPrePushToRunGitLFSsWhereTheRepositoryUsesIt(t *testing.T) {
 		if err != nil || got.Steps[2] != want || !got.Hooks.On() {
 			t.Errorf("Init() = %+v, %v; want %+v, and the hooks on", got.Steps, err, want)
 		}
-		if hook, want := r.read(t, ".git/hooks/pre-push"), "#!/bin/sh\nexec '"+r.binary+"' hook pre-push --lfs \"$@\"\n"; hook != want {
+		if hook, want := r.read(t, ".git/hooks/pre-push"), (githooks.Call{Binary: r.binary, LFS: true}.Script(githooks.PrePush)); hook != want {
 			t.Errorf(".git/hooks/pre-push = %q, want %q", hook, want)
 		}
 	})

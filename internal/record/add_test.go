@@ -322,3 +322,36 @@ func progress(status string, kv ...any) obj {
 	}
 	return o.with(kv...)
 }
+
+func TestEntriesBySomeoneTakenOutOfThePeopleStayValid(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		dec("by", "Dalia"),
+		question("by", "Dalia", "for", "Dalia"),
+		question("by", "Claude"),
+		change("assign", "by", "Dalia", "ids", ids("Q2"), "for", "Dalia"),
+		change("answer", "by", "Dalia", "id", "Q1", "decision", "D1"),
+	)
+	gone, err := NewRules("Lee", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.rules = gone
+
+	s := w.state()
+	if got := []Person{s.For("Q1"), s.For("Q2")}; !slices.Equal(got, []Person{"Dalia", "Dalia"}) {
+		t.Errorf("For(Q1, Q2) = %q, want each still Dalia's", got)
+	}
+	if _, err := w.add(dec("by", "Claude")); err != nil {
+		t.Errorf("add() by Claude error = %v, want it accepted", err)
+	}
+	for name, entry := range map[string]obj{
+		"by them":               dec("by", "Dalia"),
+		"a question for them":   question("for", "Dalia"),
+		"assigning one to them": change("assign", "ids", ids("Q2"), "for", "Dalia"),
+	} {
+		if _, err := w.add(entry); err == nil || !strings.Contains(err.Error(), `not "Dalia"`) {
+			t.Errorf("add() %s error = %v, want Dalia refused", name, err)
+		}
+	}
+}
