@@ -63,6 +63,7 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
+		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Stdout("remote", "").
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).

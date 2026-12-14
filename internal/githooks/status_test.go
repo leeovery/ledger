@@ -16,6 +16,7 @@ import (
 const (
 	hooksPath = "config --get core.hooksPath"
 	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
+	locate    = "rev-parse --path-format=absolute --show-toplevel --git-common-dir"
 	off       = "git hooks are off, so nothing checks the record before "
 	// bin stands for the folder of the ledger Ledger's hooks call, made in
 	// each test.
@@ -104,6 +105,15 @@ func TestStatus(t *testing.T) {
 		init  []string          // the reports as init says them, where they differ
 	}{
 		{name: "Ledger's hooks in git's own folder", dir: ".git/hooks", hooks: ledgers(".git/hooks")},
+		{name: "Ledger's hooks, core.hooksPath naming git's own folder", set: ".git/hooks", dir: ".git/hooks", hooks: ledgers(".git/hooks")},
+		{
+			name: "Ledger's hooks, core.hooksPath naming git's own folder through a link", set: "hooks-link", dir: "hooks-link",
+			hooks: ledgers(".git/hooks"), links: map[string]string{"hooks-link": ".git/hooks"},
+		},
+		{
+			name: "none, core.hooksPath naming git's own folder", set: ".git/hooks", dir: ".git/hooks",
+			want: []string{off + "a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init"},
+		},
 		{
 			name: "Ledger's hooks, pre-push running Git LFS's", dir: ".git/hooks",
 			hooks: with(ledgers(".git/hooks"), map[string]string{".git/hooks/pre-push": githooks.Call{Binary: bin + "/ledger", LFS: true}.Script("pre-push")}),
@@ -259,7 +269,7 @@ func TestStatus(t *testing.T) {
 				}
 				return filepath.Join(root, name)
 			}
-			fake := gittest.New().Stdout(hooksDir, at(tt.dir)+"\n").Stdout("lfs version", "git-lfs/3.8.1\n")
+			fake := gittest.New().Stdout(hooksDir, at(tt.dir)+"\n").Stdout("lfs version", "git-lfs/3.8.1\n").Stdout(locate, checkout(root))
 			if tt.noLFS {
 				fake.Exit("lfs version", 1)
 			}
@@ -306,7 +316,7 @@ func TestStatus(t *testing.T) {
 func TestInitReportsNameLedgerByNameWhereItsPathIsntKnown(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".husky", "pre-commit"), own, 0o755)
-	fake := gittest.New().Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(root, ".husky")+"\n")
+	fake := gittest.New().Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(root, ".husky")+"\n").Stdout(locate, checkout(root))
 	got, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: root})
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +346,12 @@ func TestReadFailsWhereGitDoes(t *testing.T) {
 	}
 }
 
+// checkout is what git prints locating the checkout at root: root, then
+// its git folder, .git in it.
+func checkout(root string) string {
+	return root + "\n" + filepath.Join(root, ".git") + "\n"
+}
+
 func writeFile(t *testing.T, path, text string, perm os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -353,6 +369,14 @@ func TestInitLines(t *testing.T) {
 		want []string
 	}{
 		{"Ledger's hooks, on", "", []string{"git hooks: on, so ledger hook checks the record before each commit, merge and push"}},
+		{"core.hooksPath naming git's own folder, on", ".git/hooks", []string{"git hooks: on, so ledger hook checks the record before each commit, merge and push"}},
+		{"core.hooksPath naming a folder beside git's own", ".git/hooks-old", []string{
+			"wrote no git hooks: core.hooksPath is .git/hooks-old, where git runs the project's own",
+			"report: Ledger can't confirm git's hooks check the record: .git/hooks-old/pre-commit isn't there, .git/hooks-old/pre-merge-commit isn't there and " +
+				".git/hooks-old/pre-push isn't there; make .git/hooks-old/pre-commit run `ledger hook pre-commit`, .git/hooks-old/pre-merge-commit run `ledger hook pre-merge-commit` " +
+				"and .git/hooks-old/pre-push run `ledger hook pre-push \"$@\"`, each before anything else, pre-push given git's stdin, saved first where another " +
+				"command reads it too, such as Git LFS",
+		}},
 		{"core.hooksPath set", ".husky", []string{
 			"wrote no git hooks: core.hooksPath is .husky, where git runs the project's own",
 			"report: Ledger can't confirm git's hooks check the record: .husky/pre-commit isn't there, .husky/pre-merge-commit isn't there and " +
@@ -365,7 +389,7 @@ func TestInitLines(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
+			fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").Stdout(locate, checkout(root))
 			if tt.set != "" {
 				fake.Stdout(hooksPath, tt.set+"\n").Stdout(hooksDir, filepath.Join(root, tt.set)+"\n")
 			}

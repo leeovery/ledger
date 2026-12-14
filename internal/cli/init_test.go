@@ -87,6 +87,18 @@ func TestInitWritesNoGitHooksWhereCoreHooksPathIsSet(t *testing.T) {
 	}
 }
 
+func TestInitWritesItsHooksWhereCoreHooksPathNamesGitsOwnFolder(t *testing.T) {
+	l := newRepo(t)
+	l.git.Stdout(hooksPath, filepath.Join(l.root, ".git", "hooks")+"\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "init")
+
+	written := "created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n"
+	if code != 0 || stderr != "" || !strings.Contains(stdout, written) || !strings.Contains(stdout, hooksOn) {
+		t.Errorf("ledger init with core.hooksPath naming .git/hooks = %d, stderr %q:\n%s\nwant it to hold %q and %q", code, stderr, stdout, written, hooksOn)
+	}
+}
+
 func TestInitInARepositoryAlreadySetUp(t *testing.T) {
 	l := newRepo(t)
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\n")

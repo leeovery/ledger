@@ -71,7 +71,7 @@ Each page has a limit in lines, so no page grows too long for Claude to read who
 
 `ledger init` writes three hooks into git's own hooks folder, usually `.git/hooks/`, outside the working tree. [`ledger init`: set a repository up for Ledger](commands/init.md) says why they live there.
 
-If `core.hooksPath` is set, as husky sets it, or a hook of the same name is already there, `ledger init` writes no hook in its place. Each such hook must run Ledger first, as [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md) sets out.
+If `core.hooksPath` names another folder, as husky sets it, or a hook of the same name is already there, `ledger init` writes no hook in its place. Each such hook must run Ledger first, as [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md) sets out.
 
 ## Good to know
 

@@ -12,9 +12,11 @@ import (
 
 // Place is where git runs a repository's hooks from.
 type Place struct {
-	Root      string // the checkout's root
-	HooksPath string // core.hooksPath as git holds it; "" where unset or empty
-	Set       bool   // core.hooksPath is set
+	Root string // the checkout's root
+	// HooksPath is core.hooksPath as git holds it: "" where unset or empty,
+	// or where it names git's own hooks folder, as then it counts as unset.
+	HooksPath string
+	Set       bool // core.hooksPath is set, other than to git's own hooks folder
 	// Dir is the folder git runs hooks from, as a whole path: the one
 	// core.hooksPath names, or git's own hooks folder in the git directory,
 	// which every worktree shares. It is "" where core.hooksPath is set but
@@ -42,6 +44,15 @@ func Locate(ctx context.Context, repo git.Repo) (Place, error) {
 	if p.Dir, err = repo.HooksDir(ctx); err != nil {
 		return Place{}, err
 	}
+	if p.Set {
+		own, err := ownHooksDir(ctx, repo)
+		if err != nil {
+			return Place{}, err
+		}
+		if sameDir(p.Dir, own) {
+			p.HooksPath, p.Set = "", false
+		}
+	}
 	p.LFS = usesLFS(p.Root, p.Dir)
 	if p.LFS || p.prePushRunsLFS() {
 		if p.LFSInstalled, err = repo.LFSInstalled(ctx); err != nil {
@@ -49,6 +60,30 @@ func Locate(ctx context.Context, repo git.Repo) (Place, error) {
 		}
 	}
 	return p, nil
+}
+
+// ownHooksDir is the folder git runs hooks from where core.hooksPath is
+// unset: hooks in the git folder every worktree shares.
+func ownHooksDir(ctx context.Context, repo git.Repo) (string, error) {
+	c, err := repo.Locate(ctx)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(c.CommonDir, "hooks"), nil
+}
+
+// sameDir reports whether a and b are one folder, their links followed
+// where they lead somewhere.
+func sameDir(a, b string) bool {
+	return resolved(a) == resolved(b)
+}
+
+// resolved is path with its links followed, or cleaned where it can't be.
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return filepath.Clean(path)
 }
 
 // prePushRunsLFS reports whether the pre-push git runs runs Git LFS's:
@@ -86,8 +121,8 @@ func (p Place) none() bool {
 }
 
 // Ledgers reports whether Ledger's hooks go in Dir: git's own hooks folder,
-// core.hooksPath being unset. Where it is set, the hooks are the project's
-// own.
+// core.hooksPath being unset or naming that folder. Where it names another,
+// the hooks are the project's own.
 func (p Place) Ledgers() bool {
 	return !p.Set
 }
