@@ -41,12 +41,15 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 ## Checks
 
 - A check blocks a commit only for the record's own integrity, and for the pages citing only what's in force or open. Everything else it reports, a missing heading, report or evidence file among it (D62), evidence only while its entry is in force (D71), such as a page grown past a set size (D26).
+- Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it with the rule and where it's set, `init` stops on it, and `migrate` says so (D87 (Claude's call)). Not yet built.
+- A `core.hooksPath` naming git's own hooks folder counts as unset: init writes Ledger's hooks there (D88 (Claude's call)). Not yet built.
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
 ## Commands
 
 - `setup`, `init`, `migrate`; `add`, the only writer, under a lock; `overview`, `area`, `show`, `list`, `affected`, `search`, `refs`; `check`, `renumber`; `agent`, `agent close`, `hook` (D26).
 - `ledger refs` takes a file or piped text and says where each id in it stands, never blocking (D13).
+- `show` and `search` find an entry by the old id an import kept, such as B22; a current id always wins (D85 (Claude's call)). Not yet built.
 - `ledger setup` prints the guide Claude follows to set a project up for the owner, and nothing else, looking at no repository; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D65).
 - A product already under way starts from where it is: nothing is backdated, and its past comes in by area, when work first touches it, from that area's docs and code (D83).
 - Ledger's section goes in the CLAUDE.md the project already uses, `.claude/CLAUDE.md` when it's the only one (D84).
@@ -56,7 +59,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 - The README gives one line to paste into Claude Code: install Ledger, then run `ledger setup` and follow it. The guide has Claude confirm the owner, run `ledger init`, put any fault right with the owner, run `ledger check`, commit, say it's done, then run `ledger agent` and carry on with the conversation; the owner needn't learn any of it (D65).
 - A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D65).
-- The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, the first ten open questions for the owner, the live specs and the pages past their limit. It's as long as it needs to be, with what's used at one moment behind a sub-verb it names (D66).
+- The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, the first ten open questions for the owner, at most ten of Claude's unagreed calls and of affected entries with the command listing the rest (D86 (Claude's call), not yet built), the live specs and the pages past their limit. It's as long as it needs to be, with what's used at one moment behind a sub-verb it names (D66).
 - When the summary or any command names `ledger migrate`, the project's own Claude migrates the record at once, follows the steps it prints, commits and runs the command again, without asking the owner: a writer refuses an older record and a reader goes on with a notice, so a session heals at its next command (D73, D81). Migrating ends with what the new format brings and has Claude reread the practice; Ledger never migrates by itself (D82).
 - The practice reads "pow" as a piece of work, and the glossaries define it (D80).
 - The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
