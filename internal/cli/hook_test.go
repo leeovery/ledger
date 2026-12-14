@@ -489,6 +489,40 @@ func TestGitHooksGoOnWhereTheyCantRewriteHooksAnOlderLedgerWrote(t *testing.T) {
 	}
 }
 
+func TestGitHooksGoOnAsBeforeWhereGitCantSayWhereTheHooksAre(t *testing.T) {
+	tests := [][]string{
+		{"hook", "pre-commit"},
+		{"hook", "pre-merge-commit"},
+		{"hook", "pre-push", "origin", "https://example.com/shop.git"},
+	}
+	for _, args := range tests {
+		t.Run(args[1], func(t *testing.T) {
+			// The check asks git where the hooks are too, but not on a branch
+			// from before Ledger, so there git's failure meets the rewrite alone.
+			l, stdin := beforeLedger(t)
+			older := githooks.Call{Binary: l.binary, Older: true}
+			writeLedgersHooks(t, l.root, older)
+			l.git.Exit(hooksDir, 128)
+
+			code, stdout, stderr := l.run(t.Context(), stdin, args...)
+
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger %q, git failing to name the hooks folder = %d, stdout %q, stderr %q; want 0 and nothing, as without the rewrite",
+					args, code, stdout, stderr)
+			}
+			asked := slices.ContainsFunc(l.git.Ran(), func(c git.Command) bool { return strings.Join(c.Args, " ") == hooksDir })
+			if !asked {
+				t.Errorf("ledger %q never asked git for the hooks folder, so the rewrite met no failure", args)
+			}
+			for _, name := range githooks.Names() {
+				if got, want := read(t, l.root, ".git/hooks/"+name), older.Script(name); got != want {
+					t.Errorf("after ledger %q, .git/hooks/%s holds %q, want it left as %q", args, name, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestAgentWhereGitHoldsTheSettingsTheWorkingTreeDoesnt(t *testing.T) {
 	const (
 		before = "# Where the record stands\n" +

@@ -27,7 +27,7 @@ func TestRewriteOlder(t *testing.T) {
 	const ledger = bin + "/ledger"
 	tests := []struct {
 		name  string
-		hooks map[string]string // executable files in .git/hooks, by name
+		hooks map[string]string // executable files, by their paths from .git/hooks
 		plain map[string]string // files in .git/hooks git can't execute, by name
 		links map[string]string // links in .git/hooks, by name, to where they lead
 		want  map[string]string // the hooks rewritten, by name, and what each holds after
@@ -110,6 +110,12 @@ func TestRewriteOlder(t *testing.T) {
 			name:  "a link to a folder",
 			links: map[string]string{"pre-commit": "."},
 		},
+		{
+			name:  "a link to an older Ledger's hook, replaced by a file in the current form",
+			hooks: map[string]string{"../../hooks/pre-commit": olderScript("pre-commit", ledger, false)},
+			links: map[string]string{"pre-commit": "../../hooks/pre-commit"},
+			want:  map[string]string{"pre-commit": currentScript("pre-commit", ledger, false)},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -161,6 +167,11 @@ func TestRewriteOlder(t *testing.T) {
 					if there, err := githooks.There(path); err != nil || there {
 						t.Errorf("after RewriteOlder(), %s is there: %v, %v; want nothing written", name, there, err)
 					}
+				}
+			}
+			for name, script := range tt.hooks {
+				if !slices.Contains(githooks.Names(), name) {
+					wantFile(t, filepath.Join(dir, name), placed(script), 0o755)
 				}
 			}
 		})
