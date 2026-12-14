@@ -215,6 +215,31 @@ func TestInitStopsWhereGitWouldIgnoreAFileItWrites(t *testing.T) {
 	}
 }
 
+func TestInitInARepositorySetUpStopsWhereGitWouldIgnoreAFolderItMakes(t *testing.T) {
+	root := freshRepo(t, "")
+	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
+	}
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "set up")
+	sessions := filepath.Join(root, ".ledger", "sessions")
+	if err := os.Remove(sessions); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, ".gitignore"), "sessions/\n")
+
+	code, stdout, stderr := ledger(t, "", "init")
+
+	want := "ledger: git ignores .ledger/sessions/ by the rule sessions/ at .gitignore:1, so no commit holds a file added there\n" +
+		"fix: remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml, then ledger init\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger init, set up, sessions/ ignored = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+	if _, err := os.Stat(sessions); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ledger init, set up, sessions/ ignored, made .ledger/sessions/: %v", err)
+	}
+}
+
 func TestAFileOfTheProjectsOwnIgnoredInTheRecordsFolderIsNoneOfLedgersBusiness(t *testing.T) {
 	root := freshRepo(t, ".DS_Store\n")
 	if code, _, stderr := ledger(t, "", "init"); code != 0 {

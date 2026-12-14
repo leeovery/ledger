@@ -29,7 +29,7 @@ Ledger names only what it reads, and only what git doesn't track:
 - `.ledger.toml`, the log, and the Markdown files in `.ledger/`;
 - for `ledger init`, each file and folder it is about to write.
 
-Any other file in `.ledger/`, such as a `.DS_Store`, is your own, so Ledger says nothing of it. If one rule ignores several files, the report counts them and names one.
+Any other file in `.ledger/` is your own, so Ledger says nothing of it. That includes any file whose name starts with a dot, such as a `.DS_Store` or an editor's `.#now.md`. If one rule ignores several files, the report counts them and names one.
 
 ## Fix: remove or narrow the rule
 

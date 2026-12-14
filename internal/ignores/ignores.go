@@ -34,26 +34,31 @@ type Ignored struct {
 // other file there is the project's own, such as a .DS_Store ignored on
 // purpose. Where the folder is ignored, it stands for every path in it.
 func Find(ctx context.Context, repo git.Repo, planned ...string) ([]Ignored, error) {
-	var found []Ignored
-	paths := []string{settings.File}
 	rule, folderIgnored, err := repo.FolderIgnoredBy(ctx, record.Dir)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, err
-	case folderIgnored:
-		found = append(found, Ignored{Paths: []string{record.Dir + "/"}, Rule: rule})
-	default:
+	}
+	files := []string{settings.File}
+	if !folderIgnored {
 		more, err := inFolder(ctx, repo, planned)
 		if err != nil {
 			return nil, err
 		}
-		paths = withNew(paths, more)
+		files = withNew(files, more)
 	}
-	rules, err := repo.IgnoredBy(ctx, paths)
+	rules, err := repo.IgnoredBy(ctx, files)
 	if err != nil {
 		return nil, err
 	}
-	return append(found, byRule(paths, rules)...), nil
+	if !folderIgnored {
+		return byRule(files, rules), nil
+	}
+	folder := record.Dir + "/"
+	if rules == nil {
+		rules = make(map[string]git.IgnoreRule)
+	}
+	rules[folder] = rule
+	return byRule(slices.Concat([]string{folder}, files), rules), nil
 }
 
 // inFolder are the paths in the record's folder Find asks git about, where
@@ -78,9 +83,11 @@ func withNew(paths, more []string) []string {
 }
 
 // notRead reports whether Ledger never reads the file at p, under the
-// record's folder: anything but the log and the Markdown files.
+// record's folder: anything but the log and the Markdown files, and any
+// file whose name starts with a dot, such as an editor's lock or a Mac's
+// ._ file, as Ledger writes none.
 func notRead(p string) bool {
-	return p != record.LogPath && path.Ext(p) != ".md"
+	return strings.HasPrefix(path.Base(p), ".") || p != record.LogPath && path.Ext(p) != ".md"
 }
 
 // byRule groups the paths rules ignores by the rule, in the order of each

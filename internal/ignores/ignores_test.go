@@ -62,11 +62,20 @@ func TestFind(t *testing.T) {
 			name: "the files Ledger reads in the folder, by rule, and none of the project's own",
 			seed: func(f *gittest.Runner) {
 				f.Exit(folderIgnored, 1).
-					Stdout(ignoredUnder, ".ledger/sessions/2026-12-01.md\x00.ledger/.DS_Store\x00.ledger/record.jsonl.bak\x00.ledger/sessions/2026-12-02.md\x00").
+					Stdout(ignoredUnder, ".ledger/sessions/2026-12-01.md\x00.ledger/.DS_Store\x00.ledger/record.jsonl.bak\x00.ledger/.#now.md\x00.ledger/sessions/._2026-12-01.md\x00.ledger/sessions/2026-12-02.md\x00").
 					Stdout(filesIgnored, rule(".gitignore", "1", "sessions/", ".ledger/sessions/2026-12-01.md")+rule(".gitignore", "1", "sessions/", ".ledger/sessions/2026-12-02.md"))
 			},
 			asked: []string{".ledger.toml", ".ledger/sessions/2026-12-01.md", ".ledger/sessions/2026-12-02.md"},
 			want:  []ignores.Ignored{{Paths: []string{".ledger/sessions/2026-12-01.md", ".ledger/sessions/2026-12-02.md"}, Rule: sessions}},
+		},
+		{
+			name: "the folder and .ledger.toml by one rule, in one finding",
+			seed: func(f *gittest.Runner) {
+				f.Stdout(folderIgnored, rule(".gitignore", "1", ".ledger*", ".ledger/")).
+					Stdout(filesIgnored, rule(".gitignore", "1", ".ledger*", ".ledger.toml"))
+			},
+			asked: []string{".ledger.toml"},
+			want:  []ignores.Ignored{{Paths: []string{".ledger/", ".ledger.toml"}, Rule: git.IgnoreRule{Source: ".gitignore", Line: 1, Pattern: ".ledger*"}}},
 		},
 		{
 			name:    "the paths init plans, each once",
