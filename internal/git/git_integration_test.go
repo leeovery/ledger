@@ -601,3 +601,141 @@ func TestLFSInstalledIsGitFindingGitLFS(t *testing.T) {
 		t.Errorf("LFSInstalled() with git-lfs on the PATH = %t, %v; want true", installed, err)
 	}
 }
+
+func TestGlobalSettingsInARealGit(t *testing.T) {
+	repo := realRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	ctx := t.Context()
+
+	if _, ok, err := r.GlobalSetting(ctx, "filter.ledger.required"); err != nil || ok {
+		t.Fatalf("GlobalSetting(filter.ledger.required) unset = %v, %v; want none", ok, err)
+	}
+	for _, value := range []string{"false", "true"} {
+		if err := r.SetGlobal(ctx, "filter.ledger.required", value); err != nil {
+			t.Fatalf("SetGlobal(filter.ledger.required, %s) error = %v", value, err)
+		}
+	}
+	if got, ok, err := r.GlobalSetting(ctx, "filter.ledger.required"); err != nil || !ok || got != "true" {
+		t.Errorf("GlobalSetting(filter.ledger.required) = %q, %v, %v; want true, the value set last", got, ok, err)
+	}
+	if text, err := os.ReadFile(global); err != nil || !bytes.Contains(text, []byte("required = true")) {
+		t.Errorf("the global config reads %q, %v; want it to hold the setting", text, err)
+	}
+	if res, err := (git.Exec{}).Run(ctx, git.Command{Dir: repo, Args: []string{"config", "--local", "--list"}}); err != nil || bytes.Contains(res.Stdout, []byte("filter.")) {
+		t.Errorf("the repository's own config = %q, %v; want the setting only in the global config", res.Stdout, err)
+	}
+}
+
+func TestGlobalSettingsAreReadInOneGo(t *testing.T) {
+	repo := realRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	ctx := t.Context()
+	if held, err := r.GlobalSettings(ctx, `^filter\.ledger\.`); err != nil || len(held) != 0 {
+		t.Fatalf("GlobalSettings() with no global config = %v, %v; want none", held, err)
+	}
+	for key, value := range map[string]string{"filter.ledger.process": "'/opt/my ledger' filter", "filter.ledger.required": "true", "diff.ledger.textconv": "cat"} {
+		if err := r.SetGlobal(ctx, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	held, err := r.GlobalSettings(ctx, `^filter\.ledger\.`)
+
+	want := map[string]string{"filter.ledger.process": "'/opt/my ledger' filter", "filter.ledger.required": "true"}
+	if err != nil || !reflect.DeepEqual(held, want) {
+		t.Errorf("GlobalSettings(^filter.ledger.) = %v, %v; want %v", held, err, want)
+	}
+	if err := os.WriteFile(global, []byte("[broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.GlobalSettings(ctx, `^filter\.ledger\.`); err == nil {
+		t.Errorf("GlobalSettings() of a global config git can't read = no error, want one")
+	}
+}
+
+func TestUntrackTakesFilesOutOfTheIndexAndLeavesThemOnDisk(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "a\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "b\n")
+	runGit(t, repo, "add", "notes")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.Untrack(t.Context(), []string{"notes/a.txt", "notes/never.txt"}); err != nil {
+		t.Fatalf("Untrack(notes/a.txt, notes/never.txt) error = %v", err)
+	}
+
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/b.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want notes/b.txt alone", listed.Stdout, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "notes", "a.txt")); err != nil {
+		t.Errorf("notes/a.txt after Untrack: %v, want it on disk", err)
+	}
+}
+
+func TestRenormalizeStagesATrackedFileAsItsFilterNowStoresIt(t *testing.T) {
+	repo := realRepo(t)
+	runGit(t, repo, "config", "filter.upper.clean", "tr a-z A-Z")
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "quiet\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "unseen\n")
+	runGit(t, repo, "add", "notes/a.txt")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+	writeFile(t, filepath.Join(repo, "notes", ".gitattributes"), "*.txt filter=upper\n")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.Renormalize(t.Context(), []string{"notes"}); err != nil {
+		t.Fatalf("Renormalize(notes) error = %v", err)
+	}
+
+	res, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"show", ":notes/a.txt"}})
+	if err != nil || string(res.Stdout) != "QUIET\n" {
+		t.Errorf("the index holds notes/a.txt as %q, %v; want QUIET, as the filter now stores it", res.Stdout, err)
+	}
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/a.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want only the file git tracked", listed.Stdout, err)
+	}
+}
+
+func TestDefaultTipsCountTheRemoteBranchOnlyWhereItsHEADNamesIt(t *testing.T) {
+	repo := realRepo(t)
+	commitAll(t, repo, "one")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	local := commitOf(t, r, "HEAD")
+	runGit(t, repo, "remote", "add", "origin", t.TempDir())
+	runGit(t, repo, "checkout", "-q", "--orphan", "planted")
+	commitAll(t, repo, "planted")
+	remote := commitOf(t, r, "HEAD")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/main", remote)
+
+	tips, err := r.DefaultTips(t.Context())
+	if want := []git.Branch{{Name: "main", Commit: local}}; err != nil || !reflect.DeepEqual(tips, want) {
+		t.Errorf("DefaultTips() with origin's HEAD unset = %+v, %v; want %+v, the local branch alone", tips, err, want)
+	}
+
+	runGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	tips, err = r.DefaultTips(t.Context())
+	if want := []git.Branch{{Name: "origin/main", Commit: remote}, {Name: "main", Commit: local}}; err != nil || !reflect.DeepEqual(tips, want) {
+		t.Errorf("DefaultTips() with origin's HEAD naming main = %+v, %v; want %+v", tips, err, want)
+	}
+}
+
+func TestStageStagesAFileGitDoesntTrackYet(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "new\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "left\n")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.Stage(t.Context(), []string{"notes/a.txt"}); err != nil {
+		t.Fatalf("Stage(notes/a.txt) error = %v", err)
+	}
+
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/a.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want notes/a.txt alone", listed.Stdout, err)
+	}
+}

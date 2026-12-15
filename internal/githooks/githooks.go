@@ -43,10 +43,10 @@ type Call struct {
 // hook warns and passes, pre-push still running Git LFS's where it runs it.
 func (c Call) Script(name string) string {
 	if c.Older {
-		return "#!/bin/sh\nexec " + quote(c.Binary) + " " + c.command(name) + "\n"
+		return "#!/bin/sh\nexec " + Quote(c.Binary) + " " + c.command(name) + "\n"
 	}
 	script := "#!/bin/sh\n" +
-		"ledger=" + quote(c.Binary) + "\n" +
+		"ledger=" + Quote(c.Binary) + "\n" +
 		`[ -x "$ledger" ] && exec "$ledger" ` + c.command(name) + "\n" +
 		`printf '%s\n' "ledger: not installed at $ledger, so the record isn't checked" >&2` + "\n"
 	if c.runsLFS(name) {
@@ -109,8 +109,8 @@ func scriptBinary(text string) (string, bool) {
 	return "", false
 }
 
-// quote is s as one shell word, in single quotes.
-func quote(s string) string {
+// Quote is s as one shell word, in single quotes.
+func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 

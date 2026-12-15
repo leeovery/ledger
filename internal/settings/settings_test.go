@@ -38,6 +38,11 @@ page_limits = { ".ledger/product.md" = 500, "CLAUDE.md" = 80 }
 			},
 		},
 		{
+			name: "reads encrypt",
+			text: "format = 4\nowner = \"Lee\"\nencrypt = true\n",
+			want: Settings{Format: 4, Owner: "Lee", Encrypt: true},
+		},
+		{
 			name: "reads page_limits as a table of its own",
 			text: "format = 2\nowner = \"Lee\"\n\n[page_limits]\n\".ledger/now.md\" = 60\n",
 			want: Settings{Format: 2, Owner: "Lee", PageLimits: map[string]int{".ledger/now.md": 60}},
@@ -206,6 +211,26 @@ func TestEncodeWritesPageLimitsLastOnALineOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestEncodeWritesEncryptOnlyWhereItIsOn(t *testing.T) {
+	tests := []struct {
+		name string
+		s    Settings
+		want string
+	}{
+		{"on", Settings{Format: 4, Owner: "Lee", Encrypt: true}, "format = 4\nowner = \"Lee\"\nencrypt = true\n"},
+		{"off", Settings{Format: 4, Owner: "Lee"}, "format = 4\nowner = \"Lee\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Encode(tt.s)
+
+			if err != nil || string(got) != tt.want {
+				t.Errorf("Encode(%+v) = %q, %v; want %q", tt.s, got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestEncodeIsReadBackAsWhatItEncoded(t *testing.T) {
 	tests := []struct {
 		name string
@@ -219,6 +244,7 @@ func TestEncodeIsReadBackAsWhatItEncoded(t *testing.T) {
 			Pages:      []string{"CLAUDE.md"},
 			Frozen:     []string{".ledger/history/"},
 			PageLimits: map[string]int{".ledger/product.md": 500, "docs/a \"quoted\" page.md": 90},
+			Encrypt:    true,
 		}},
 	}
 	for _, tt := range tests {

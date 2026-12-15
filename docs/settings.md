@@ -1,6 +1,6 @@
 # Settings: what `.ledger.toml` holds
 
-`.ledger.toml` sits at the root of your repository and holds six settings. Only `format` and `owner` are required, and `ledger init` writes both. You add the rest by hand if you need them.
+`.ledger.toml` sits at the root of your repository and holds seven settings. Only `format` and `owner` are required, and `ledger init` writes both. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them.
 
 ```toml
 format = 4
@@ -23,6 +23,7 @@ With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs
 | `pages` | Further pages to check, each a path or a pattern | None |
 | `frozen` | Files, or folders of them, that never change once committed | None |
 | `page_limits` | The lines a page may run to before Ledger reports it, by page | `now.md` 40, a live spec none, any other page 300 |
+| `encrypt` | Whether git keeps the record encrypted, each line on its own | `false` |
 
 `ledger init` writes `owner` from `--owner`. Without that flag, it takes the first word of your `user.name` in git. Paths in `.ledger.toml` start at the root of the repository. Paths inside the record start inside `.ledger/`, which [Entries: every field `ledger add` takes](entries.md) covers.
 
@@ -88,6 +89,15 @@ Format 1 had one `page_limit` for every page. `ledger migrate` moves it into `pa
 ## Frozen files
 
 A frozen file is one you keep for its history, such as notes brought over from before Ledger. Once committed, `ledger check` refuses any change to it. An entry can name a heading in a frozen file in `said`, if the file is under `.ledger/`. [Entries: every field `ledger add` takes](entries.md) shows the form.
+
+## Encrypting the record
+
+With `encrypt = true`, git stores every line of the record encrypted, and any machine with a key keeps it plain on disk. You turn it on with `ledger encrypt on`, never by hand, because the command does more than set the line:
+
+- it makes the record's project key;
+- it locks that key for your own key, in `.ledger/access/`;
+- it writes `.ledger/.gitattributes`, which sends the record through Ledger's filter;
+- it stages the record again, encrypted, for you to commit.
 
 ## What's refused
 

@@ -2,6 +2,7 @@ package crypt_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,4 +282,25 @@ func FuzzSealThenOpen(f *testing.F) {
 			t.Errorf("Open(Seal(%q)) = %q, want it back", plain, got)
 		}
 	})
+}
+
+func TestLacksNamesEachKeyAStoredLineNamesThatTheRingLacks(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	stored := seal(t, ringOf(t, newer), "one\n") + seal(t, ringOf(t, older), "two\n") + seal(t, ringOf(t, newer), "three\n") +
+		"L1:not-a-key-id\nplain\n"
+
+	got := ringOf(t, older).Lacks([]byte(stored))
+
+	if want := []crypt.KeyID{newer.ID()}; !slices.Equal(got, want) {
+		t.Errorf("Lacks(%q) under a ring of %s = %v, want %v", stored, older.ID(), got, want)
+	}
+}
+
+func TestLacksNothingWhereTheRingHoldsEveryKey(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	stored := seal(t, ringOf(t, older), "one\n") + seal(t, ringOf(t, newer), "two")
+
+	if got := ringOf(t, older, newer).Lacks([]byte(stored)); len(got) != 0 {
+		t.Errorf("Lacks(%q) under a ring of both keys = %v, want none", stored, got)
+	}
 }

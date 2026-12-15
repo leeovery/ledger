@@ -12,7 +12,9 @@ import (
 
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/renumber"
@@ -48,6 +50,14 @@ type Deps struct {
 	// lfs pre-push, with their output the person's.
 	GitLFS   GitLFS
 	Migrator migrate.Migrator
+	// Keys is the keys folder, where the person's private keys are.
+	Keys keys.Folder
+	// LedgerKey is one more key, given beside the keys folder, as LEDGER_KEY
+	// gives one to a cloud session.
+	LedgerKey keys.Given
+	// Machine puts Ledger's filter in the global git config.
+	Machine setup.Machine
+	Enabler encryption.Enabler
 }
 
 // GitLFS runs Git LFS's commands: a run of git attached to the person's
@@ -68,6 +78,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
+	deps.Open = openMendingFilter(deps.Open, deps.Machine, deps.Err)
 	// A writer refuses a record at an older format, and the summary and
 	// migrate say the format themselves: only readers give the notice.
 	reads := deps
@@ -86,6 +97,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(deps), newFilterCommand(deps))
 	return root
 }
 
@@ -100,6 +112,28 @@ func openNoticingOlder(open func(ctx context.Context) (project.Project, error), 
 			return p, err
 		}
 		sayNotice(w, p.OlderNotice())
+		return p, nil
+	}
+}
+
+// openMendingFilter is open, which, in a project whose record is encrypted,
+// sets those of Ledger's filter's settings the global git config lacks,
+// saying so on w, a line (D100, D101). Where it can't, as where the config
+// can't be read, it says why on w and goes on: the command needs no
+// filter, and git refuses to store the record without one.
+func openMendingFilter(open func(ctx context.Context) (project.Project, error), m setup.Machine, w io.Writer) func(ctx context.Context) (project.Project, error) {
+	return func(ctx context.Context) (project.Project, error) {
+		p, err := open(ctx)
+		if err != nil || !p.Settings.Encrypt {
+			return p, err
+		}
+		mended, err := m.Mend(ctx)
+		switch {
+		case err != nil:
+			showText(w, fmt.Errorf("this record is encrypted: %w", err))
+		case mended:
+			sayNotice(w, machineSetUp)
+		}
 		return p, nil
 	}
 }

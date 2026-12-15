@@ -370,6 +370,9 @@ func (p Project) Adder(r git.Runner, now func() time.Time) record.Adder {
 // Writes is the record's format this Ledger writes.
 func (p Project) Writes() int { return p.writes }
 
+// GitDir is the git folder every worktree of the repository shares.
+func (p Project) GitDir() string { return p.gitDir }
+
 // NewerFormatError is a record at a format newer than this Ledger knows:
 // every command refuses it, as this Ledger can't tell whether it reads it
 // right.

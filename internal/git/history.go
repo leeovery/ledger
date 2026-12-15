@@ -86,6 +86,51 @@ func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
 	return d, nil
 }
 
+// DefaultTips are the tips of the branch work joins, those that exist: the
+// remote branch, then the local one of its name, checked out or not. The
+// remote branch counts only where the remote's HEAD names it; where the
+// name is guessed, as main or master, there is only the local one, as there
+// is where there are remotes but none is the one work is shared through.
+func (r Repo) DefaultTips(ctx context.Context) ([]Branch, error) {
+	remotes, err := r.remotes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var refs []string
+	if remote := pickRemote(remotes); remote != "" {
+		name, named, err := r.remoteHead(ctx, remote)
+		if err != nil {
+			return nil, err
+		}
+		if named {
+			refs = []string{"refs/remotes/" + remote + "/" + name, "refs/heads/" + name}
+		}
+	}
+	if len(refs) == 0 {
+		name, err := r.defaultName(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		refs = []string{"refs/heads/" + name}
+	}
+	var tips []Branch
+	for _, ref := range refs {
+		commit, ok, err := r.Commit(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			tips = append(tips, Branch{Name: shortName(ref), Commit: commit})
+		}
+	}
+	return tips, nil
+}
+
+// shortName is a branch's name without refs/heads/ or refs/remotes/.
+func shortName(ref string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")
+}
+
 // pickRemote is the remote among remotes work is shared through: origin,
 // else the only remote; none where there is neither.
 func pickRemote(remotes []string) string {
@@ -131,12 +176,9 @@ func (r Repo) DefaultNameOn(ctx context.Context, remote string) (string, error) 
 // remote, it is read from this clone alone.
 func (r Repo) defaultName(ctx context.Context, remote string) (string, error) {
 	if remote != "" {
-		out, ok, err := r.query(ctx, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
-		if err != nil {
-			return "", err
-		}
-		if ok {
-			return strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/"), nil
+		name, named, err := r.remoteHead(ctx, remote)
+		if err != nil || named {
+			return name, err
 		}
 	}
 	for _, name := range []string{"main", "master"} {
@@ -152,6 +194,16 @@ func (r Repo) defaultName(ctx context.Context, remote string) (string, error) {
 		}
 	}
 	return "main", nil
+}
+
+// remoteHead is the branch remote's HEAD names, as this clone knows it, and
+// whether it names one: git clone sets it, and git remote add doesn't.
+func (r Repo) remoteHead(ctx context.Context, remote string) (string, bool, error) {
+	out, ok, err := r.query(ctx, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
+	if !ok {
+		return "", false, err
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/"), true, nil
 }
 
 // checkedOut is the branch the checkout is on, as a full ref; nothing where
@@ -264,7 +316,7 @@ func (r Repo) branchesHolding(ctx context.Context, path string) ([]string, error
 		if len(fields) != 2 {
 			continue
 		}
-		names = append(names, strings.TrimPrefix(strings.TrimPrefix(fields[1], "refs/heads/"), "refs/remotes/"))
+		names = append(names, shortName(fields[1]))
 		asks.WriteString(fields[0] + ":" + path + "\n")
 	}
 	if len(names) == 0 {

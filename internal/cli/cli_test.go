@@ -19,6 +19,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -47,6 +48,8 @@ type ledger struct {
 	lfs      *fakeLFS
 	writes   int
 	migrator migrate.Migrator
+	keys     keys.Folder // the keys folder: one of the test's own
+	given    keys.Given  // the key LEDGER_KEY gives
 }
 
 func newLedger(t *testing.T) *ledger {
@@ -71,8 +74,16 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
-	return &ledger{t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format, migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()}}
+	return &ledger{
+		t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format,
+		migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
+		keys:     keys.Folder(filepath.Join(t.TempDir(), "keys")),
+	}
 }
+
+// globalRead is how git is asked for the filter's settings in the global
+// git config.
+const globalRead = `config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`
 
 const (
 	unmerged  = "ls-files --unmerged --full-name -z -- :/"
@@ -106,6 +117,9 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Git:         l.git,
 		GitLFS:      l.lfs,
 		Migrator:    l.migrator,
+		Keys:        l.keys,
+		LedgerKey:   l.given,
+		Machine:     setup.Machine{Git: l.git, Binary: l.binary, Self: l.binary},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))
