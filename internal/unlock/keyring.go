@@ -21,6 +21,9 @@ type Finder struct {
 	// given beside it. A Keyring calls it once at most, and only when an
 	// access file must be opened.
 	Keys func() ([]age.Identity, error)
+	// Warn is told what a Keyring carries on past, for the person to read:
+	// a cache it can't read, or can't write. Nil tells nobody.
+	Warn func(error)
 }
 
 // Keyring is the rings one process finds as it needs them: the cache's,
@@ -35,8 +38,14 @@ type Keyring struct {
 	opened   map[string]crypt.Ring
 	keys     []age.Identity
 	keysRead bool
-	// tipsRead is the default branch's tips read, for the keys that seal.
+	// tips are the keys the access files on the default branch's tips lock,
+	// once read.
+	tips     crypt.Ring
 	tipsRead bool
+	// indexed are the keys the access files in the index lock, once read.
+	indexed     crypt.Ring
+	indexRead   bool
+	unsavedSaid bool // a failed write of the cache has been warned of
 }
 
 // Keyring is a keyring that has found nothing yet.
@@ -49,7 +58,8 @@ func (f Finder) Keyring() *Keyring {
 // the access files in each of the commits that may lock it, in turn, as
 // places lists them, until it holds every key the lines name; a commit
 // already read is passed over. A key found this way opens lines, and seals
-// none.
+// none. Where finding a key fails, it gives the ring found so far, which
+// still opens what it can, with the error.
 func (k *Keyring) Opening(ctx context.Context, commit string, stored []byte) (crypt.Ring, error) {
 	if err := k.readCache(); err != nil {
 		return crypt.Ring{}, err
@@ -59,11 +69,11 @@ func (k *Keyring) Opening(ctx context.Context, commit string, stored []byte) (cr
 			continue
 		}
 		ring, err := k.at(ctx, rev)
-		if err != nil {
-			return crypt.Ring{}, err
+		if err == nil {
+			err = k.add(ctx, Opens(ring))
 		}
-		if err := k.add(Opens(ring)); err != nil {
-			return crypt.Ring{}, err
+		if err != nil {
+			return k.rings.Opening(), err
 		}
 	}
 	return k.rings.Opening(), nil
@@ -79,10 +89,11 @@ func places(commit string) []string {
 	return []string{commit, "HEAD"}
 }
 
-// Sealing is the ring of the keys that may seal new lines: those the cache
-// marks, and those the access files on the default branch's tips open,
-// read once, local and remote, so a key change fetched from the default
-// branch seals from the next git command (D108).
+// Sealing is the ring of the keys that may seal new lines (D108): those the
+// access files on the default branch's tips lock, and those made on the
+// machine that an access file in the index locks, so a key from an encrypt
+// on undone or failed never seals. Each is read once a process, so a key
+// change fetched from the default branch seals from the next git command.
 func (k *Keyring) Sealing(ctx context.Context) (crypt.Ring, error) {
 	if err := k.readCache(); err != nil {
 		return crypt.Ring{}, err
@@ -90,41 +101,122 @@ func (k *Keyring) Sealing(ctx context.Context) (crypt.Ring, error) {
 	if err := k.readTips(ctx); err != nil {
 		return crypt.Ring{}, err
 	}
-	return k.rings.Sealing(), nil
+	made, err := k.madeSealing(ctx)
+	if err != nil {
+		return crypt.Ring{}, err
+	}
+	return k.tips.Merge(made)
 }
 
-// readTips adds the keys the access files on the default branch's tips
-// open, as keys that seal, once.
+// readTips reads the keys the access files on the default branch's tips
+// lock, once it succeeds. They join the cache as keys that open.
 func (k *Keyring) readTips(ctx context.Context) error {
 	if k.tipsRead {
 		return nil
 	}
-	k.tipsRead = true
-	if ids, err := k.identities(); err != nil || len(ids) == 0 {
-		return err
-	}
-	tips, err := k.find.Repo.DefaultTips(ctx)
+	ids, err := k.identities()
 	if err != nil {
 		return err
 	}
-	for _, tip := range tips {
-		ring, err := k.at(ctx, tip.Commit)
-		if err != nil {
-			return err
-		}
-		if err := k.add(Seals(ring)); err != nil {
+	var tips crypt.Ring
+	if len(ids) > 0 {
+		if tips, err = k.atTips(ctx); err != nil {
 			return err
 		}
 	}
+	if err := k.add(ctx, Opens(tips)); err != nil {
+		return err
+	}
+	k.tips, k.tipsRead = tips, true
 	return nil
 }
 
-// readCache reads the cache, once.
+// atTips is every ring the access files on the default branch's tips lock,
+// merged.
+func (k *Keyring) atTips(ctx context.Context) (crypt.Ring, error) {
+	tips, err := k.find.Repo.DefaultTips(ctx)
+	if err != nil {
+		return crypt.Ring{}, err
+	}
+	var all crypt.Ring
+	for _, tip := range tips {
+		ring, err := k.at(ctx, tip.Commit)
+		if err == nil {
+			all, err = all.Merge(ring)
+		}
+		if err != nil {
+			return crypt.Ring{}, err
+		}
+	}
+	return all, nil
+}
+
+// madeSealing are the keys made on the machine, and not on the default
+// branch's tips, that an access file in the index locks. The index is read
+// once it succeeds, and only where there is such a key.
+func (k *Keyring) madeSealing(ctx context.Context) (crypt.Ring, error) {
+	made := without(k.rings.Made(), k.tips)
+	if len(made) == 0 {
+		return crypt.Ring{}, nil
+	}
+	if !k.indexRead {
+		ids, err := k.identities()
+		if err != nil {
+			return crypt.Ring{}, err
+		}
+		if len(ids) > 0 {
+			if k.indexed, err = k.find.inIndex(ctx, ids); err != nil {
+				return crypt.Ring{}, err
+			}
+		}
+		k.indexRead = true
+	}
+	return crypt.NewRing(within(made, k.indexed)...)
+}
+
+// without are r's keys that o doesn't hold.
+func without(r, o crypt.Ring) []crypt.Key {
+	var out []crypt.Key
+	held := idsOf(o)
+	for _, key := range r.Keys() {
+		if !held[key.ID()] {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// within are those of keys that r holds.
+func within(keys []crypt.Key, r crypt.Ring) []crypt.Key {
+	var out []crypt.Key
+	held := idsOf(r)
+	for _, key := range keys {
+		if held[key.ID()] {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+func idsOf(r crypt.Ring) map[crypt.KeyID]bool {
+	ids := make(map[crypt.KeyID]bool)
+	for _, key := range r.Keys() {
+		ids[key.ID()] = true
+	}
+	return ids
+}
+
+// readCache reads the cache, once. A cache that won't decode is taken as
+// empty, and the person told.
 func (k *Keyring) readCache() error {
 	if k.cached {
 		return nil
 	}
 	r, err := k.find.Cache.Read()
+	if _, unreadable := errors.AsType[*unreadableError](err); unreadable {
+		k.warn(err)
+		err = nil
+	}
 	if err != nil {
 		return err
 	}
@@ -132,14 +224,32 @@ func (k *Keyring) readCache() error {
 	return nil
 }
 
-// add holds more, and adds it to the cache.
-func (k *Keyring) add(more Rings) error {
+// add holds more, and adds what is new of it to the cache. A cache that
+// can't be written is warned of, once, and what was found is held all the
+// same.
+func (k *Keyring) add(ctx context.Context, more Rings) error {
 	merged, err := k.rings.Merge(more)
-	if err != nil {
+	if err != nil || !merged.grew(k.rings) {
 		return err
 	}
-	k.rings, err = k.find.Cache.Add(merged)
-	return err
+	k.rings = merged
+	saved, err := k.find.Cache.Add(ctx, merged)
+	if err != nil {
+		if !k.unsavedSaid {
+			k.unsavedSaid = true
+			k.warn(fmt.Errorf("the keys found are kept for this git command alone: %w", err))
+		}
+		return nil
+	}
+	k.rings = saved
+	return nil
+}
+
+// warn tells the person of err, where the finder says whom.
+func (k *Keyring) warn(err error) {
+	if k.find.Warn != nil {
+		k.find.Warn(err)
+	}
 }
 
 // at is the ring the access files in the commit rev names open, read once
@@ -185,10 +295,29 @@ func (f Finder) open(ctx context.Context, rev string, ids []age.Identity) (crypt
 	if err != nil || !ok {
 		return crypt.Ring{}, err
 	}
-	tree, err := f.Repo.CommitTree(ctx, commit, []string{access.Dir}, func(string) bool { return true })
+	tree, err := f.Repo.CommitTree(ctx, commit, []string{access.Dir}, everything)
 	if err != nil {
 		return crypt.Ring{}, err
 	}
+	return openAll(tree, commit, ids)
+}
+
+// inIndex is every ring the access files in the index lock for one of ids,
+// merged: what the next commit holds.
+func (f Finder) inIndex(ctx context.Context, ids []age.Identity) (crypt.Ring, error) {
+	tree, err := f.Repo.IndexTree(ctx, []string{access.Dir}, everything)
+	if err != nil {
+		return crypt.Ring{}, err
+	}
+	return openAll(tree, "the index", ids)
+}
+
+func everything(string) bool { return true }
+
+// openAll is every ring the access files in tree, read from where, lock for
+// one of ids, merged. A file none of ids opens, or that locks no ring, is
+// passed over.
+func openAll(tree git.Tree, where string, ids []age.Identity) (crypt.Ring, error) {
 	var ring crypt.Ring
 	for _, p := range tree.Files() {
 		data, err := tree.ReadFile(p)
@@ -207,7 +336,7 @@ func (f Finder) open(ctx context.Context, rev string, ids []age.Identity) (crypt
 			ring, err = ring.Merge(opened)
 		}
 		if err != nil {
-			return crypt.Ring{}, fmt.Errorf("%s in %s: %w", p, commit, err)
+			return crypt.Ring{}, fmt.Errorf("%s in %s: %w", p, where, err)
 		}
 	}
 	return ring, nil

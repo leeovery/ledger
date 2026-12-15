@@ -32,9 +32,10 @@ type encrypted struct {
 	keys string // the folder XDG_CONFIG_HOME names, holding ledger/keys
 }
 
-// newEncrypted is a repository whose record was committed plain, then
-// encrypted with ledger key new and ledger encrypt on, and committed again.
-func newEncrypted(t *testing.T) *encrypted {
+// newPlain is a repository whose record was committed plain, the keys
+// folder and the global git config the test's own, and lee's key made, so
+// the machine is set up for the filter. The test runs in it.
+func newPlain(t *testing.T) *encrypted {
 	t.Helper()
 	isolate(t)
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
@@ -51,16 +52,30 @@ func newEncrypted(t *testing.T) *encrypted {
 	t.Chdir(e.root)
 	e.git("add", "-A")
 	e.git("commit", "-q", "-m", "plain")
+	mustLedger(t, "key", "new", "lee")
+	return e
+}
 
-	if code, stdout, stderr := ledger(t, "", "key", "new", "lee"); code != 0 {
-		t.Fatalf("ledger key new lee = %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if code, stdout, stderr := ledger(t, "", "encrypt", "on"); code != 0 {
-		t.Fatalf("ledger encrypt on = %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
+// newEncrypted is a repository whose record was committed plain, then
+// encrypted with ledger key new and ledger encrypt on, and committed again.
+func newEncrypted(t *testing.T) *encrypted {
+	t.Helper()
+	e := newPlain(t)
+	mustLedger(t, "encrypt", "on")
 	e.git("add", "-A")
 	e.git("commit", "-q", "-m", "encrypted")
 	return e
+}
+
+// mustLedger runs ledger with args in the working folder, failing the test
+// where it fails, and gives what it printed on stdout.
+func mustLedger(t *testing.T, args ...string) string {
+	t.Helper()
+	code, stdout, stderr := ledger(t, "", args...)
+	if code != 0 {
+		t.Fatalf("ledger %s = %d, stdout %q, stderr %q", strings.Join(args, " "), code, stdout, stderr)
+	}
+	return stdout
 }
 
 func resolvedTemp(t *testing.T) string {
@@ -203,10 +218,20 @@ func TestAWorktreeChecksTheRecordOutPlain(t *testing.T) {
 func TestACloneWithNoKeyHoldsCiphertextAndCantCommitAPlainLine(t *testing.T) {
 	e := newEncrypted(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	global := filepath.Join(t.TempDir(), "gitconfig") // a machine Ledger never set up
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	clone := filepath.Join(t.TempDir(), "clone")
 
 	gitAt(t, e.root, "clone", "-q", e.root, clone)
+	t.Chdir(clone)
+	code, _, stderr := ledger(t, "", "list")
 
+	if want := "ledger: set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain\n"; code != 0 || stderr != want {
+		t.Errorf("ledger list in the keyless clone = %d, stderr %q; want 0 and %q", code, stderr, want)
+	}
+	if got := gitAt(t, clone, "config", "--global", "--get", "filter.ledger.required"); got != "true\n" {
+		t.Errorf("filter.ledger.required in %s = %q, want true", global, got)
+	}
 	if got := read(t, filepath.Join(clone, nowFile)); !allStored(got) {
 		t.Errorf("the keyless clone's %s reads %q, want its lines sealed", nowFile, got)
 	}
@@ -223,6 +248,119 @@ func TestACloneWithNoKeyHoldsCiphertextAndCantCommitAPlainLine(t *testing.T) {
 	}
 	if blob := gitAt(t, clone, "cat-file", "blob", "HEAD:"+nowFile); strings.Contains(blob, "a plain line") {
 		t.Errorf("git stores %s as %q, want the plain line never stored", nowFile, blob)
+	}
+}
+
+func TestACloneWithABadLEDGER_KEYChecksOutLeavingTheRecordSealedAndSaysSo(t *testing.T) {
+	e := newEncrypted(t)
+	write(t, filepath.Join(e.root, "main.go"), "package main\n")
+	e.git("add", "main.go")
+	e.git("commit", "-q", "-m", "code")
+	t.Setenv("LEDGER_KEY", "garbage")
+	clone := filepath.Join(t.TempDir(), "clone")
+
+	_, stderr, err := gitMay(t, e.root, "clone", "-q", e.root, clone)
+
+	if err != nil {
+		t.Fatalf("git clone with a bad LEDGER_KEY: %v, stderr %q; want it to succeed", err, stderr)
+	}
+	if got := read(t, filepath.Join(clone, "main.go")); got != "package main\n" {
+		t.Errorf("the clone's main.go reads %q, want it checked out", got)
+	}
+	if got := read(t, filepath.Join(clone, nowFile)); !allStored(got) {
+		t.Errorf("the clone's %s reads %q, want its lines left sealed", nowFile, got)
+	}
+	if strings.Count(stderr, "were left sealed") != 1 || !strings.Contains(stderr, "LEDGER_KEY isn't a key Ledger can use") ||
+		!strings.Contains(stderr, "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened\n") {
+		t.Errorf("git clone with a bad LEDGER_KEY said %q; want, once, the lines left sealed, why, and the fix", stderr)
+	}
+
+	t.Setenv("LEDGER_KEY", "")
+	gitAt(t, clone, "rm", "-r", "-q", "--cached", ".ledger")
+	gitAt(t, clone, "checkout", "HEAD", "--", ".ledger")
+
+	if got := read(t, filepath.Join(clone, nowFile)); got != nowText {
+		t.Errorf("the clone's %s after LEDGER_KEY is mended and it is checked out again reads %q, want %q", nowFile, got, nowText)
+	}
+	if status := gitAt(t, clone, "status", "--porcelain"); status != "" {
+		t.Errorf("git status in the clone after = %q, want nothing changed", status)
+	}
+}
+
+// TestAKeyFromAnEncryptOnUndoneNeverSeals: a clone, x, turns encryption on,
+// then backs it out; later it pulls the encryption the first repository
+// turned on earlier, and a line written in x is sealed with that key, never
+// x's own newer one, which only x's cache holds (D108).
+func TestAKeyFromAnEncryptOnUndoneNeverSeals(t *testing.T) {
+	e := newPlain(t)
+	x := filepath.Join(resolvedTemp(t), "x")
+	e.git("clone", "-q", e.root, x)
+	mustLedger(t, "encrypt", "on")
+	t.Chdir(x)
+	mustLedger(t, "encrypt", "on")
+	gitAt(t, x, "reset", "-q", "--hard")
+	gitAt(t, x, "clean", "-fdq")
+	e.git("add", "-A")
+	e.git("commit", "-q", "-m", "encrypted")
+	shared, undone := madeIn(t, e.root), madeIn(t, x)
+	if !undone.Made().After(shared.Made()) {
+		t.Fatalf("x's key was made %v, the first's %v; want x's the newer", undone.Made(), shared.Made())
+	}
+
+	gitAt(t, x, "pull", "-q", "--ff-only")
+	write(t, filepath.Join(x, nowFile), nowText+"written in x\n")
+	gitAt(t, x, "-c", "user.name=Lee", "-c", "user.email=lee@example.invalid", "commit", "-q", "-am", "a line")
+
+	blob := gitAt(t, x, "cat-file", "blob", "HEAD:"+nowFile)
+	for line := range strings.Lines(blob) {
+		if !strings.HasPrefix(line, "L1:"+string(shared.ID())+":") {
+			t.Errorf("x stores the line %q, want it sealed with the key pulled, %s, never x's undone %s", line, shared.ID(), undone.ID())
+		}
+	}
+}
+
+// madeIn is the newest key the repository at root made, as its cache marks
+// it.
+func madeIn(t *testing.T, root string) crypt.Key {
+	t.Helper()
+	cached, err := unlock.CacheIn(filepath.Join(root, ".git")).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest, ok := cached.Made().Newest()
+	if !ok {
+		t.Fatalf("the cache in %s marks no key made there", root)
+	}
+	return newest
+}
+
+func TestEncryptOnThatCantStageLeavesEncryptionOffAndCanBeRunAgain(t *testing.T) {
+	e := newPlain(t)
+	lock := filepath.Join(e.root, ".git", "index.lock")
+	write(t, lock, "")
+
+	code, _, stderr := ledger(t, "", "encrypt", "on")
+
+	if code != 1 || !strings.HasPrefix(stderr, "ledger: can't stage .ledger/ encrypted, so encryption stays off: ") ||
+		!strings.Contains(stderr, "\nfix: once git can stage, as when another git command holding the index has finished, run ledger encrypt on again\n") {
+		t.Errorf("ledger encrypt on with the index locked = %d, stderr %q; want it to fail, saying encryption stays off, and the fix", code, stderr)
+	}
+	if got := read(t, filepath.Join(e.root, ".ledger.toml")); strings.Contains(got, "encrypt") {
+		t.Fatalf(".ledger.toml after the failed encrypt on reads %q, want encryption off", got)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout := mustLedger(t, "encrypt", "on")
+	e.git("add", "-A")
+	e.git("commit", "-q", "-m", "encrypted")
+
+	key, _, _ := strings.Cut(strings.TrimPrefix(stdout, "made the project key "), ",")
+	for line := range strings.Lines(e.git("cat-file", "blob", "HEAD:"+nowFile)) {
+		if !strings.HasPrefix(line, "L1:"+key+":") {
+			t.Errorf("git stores the line %q, want it sealed with the key the second encrypt on made, %s", line, key)
+		}
 	}
 }
 

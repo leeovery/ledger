@@ -66,13 +66,15 @@ func (e *refusedError) Fix() string { return e.fix }
 
 // Enable turns encryption on for p's record (D100, D101). It makes a ring of
 // one new project key, locks it for the key on names, or the only key in
-// the keys folder where it names none, writes the record's attributes and
-// sets encrypt in the settings, keeps the ring in the repository's cache as
-// a key made here, which seals (D108), and sets the machine up for the
-// filter. Then it stages .ledger/ again, so what git tracks of it is staged
-// encrypted; it commits nothing. It refuses a record already encrypted, a
-// keys folder with no key, or several and none named, and attributes of
-// another's, and then writes nothing.
+// the keys folder where it names none, and sets the machine up for the
+// filter. It keeps the ring in the repository's cache as a key made here,
+// which seals while an access file in the index locks it (D108). It writes
+// and stages the access file, then the record's attributes, then stages
+// .ledger/ again, so what git tracks of it is staged encrypted. Last, it
+// sets encrypt in the settings, so where any step before fails, encryption
+// stays off and Enable can be run again. It commits nothing. It refuses a
+// record already encrypted, a keys folder with no key, or several and none
+// named, and attributes of another's, and then writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
 	pl, err := e.plan(p, on)
 	if err != nil {
@@ -82,24 +84,63 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled,
 	if err != nil {
 		return Enabled{}, err
 	}
-	if _, err := unlock.CacheIn(p.GitDir()).Add(unlock.Seals(pl.ring)); err != nil {
+	if _, err := unlock.CacheIn(p.GitDir()).Add(ctx, unlock.MadeHere(pl.ring)); err != nil {
 		return Enabled{}, err
 	}
-	if err := write(p.Root, pl.files); err != nil {
+	if err := stage(ctx, p, p.Git(e.Git), pl.files); err != nil {
 		return Enabled{}, err
 	}
-	if err := p.Git(e.Git).Renormalize(ctx, []string{record.Dir}); err != nil {
-		return Enabled{}, fmt.Errorf("stage %s/ encrypted: %w", record.Dir, err)
+	if err := write(p.Root, pl.settings); err != nil {
+		return Enabled{}, err
 	}
 	newest, _ := pl.ring.Newest()
-	return Enabled{Key: newest.ID(), For: pl.key.Name(), Wrote: paths(pl.files), Machine: machine}, nil
+	return Enabled{Key: newest.ID(), For: pl.key.Name(), Wrote: paths(append(pl.files, pl.settings)), Machine: machine}, nil
+}
+
+// stage writes and stages each of files in turn, then stages what git
+// tracks of .ledger/ again, through the filter the attributes now name.
+// Each is staged before the next is written: the filter seals with the key
+// made here only once the access file is in the index, and git may clean a
+// file of the record as soon as the attributes are there.
+func stage(ctx context.Context, p project.Project, repo git.Repo, files []file) error {
+	for _, f := range files {
+		if err := write(p.Root, f); err != nil {
+			return err
+		}
+		if err := repo.Stage(ctx, []string{f.path}); err != nil {
+			return &stagingError{err: err}
+		}
+	}
+	if err := repo.Renormalize(ctx, []string{record.Dir}); err != nil {
+		return &stagingError{err: err}
+	}
+	return nil
+}
+
+// stagingError is git failing to stage the record encrypted, which leaves
+// encryption off.
+type stagingError struct {
+	err error
+}
+
+func (e *stagingError) Error() string {
+	return fmt.Sprintf("can't stage %s/ encrypted, so encryption stays off: %v", record.Dir, e.err)
+}
+
+func (e *stagingError) Unwrap() error { return e.err }
+
+// Fix is how to stage it.
+func (e *stagingError) Fix() string {
+	return "once git can stage, as when another git command holding the index has finished, run ledger encrypt on again"
 }
 
 // plan is what Enable writes, decided before it writes anything.
 type plan struct {
 	key   keys.Key // the person's key the ring is locked for
 	ring  crypt.Ring
-	files []file // in the order they are written, the settings last
+	files []file // the access file, then the attributes, each staged once written
+	// settings turn encryption on, written once the rest is staged.
+	settings file
 }
 
 // plan plans turning encryption on for p's record, as on says, refusing as
@@ -134,9 +175,8 @@ func (e Enabler) plan(p project.Project, on On) (plan, error) {
 	files := []file{
 		{access.Dir + "/" + chosen.Name(), locked.Encode()},
 		{filter.AttributesFile, filter.Attributes()},
-		{settings.File, turnedOn},
 	}
-	return plan{key: chosen, ring: ring, files: files}, nil
+	return plan{key: chosen, ring: ring, files: files, settings: file{settings.File, turnedOn}}, nil
 }
 
 // pick is the key named name among held, the machine's keys, or the only
@@ -207,18 +247,14 @@ type file struct {
 	data []byte
 }
 
-// write writes files together, in order, with the permissions of each file
-// it replaces, making the access files' folder first.
-func write(root string, files []file) error {
-	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(access.Dir)), 0o755); err != nil {
+// write writes f with the permissions of the file it replaces, making its
+// folder first.
+func write(root string, f file) error {
+	at := filepath.Join(root, filepath.FromSlash(f.path))
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 		return err
 	}
-	writes := make([]atomicfile.File, len(files))
-	for i, f := range files {
-		at := filepath.Join(root, filepath.FromSlash(f.path))
-		writes[i] = atomicfile.File{Path: at, Data: f.data, Perm: atomicfile.PermOf(at)}
-	}
-	return atomicfile.WriteAll(writes)
+	return atomicfile.Write(at, f.data, atomicfile.PermOf(at))
 }
 
 // paths are the paths of files, in order.

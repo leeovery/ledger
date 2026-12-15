@@ -3,14 +3,17 @@ package filter
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // Keyring finds the rings a file is opened and sealed with.
 type Keyring interface {
 	// Opening is the ring that opens what it can of stored, a stored file
-	// git is checking out of commit, "" where git names none.
+	// git is checking out of commit, "" where git names none. Where finding
+	// a key fails, it gives the ring found so far with the error.
 	Opening(ctx context.Context, commit string, stored []byte) (crypt.Ring, error)
 	// Sealing is the ring whose newest key seals new lines.
 	Sealing(ctx context.Context) (crypt.Ring, error)
@@ -18,18 +21,26 @@ type Keyring interface {
 
 // Record is the filter of an encrypted record, each line on its own: it
 // seals plain lines as git stores a file, and opens those a key opens as
-// git checks one out.
+// git checks one out. It serves one process.
 type Record struct {
 	Keys Keyring
+	// Warn is told, once a process, of lines a checkout left sealed, as a
+	// *LeftSealedError.
+	Warn func(error)
+	// warned is whether Warn has been told.
+	warned bool
 }
 
 // Smudge is the file as it is checked out: each line a key on the machine
 // opens, opened, and every other line as it is, so a clone with no key
-// still checks out (D104).
-func (r Record) Smudge(ctx context.Context, f File) ([]byte, error) {
+// still checks out (D104). It never fails: where finding a key fails, it
+// opens what the keys found so far open, and warns, so a checkout is never
+// stopped by the record.
+func (r *Record) Smudge(ctx context.Context, f File) ([]byte, error) {
 	ring, err := r.Keys.Opening(ctx, f.Treeish, f.Content)
-	if err != nil {
-		return nil, err
+	if err != nil && !r.warned {
+		r.warned = true
+		r.Warn(&LeftSealedError{Err: err})
 	}
 	return ring.Open(f.Content), nil
 }
@@ -38,7 +49,7 @@ func (r Record) Smudge(ctx context.Context, f File) ([]byte, error) {
 // newest key that may seal, and each line already sealed as it is. With no
 // key to seal with, a plain line is refused, so no plain line is ever stored
 // (D104): the error is a *LockedError.
-func (r Record) Clean(ctx context.Context, f File) ([]byte, error) {
+func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	ring, err := r.Keys.Sealing(ctx)
 	if err != nil {
 		return nil, err
@@ -64,4 +75,34 @@ func (*LockedError) Unwrap() error { return crypt.ErrLocked }
 // Fix is how the machine gets a key that seals.
 func (*LockedError) Fix() string {
 	return "ask someone who can read the record to give your key access; ledger key list prints its public key"
+}
+
+// fixer is an error that says how to fix it.
+type fixer interface {
+	error
+	Fix() string
+}
+
+// LeftSealedError is a checkout that left lines sealed, as finding the keys
+// to open them failed.
+type LeftSealedError struct {
+	Err error
+}
+
+func (e *LeftSealedError) Error() string {
+	return fmt.Sprintf("lines of %s were left sealed, as finding the keys to open them failed: %v", record.Dir, e.Err)
+}
+
+func (e *LeftSealedError) Unwrap() error { return e.Err }
+
+// Fix is the fix of why, where it has one, then how to check the lines out
+// again.
+func (e *LeftSealedError) Fix() string {
+	// git checkout alone passes over a file left sealed: its stat matches
+	// the index, and cleaning it again gives the blob the index holds.
+	again := "git rm -r -q --cached " + record.Dir + " && git checkout HEAD -- " + record.Dir + " checks them out again, opened"
+	if f, ok := errors.AsType[fixer](e.Err); ok {
+		return f.Fix() + "; then " + again
+	}
+	return "once that is fixed, " + again
 }

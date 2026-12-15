@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,5 +29,81 @@ func TestFilterKeepsGitsStdoutToTheProtocolAndSaysWhyItRefusesOnStderr(t *testin
 		"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
 	if code != 0 || stdout != wantOut || stderr != wantErr {
 		t.Errorf("ledger filter with no key, cleaning a plain line = %d, stdout %q, stderr %q; want 0, %q and %q", code, stdout, stderr, wantOut, wantErr)
+	}
+}
+
+func TestFilterChecksOutWhatItCanWhereLEDGER_KEYIsntAKeyAndSaysHowToMendIt(t *testing.T) {
+	l := newLedger(t)
+	l.given = "not a key"
+	stored := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA"
+	git := packets("git-filter-client", "version=2") + packets("capability=clean", "capability=smudge") +
+		packets("command=smudge", "pathname=.ledger/now.md") + packets(stored) +
+		packets("command=smudge", "pathname=.ledger/record.jsonl") + packets(stored)
+
+	code, stdout, stderr := l.run(t.Context(), git, "filter")
+
+	answer := packets("status=success") + packets(stored) + "0000"
+	wantOut := packets("git-filter-server", "version=2") + packets("capability=clean", "capability=smudge") + answer + answer
+	if code != 0 || stdout != wantOut {
+		t.Errorf("ledger filter with a bad LEDGER_KEY, checking out two files = %d, stdout %q; want 0 and %q, each file as stored", code, stdout, wantOut)
+	}
+	wantErr := "ledger: lines of .ledger were left sealed, as finding the keys to open them failed: LEDGER_KEY isn't a key Ledger can use: "
+	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened\n"
+	if !strings.HasPrefix(stderr, wantErr) || !strings.HasSuffix(stderr, wantFix) || strings.Count(stderr, "\n") != 2 {
+		t.Errorf("ledger filter with a bad LEDGER_KEY said %q on stderr; want once %q…%q", stderr, wantErr, wantFix)
+	}
+}
+
+// encryptedLedger is a project set up for Ledger, its record encrypted.
+func encryptedLedger(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 4\nencrypt = true\nowner = \"Lee\"\n")
+	return l
+}
+
+func TestACommandInAnEncryptedProjectSetsUpAMissingFilterAndSaysSo(t *testing.T) {
+	l := encryptedLedger(t)
+	process := "'" + l.binary + "' filter"
+	l.git.Exit("config --global --get filter.ledger.process", 1).
+		Stdout("config --global --replace-all filter.ledger.process "+process, "")
+	for key, value := range map[string]string{"filter.ledger.required": "true", "diff.ledger.textconv": "cat"} {
+		l.git.Stdout("config --global --get "+key, value+"\n")
+	}
+
+	code, stdout, stderr := l.run(t.Context(), "", "list")
+
+	want := "ledger: set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain\n"
+	if code != 0 || stdout != "no entries match\n" || stderr != want {
+		t.Errorf("ledger list with the filter missing = %d, stdout %q, stderr %q; want 0, the list and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestACommandInAnEncryptedProjectThatCantSetUpTheFilterWarnsAndGoesOn(t *testing.T) {
+	l := encryptedLedger(t)
+	l.binary = ""
+	l.git.Exit("config --global --get filter.ledger.process", 1)
+
+	code, stdout, stderr := l.run(t.Context(), "", "list")
+
+	want := "ledger: this record is encrypted, and Ledger's filter is missing from the global git config: ledger isn't on the PATH, " +
+		"so the filter Ledger sets in the global git config would have nothing to call, and it set nothing there\n" +
+		"fix: put ledger on the PATH, then run the command again\n"
+	if code != 0 || stdout != "no entries match\n" || stderr != want {
+		t.Errorf("ledger list, the filter missing and no ledger on the PATH = %d, stdout %q, stderr %q; want 0, the list and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestACommandInAProjectNotEncryptedAsksNothingOfTheGlobalConfig(t *testing.T) {
+	l := newLedger(t)
+
+	if code, _, stderr := l.run(t.Context(), "", "list"); code != 0 || stderr != "" {
+		t.Fatalf("ledger list = %d, stderr %q", code, stderr)
+	}
+
+	for _, c := range l.git.Ran() {
+		if args := strings.Join(c.Args, " "); strings.Contains(args, "--global") {
+			t.Errorf("ledger list in a project not encrypted ran git %s, want the global config left alone", args)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
@@ -22,6 +23,8 @@ import (
 
 const (
 	settingsText = "format = 4\nowner = \"Lee\"\n"
+	stageLee     = "add -- :(top,literal).ledger/access/lee"
+	stageAttrs   = "add -- :(top,literal).ledger/.gitattributes"
 	renormalize  = "add --renormalize -- :(top,literal).ledger"
 )
 
@@ -40,6 +43,8 @@ func newWorld(t *testing.T) *world {
 	writeFile(t, filepath.Join(root, ".ledger", "now.md"), "# Now\n")
 	fake := gittest.New().
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
+		Stdout(stageLee, "").
+		Stdout(stageAttrs, "").
 		Stdout(renormalize, "")
 	for _, key := range []string{"filter.ledger.process", "filter.ledger.required", "diff.ledger.textconv"} {
 		fake.Exit("config --global --get "+key, 1)
@@ -144,7 +149,7 @@ func TestEnableLocksANewProjectKeyForThePersonsKey(t *testing.T) {
 	}
 }
 
-func TestEnableWritesTheAttributesAndTheSettingThenStagesTheRecordAgain(t *testing.T) {
+func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOn(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
 
@@ -158,12 +163,46 @@ func TestEnableWritesTheAttributesAndTheSettingThenStagesTheRecordAgain(t *testi
 	if got, want := w.read(t, ".ledger.toml"), "format = 4\nencrypt = true\nowner = \"Lee\"\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
-	if !slices.Contains(ran(w.git), renormalize) {
-		t.Errorf("Enable() ran %q, want git add --renormalize of .ledger", ran(w.git))
+	staged := slices.DeleteFunc(ran(w.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
+	if want := []string{stageLee, stageAttrs, renormalize}; !slices.Equal(staged, want) {
+		t.Errorf("Enable() staged with %q, want %q: the access file, the attributes, then .ledger again", staged, want)
 	}
 }
 
-func TestEnableKeepsTheProjectKeyInTheCacheAsOneThatSeals(t *testing.T) {
+func TestEnableThatCantStageLeavesEncryptionOffAndCanBeRunAgain(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Seed(stageLee, git.Result{Stderr: []byte("fatal: Unable to create '.git/index.lock': File exists.\n")}, &gittest.ExitError{Code: 128})
+
+	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+	if fixer, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err); !ok || !strings.Contains(fixer.Fix(), "ledger encrypt on again") {
+		t.Fatalf("Enable() with the index locked = %v; want an error whose fix is to run it again", err)
+	}
+	if got := w.read(t, ".ledger.toml"); got != settingsText {
+		t.Fatalf("Enable() that failed to stage left .ledger.toml reading %q, want encryption off, as it was", got)
+	}
+	w.git.Stdout(stageLee, "")
+
+	got, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+	if err != nil || !strings.Contains(w.read(t, ".ledger.toml"), "encrypt = true") {
+		t.Fatalf("Enable() again, once git can stage = %v; want encryption on", err)
+	}
+	lee, _ := w.keys.Read("")
+	ring, err := access.Parse([]byte(w.read(t, ".ledger/access/lee")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := ring.Open(lee.Identities()...); err != nil || keyID(opened) != got.Key {
+		t.Errorf("the access file opens %v, %v; want the key made by the run that worked, %s", opened, err, got.Key)
+	}
+}
+
+func TestEnableKeepsTheProjectKeyInTheCacheAsOneMadeHere(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
 
@@ -173,15 +212,22 @@ func TestEnableKeepsTheProjectKeyInTheCacheAsOneThatSeals(t *testing.T) {
 	}
 
 	cached, err := unlock.CacheIn(filepath.Join(w.root, ".git")).Read()
-	if newest, _ := cached.Sealing().Newest(); err != nil || newest.ID() != got.Key {
-		t.Errorf("the cache seals with %v, %v; want %s, the key made here", cached.Sealing(), err, got.Key)
+	if err != nil || keyID(cached.Made()) != got.Key {
+		t.Errorf("the cache marks %v made here, %v; want %s", cached.Made(), err, got.Key)
 	}
+}
+
+// keyID is the id of r's newest key.
+func keyID(r crypt.Ring) crypt.KeyID {
+	newest, _ := r.Newest()
+	return newest.ID()
 }
 
 func TestEnableLocksForTheKeyNamedAmongSeveral(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "laptop")
 	desk := w.newKey(t, "desk")
+	w.git.Stdout("add -- :(top,literal).ledger/access/desk", "")
 
 	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "desk")); err != nil {
 		t.Fatalf("Enable(--key desk) error = %v", err)

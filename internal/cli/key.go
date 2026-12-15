@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -101,6 +102,9 @@ func keyName(k keys.Key) string {
 // and why.
 func readKeys(deps Deps) (keys.Held, error) {
 	held, err := deps.Keys.Read(deps.LedgerKey)
+	if given, ok := errors.AsType[*keys.GivenError](err); ok {
+		return keys.Held{}, &givenKeyError{given: given}
+	}
 	if err != nil {
 		return keys.Held{}, err
 	}
@@ -108,4 +112,20 @@ func readKeys(deps Deps) (keys.Held, error) {
 		sayNotice(deps.Err, "skipped "+s.Name+" in the keys folder, "+string(deps.Keys)+": "+s.Err.Error())
 	}
 	return held, nil
+}
+
+// givenKeyError is a key LEDGER_KEY gives that isn't one.
+type givenKeyError struct {
+	given *keys.GivenError
+}
+
+func (e *givenKeyError) Error() string {
+	return givenKeyName + " isn't a key Ledger can use: " + e.given.Why.Error()
+}
+
+func (e *givenKeyError) Unwrap() error { return e.given }
+
+// Fix is how to give a key.
+func (*givenKeyError) Fix() string {
+	return "set " + givenKeyName + " to the whole of a key file ledger key new made, or unset it"
 }

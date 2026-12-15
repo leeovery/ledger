@@ -51,3 +51,21 @@ func (m Machine) SetUp(ctx context.Context) (bool, error) {
 	}
 	return changed, nil
 }
+
+// Mend sets the filter up, as SetUp does, where the global git config lacks
+// any of its settings, and reports whether it set any. Where the config
+// holds them all, however they are set, it asks nothing more of git, and
+// refuses nothing.
+func (m Machine) Mend(ctx context.Context) (bool, error) {
+	repo := git.Repo{Runner: m.Git}
+	for _, s := range filter.GitConfig(m.Binary) {
+		_, set, err := repo.GlobalSetting(ctx, s.Key)
+		if err != nil {
+			return false, err
+		}
+		if !set {
+			return m.SetUp(ctx)
+		}
+	}
+	return false, nil
+}

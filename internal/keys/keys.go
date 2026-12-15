@@ -59,6 +59,18 @@ type Skipped struct {
 	Err  error  // why; it never quotes the file, which may be secret
 }
 
+// GivenError is a key given beside the keys folder that isn't one
+// post-quantum key.
+type GivenError struct {
+	Why error // it never quotes the key
+}
+
+func (e *GivenError) Error() string {
+	return "the key given beside the keys folder isn't one Ledger can use: " + e.Why.Error()
+}
+
+func (e *GivenError) Unwrap() error { return e.Why }
+
 // Given is the text of one more key, given beside the keys folder, as
 // LEDGER_KEY gives it. However it is printed or logged, it shows nothing of
 // the key.
@@ -78,7 +90,8 @@ func (g Given) LogValue() slog.Value { return slog.StringValue(g.String()) }
 // post-quantum key is skipped, and Held says why, so the folder's other
 // keys still work. Folders, and files whose names start with a dot, as
 // .DS_Store does, are passed over without a word. A folder that doesn't
-// exist holds no keys. An extra key that isn't one is refused.
+// exist holds no keys. An extra key that isn't one is refused: the error is
+// a *GivenError.
 func (f Folder) Read(extra Given) (Held, error) {
 	entries, err := os.ReadDir(string(f))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -102,7 +115,7 @@ func (f Folder) Read(extra Given) (Held, error) {
 	}
 	identity, err := parse(text)
 	if err != nil {
-		return Held{}, fmt.Errorf("read the key given beside the keys folder: %w", err)
+		return Held{}, &GivenError{Why: err}
 	}
 	held.Keys = append(held.Keys, Key{identity: identity})
 	return held, nil

@@ -78,6 +78,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
+	deps.Open = openMendingFilter(deps.Open, deps.Machine, deps.Err)
 	// A writer refuses a record at an older format, and the summary and
 	// migrate say the format themselves: only readers give the notice.
 	reads := deps
@@ -111,6 +112,28 @@ func openNoticingOlder(open func(ctx context.Context) (project.Project, error), 
 			return p, err
 		}
 		sayNotice(w, p.OlderNotice())
+		return p, nil
+	}
+}
+
+// openMendingFilter is open, which, in a project whose record is encrypted,
+// puts Ledger's filter in the global git config where it is missing, saying
+// so on w, a line (D100, D101). Where it can't, it says why on w and goes
+// on: the command needs no filter, and git refuses to store the record
+// without one.
+func openMendingFilter(open func(ctx context.Context) (project.Project, error), m setup.Machine, w io.Writer) func(ctx context.Context) (project.Project, error) {
+	return func(ctx context.Context) (project.Project, error) {
+		p, err := open(ctx)
+		if err != nil || !p.Settings.Encrypt {
+			return p, err
+		}
+		mended, err := m.Mend(ctx)
+		switch {
+		case err != nil:
+			showText(w, fmt.Errorf("this record is encrypted, and Ledger's filter is missing from the global git config: %w", err))
+		case mended:
+			sayNotice(w, machineSetUp)
+		}
 		return p, nil
 	}
 }

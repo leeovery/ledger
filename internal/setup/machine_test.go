@@ -99,3 +99,42 @@ func TestMachineSetUpRefusesWhereGitWouldCallAnotherLedgerOrNone(t *testing.T) {
 		})
 	}
 }
+
+func TestMachineMendSetsTheFilterUpWhereASettingIsMissing(t *testing.T) {
+	binary := fakeLedger(t)
+	process := "'" + binary + "' filter"
+	fake := gittest.New().
+		Stdout(globalGet("filter.ledger.process"), process+"\n").
+		Exit(globalGet("filter.ledger.required"), 1).
+		Stdout(globalSet("filter.ledger.required", "true"), "").
+		Stdout(globalGet("diff.ledger.textconv"), "cat\n")
+
+	changed, err := setup.Machine{Git: fake, Binary: binary, Self: binary}.Mend(t.Context())
+
+	if want := []string{"filter.ledger.required true"}; err != nil || !changed || !slices.Equal(sets(fake), want) {
+		t.Errorf("Mend() = %v, %v, setting %q; want true, setting %q", changed, err, sets(fake), want)
+	}
+}
+
+func TestMachineMendLeavesAFilterSetOtherwiseAndRefusesNothing(t *testing.T) {
+	fake := gittest.New().
+		Stdout(globalGet("filter.ledger.process"), "'/opt/ledger' filter\n").
+		Stdout(globalGet("filter.ledger.required"), "true\n").
+		Stdout(globalGet("diff.ledger.textconv"), "cat\n")
+
+	changed, err := setup.Machine{Git: fake, Binary: "", Self: fakeLedger(t)}.Mend(t.Context())
+
+	if err != nil || changed || len(sets(fake)) != 0 {
+		t.Errorf("Mend() with every setting there, though no ledger is on the PATH = %v, %v, setting %q; want false, nil, setting nothing", changed, err, sets(fake))
+	}
+}
+
+func TestMachineMendRefusesAsSetUpDoesWhereItMustSetOne(t *testing.T) {
+	fake := gittest.New().Exit(globalGet("filter.ledger.process"), 1)
+
+	changed, err := setup.Machine{Git: fake, Binary: "", Self: fakeLedger(t)}.Mend(t.Context())
+
+	if err == nil || changed || len(sets(fake)) != 0 || !strings.HasPrefix(err.Error(), "ledger isn't on the PATH") {
+		t.Errorf("Mend() with the filter missing and no ledger on the PATH = %v, %v, setting %q; want refused, setting nothing", changed, err, sets(fake))
+	}
+}

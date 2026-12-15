@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -139,7 +141,7 @@ func TestOpeningAsksGitNothingWhereTheCacheHoldsEveryKey(t *testing.T) {
 	ring := ringMadeAt(t, made)
 	fake := gittest.New()
 	f := finder(t, fake, newIdentity(t))
-	if _, err := f.Cache.Add(unlock.Opens(ring)); err != nil {
+	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ring)); err != nil {
 		t.Fatal(err)
 	}
 	stored := sealed(t, ring, "a line\n")
@@ -210,8 +212,8 @@ func TestOpeningCachesWhatItFindsAsKeysThatOnlyOpen(t *testing.T) {
 	}
 
 	cached, err := f.Cache.Read()
-	if err != nil || !slices.Equal(keyIDs(cached.Opening()), keyIDs(ring)) || len(cached.Sealing().Keys()) != 0 {
-		t.Errorf("the cache holds %v sealing %v, %v; want %v, sealing nothing", cached.Opening(), cached.Sealing(), err, ring)
+	if err != nil || !slices.Equal(keyIDs(cached.Opening()), keyIDs(ring)) || len(cached.Made().Keys()) != 0 {
+		t.Errorf("the cache holds %v, made here %v, %v; want %v, made here none", cached.Opening(), cached.Made(), err, ring)
 	}
 }
 
@@ -226,8 +228,8 @@ func TestSealingIsTheNewestKeyOnTheDefaultBranch(t *testing.T) {
 	if err != nil || newestID(got) != newestID(ring) {
 		t.Errorf("Sealing() = %v, %v; want the default branch's %v", got, err, ring)
 	}
-	if cached, err := f.Cache.Read(); err != nil || newestID(cached.Sealing()) != newestID(ring) {
-		t.Errorf("the cache seals with %v, %v; want %v", cached.Sealing(), err, ring)
+	if cached, err := f.Cache.Read(); err != nil || newestID(cached.Opening()) != newestID(ring) {
+		t.Errorf("the cache holds %v, %v; want %v", cached.Opening(), err, ring)
 	}
 }
 
@@ -254,10 +256,12 @@ func TestAKeyFoundOnlyOnAnotherBranchOpensButNeverSeals(t *testing.T) {
 	}
 }
 
-func TestAKeyMadeOnTheMachineSeals(t *testing.T) {
+func TestAKeyMadeOnTheMachineSealsWhileAnAccessFileInTheIndexLocksIt(t *testing.T) {
+	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)
-	f := finder(t, onlyMain().Exit(verify(mainTip), 1), newIdentity(t))
-	if _, err := f.Cache.Add(unlock.Seals(ring)); err != nil {
+	fake := onlyMain().Exit(verify(mainTip), 1).Index(map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	f := finder(t, fake, lee)
+	if _, err := f.Cache.Add(t.Context(), unlock.MadeHere(ring)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,6 +269,44 @@ func TestAKeyMadeOnTheMachineSeals(t *testing.T) {
 
 	if err != nil || newestID(got) != newestID(ring) {
 		t.Errorf("Sealing() = %v, %v; want the key made here, %v", got, err, ring)
+	}
+}
+
+// TestAKeyMadeHereSealsNothingOnceItsEncryptOnIsUndone: encrypt on made a
+// key here and was undone, then a teammate's older key arrived on main; the
+// key made here, newer, locked by no access file in the index, never seals.
+func TestAKeyMadeHereSealsNothingOnceItsEncryptOnIsUndone(t *testing.T) {
+	lee := newIdentity(t)
+	teammates := ringMadeAt(t, made)
+	undone := ringMadeAt(t, made.Add(time.Hour))
+	onMain := map[string]string{".ledger/access/lee": accessFile(t, teammates, lee)}
+	fake := withCommit(onlyMain(), mainTip, mainTip, onMain).Index(onMain)
+	f := finder(t, fake, lee)
+	if _, err := f.Cache.Add(t.Context(), unlock.MadeHere(undone)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.Keyring().Sealing(t.Context())
+
+	if err != nil || newestID(got) != newestID(teammates) {
+		t.Errorf("Sealing() = %v, %v; want main's %v, never %v, made here by an encrypt on undone", got, err, teammates, undone)
+	}
+}
+
+func TestSealingReadsTheDefaultBranchAgainAfterAFailedRead(t *testing.T) {
+	lee := newIdentity(t)
+	ring := ringMadeAt(t, made)
+	fake := withCommit(gittest.New().Stdout(verify("refs/heads/main"), mainTip+"\n"), mainTip, mainTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	keyring := finder(t, fake, lee).Keyring()
+	if _, err := keyring.Sealing(t.Context()); err == nil {
+		t.Fatal("Sealing() with git failing to list the remotes = no error, want it failed")
+	}
+	fake.Stdout("remote", "")
+
+	got, err := keyring.Sealing(t.Context())
+
+	if err != nil || newestID(got) != newestID(ring) {
+		t.Errorf("Sealing() once git answers = %v, %v; want main's %v", got, err, ring)
 	}
 }
 
@@ -290,11 +332,11 @@ func TestAKeyringFailsWhereTheMachinesKeysCantBeRead(t *testing.T) {
 	}
 }
 
-func TestCacheGivesBackWhatWasAddedAndWhichKeysSeal(t *testing.T) {
+func TestCacheGivesBackWhatWasAddedAndWhichKeysWereMadeHere(t *testing.T) {
 	opens, seals := ringMadeAt(t, made), ringMadeAt(t, made.Add(time.Hour))
 	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
-	for _, r := range []unlock.Rings{unlock.Opens(opens), unlock.Seals(seals)} {
-		if _, err := cache.Add(r); err != nil {
+	for _, r := range []unlock.Rings{unlock.Opens(opens), unlock.MadeHere(seals)} {
+		if _, err := cache.Add(t.Context(), r); err != nil {
 			t.Fatalf("Add(%v) error = %v", r.Opening(), err)
 		}
 	}
@@ -304,15 +346,15 @@ func TestCacheGivesBackWhatWasAddedAndWhichKeysSeal(t *testing.T) {
 	if want := slices.Concat(keyIDs(opens), keyIDs(seals)); err != nil || !slices.Equal(keyIDs(got.Opening()), want) {
 		t.Errorf("Read() opens %v, %v; want %v", got.Opening(), err, want)
 	}
-	if want := keyIDs(seals); !slices.Equal(keyIDs(got.Sealing()), want) {
-		t.Errorf("Read() seals with %v; want %v alone", got.Sealing(), want)
+	if want := keyIDs(seals); !slices.Equal(keyIDs(got.Made()), want) {
+		t.Errorf("Read() marks %v made here; want %v alone", got.Made(), want)
 	}
 }
 
 func TestCacheIsReadableByItsOwnerAloneInAFolderOnlyTheyCanOpen(t *testing.T) {
 	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
 
-	if _, err := cache.Add(unlock.Seals(ringMadeAt(t, made))); err != nil {
+	if _, err := cache.Add(t.Context(), unlock.MadeHere(ringMadeAt(t, made))); err != nil {
 		t.Fatalf("Add() error = %v", err)
 	}
 
@@ -326,7 +368,7 @@ func TestCacheIsReadableByItsOwnerAloneInAFolderOnlyTheyCanOpen(t *testing.T) {
 func TestCacheWritesNothingWhereNothingIsNew(t *testing.T) {
 	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
 
-	if _, err := cache.Add(unlock.Rings{}); err != nil {
+	if _, err := cache.Add(t.Context(), unlock.Rings{}); err != nil {
 		t.Fatalf("Add(nothing) error = %v", err)
 	}
 
@@ -335,21 +377,143 @@ func TestCacheWritesNothingWhereNothingIsNew(t *testing.T) {
 	}
 }
 
-func TestCacheReadRefusesAKeyMarkedToSealThatItDoesntHold(t *testing.T) {
+func TestCacheReadTakesACacheThatWontDecodeAsEmptySayingHowToClearIt(t *testing.T) {
 	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
-	if _, err := cache.Add(unlock.Opens(ringMadeAt(t, made))); err != nil {
+	if _, err := cache.Add(t.Context(), unlock.Opens(ringMadeAt(t, made))); err != nil {
 		t.Fatal(err)
 	}
 	text, err := os.ReadFile(string(cache))
 	if err != nil {
 		t.Fatal(err)
 	}
-	forged := []byte(string(text[:len(text)-len(`[]}`)]) + `["0badc0de"]}`)
-	if err := os.WriteFile(string(cache), forged, 0o600); err != nil {
+	tests := []struct {
+		name, text string
+	}{
+		{"not JSON", "{not json"},
+		{"a key marked made here that the ring lacks", string(text[:len(text)-len(`[]}`)]) + `["0badc0de"]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := os.WriteFile(string(cache), []byte(tt.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := cache.Read()
+
+			fixer, ok := errors.AsType[interface {
+				error
+				Fix() string
+			}](err)
+			if !ok || !strings.Contains(err.Error(), string(cache)) || !strings.HasPrefix(fixer.Fix(), "delete "+string(cache)) {
+				t.Errorf("Read() of %s = %v; want an error naming the cache, whose fix deletes it", tt.text, err)
+			}
+			if len(got.Opening().Keys()) != 0 {
+				t.Errorf("Read() of %s holds %v, want nothing", tt.text, got.Opening())
+			}
+		})
+	}
+}
+
+func TestCacheAddReplacesACacheThatWontDecode(t *testing.T) {
+	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
+	ring := ringMadeAt(t, made)
+	if err := os.MkdirAll(filepath.Dir(string(cache)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(string(cache), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := cache.Read(); err == nil {
-		t.Errorf("Read() of %s = no error, want refused", forged)
+	if _, err := cache.Add(t.Context(), unlock.Opens(ring)); err != nil {
+		t.Fatalf("Add() over a cache that won't decode = %v, want it replaced", err)
+	}
+
+	if got, err := cache.Read(); err != nil || !slices.Equal(keyIDs(got.Opening()), keyIDs(ring)) {
+		t.Errorf("Read() after = %v, %v; want %v", got.Opening(), err, ring)
+	}
+}
+
+func TestCacheAddsFromManyAtOnceLoseNone(t *testing.T) {
+	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
+	rings := make([]crypt.Ring, 16)
+	for i := range rings {
+		rings[i] = ringMadeAt(t, made.Add(time.Duration(i)*time.Minute))
+	}
+
+	var wg sync.WaitGroup
+	for _, r := range rings {
+		wg.Go(func() {
+			if _, err := cache.Add(t.Context(), unlock.Opens(r)); err != nil {
+				t.Errorf("Add() error = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	got, err := cache.Read()
+	if err != nil || len(got.Opening().Keys()) != len(rings) {
+		t.Errorf("Read() after %d adds at once holds %d keys, %v; want every one", len(rings), len(got.Opening().Keys()), err)
+	}
+}
+
+func TestAKeyringWarnsOfACacheThatWontDecodeAndOpensAllTheSame(t *testing.T) {
+	lee := newIdentity(t)
+	ring := ringMadeAt(t, made)
+	fake := withCommit(gittest.New(), "HEAD", headTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	var warned []error
+	f := finder(t, fake, lee)
+	f.Warn = func(err error) { warned = append(warned, err) }
+	if err := os.MkdirAll(filepath.Dir(string(f.Cache)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(string(f.Cache), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyring := f.Keyring()
+
+	for range 2 {
+		got, err := keyring.Opening(t.Context(), "", sealed(t, ring, "a line\n"))
+		if err != nil || newestID(got) != newestID(ring) {
+			t.Fatalf("Opening() over a cache that won't decode = %v, %v; want HEAD's %v", got, err, ring)
+		}
+	}
+
+	if len(warned) != 1 || !strings.Contains(warned[0].Error(), string(f.Cache)) {
+		t.Errorf("the keyring warned %v, want the cache named once", warned)
+	}
+	if cached, err := f.Cache.Read(); err != nil || newestID(cached.Opening()) != newestID(ring) {
+		t.Errorf("the cache after holds %v, %v; want it replaced, holding %v", cached.Opening(), err, ring)
+	}
+}
+
+func TestAKeyringThatCantWriteTheCacheKeepsWhatItOpenedAndWarnsOnce(t *testing.T) {
+	lee := newIdentity(t)
+	ring := ringMadeAt(t, made)
+	fake := withCommit(gittest.New(), "HEAD", headTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	var warned []error
+	f := finder(t, fake, lee)
+	f.Warn = func(err error) { warned = append(warned, err) }
+	folder := filepath.Dir(string(f.Cache))
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(folder, 0o500); err != nil { // nothing can be written in it
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	keyring := f.Keyring()
+	stored := sealed(t, ring, "a line\n")
+	if got, err := keyring.Opening(t.Context(), "", stored); err != nil || newestID(got) != newestID(ring) {
+		t.Fatalf("Opening() with the cache unwritable = %v, %v; want HEAD's %v", got, err, ring)
+	}
+	ran := len(fake.Ran())
+
+	got, err := keyring.Opening(t.Context(), "", stored)
+
+	if err != nil || newestID(got) != newestID(ring) || len(fake.Ran()) != ran {
+		t.Errorf("Opening() again = %v, %v, running %d more git commands; want %v kept, and none", got, err, len(fake.Ran())-ran, ring)
+	}
+	if len(warned) != 1 || !strings.Contains(warned[0].Error(), "kept for this git command alone") {
+		t.Errorf("the keyring warned %v, want the failed write once", warned)
 	}
 }

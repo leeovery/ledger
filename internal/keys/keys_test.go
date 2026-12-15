@@ -225,8 +225,8 @@ func TestReadTrimsTheExtraKey(t *testing.T) {
 func TestReadRefusesAnExtraKeyThatIsntOne(t *testing.T) {
 	_, err := keys.Folder(t.TempDir()).Read(classicKey)
 
-	if err == nil || strings.Contains(err.Error(), secretPart(classicKey)) {
-		t.Errorf("Read(a classic key) error = %v, want refused, the secret kept out", err)
+	if _, ok := errors.AsType[*keys.GivenError](err); !ok || strings.Contains(err.Error(), secretPart(classicKey)) {
+		t.Errorf("Read(a classic key) error = %v, want a *GivenError, the secret kept out", err)
 	}
 }
 

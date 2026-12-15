@@ -7,46 +7,44 @@ package unlock
 import "github.com/leeovery/ledger/internal/crypt"
 
 // Rings are the project keys a machine holds for a repository, as one ring,
-// and those of them that may seal new lines: keys found on the default
-// branch, or made on the machine (D108). Every key opens lines. Rings only
-// grow.
+// and those of them made on the machine. Every key opens lines; which seal
+// is the Keyring's to say. Rings only grow.
 type Rings struct {
 	opening crypt.Ring
-	sealing crypt.Ring // those of opening's keys that may seal
+	made    crypt.Ring // those of opening's keys made on the machine
 }
 
-// Opens is rings of r's keys, which open lines and seal none, as keys found
-// only off the default branch do.
+// Opens is rings of r's keys, found in an access file, which open lines.
 func Opens(r crypt.Ring) Rings { return Rings{opening: r} }
 
-// Seals is rings of r's keys, which open lines and seal them too, as keys on
-// the default branch, or made on the machine, do.
-func Seals(r crypt.Ring) Rings { return Rings{opening: r, sealing: r} }
+// MadeHere is rings of r's keys, made on the machine by ledger encrypt, which
+// open lines, and seal them while an access file in the index locks them
+// (D108).
+func MadeHere(r crypt.Ring) Rings { return Rings{opening: r, made: r} }
 
 // Opening is the ring of every key held, which opens lines.
 func (r Rings) Opening() crypt.Ring { return r.opening }
 
-// Sealing is the ring of the keys that may seal new lines, the newest of
-// which seals them.
-func (r Rings) Sealing() crypt.Ring { return r.sealing }
+// Made is the ring of the keys made on the machine.
+func (r Rings) Made() crypt.Ring { return r.made }
 
-// Merge is every key either holds, each sealing where either says it may. It
+// Merge is every key either holds, each made here where either says so. It
 // refuses two different keys with one id.
 func (r Rings) Merge(o Rings) (Rings, error) {
 	opening, err := r.opening.Merge(o.opening)
 	if err != nil {
 		return Rings{}, err
 	}
-	sealing, err := r.sealing.Merge(o.sealing)
+	made, err := r.made.Merge(o.made)
 	if err != nil {
 		return Rings{}, err
 	}
-	return Rings{opening: opening, sealing: sealing}, nil
+	return Rings{opening: opening, made: made}, nil
 }
 
-// grew reports whether r, merged from was, holds a key was doesn't, or may
-// seal with one was may not: as rings only grow, whether either ring holds
-// more keys.
+// grew reports whether r, merged from was, holds a key was doesn't, or
+// marks one made here that was doesn't: as rings only grow, whether either
+// ring holds more keys.
 func (r Rings) grew(was Rings) bool {
-	return len(r.opening.Keys()) > len(was.opening.Keys()) || len(r.sealing.Keys()) > len(was.sealing.Keys())
+	return len(r.opening.Keys()) > len(was.opening.Keys()) || len(r.made.Keys()) > len(was.made.Keys())
 }

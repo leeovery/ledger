@@ -113,6 +113,16 @@ func (k *fakeKeyring) Opening(_ context.Context, commit string, _ []byte) (crypt
 
 func (k *fakeKeyring) Sealing(context.Context) (crypt.Ring, error) { return k.ring, k.err }
 
+// sealed is text sealed under ring.
+func sealed(t *testing.T, ring crypt.Ring, text string) string {
+	t.Helper()
+	out, err := ring.Seal(crypt.File{Plain: []byte(text)})
+	if err != nil {
+		t.Fatalf("Seal(%q) error = %v", text, err)
+	}
+	return string(out)
+}
+
 func newRing(tb testing.TB) crypt.Ring {
 	tb.Helper()
 	k, err := crypt.NewKey(time.Date(2026, 12, 15, 21, 0, 0, 0, time.UTC))
@@ -130,7 +140,7 @@ func TestServeGreetsGitAndTakesCleanAndSmudgeAlone(t *testing.T) {
 	g := new(gitSide).greet("clean", "smudge", "delay")
 	var answered bytes.Buffer
 
-	err := filter.Process{In: &g.sent, Out: &answered, Failed: func(error) {}}.Serve(t.Context(), filter.Record{Keys: &fakeKeyring{}})
+	err := filter.Process{In: &g.sent, Out: &answered, Failed: func(error) {}}.Serve(t.Context(), &filter.Record{Keys: &fakeKeyring{}, Warn: func(error) {}})
 
 	want := "0016git-filter-server\n000eversion=2\n0000" + "0015capability=clean\n0016capability=smudge\n0000"
 	if err != nil || answered.String() != want {
@@ -139,7 +149,7 @@ func TestServeGreetsGitAndTakesCleanAndSmudgeAlone(t *testing.T) {
 }
 
 func TestServeTakesOnlyTheCapabilitiesGitOffers(t *testing.T) {
-	got, _, err := serve(t, new(gitSide).greet("smudge"), filter.Record{Keys: &fakeKeyring{}})
+	got, _, err := serve(t, new(gitSide).greet("smudge"), &filter.Record{Keys: &fakeKeyring{}, Warn: func(error) {}})
 
 	if want := greeting("smudge"); err != nil || !slices.Equal(got, want) {
 		t.Errorf("Serve() offered smudge alone answered %q, %v; want %q", got, err, want)
@@ -150,7 +160,7 @@ func TestServeRefusesAGitThatDoesntSpeakVersion2(t *testing.T) {
 	g := new(gitSide)
 	g.list("git-filter-client", "version=3")
 
-	_, _, err := serve(t, g, filter.Record{Keys: &fakeKeyring{}})
+	_, _, err := serve(t, g, &filter.Record{Keys: &fakeKeyring{}, Warn: func(error) {}})
 
 	if err == nil {
 		t.Error("Serve() of git offering version 3 alone = no error, want refused")
@@ -162,7 +172,7 @@ func TestServeFailsWhereGitStopsInTheMiddleOfAFile(t *testing.T) {
 	g.list("command=clean", "pathname=.ledger/now.md")
 	g.packet([]byte("a line\n"))
 
-	_, _, err := serve(t, g, filter.Record{Keys: &fakeKeyring{}})
+	_, _, err := serve(t, g, &filter.Record{Keys: &fakeKeyring{}, Warn: func(error) {}})
 
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("Serve() of a file cut short error = %v, want io.ErrUnexpectedEOF", err)
@@ -172,7 +182,7 @@ func TestServeFailsWhereGitStopsInTheMiddleOfAFile(t *testing.T) {
 func TestCleanThenSmudgeGivesBackEveryByte(t *testing.T) {
 	keys := &fakeKeyring{ring: newRing(t)}
 	plain := "# Now\n\n- a thread\r\n" + strings.Repeat("a line long enough to fill packets\n", 4000) + "no newline"
-	cleaned, _, err := serve(t, new(gitSide).greet("clean", "smudge").ask("clean", ".ledger/now.md", plain), filter.Record{Keys: keys})
+	cleaned, _, err := serve(t, new(gitSide).greet("clean", "smudge").ask("clean", ".ledger/now.md", plain), &filter.Record{Keys: keys, Warn: func(error) {}})
 	if err != nil {
 		t.Fatalf("Serve() of a clean error = %v", err)
 	}
@@ -183,7 +193,7 @@ func TestCleanThenSmudgeGivesBackEveryByte(t *testing.T) {
 		}
 	}
 
-	smudged, failed, err := serve(t, new(gitSide).greet("clean", "smudge").ask("smudge", ".ledger/now.md", stored, "treeish=c0ffee"), filter.Record{Keys: keys})
+	smudged, failed, err := serve(t, new(gitSide).greet("clean", "smudge").ask("smudge", ".ledger/now.md", stored, "treeish=c0ffee"), &filter.Record{Keys: keys, Warn: func(error) {}})
 
 	if got := storedContent(t, smudged[len(greeting("clean", "smudge")):]); err != nil || len(failed) != 0 || got != plain {
 		t.Errorf("smudge of what clean stored gave %q, %v, failing %v; want the plain text back", got, err, failed)
@@ -208,7 +218,7 @@ func TestALockedCleanAnswersStatusErrorAndServesTheNextFile(t *testing.T) {
 		ask("clean", ".ledger/now.md", "a plain line\n").
 		ask("smudge", ".ledger/now.md", "a plain line\n")
 
-	got, failed, err := serve(t, g, filter.Record{Keys: &fakeKeyring{}})
+	got, failed, err := serve(t, g, &filter.Record{Keys: &fakeKeyring{}, Warn: func(error) {}})
 
 	want := slices.Concat(greeting("clean", "smudge"), []string{"status=error\n", flush}, []string{"status=success\n", flush, "a plain line\n", flush, flush})
 	if err != nil || !slices.Equal(got, want) {
@@ -228,23 +238,67 @@ func TestALockedCleanAnswersStatusErrorAndServesTheNextFile(t *testing.T) {
 func TestCleanKeepsAFileOfStoredLinesWithNoKey(t *testing.T) {
 	stored := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
 
-	got, failed, err := serve(t, new(gitSide).greet("clean").ask("clean", ".ledger/now.md", stored), filter.Record{Keys: &fakeKeyring{}})
+	got, failed, err := serve(t, new(gitSide).greet("clean").ask("clean", ".ledger/now.md", stored), &filter.Record{Keys: &fakeKeyring{}, Warn: func(error) {}})
 
 	if want := slices.Concat(greeting("clean"), []string{"status=success\n", flush, stored, flush, flush}); err != nil || len(failed) != 0 || !slices.Equal(got, want) {
 		t.Errorf("Serve() of a clean of stored lines with no key answered %q, %v, failing %v; want them as they are", got, err, failed)
 	}
 }
 
-func TestAKeyringThatFailsAnswersStatusError(t *testing.T) {
+func TestASmudgeWhoseKeyringFailsChecksOutWhatItCanAndWarnsOnce(t *testing.T) {
+	ring := newRing(t)
+	opened := sealed(t, ring, "opened\n")
+	other := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+	broken := errors.New("LEDGER_KEY isn't a key")
+	g := new(gitSide).greet("smudge").ask("smudge", ".ledger/now.md", opened+other).ask("smudge", ".ledger/record.jsonl", other)
+	var warned []error
+	record := &filter.Record{Keys: &fakeKeyring{ring: ring, err: broken}, Warn: func(err error) { warned = append(warned, err) }}
+
+	got, failed, err := serve(t, g, record)
+
+	want := slices.Concat(greeting("smudge"),
+		[]string{"status=success\n", flush, "opened\n" + other, flush, flush},
+		[]string{"status=success\n", flush, other, flush, flush})
+	if err != nil || len(failed) != 0 || !slices.Equal(got, want) {
+		t.Errorf("Serve() of smudges with a failing keyring answered %q, %v, failing %v; want each file opened as far as the keys found open it", got, err, failed)
+	}
+	if len(warned) != 1 || !errors.Is(warned[0], broken) {
+		t.Fatalf("Serve() warned %v, want the keyring's error once", warned)
+	}
+	if _, ok := errors.AsType[*filter.LeftSealedError](warned[0]); !ok {
+		t.Errorf("Serve() warned %v, want a *LeftSealedError", warned[0])
+	}
+}
+
+func TestACleanWhoseKeyringFailsAnswersStatusError(t *testing.T) {
 	broken := errors.New("the keys cache can't be read")
+	record := &filter.Record{Keys: &fakeKeyring{err: broken}, Warn: func(error) { t.Error("a clean warned, want it to fail") }}
 
-	got, failed, err := serve(t, new(gitSide).greet("smudge").ask("smudge", ".ledger/now.md", "x\n"), filter.Record{Keys: &fakeKeyring{err: broken}})
+	got, failed, err := serve(t, new(gitSide).greet("clean").ask("clean", ".ledger/now.md", "x\n"), record)
 
-	if want := slices.Concat(greeting("smudge"), []string{"status=error\n", flush}); err != nil || !slices.Equal(got, want) {
-		t.Errorf("Serve() with a broken keyring answered %q, %v; want status=error", got, err)
+	if want := slices.Concat(greeting("clean"), []string{"status=error\n", flush}); err != nil || !slices.Equal(got, want) {
+		t.Errorf("Serve() of a clean with a broken keyring answered %q, %v; want status=error", got, err)
 	}
 	if len(failed) != 1 || !errors.Is(failed[0], broken) {
 		t.Errorf("Serve() told of failures %v, want the keyring's", failed)
+	}
+}
+
+func TestLeftSealedSaysHowToCheckTheLinesOutAgain(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"a cause with no fix", errors.New("git failed"), "once that is fixed, git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened"},
+		{"a cause with a fix", &filter.LockedError{}, (&filter.LockedError{}).Fix() + "; then git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (&filter.LeftSealedError{Err: tt.err}).Fix(); got != tt.want {
+				t.Errorf("Fix() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -258,7 +312,7 @@ func FuzzServeAnswersInGitsFramingWhateverGitSends(f *testing.F) {
 		var answered bytes.Buffer
 		p := filter.Process{In: strings.NewReader(sent), Out: &answered, Failed: func(error) {}}
 
-		_ = p.Serve(t.Context(), filter.Record{Keys: keys}) // what git sent may well be broken: the answer's framing is what's checked
+		_ = p.Serve(t.Context(), &filter.Record{Keys: keys, Warn: func(error) {}}) // what git sent may well be broken: the answer's framing is what's checked
 
 		packets(t, answered.Bytes())
 	})
