@@ -16,7 +16,7 @@ func newShowCommand(deps Deps) *cobra.Command {
 		Use:   "show ID",
 		Short: "Show an entry and its history",
 		Long: "Show a decision, question, finding or experiment, and what has happened to it since: " +
-			"what replaced or updated it, its agreement, its notes and answer, its keeps, its progress, what relies on it, " +
+			"what replaced or updated it, its agreement, its notes and answer, its keeps, its progress, its withdrawal, what relies on it, " +
 			"and the specs, live or built, that cite it. " +
 			"An id no entry has now finds each entry an import kept it for as its old id.",
 		Args: cobra.ExactArgs(1),

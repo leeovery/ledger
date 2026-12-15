@@ -14,7 +14,7 @@ func newListCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list [KIND]",
 		Short: "List entries, filtered by kind, area, standing, who answers, status or agreement",
-		Long: "List the entries of a kind (decision, question, finding or experiment), or of every kind. " +
+		Long: "List the entries of a kind (decision, question, finding or experiment), or of every kind, but those withdrawn. " +
 			"Filters combine: each one given narrows the list.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

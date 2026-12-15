@@ -10,9 +10,9 @@ ledger migrate
 ```
 
 ```text
-format 3: nothing to rewrite
-migrated the record from format 2 to format 3
-format 3 brings the keep entry: where an entry the summary names as affected still holds, a keep names what it rests on now, and the summary stops naming it
+format 4: nothing to rewrite
+migrated the record from format 3 to format 4
+format 4 brings the withdraw entry: an entry recorded too soon, or saying what wasn't said, leaves force with nothing in its place, and a question it answered opens again
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
@@ -26,7 +26,7 @@ The output comes in five parts:
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 3, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 4, the format this Ledger writes`.
 
 ## Usage
 
@@ -39,9 +39,13 @@ ledger migrate [--json]
 | `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 4
+
+The migration to format 4 changes only the `format` line. Format 4 adds the withdraw entry, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
+
 ## The move to format 3
 
-The migration to format 3 changes only the `format` line. Format 3 adds the keep entry, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
+A record at format 2 moves to format 3 first. The migration to format 3 changes only the `format` line. Format 3 adds the keep entry, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
 
 ## The move to format 2
 

@@ -7,8 +7,9 @@ import (
 )
 
 // Live reports whether id is in force or open: a decision or finding in
-// force, a question not yet answered, or an experiment planned or running.
-// Every read that leaves out what no longer stands asks it.
+// force, a question not yet answered, or an experiment planned or running,
+// and none of them withdrawn. Every read that leaves out what no longer
+// stands asks it.
 func (s *State) Live(id ID) bool {
 	if _, made := s.made[id]; !made {
 		return false
@@ -20,25 +21,26 @@ func (s *State) Live(id ID) bool {
 	case StandingAnswer:
 		return s.Open(id)
 	case StandingStatus:
-		return s.status[id].Ongoing()
+		return s.status[id].Ongoing() && !s.Withdrawn(id)
 	case StandingUnknown:
 	}
 	return false
 }
 
 // summed reports whether an overview counts id, of kind k: what is in force
-// or open, or an experiment running.
+// or open, or an experiment running, and never what is withdrawn.
 func (s *State) summed(k Kind, id ID) bool {
 	if k.Stands == StandingStatus {
-		return s.status[id] == StatusRunning
+		return s.status[id] == StatusRunning && !s.Withdrawn(id)
 	}
 	return s.Live(id)
 }
 
 // shown reports whether an area's view shows id, of kind k: what is in
-// force or open, or an experiment at any status.
+// force or open, or an experiment at any status, and never what is
+// withdrawn.
 func (s *State) shown(k Kind, id ID) bool {
-	return k.Stands == StandingStatus || s.Live(id)
+	return !s.Withdrawn(id) && (k.Stands == StandingStatus || s.Live(id))
 }
 
 // Unagreed reports whether id is Claude's call still in force, so waits on

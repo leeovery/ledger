@@ -39,6 +39,7 @@ func writeHistory(w io.Writer, h record.History, specs []string) error {
 	writeAgreement(out, h.Agreement)
 	writeAnswering(out, h.Answering)
 	writeTrial(out, h.Trial)
+	writeWithdrawal(out, h.Withdrawal)
 	from := e.Area
 	for _, r := range h.Retags {
 		out.event(fmt.Sprintf("moved from %s to %s", from, r.Area), r, r.Why)
@@ -85,9 +86,10 @@ func writeForce(out *lines, f *record.Force) {
 	for _, u := range f.UpdatedBy {
 		out.say("updated by %s", u.ID)
 	}
-	if f.InForce {
+	switch {
+	case f.InForce:
 		out.say("in force")
-	} else {
+	case f.ReplacedBy != nil:
 		out.say("in force now: %s", f.Head)
 	}
 }
@@ -120,6 +122,9 @@ func writeAnswering(out *lines, a *record.Answering) {
 		out.say("open")
 		return
 	}
+	if a.Answer == nil {
+		return
+	}
 	if answer := *a.Answer; answer.Dropped != "" {
 		out.event("dropped", answer, answer.Dropped)
 	} else {
@@ -127,6 +132,13 @@ func writeAnswering(out *lines, a *record.Answering) {
 	}
 	if origin := a.Answer.Origin; len(origin) > 0 {
 		out.say("  origin: %s", origin)
+	}
+}
+
+// writeWithdrawal says who withdrew an entry, when and why, if anyone did.
+func writeWithdrawal(out *lines, w *record.Entry) {
+	if w != nil {
+		out.event("withdrawn", *w, w.Why)
 	}
 }
 

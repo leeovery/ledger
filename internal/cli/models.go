@@ -30,6 +30,7 @@ type ShowResult struct {
 	Agreement  *ShowAgreement   `json:"agreement,omitzero"`
 	Answering  *ShowAnswering   `json:"answering,omitzero"`
 	Trial      *ShowTrial       `json:"trial,omitzero"`
+	Withdrawal jsontext.Value   `json:"withdrawal,omitzero"` // the withdraw entry that took it out, if one did
 	ReliedOnBy []ShowReliant    `json:"relied_on_by"`
 	// Specs are the specs, live or built, citing the entry, by their paths
 	// from .ledger/: show and area fill it, empty where none does; the
@@ -52,7 +53,7 @@ type ShowOldIDResult struct {
 type ShowForce struct {
 	InForce    bool           `json:"in_force"`
 	ReplacedBy jsontext.Value `json:"replaced_by,omitzero"` // the entry that replaced it
-	Head       string         `json:"head"`                 // what stands in its place now
+	Head       string         `json:"head"`                 // what stands in its place now: itself while in force, or once withdrawn
 	UpdatedBy  []string       `json:"updated_by"`
 }
 
@@ -127,6 +128,9 @@ func showResult(h record.History) (ShowResult, error) {
 	}
 	if t := h.Trial; t != nil {
 		r.Trial = &ShowTrial{Status: string(t.Status), Progress: enc.entries(t.Progress)}
+	}
+	if w := h.Withdrawal; w != nil {
+		r.Withdrawal = enc.entry(*w)
 	}
 	return r, enc.err
 }

@@ -46,7 +46,7 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 | `in the record` | Counts in force, open and running |
 | `open questions for Sam` | The count, then the first ten |
 | `Claude's calls not agreed` | Decisions waiting on Sam to agree, the first ten by id |
-| `affected` | Entries in force or open that rest on something since replaced, the first ten by id |
+| `affected` | Entries in force or open that rest on something since replaced or withdrawn, the first ten by id |
 | `live specs` | The count, then the first ten specs in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
 

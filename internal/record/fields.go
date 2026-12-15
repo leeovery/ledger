@@ -56,6 +56,8 @@ func ownFields(t Type) fieldSet {
 		return fields("ids area why", "")
 	case TypeKeep:
 		return fields("id relies_on", "")
+	case TypeWithdraw:
+		return fields("id why", "")
 	}
 	return fieldSet{}
 }

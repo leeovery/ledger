@@ -81,8 +81,9 @@ Pipe one JSON object to `ledger add`. It gives the id and the date, and refuses 
 - An entry that makes an id has "area", a free label. Ids are D decisions, Q questions, F findings, E experiments; R<n> is the research report numbered n in research/, which an entry draws on by naming it in "sources".
 - "evidence" names files, each a path from .ledger/, as every path in the record is: a file at the repository's root is "../main.go".
 - A change of mind is a new entry: "replaces" with a "reason" (new-fact, another-decision, changed-mind or was-wrong) takes the old one out of force; a decision's "updates" leaves it in force.
+- An entry recorded too soon, or saying what wasn't said, is withdrawn: a withdraw entry takes it out of force or open, with nothing in its place, and a question it answered opens again. A withdrawal of Lee's decision, or of one Lee agreed, needs Lee's word, and is by Lee.
 - Your own call names what it rests on in "relies_on", and can't replace or update a decision.
-- An entry the summary names as affected rests on something since replaced. If it no longer holds, replace it. If it still holds, keep it: a keep entry names what it rests on now, and the summary stops naming it. You keep your own call yourself. A keep of Lee's decision, or of one Lee agreed, needs Lee's word, and is by Lee.
+- An entry the summary names as affected rests on something since replaced or withdrawn. If it no longer holds, replace it. If it still holds, keep it: a keep entry names what it rests on now, and the summary stops naming it. You keep your own call yourself. A keep of Lee's decision, or of one Lee agreed, needs Lee's word, and is by Lee.
 
 decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_out, alternatives, sources, evidence, related, cites
 {"type":"decision","by":"Lee","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"Lee: \"one bill a month keeps support simple.\"","relies_on":["F1"]}
@@ -106,6 +107,8 @@ retag: ids, area, why; no said
 {"type":"retag","by":"Claude","ids":["D1","Q2"],"area":"payments","why":"Billing became payments."}
 keep: id, relies_on, what it rests on now
 {"type":"keep","by":"Lee","said":"sessions/2026-12-11.md#billing","id":"D1","relies_on":["F1"]}
+withdraw: id, why
+{"type":"withdraw","by":"Lee","said":"sessions/2026-12-11.md#billing","id":"D1","why":"Recorded before it was settled."}
 
 ## When Ledger lacks something
 Open an issue or a pull request on leeovery/ledger, without asking Lee, rather than work around it.

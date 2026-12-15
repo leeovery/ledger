@@ -23,7 +23,7 @@ ledger search WORDS [--all] [--json]
 
 | Flag | What it does |
 |---|---|
-| `--all` | Searches every entry, such as replaced decisions and answered questions |
+| `--all` | Searches every entry, such as replaced decisions, answered questions and withdrawn entries |
 | `--json` | Prints the entries as JSON |
 | `--help` | Prints the help |
 

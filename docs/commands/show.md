@@ -55,11 +55,12 @@ After the blank line comes:
 - the answer, for a question;
 - each keep, and what it rests on now;
 - each move of the status and each note, for an experiment, with any evidence, sources and related ids on lines below;
+- the withdrawal of a withdrawn entry, with who withdrew it and why;
 - each move to another area;
 - what relies on it;
 - every spec citing it, live or built, after `cited by specs:`.
 
-A question that other questions name in `part_of` lists them after `parts:`, beside the entry. With `--json`, each entry has a `specs` list, and a question has a `parts` list. Each list is empty when there are none.
+A question that other questions name in `part_of` lists them after `parts:`, beside the entry. With `--json`, each entry has a `specs` list, and a question has a `parts` list. Each list is empty when there are none. A withdrawn entry also has a `withdrawal`, which holds the withdraw entry itself.
 
 If Claude finds a decision built but cited by no spec, Claude adds a note to the decision naming where it was built. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
 

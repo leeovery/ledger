@@ -58,6 +58,9 @@ func (s *State) ensureKeeper(e Entry) error {
 // gone words why id, an entry the record made, is no longer in force or
 // open.
 func (s *State) gone(id ID) string {
+	if s.Withdrawn(id) {
+		return "is withdrawn"
+	}
 	kind, _ := s.rules.Kinds.Of(id)
 	switch kind.Stands {
 	case StandingForce:

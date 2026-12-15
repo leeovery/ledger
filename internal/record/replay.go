@@ -62,6 +62,8 @@ func (s *State) ensure(e Entry) error {
 		return s.ensureEach(e.Type, "retag of", e.IDs)
 	case TypeKeep:
 		return s.ensureKeep(e)
+	case TypeWithdraw:
+		return s.ensureWithdraw(e)
 	case TypeQuestion:
 	}
 	return nil
@@ -194,6 +196,8 @@ func (s *State) record(l Line) {
 		s.unrely(e.ID)
 		s.keeps[e.ID] = append(s.keeps[e.ID], i)
 		s.rely(e.ID)
+	case TypeWithdraw:
+		s.withdraw(e.ID, i)
 	case TypeFinding:
 	}
 }

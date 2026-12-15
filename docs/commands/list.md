@@ -14,7 +14,7 @@ D2 2026-12-12, billing, in force: Bill yearly
 D3 (Claude's call) 2026-12-12, billing, in force: Invoices as PDF
 ```
 
-It prints one line for each entry, or `no entries match`.
+It prints one line for each entry, or `no entries match`. A withdrawn entry is never listed.
 
 ## Usage
 

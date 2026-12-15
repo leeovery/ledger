@@ -383,7 +383,7 @@ func committing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l := newLedger(t)
 	noDefaultBranch(l.git.Index(map[string]string{
-		".ledger.toml":         "format = 3\nowner = \"Lee\"\n",
+		".ledger.toml":         "format = 4\nowner = \"Lee\"\n",
 		".ledger/record.jsonl": "",
 		".ledger/product.md":   "- A point (D8).\n",
 	}))
@@ -415,7 +415,7 @@ func beforeLedger(t *testing.T) (*ledger, string) {
 func passing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l, good, _ := pushed(t)
-	l.git.Index(map[string]string{".ledger.toml": "format = 3\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
+	l.git.Index(map[string]string{".ledger.toml": "format = 4\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 

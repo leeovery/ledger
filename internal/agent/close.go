@@ -62,7 +62,7 @@ Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" 
 Each finding, on its own:
 - where it was said: sessions/<date>.md#<section>;
 - the entry it concerns, by id, or "no entry";
-- what is wrong, and what the record should say instead.
+- what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 
 If you find nothing, say so. Write nothing yourself: no ` + "`ledger add`" + `, and no edit to any file. The session that sent you records what you find.
 `

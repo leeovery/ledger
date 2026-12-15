@@ -120,6 +120,27 @@ func TestPlanRenumbersWhatAKeepKeepsAndWhatItReliesOn(t *testing.T) {
 	}
 }
 
+func TestPlanRenumbersWhatAWithdrawWithdraws(t *testing.T) {
+	branch := dec("D2", "title", `"The branch's"`) +
+		dec("D3", "title", `"The branch's next"`) +
+		line("withdraw", "D3", "why", `"Recorded before D2 settled."`) +
+		line("withdraw", "D1", "why", `"Never said."`)
+
+	got, err := plan(t, mainLog, mainLog+branch)
+	if err != nil {
+		t.Fatalf("Plan() error = %v", err)
+	}
+
+	wantLog := mainLog +
+		dec("D3", "title", `"The branch's"`) +
+		dec("D4", "title", `"The branch's next"`) +
+		line("withdraw", "D4", "why", `"Recorded before D3 settled."`) +
+		line("withdraw", "D1", "why", `"Never said."`)
+	if string(got.Log) != wantLog {
+		t.Errorf("Plan() gives the log\n%s\nwant\n%s", got.Log, wantLog)
+	}
+}
+
 func TestPlanLeavesAnEntryAlreadyNextItsID(t *testing.T) {
 	got, err := plan(t, mainLog, mainLog+dec("D3", "title", `"one"`)+dec("D5", "title", `"two"`)+question("Q2"))
 

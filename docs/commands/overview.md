@@ -37,7 +37,7 @@ The overview names three lists:
 
 - open questions the owner answers;
 - decisions Claude made that the owner hasn't agreed;
-- entries affected, because they rely on something since replaced.
+- entries affected, because they rely on something since replaced or withdrawn.
 
 If more than ten decisions wait on agreement, the line gives the count, the first ten ids, and `ledger list --unagreed`, which lists them all. The affected line does the same, naming `ledger affected`.
 
@@ -52,5 +52,5 @@ If more than ten decisions wait on agreement, the line gives the count, the firs
 ## Related
 
 - [`ledger area`: what stands in one area](area.md)
-- [`ledger affected`: what rests on a replaced entry](affected.md)
+- [`ledger affected`: what rests on a replaced or withdrawn entry](affected.md)
 - [Claude's calls: see what Claude decided without you](../claudes-calls.md)

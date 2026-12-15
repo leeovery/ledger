@@ -11,8 +11,8 @@ import (
 // it must, depends on its type (fields.go).
 type Entry struct {
 	Type Type
-	// ID is the id the entry makes, or for a note, answer, progress or keep
-	// the id it changes.
+	// ID is the id the entry makes, or for a note, answer, progress, keep or
+	// withdraw the id it changes.
 	ID   ID
 	Date Date
 	By   Person

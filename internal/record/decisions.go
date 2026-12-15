@@ -68,9 +68,11 @@ func (s *State) ensureInForce(field, verb string, kind Kind, id ID) error {
 	if k, _ := s.rules.Kinds.Of(id); k.Prefix != kind.Prefix {
 		return fmt.Errorf("%s %s, which is not %s", field, id, article(kind.Name))
 	}
-	if !s.InForce(id) {
-		by, _ := s.ReplacedBy(id)
-		return fmt.Errorf("%s %s, which is no longer in force, replaced by %s; %s %s instead", field, id, by.ID, verb, s.Head(id))
+	switch {
+	case s.Withdrawn(id):
+		return fmt.Errorf("%s %s, which %s, with nothing in its place", field, id, s.gone(id))
+	case !s.InForce(id):
+		return fmt.Errorf("%s %s, which %s; %s %s instead", field, id, s.gone(id), verb, s.Head(id))
 	}
 	return nil
 }

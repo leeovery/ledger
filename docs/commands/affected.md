@@ -1,6 +1,6 @@
-# `ledger affected`: what rests on a replaced entry
+# `ledger affected`: what rests on a replaced or withdrawn entry
 
-`ledger affected` lists the entries still in force or open that rely on something since replaced. Run it after a change of mind, to see what may need another look.
+`ledger affected` lists the entries still in force or open that rely on something since replaced or withdrawn. Run it after a change of mind, to see what may need another look.
 
 ## Example
 
@@ -14,7 +14,7 @@ E1 2026-12-12, billing, running: Retry timing
   relies on F1, replaced by F2
 ```
 
-Under each affected entry, an indented line names the replaced entry it relies on, and what replaced it.
+Under each affected entry, an indented line names the replaced entry it relies on, and what replaced it. For an entry since withdrawn, the line says `withdrawn` instead.
 
 ## Usage
 

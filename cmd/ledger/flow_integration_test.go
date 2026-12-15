@@ -66,7 +66,7 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 			t.Fatal(err)
 		}
 	}
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")
 	t.Chdir(root)
 	return f
@@ -291,13 +291,13 @@ func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
 
 func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *testing.T) {
 	f := newFlow(t)
-	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	input := `{"type":"decision","by":"Dalia","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"first","text":"x"}`
 	if code, stdout, stderr := ledger(t, input, "add"); code != 0 {
 		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	f.commit("D1")
-	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\n")
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
 	f.decide("second", "the-ipad-key", "")
 	f.commit("D2")
 

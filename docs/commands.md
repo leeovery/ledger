@@ -22,7 +22,7 @@ ledger list --help
 - [`ledger area`: what stands in one area](commands/area.md)
 - [`ledger list`: entries filtered by what you need](commands/list.md)
 - [`ledger search`: find an entry by its words](commands/search.md)
-- [`ledger affected`: what rests on a replaced entry](commands/affected.md)
+- [`ledger affected`: what rests on a replaced or withdrawn entry](commands/affected.md)
 - [`ledger refs`: where each cited id stands](commands/refs.md)
 
 ## Checking
@@ -58,7 +58,7 @@ Every command exits with one of these codes:
 Without `--json`, an error goes to standard error. Each line of it starts `ledger:`, then any fix follows on a line starting `fix:`. Here `.ledger.toml` names a format newer than this Ledger knows:
 
 ```text
-ledger: .ledger.toml: the record is format 4, newer than this Ledger, which knows format 3 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+ledger: .ledger.toml: the record is format 5, newer than this Ledger, which knows format 4 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
 fix: upgrade Ledger
 ```
 
