@@ -40,13 +40,15 @@ A prototype on 15 Dec, with git 2.56.1, settled what the design rests on:
 
 - `ledger filter` speaks git's long-running process protocol, clean and smudge, one process per git command. It is hidden from help and never takes `--json`, since stdout is git's.
 - The global git config gets `filter.ledger.process = ledger filter`, `filter.ledger.required = true` and `diff.ledger.textconv = cat`. Git hands textconv the decrypted file, so diffs read plain; `cachetextconv` is never set, since it would store plain text in git.
-- `.ledger/.gitattributes` holds `* filter=ledger diff=ledger`, `.gitattributes -filter -diff` and `access/** -filter -diff`.
+- `.ledger/.gitattributes` holds `* filter=ledger diff=ledger -text`, `.gitattributes -filter -diff` and `access/** -filter -diff`. `-text` keeps git's line-ending conversion away, so a machine converting line endings never sees ciphertext it can't recognise and seals it twice.
 - **Finding the ring.** The filter keeps every ring this machine has opened in a cache in the repository's shared git folder, `$(git rev-parse --git-common-dir)/ledger/keys`, which every worktree shares. When a line names a key the cache lacks, it opens access files from, in turn: the commit in the request, HEAD, then every branch tip, local and remote. What it opens joins the cache.
+- **Which keys seal** (D108 (Claude's call)). Keys found anywhere open lines, which is harmless. Only keys on the default branch, local or remote, or made on this machine by `ledger encrypt` or `ledger access`, seal new lines: the cache marks which those are. Anyone who can push a branch can lock a ring to a public key in the repository, so a key found only on another branch never seals.
 - **Smudge** decrypts each line a key opens and passes the rest through, so a clone without a key still succeeds (D104).
 - **Clean**, for each line:
   - a line in stored form stays as it is;
   - a plain line found in the stored version of the path keeps that line's ciphertext, taken in order, so nothing churns (D102);
-  - any other plain line is encrypted with the newest key the machine knows, from any branch, remote ones included, so a branch that started before a key change writes under the new one once it has been fetched (D102);
+  - a stored-form line under a key the machine holds stays only if the stored version holds that same line; otherwise it was typed or pasted in, and is sealed as text;
+  - any other plain line is encrypted with the newest key that seals (D108 (Claude's call)), so a branch that started before a key change writes under the new one once the default branch has been fetched (D102);
   - with no usable key, a plain line fails the clean, saying the record is locked, and the commit fails (D104).
 - **The stored version** is, in turn: the blob this process last smudged for the path, the index read fresh (stages 2 and 3 during a merge), then HEAD.
 
@@ -106,7 +108,7 @@ A migration to format 5 brings nothing else, so an older Ledger refuses an encry
 
 ## Known limits
 
-- A machine that hasn't fetched a key change writes under the old key, and those lines stay readable to anyone removed until they change.
+- A machine that hasn't fetched a key change writes under the old key, and those lines stay readable to anyone removed until they change. A key change made on a branch seals only on the machine that made it until it reaches the default branch.
 - The same edit on two branches either side of a key change conflicts, where plain text would merge.
 - Key changes on two branches at once conflict on the access files. Taking both rings and changing the key again settles it.
 - A diff writes plain text briefly to the system's temporary folder, as git's textconv does.
