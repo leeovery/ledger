@@ -37,10 +37,12 @@ func listedLine(h record.History) string {
 	return entryLine(h, append([]string{string(h.Area)}, standing(h)...)...)
 }
 
-// standing words where an entry stands: in force, or what replaced it; open
-// and for whom, answered, or dropped; or its status.
+// standing words where an entry stands: withdrawn; in force, or what
+// replaced it; open and for whom, answered, or dropped; or its status.
 func standing(h record.History) []string {
 	switch {
+	case h.Withdrawal != nil:
+		return []string{"withdrawn"}
 	case h.Force != nil:
 		return force(h.Force)
 	case h.Answering != nil:

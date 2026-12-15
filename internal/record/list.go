@@ -1,7 +1,7 @@
 package record
 
 // Filter picks the entries List shows. Each field set narrows the list; the
-// zero Filter picks every entry.
+// zero Filter picks every entry but those withdrawn, which no list shows.
 type Filter struct {
 	Kind     Prefix // only entries of the kind with this prefix
 	Area     Area
@@ -30,7 +30,7 @@ func (s *State) List(f Filter) ([]History, error) {
 
 // matches are a test of an id for each field f sets.
 func (s *State) matches(f Filter) ([]func(ID) bool, error) {
-	var out []func(ID) bool
+	out := []func(ID) bool{func(id ID) bool { return !s.Withdrawn(id) }}
 	if f.Kind != "" {
 		out = append(out, func(id ID) bool { return id.Prefix() == f.Kind })
 	}

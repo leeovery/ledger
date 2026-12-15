@@ -18,6 +18,7 @@ type History struct {
 	Retags     []Entry // the retags that moved it, in order
 	Notes      []Entry // on a decision; a question's are in its Answering
 	Keeps      []Entry // the keeps restating what it rests on, in order
+	Withdrawal *Entry  // the withdraw entry that took it out, if one did
 	Force      *Force
 	Agreement  *Agreement
 	Answering  *Answering
@@ -30,7 +31,7 @@ type History struct {
 type Force struct {
 	InForce    bool
 	ReplacedBy *Entry    // the entry that replaced it, if one did
-	Head       ID        // what stands in its place now: itself while in force
+	Head       ID        // what stands in its place now: itself while in force, or once withdrawn
 	UpdatedBy  []Updater // decisions that update it, and leave it in force
 }
 
@@ -56,7 +57,7 @@ type Answering struct {
 	For    Person
 	Open   bool
 	Notes  []Entry
-	Answer *Entry // nil while it is open
+	Answer *Entry // nil while it is open, or once withdrawn
 }
 
 // Trial is where an experiment stands, and the progress that brought it
@@ -121,6 +122,9 @@ func (s *State) history(id ID) History {
 	}
 	if kind.changedBy(TypeKeep) {
 		h.Keeps = s.entries(s.keeps[id])
+	}
+	if w, ok := s.Withdrawal(id); ok {
+		h.Withdrawal = &w
 	}
 	if kind.changedBy(TypeProgress) {
 		h.Trial = &Trial{Status: s.status[id], Progress: s.entries(s.progress[id])}

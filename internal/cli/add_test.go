@@ -64,7 +64,7 @@ func TestAddAppendsTheLineTheRecordHolds(t *testing.T) {
 }
 
 func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
-	const refused = ".ledger.toml: the record is format 4, newer than this Ledger, which knows format 3 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
+	const refused = ".ledger.toml: the record is format 5, newer than this Ledger, which knows format 4 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
 	tests := []struct {
 		args []string
 		says string // what the refusal names before the settings
@@ -79,7 +79,7 @@ func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
 			l.add(dec())
-			newer := "format = 4\nowner = \"Lee\"\nlenses = [\"x\"]\n"
+			newer := "format = 5\nowner = \"Lee\"\nlenses = [\"x\"]\n"
 			write(t, filepath.Join(l.root, ".ledger.toml"), newer)
 			write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), line("D1")+`{"type":"lens","id":"L1"}`+"\n")
 			l.git.Index(map[string]string{".ledger.toml": newer, ".ledger/record.jsonl": line("D1")})

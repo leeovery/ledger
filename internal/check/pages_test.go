@@ -11,7 +11,8 @@ const product = ".ledger/product.md"
 
 // cited is a record in which each id stands somewhere different: D1
 // replaced by D2, then D3; D4 Claude's call; D5 Claude's, agreed; Q1
-// answered by D2; Q2 dropped; Q3 open; F1 replaced by F2; E1 planned.
+// answered by D2; Q2 dropped; Q3 open; F1 replaced by F2; E1 planned; and
+// D6, Claude's call, Q4, F3 and E2 withdrawn.
 func cited() []string {
 	return []string{
 		dec("D1"),
@@ -27,6 +28,14 @@ func cited() []string {
 		finding("F1"),
 		finding("F2", "replaces", `["F1"]`, "reason", q("new-fact")),
 		exp("E1"),
+		dec("D6", "by", q("Claude")),
+		question("Q4"),
+		finding("F3"),
+		exp("E2"),
+		change("withdraw", "by", q("Claude"), "id", q("D6"), "why", q("never said")),
+		change("withdraw", "id", q("Q4"), "why", q("never asked")),
+		change("withdraw", "id", q("F3"), "why", q("never found")),
+		change("withdraw", "id", q("E2"), "why", q("never planned")),
 	}
 }
 
@@ -55,6 +64,11 @@ func TestPagesCiteOnlyWhatIsInForceOrOpen(t *testing.T) {
 		{"a finding replaced", "- (F1)", []string{"cites F1, which is out of force: cite F2, which stands in its place"}},
 		{"a question answered", "- (Q1)", []string{"cites Q1, which is answered by D3, D5"}},
 		{"a question dropped", "- (Q2)", []string{"cites Q2, which was dropped"}},
+		{"a decision withdrawn", "- (D6)", []string{"cites D6, which is withdrawn, with nothing in its place"}},
+		{"a Claude's call withdrawn, marked", "- (D6 (Claude's call))", []string{"cites D6, which is withdrawn, with nothing in its place"}},
+		{"a question withdrawn", "- (Q4)", []string{"cites Q4, which is withdrawn, with nothing in its place"}},
+		{"a finding withdrawn", "- (F3)", []string{"cites F3, which is withdrawn, with nothing in its place"}},
+		{"an experiment withdrawn", "- (E2)", []string{"cites E2, which is withdrawn, with nothing in its place"}},
 		{"a model's size, which is no id", "- A 2B and a 27B model.", nil},
 	}
 	for _, tt := range tests {

@@ -13,7 +13,7 @@ func newSearchCommand(deps Deps) *cobra.Command {
 		Short: "List the entries in force or open whose text holds every word, in any case",
 		Long: "List the entries in force or open whose text holds every word, in any case. " +
 			"An entry's text is its prose, with its notes, its answer and its progress. " +
-			"With --all, entries replaced, answered, dropped or done are searched too.",
+			"With --all, entries replaced, answered, dropped, done or withdrawn are searched too.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			words, err := record.ParseWords(args)

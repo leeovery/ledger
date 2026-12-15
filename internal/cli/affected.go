@@ -13,7 +13,7 @@ func newAffectedCommand(deps Deps) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "affected",
-		Short: "List what's in force or open but relies on something since replaced",
+		Short: "List what's in force or open but relies on something since replaced or withdrawn",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			state, err := loadRecord(cmd, deps)
@@ -36,7 +36,7 @@ func newAffectedCommand(deps Deps) *cobra.Command {
 }
 
 // writeAffected shows each entry affected on its line, then, indented, what
-// it relies on that was replaced, and by what.
+// it relies on that was replaced, and by what, or withdrawn.
 func writeAffected(w io.Writer, list []record.Affected) error {
 	out := &lines{w: w}
 	if len(list) == 0 {
@@ -46,9 +46,17 @@ func writeAffected(w io.Writer, list []record.Affected) error {
 		out.say("%s", listedLine(a.History))
 		lapsed := make([]string, len(a.Lapsed))
 		for i, l := range a.Lapsed {
-			lapsed[i] = string(l.ID) + ", " + replacement(l.ReplacedBy, l.Head)
+			lapsed[i] = string(l.ID) + ", " + lapse(l)
 		}
 		out.say("  relies on %s", strings.Join(lapsed, "; "))
 	}
 	return out.err
+}
+
+// lapse words how an entry relied on lapsed: withdrawn, or what replaced it.
+func lapse(l record.Lapsed) string {
+	if l.Withdrawn {
+		return "withdrawn"
+	}
+	return replacement(l.ReplacedBy, l.Head)
 }

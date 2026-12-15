@@ -24,6 +24,7 @@ type State struct {
 	status     map[ID]Status
 	progress   map[ID][]int
 	keeps      map[ID][]int
+	withdrawn  map[ID]int  // the withdraw entry that took each out, by index
 	reliedOnBy map[ID][]ID // the entries resting on each now, in the order made
 	parts      map[ID][]ID // the questions naming each in part_of, in the order made
 }
@@ -51,6 +52,7 @@ func newState(rules Rules) *State {
 		status:     make(map[ID]Status),
 		progress:   make(map[ID][]int),
 		keeps:      make(map[ID][]int),
+		withdrawn:  make(map[ID]int),
 		reliedOnBy: make(map[ID][]ID),
 		parts:      make(map[ID][]ID),
 	}
@@ -96,11 +98,27 @@ func (s *State) NextID(k Kind) (ID, error) {
 	return next, nil
 }
 
-// InForce reports whether id was made and nothing has replaced it.
+// InForce reports whether id was made and nothing has replaced or
+// withdrawn it.
 func (s *State) InForce(id ID) bool {
 	_, made := s.made[id]
 	_, replaced := s.replacedBy[id]
-	return made && !replaced
+	return made && !replaced && !s.Withdrawn(id)
+}
+
+// Withdrawn reports whether a withdraw entry took id out of force or open.
+func (s *State) Withdrawn(id ID) bool {
+	_, ok := s.withdrawn[id]
+	return ok
+}
+
+// Withdrawal is the withdraw entry that took id out, if one did.
+func (s *State) Withdrawal(id ID) (Entry, bool) {
+	i, ok := s.withdrawn[id]
+	if !ok {
+		return Entry{}, false
+	}
+	return s.lines[i].Entry.clone(), true
 }
 
 // ReplacedBy is the entry that replaced id, if one did.
@@ -112,8 +130,9 @@ func (s *State) ReplacedBy(id ID) (Entry, bool) {
 	return s.lines[i].Entry.clone(), true
 }
 
-// Head is what stands in id's place now: id while it is in force, else the
-// end of its line of replacements.
+// Head is what stands in id's place now: the end of its line of
+// replacements, or id itself where nothing replaced it, as while it is in
+// force or once it is withdrawn.
 func (s *State) Head(id ID) ID {
 	for {
 		i, ok := s.replacedBy[id]
@@ -164,11 +183,11 @@ func (s *State) ownersOrAgreed(id ID) bool {
 // For is who answers question id now.
 func (s *State) For(id ID) Person { return s.forWho[id] }
 
-// Open reports whether id is a question not yet answered.
+// Open reports whether id is a question not yet answered, nor withdrawn.
 func (s *State) Open(id ID) bool {
 	e, ok := s.entry(id)
 	_, answered := s.answers[id]
-	return ok && e.Type == TypeQuestion && !answered
+	return ok && e.Type == TypeQuestion && !answered && !s.Withdrawn(id)
 }
 
 // Answer is the answer that closed question id, if one did.

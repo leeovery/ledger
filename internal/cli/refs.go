@@ -18,7 +18,7 @@ func newRefsCommand(deps Deps) *cobra.Command {
 		Short: "Say where each id a file, or stdin, cites stands",
 		Long: "Find each id a file cites, or the text on stdin, read as check reads a page, so an id in fenced code or in a " +
 			"code span holding more than the id is left out, and say where it stands in the record: in force, replaced " +
-			"and by what, open, answered and by what, dropped, an experiment's status, or not found. It exits 0 whatever it " +
+			"and by what, open, answered and by what, dropped, an experiment's status, withdrawn, or not found. It exits 0 whatever it " +
 			"finds; 2 for a FILE it can't read, and 1 where the record can't be read.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -77,8 +77,8 @@ type RefsResult struct {
 }
 
 // Ref is an id and where it stands: its state, in_force, replaced, open,
-// answered, dropped, an experiment's status, report or not_found; then the
-// entries that changed it, where they did.
+// answered, dropped, an experiment's status, withdrawn, report or not_found;
+// then the entries that changed it, where they did.
 type Ref struct {
 	ID         string   `json:"id"`
 	Found      bool     `json:"found"`
@@ -92,13 +92,14 @@ type Ref struct {
 
 // The states of Ref, but an experiment's, which is its status.
 const (
-	refInForce  = "in_force"
-	refReplaced = "replaced"
-	refOpen     = "open"
-	refAnswered = "answered"
-	refDropped  = "dropped"
-	refReport   = "report"
-	refNotFound = "not_found"
+	refInForce   = "in_force"
+	refReplaced  = "replaced"
+	refOpen      = "open"
+	refAnswered  = "answered"
+	refDropped   = "dropped"
+	refWithdrawn = "withdrawn"
+	refReport    = "report"
+	refNotFound  = "not_found"
 )
 
 // refsResult maps the ids refs found into what refs --json shows.
@@ -118,6 +119,8 @@ func refResult(r refs.Ref) Ref {
 		out.State = refReport
 	case h == nil:
 		out.State = refNotFound
+	case h.Withdrawal != nil:
+		out.State = refWithdrawn
 	case h.Force != nil:
 		out.State, out.UpdatedBy = refInForce, updaterIDs(h.Force.UpdatedBy)
 		if by := h.Force.ReplacedBy; by != nil {

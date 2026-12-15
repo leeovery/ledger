@@ -6,13 +6,17 @@ import (
 )
 
 // ensureProgress holds a progress entry to an experiment that exists. With
-// a status it moves the experiment forward; without, it is a note.
+// a status it moves the experiment forward, unless it is withdrawn; without,
+// it is a note.
 func (s *State) ensureProgress(e Entry) error {
 	if err := s.ensureChanges(e.Type, "progress on", e.ID); err != nil {
 		return err
 	}
 	if e.Status == "" {
 		return ensureNote(e)
+	}
+	if s.Withdrawn(e.ID) {
+		return fmt.Errorf("%s %s, so it can't become %s", e.ID, s.gone(e.ID), e.Status)
 	}
 	if now := s.status[e.ID]; !now.CanBecome(e.Status) {
 		return fmt.Errorf("%s is %s, so it can't become %s", e.ID, now, e.Status)

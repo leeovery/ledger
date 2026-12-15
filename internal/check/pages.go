@@ -199,8 +199,8 @@ func pageLengths(pages []page, s settings.Settings) []Finding {
 var marker = " " + record.ClaudesCall
 
 // citations are the problems with what the pages cite, as record's Cites
-// reads them. Each id names an entry or report that exists; a decision or
-// finding is in force; a question is open. A Claude's call in force is
+// reads them. Each id names an entry or report that exists; no entry is
+// withdrawn; a decision or finding is in force; a question is open. A Claude's call in force is
 // marked, and no id but a Claude's call is. No page names a range of ids.
 func citations(pages []page, state *record.State, reports record.Reports) []Finding {
 	c := citing{state: state, reports: reports}
@@ -255,7 +255,7 @@ func (c citing) marking(id record.ID, marked bool) string {
 }
 
 // standing is the problem with citing id, if there is one: it doesn't exist,
-// it is out of force, or it is a question answered.
+// it is withdrawn or out of force, or it is a question answered.
 func (c citing) standing(id record.ID) string {
 	if id.Prefix() == record.ResearchPrefix {
 		if !c.reports.Has(id.Number()) {
@@ -267,6 +267,9 @@ func (c citing) standing(id record.ID) string {
 	if err != nil {
 		return fmt.Sprintf("cites %s, which does not exist; a word that only looks like an id, such as a quarter or a product's name, "+
 			"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one", id)
+	}
+	if h.Withdrawal != nil {
+		return fmt.Sprintf("cites %s, which is withdrawn, with nothing in its place", id)
 	}
 	if f := h.Force; f != nil && !f.InForce {
 		return fmt.Sprintf("cites %s, which is out of force: cite %s, which stands in its place", id, f.Head)

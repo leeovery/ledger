@@ -65,18 +65,20 @@ type AffectedResult struct {
 }
 
 // AffectedEntry is an entry in force or open relying on entries since
-// replaced.
+// replaced or withdrawn.
 type AffectedEntry struct {
 	ID      string        `json:"id"`
 	Lapsed  []LapsedEntry `json:"lapsed"`
 	History ShowResult    `json:"history"`
 }
 
-// LapsedEntry is an entry relied on that has been replaced.
+// LapsedEntry is an entry relied on that has been replaced, or withdrawn
+// with nothing in its place.
 type LapsedEntry struct {
 	ID         string `json:"id"`
-	ReplacedBy string `json:"replaced_by"`
-	Head       string `json:"head"` // what stands in its place now
+	ReplacedBy string `json:"replaced_by,omitempty"`
+	Head       string `json:"head,omitempty"` // what stands in its place now
+	Withdrawn  bool   `json:"withdrawn,omitzero"`
 }
 
 func overviewResult(o record.Overview) OverviewResult {
@@ -118,7 +120,7 @@ func affectedResult(list []record.Affected) (AffectedResult, error) {
 	for i, a := range list {
 		lapsed := make([]LapsedEntry, len(a.Lapsed))
 		for j, l := range a.Lapsed {
-			lapsed[j] = LapsedEntry{ID: string(l.ID), ReplacedBy: string(l.ReplacedBy), Head: string(l.Head)}
+			lapsed[j] = LapsedEntry{ID: string(l.ID), ReplacedBy: string(l.ReplacedBy), Head: string(l.Head), Withdrawn: l.Withdrawn}
 		}
 		r.Affected[i] = AffectedEntry{ID: string(a.History.Entry.ID), Lapsed: lapsed, History: enc.one(a.History)}
 	}
