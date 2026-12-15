@@ -130,25 +130,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if !ok {
 		return unset(v, held)
 	}
-	if held.renumberedLog, err = renumberedLog(v.p, held); err != nil {
-		return Result{}, err
-	}
-	if v.newFrom, err = newFrom(held); err != nil {
-		return Result{}, err
-	}
-	kept, err := keeps(v.tree, held, v.p.Settings)
-	if err != nil {
-		return Result{}, err
-	}
-	blank, err := blankLines(v.tree, held)
-	if err != nil {
-		return Result{}, err
-	}
-	judged, err := judge(ctx, v)
-	if err != nil {
-		return Result{}, err
-	}
-	renumbered, err := renumbering(ctx, repo, v, held, s)
+	found, err := judgeContent(ctx, repo, v, held, s)
 	if err != nil {
 		return Result{}, err
 	}
@@ -161,9 +143,43 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		return Result{}, err
 	}
 	return Result{
-		Problems: slices.Concat(kept, blank, judged.problems),
-		Reports:  slices.Concat(judged.reports, renumbered, ignored, hooks),
+		Problems: found.problems,
+		Reports:  slices.Concat(found.reports, ignored, hooks),
 		Format:   v.p.Settings.Format,
+	}, nil
+}
+
+// judgeContent is what the record's content holds against it, the subject
+// v against what the lineage held keeps: the log and the session files kept,
+// the frozen files unchanged, no new blank line in the log, the record
+// judged, and the working tree's log renumbered and not yet committed.
+func judgeContent(ctx context.Context, repo git.Repo, v subjectView, held lineage, s Subject) (judged, error) {
+	var err error
+	if held.renumberedLog, err = renumberedLog(v.p, held); err != nil {
+		return judged{}, err
+	}
+	if v.newFrom, err = newFrom(held); err != nil {
+		return judged{}, err
+	}
+	kept, err := keeps(v.tree, held, v.p.Settings)
+	if err != nil {
+		return judged{}, err
+	}
+	blank, err := blankLines(v.tree, held)
+	if err != nil {
+		return judged{}, err
+	}
+	j, err := judge(ctx, v)
+	if err != nil {
+		return judged{}, err
+	}
+	renumbered, err := renumbering(ctx, repo, v, held, s)
+	if err != nil {
+		return judged{}, err
+	}
+	return judged{
+		problems: slices.Concat(kept, blank, j.problems),
+		reports:  slices.Concat(j.reports, renumbered),
 	}, nil
 }
 

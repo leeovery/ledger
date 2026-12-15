@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"filippo.io/age"
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/filter"
-	"github.com/leeovery/ledger/internal/unlock"
 )
 
 // newFilterCommand is what git runs, through the global git config, to
@@ -28,17 +26,8 @@ func newFilterCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			warn := func(err error) { showText(deps.Err, err) }
-			finder := unlock.Finder{
-				Repo:  p.Git(deps.Git),
-				Cache: unlock.CacheIn(p.GitDir()),
-				Keys: func() ([]age.Identity, error) {
-					held, err := readKeys(deps)
-					return held.Identities(), err
-				},
-				Warn: warn,
-			}
 			process := filter.Process{In: cmd.InOrStdin(), Out: deps.Out, Failed: warn}
-			return process.Serve(cmd.Context(), &filter.Record{Keys: finder.Keyring(), Warn: warn})
+			return process.Serve(cmd.Context(), &filter.Record{Keys: keyring(deps, p), Warn: warn})
 		},
 	}
 }

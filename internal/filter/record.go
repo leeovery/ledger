@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -73,9 +74,7 @@ func (*LockedError) Error() string {
 func (*LockedError) Unwrap() error { return crypt.ErrLocked }
 
 // Fix is how the machine gets a key that seals.
-func (*LockedError) Fix() string {
-	return "ask someone who can read the record to give your key access; ledger key list prints its public key"
-}
+func (*LockedError) Fix() string { return access.GetAccess }
 
 // fixer is an error that says how to fix it.
 type fixer interface {
