@@ -36,7 +36,7 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 
 ## What happens
 
-- Claude talks freely and records only when something settles, not every turn.
+- Claude records a point once you agree it, and keeps your leanings and open doubts in the session file.
 - Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
@@ -61,7 +61,7 @@ Claude keeps the record, and you steer it:
 
 ## Whose decision it is
 
-Every entry names who made it in `by`. A decision is yours if you made it, or reshaped a proposal of Claude's.
+Every entry names who made it in `by`. A decision is yours if you made it, or reshaped a proposal of Claude's. A decision of yours says only what you said or agreed to.
 
 | If | Then `by` is |
 |---|---|
@@ -73,9 +73,9 @@ Every entry names who made it in `by`. A decision is yours if you made it, or re
 
 Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
 
-## Hedges stay open
+## Thinking aloud stays open
 
-If you say "perhaps", "maybe" or "I wonder", the point stays open. Claude records a question, and can add a note saying which way Claude leans. An "I think" before a clear position still counts as your position.
+If you're thinking aloud, or you like an idea but still have a question, nothing is decided yet. Claude writes your leaning in today's session file and carries on talking. Claude records the point once you agree it.
 
 ## The closing read
 

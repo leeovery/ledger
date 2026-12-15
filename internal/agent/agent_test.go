@@ -172,3 +172,19 @@ func TestBriefWithNoSessionFileSaysThereIsNothingToRead(t *testing.T) {
 		})
 	}
 }
+
+func TestPracticeRecordsOnAgreementOnly(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		"when Sam agrees it, not while it's being thought through. Leanings and open doubts go in today's session file.",
+		"It says only what Sam said or agreed to.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+	if strings.Contains(got, "still a position") || strings.Contains(got, "A hedge") {
+		t.Errorf("Practice() still lets a hedge or an \"I think\" count as a position:\n%s", got)
+	}
+}

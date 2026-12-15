@@ -18,7 +18,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Don't ask Lee first: a migration is mechanical, and git can undo it.
 
 ## When to record
-- Talk freely, and record when something settles, not every turn. Before a compaction, flush whatever has settled.
+- Talk freely, and record when something settles, not every turn: when Lee agrees it, not while it's being thought through. Leanings and open doubts go in today's session file. Before a compaction, flush whatever has settled.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 - Update the pages as each decision settles, not once it is built. Early on nothing is built, and the pages still say what's decided.
 - When work first touches an area the record doesn't cover yet, read that area's existing docs and code first. Move a doc the code was built from to specs/built/ first, then cite it there. Record the decisions the work rests on, dated today, with the doc in "evidence". A doc Lee settled gives Lee's decisions; anything else is your own call. Recording what the code or a doc already does isn't deciding something new: those are your calls, and wait for Lee's agreement like any other. The doc's open points become questions. The other docs stay where they are. Bring in only what the work rests on, never a pass over every area.
@@ -59,10 +59,9 @@ Each page has one job.
 - Never bring a page's size up with Lee. The pages are yours to keep; Lee is here to talk about the product.
 
 ## Whose decision it is
-- Lee's, if Lee made it, or reshaped a proposal of yours.
+- Lee's, if Lee made it, or reshaped a proposal of yours. It says only what Lee said or agreed to.
 - Claude's, if you made it: agreed when Lee took it as it stood ("agreed":["Lee"]), your own call otherwise. When unsure, Claude's. A later yes is an agree entry.
 - A page citing your own call writes " (Claude's call)" right after its id, until Lee agrees it.
-- A hedge ("perhaps", "maybe", "I wonder") leaves a point open: a question, with a note. "I think" before a clear position is still a position.
 - Decide alone only what follows from decisions in force or from a finding, and say so in the chat. Take anything new about the product to Lee.
 
 ## Reading
