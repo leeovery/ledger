@@ -148,7 +148,7 @@ func TestHookCommitHooksCheckWhatTheNextCommitHolds(t *testing.T) {
 		t.Run(hook, func(t *testing.T) {
 			l := newLedger(t)
 			noDefaultBranch(l.git.Index(map[string]string{
-				".ledger.toml":         "format = 1\nowner = \"Lee\"\n",
+				".ledger.toml":         "format = 4\nowner = \"Lee\"\n",
 				".ledger/record.jsonl": "",
 				".ledger/product.md":   "- A point (D8).\n",
 			}))
@@ -198,7 +198,7 @@ func pushed(t *testing.T) (l *ledger, good, bad string) {
 	good, bad = "1111111111111111111111111111111111111111", "bad0000000000000000000000000000000000000"
 	tree := func(cites string) map[string]string {
 		return map[string]string{
-			".ledger.toml":         "format = 1\nowner = \"Lee\"\n",
+			".ledger.toml":         "format = 4\nowner = \"Lee\"\n",
 			".ledger/record.jsonl": line("D1"),
 			sessionPath:            session,
 			".ledger/product.md":   "- A point (" + cites + ").\n",
@@ -484,6 +484,48 @@ func TestGitHooksGoOnWhereTheyCantRewriteHooksAnOlderLedgerWrote(t *testing.T) {
 				if got, want := read(t, l.root, ".git/hooks/"+name), older.Script(name); got != want {
 					t.Errorf("after ledger %q, .git/hooks/%s holds %q, want it left as %q", args, name, got, want)
 				}
+			}
+		})
+	}
+}
+
+// pushingBoth is a push of two commits, the first passing the check and the
+// second refused.
+func pushingBoth(t *testing.T) (*ledger, string) {
+	t.Helper()
+	l, good, bad := pushed(t)
+	const none = "0000000000000000000000000000000000000000"
+	return l, "refs/heads/main " + good + " refs/heads/main " + none + "\nrefs/heads/old " + bad + " refs/heads/feature " + none + "\n"
+}
+
+func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
+	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
+	tests := []struct {
+		name    string
+		args    []string
+		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
+		notice  string                                       // what the hook says first, of format 4 to a Ledger writing format 5
+	}{
+		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, olderNotice},
+		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, olderNotice},
+		{"pre-merge-commit, refused", []string{"hook", "pre-merge-commit"}, committing, olderNotice},
+		{"pre-push, passing", prePush, passing, olderNotice},
+		{"pre-push, refused", prePush, pushingBad, olderNotice},
+		{"pre-push of two commits", prePush, pushingBoth, olderNotice},
+		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger, ""},
+		{"pre-push on a branch from before Ledger", prePush, beforeLedger, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, stdin := tt.arrange(t)
+			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
+			l.writes = 5
+
+			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
+
+			if code != wantCode || stdout != wantStdout || stderr != tt.notice+wantStderr {
+				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q\nwant %d, %q and %q",
+					tt.args, code, stdout, stderr, wantCode, wantStdout, tt.notice+wantStderr)
 			}
 		})
 	}

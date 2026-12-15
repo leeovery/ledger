@@ -156,6 +156,12 @@ func (r *repo) problems(s Subject) []Finding {
 	return r.check(s).Problems
 }
 
+// settingsReports are what the check of s reports of the settings.
+func (r *repo) settingsReports(s Subject) []Finding {
+	r.t.Helper()
+	return slices.DeleteFunc(r.check(s).Reports, func(f Finding) bool { return f.File != ".ledger.toml" })
+}
+
 func TestCheckRefusesCommittedLogTextChangedOrRemoved(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.write(logPath, dec("D1", "title", q("first"))+dec("D2", "title", q("second")))
@@ -879,8 +885,8 @@ func TestAPagesEntryNamingAFileGitIgnoresSaysSo(t *testing.T) {
 
 	want := []Finding{{File: ".ledger.toml", Text: `pages entry "notes.md" is ignored by git, so no commit holds it`}}
 	for _, s := range []Subject{WorkingTree(), Index()} {
-		if got := r.problems(s); !reflect.DeepEqual(got, want) {
-			t.Errorf("Check(%+v) = %+v, want %+v", s, got, want)
+		if got := r.check(s); got.Refused() || !reflect.DeepEqual(r.settingsReports(s), want) {
+			t.Errorf("Check(%+v) = problems %+v, reports %+v; want no problems, and %+v reported", s, got.Problems, got.Reports, want)
 		}
 	}
 }
@@ -909,19 +915,21 @@ func TestPagesAreMatchedAgainstWhatTheSubjectHolds(t *testing.T) {
 		t.Errorf("Check(working tree) = %+v, want no problems", got)
 	}
 	r.git("rm", "-q", "-r", "--cached", "docs")
-	want = []Finding{
+	want = want[1:]
+	unstaged := []Finding{
 		{File: ".ledger.toml", Text: `pages entry "docs/*.md" matches no file in the index, though it matches docs/a.md in the working tree: git add docs/a.md`},
-		want[1], want[2],
 	}
-	if got := r.problems(Index()); !sameFindings(got, want) {
-		t.Errorf("Check(index) with docs/ unstaged = %+v, want %+v", got, want)
+	if got := r.problems(Index()); !sameFindings(got, want) || !reflect.DeepEqual(r.settingsReports(Index()), unstaged) {
+		t.Errorf("Check(index) with docs/ unstaged = problems %+v, reports %+v; want problems %+v, and %+v reported",
+			got, r.settingsReports(Index()), want, unstaged)
 	}
 	if err := os.RemoveAll(filepath.Join(r.root, "docs")); err != nil {
 		t.Fatal(err)
 	}
-	want[0].Text = `pages entry "docs/*.md" matches no file, so it checks nothing: name a file there is, or take the entry out`
-	if got := r.problems(Index()); !sameFindings(got, want) {
-		t.Errorf("Check(index) with docs/ gone = %+v, want %+v", got, want)
+	gone := []Finding{{File: ".ledger.toml", Text: `pages entry "docs/*.md" matches no file, so it checks nothing: name a file there is, or take the entry out`}}
+	if got := r.problems(Index()); !sameFindings(got, want) || !reflect.DeepEqual(r.settingsReports(Index()), gone) {
+		t.Errorf("Check(index) with docs/ gone = problems %+v, reports %+v; want problems %+v, and %+v reported",
+			got, r.settingsReports(Index()), want, gone)
 	}
 }
 
@@ -933,9 +941,11 @@ func TestTheWorkingTreeAndTheIndexMatchPagesAgainstTheFilesGitSees(t *testing.T)
 	r.write("docs/draft.md", "- (D9)\n")
 	r.write(".cache/notes.md", "- (D8)\n")
 
+	nothing := []Finding{{File: ".ledger.toml", Text: `pages entry "*/notes.md" matches no file, so it checks nothing: name a file there is, or take the entry out`}}
 	for _, s := range []Subject{WorkingTree(), Index()} {
-		if got := r.problems(s); len(got) != 1 || got[0].Text != `pages entry "*/notes.md" matches no file, so it checks nothing: name a file there is, or take the entry out` {
-			t.Errorf("Check(%+v) = %+v, want only */notes.md refused as matching nothing: ignored files are no pages", s, got)
+		if got := r.check(s); got.Refused() || !reflect.DeepEqual(r.settingsReports(s), nothing) {
+			t.Errorf("Check(%+v) = problems %+v, reports %+v; want only */notes.md reported as matching nothing: ignored files are no pages",
+				s, got.Problems, got.Reports)
 		}
 	}
 	r.write("docs/b.md", "- (D7)\n")

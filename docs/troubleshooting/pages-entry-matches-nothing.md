@@ -1,10 +1,10 @@
 # A pages entry matches no file
 
-A commit is refused, naming an entry in `pages`:
+Each check reports an entry in `pages` that matches no file, and the commit still goes through:
 
 ```console
 $ git commit -m "Check the design doc"
-.ledger.toml: pages entry "docs/design.md" matches no file, so it checks nothing: name a file there is, or take the entry out
+report: .ledger.toml: pages entry "docs/design.md" matches no file, so it checks nothing: name a file there is, or take the entry out
 ```
 
 ## Cause: the entry names nothing to check
@@ -15,19 +15,19 @@ $ git commit -m "Check the design doc"
 pages = ["CLAUDE.md", "docs/*.md"]
 ```
 
-An entry that matches no file would turn the check off without a word. So Ledger refuses it. A commit is checked by what it holds, not by the working tree.
+An entry that matches no file would turn the check off without a word. So Ledger reports it at every check until you fix it. A commit is checked by what it holds, not by the working tree.
 
 ## Fix: match the file, or take the entry out
 
-If the file exists but isn't staged, the refusal says so and names the command:
+If the file exists but isn't staged, the report says so and names the command:
 
 ```text
-.ledger.toml: pages entry "docs/design.md" matches no file in the index, though it matches docs/design.md in the working tree: git add docs/design.md
+report: .ledger.toml: pages entry "docs/design.md" matches no file in the index, though it matches docs/design.md in the working tree: git add docs/design.md
 ```
 
-The refusal names its reason after the entry:
+The report names its reason after the entry:
 
-| The refusal says | Fix |
+| The report says | Fix |
 |---|---|
 | `matches no file in the index, though` | `git add` the files it names |
 | `is ignored by git` | Stop ignoring the file, or take the entry out |
