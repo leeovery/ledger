@@ -48,7 +48,7 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 
 ## Older docs join by area
 
-Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code there, and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
+Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code, and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
 
 ## Your part
 
