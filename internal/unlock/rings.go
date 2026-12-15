@@ -4,11 +4,16 @@
 // the machine's own keys. It knows which of them may seal new lines.
 package unlock
 
-import "github.com/leeovery/ledger/internal/crypt"
+import (
+	"slices"
+
+	"github.com/leeovery/ledger/internal/crypt"
+)
 
 // Rings are the project keys a machine holds for a repository, as one ring,
 // and those of them made on the machine. Every key opens lines; which seal
-// is the Keyring's to say. Rings only grow.
+// is the Keyring's to say. Rings only grow, but for a key made by an
+// encrypt on undone, which the cache takes out.
 type Rings struct {
 	opening crypt.Ring
 	made    crypt.Ring // those of opening's keys made on the machine
@@ -40,6 +45,30 @@ func (r Rings) Merge(o Rings) (Rings, error) {
 		return Rings{}, err
 	}
 	return Rings{opening: opening, made: made}, nil
+}
+
+// less is r without the keys ids names.
+func (r Rings) less(ids []crypt.KeyID) (Rings, error) {
+	opening, err := crypt.NewRing(keysBut(r.opening, ids)...)
+	if err != nil {
+		return Rings{}, err
+	}
+	made, err := crypt.NewRing(keysBut(r.made, ids)...)
+	if err != nil {
+		return Rings{}, err
+	}
+	return Rings{opening: opening, made: made}, nil
+}
+
+// keysBut are r's keys but those ids names.
+func keysBut(r crypt.Ring, ids []crypt.KeyID) []crypt.Key {
+	var kept []crypt.Key
+	for _, k := range r.Keys() {
+		if !slices.Contains(ids, k.ID()) {
+			kept = append(kept, k)
+		}
+	}
+	return kept
 }
 
 // grew reports whether r, merged from was, holds a key was doesn't, or

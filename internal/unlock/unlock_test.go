@@ -2,6 +2,7 @@ package unlock_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -462,6 +463,41 @@ func TestCacheAddReplacesACacheThatWontDecode(t *testing.T) {
 
 	if got, err := cache.Read(); err != nil || !slices.Equal(keyIDs(got.Opening()), keyIDs(ring)) {
 		t.Errorf("Read() after = %v, %v; want %v", got.Opening(), err, ring)
+	}
+}
+
+func TestCacheRemoveTakesTheKeysOutAndTheirMarks(t *testing.T) {
+	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
+	kept, undone := ringMadeAt(t, made), ringMadeAt(t, made.Add(time.Hour))
+	for _, r := range []unlock.Rings{unlock.MadeHere(kept), unlock.MadeHere(undone)} {
+		if _, err := cache.Add(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := cache.Remove(t.Context(), keyIDs(undone)); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+
+	got, err := cache.Read()
+	if want := keyIDs(kept); err != nil || !slices.Equal(keyIDs(got.Opening()), want) || !slices.Equal(keyIDs(got.Made()), want) {
+		t.Errorf("Read() after Remove() = %v, made here %v, %v; want %v alone, in both", got.Opening(), got.Made(), err, kept)
+	}
+}
+
+func TestCacheRemoveOfItsOnlyKeyLeavesNoCache(t *testing.T) {
+	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
+	undone := ringMadeAt(t, made)
+	if _, err := cache.Add(t.Context(), unlock.MadeHere(undone)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cache.Remove(t.Context(), keyIDs(undone)); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+
+	if _, err := os.Stat(string(cache)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the cache after its only key is removed: %v; want it gone", err)
 	}
 }
 

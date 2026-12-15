@@ -1,6 +1,7 @@
 package encryption_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -241,6 +242,64 @@ func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testin
 				t.Errorf(".ledger/access/lee after the run for desk: %v; want no access file left from the run that failed", err)
 			}
 		})
+	}
+}
+
+// interrupting is git, as next runs it, interrupted, as Ctrl-C would, as it
+// is asked to run at: it cancels the run's context and fails it. Like
+// exec, it runs nothing once the context it is given has ended.
+type interrupting struct {
+	next   git.Runner
+	at     string
+	cancel context.CancelFunc
+}
+
+func (r interrupting) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	if strings.Join(cmd.Args, " ") == r.at {
+		r.cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return git.Result{}, err
+	}
+	return r.next.Run(ctx, cmd)
+}
+
+func TestEnableInterruptedStillUndoesWhatItWrote(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Stdout(untrackBoth, "").Stdout(restage, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e := w.enabler(t)
+	e.Git = interrupting{next: w.git, at: renormalize, cancel: cancel}
+
+	_, err := e.Enable(ctx, w.project(t), w.on(t, ""))
+
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "so encryption stays off") {
+		t.Fatalf("Enable() interrupted at the renormalize = %v; want it interrupted, encryption off", err)
+	}
+	for _, gone := range []string{".ledger/access", ".ledger/.gitattributes"} {
+		if _, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(gone))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s after Enable() was interrupted: %v; want it gone", gone, err)
+		}
+	}
+	if got := ran(w.git); !slices.Contains(got, untrackBoth) || !slices.Contains(got, restage) {
+		t.Errorf("Enable() interrupted ran %q, want %q and %q all the same", got, untrackBoth, restage)
+	}
+}
+
+func TestEnableThatFailsTakesTheKeyItMadeOutOfTheCache(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Seed(stageLee, indexLocked, &gittest.ExitError{Code: 128})
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err == nil {
+		t.Fatal("Enable() with the index locked = no error, want it failed")
+	}
+
+	cached, err := unlock.CacheIn(filepath.Join(w.root, ".git")).Read()
+	if err != nil || len(cached.Opening().Keys()) != 0 {
+		t.Errorf("the cache after a failed Enable() holds %v, made here %v, %v; want nothing", cached.Opening(), cached.Made(), err)
 	}
 }
 

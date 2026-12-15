@@ -584,3 +584,38 @@ func TestAddingAfterEncryptOnThenGitResetTellsTheKeysMakerToStageItsAccessFile(t
 		t.Errorf("git stores %s as %q, want every line sealed", nowFile, blob)
 	}
 }
+
+// TestALockedCleanAfterAFailedEncryptOnAsksForAccess: a clone's encrypt on
+// fails, then it pulls encryption turned on for someone else's key alone.
+// Writing a line is refused, and the fix is to ask for access: the failed
+// run's key, undone, is no key of the person's to stage.
+func TestALockedCleanAfterAFailedEncryptOnAsksForAccess(t *testing.T) {
+	e := newPlain(t)
+	lee := e.keys
+	x := filepath.Join(resolvedTemp(t), "x")
+	e.git("clone", "-q", e.root, x)
+	t.Chdir(x)
+	lock := filepath.Join(x, ".git", "index.lock")
+	write(t, lock, "")
+	if code, _, stderr := ledger(t, "", "encrypt", "on"); code != 1 {
+		t.Fatalf("ledger encrypt on with the index locked = %d, stderr %q; want it to fail", code, stderr)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Chdir(e.root)
+	mustLedger(t, "key", "new", "sam")
+	mustLedger(t, "encrypt", "on")
+	e.git("add", "-A")
+	e.git("commit", "-q", "-m", "encrypted for sam")
+	t.Setenv("XDG_CONFIG_HOME", lee)
+
+	gitAt(t, x, "pull", "-q", "--ff-only")
+	write(t, filepath.Join(x, nowFile), read(t, filepath.Join(x, nowFile))+"a plain line\n")
+	_, stderr, err := gitMay(t, x, "-c", "user.name=Lee", "-c", "user.email=lee@example.invalid", "commit", "-q", "-am", "a line")
+
+	if err == nil || !strings.Contains(stderr, "\nfix: ask someone who can read the record to give your key access; ledger key list prints its public key\n") {
+		t.Errorf("git commit of a plain line, with no access = %v, stderr %q; want it refused, with the fix to ask for access", err, stderr)
+	}
+}

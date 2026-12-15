@@ -73,7 +73,8 @@ func (e *refusedError) Fix() string { return e.fix }
 // and stages the access file, then the record's attributes, then stages
 // .ledger/ again, so what git tracks of it is staged encrypted. Last, it
 // sets encrypt in the settings. Where any step of those fails, it undoes
-// what it wrote, so encryption stays off and Enable can be run again. It
+// what it wrote, even where it was interrupted, and takes the key it made
+// out of the cache, so encryption stays off and Enable can be run again. It
 // commits nothing. It refuses a record already encrypted, a keys folder
 // with no key, or several and none named, and attributes of another's, and
 // then writes nothing.
@@ -86,12 +87,15 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled,
 	if err != nil {
 		return Enabled{}, err
 	}
-	if _, err := unlock.CacheIn(p.GitDir()).Add(ctx, unlock.MadeHere(pl.ring)); err != nil {
+	cache := unlock.CacheIn(p.GitDir())
+	if _, err := cache.Add(ctx, unlock.MadeHere(pl.ring)); err != nil {
 		return Enabled{}, err
 	}
 	w := &writing{root: p.Root, repo: p.Git(e.Git)}
 	if failed := w.turnOn(ctx, pl); failed != nil {
-		failed.undo = w.undo(ctx)
+		// An interrupt that stopped it mustn't stop the undoing too.
+		undoing := context.WithoutCancel(ctx)
+		failed.undo = errors.Join(w.undo(undoing), cache.Remove(undoing, ids(pl.ring)))
 		return Enabled{}, failed
 	}
 	newest, _ := pl.ring.Newest()
@@ -352,6 +356,15 @@ func newRing(made time.Time) (crypt.Ring, error) {
 type file struct {
 	path string
 	data []byte
+}
+
+// ids are the ids of r's keys.
+func ids(r crypt.Ring) []crypt.KeyID {
+	var out []crypt.KeyID
+	for _, k := range r.Keys() {
+		out = append(out, k.ID())
+	}
+	return out
 }
 
 // paths are the paths of files, in order.
