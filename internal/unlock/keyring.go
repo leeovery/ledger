@@ -76,12 +76,16 @@ func (k *Keyring) Opening(ctx context.Context, commit string, stored []byte) (cr
 	return k.rings.Opening(), nil
 }
 
-// places are the commits whose access files may lock a key a stored file
-// names, in the order to read them: the commit git is checking out, where
-// it names one, then HEAD.
+// places are where access files may lock a key a stored file names, in the
+// order to read them: the commit git is checking out, where it names one,
+// then HEAD. Where it names none, as for the index, the index's own access
+// files come first, as in a merge git commits itself; then HEAD; then the
+// commit a merge, a cherry-pick or a rebase under way joins, as one stopped
+// on a conflict in an access file. Where none is under way, git finds no
+// such commit, and nothing is read.
 func places(commit string) []string {
 	if commit == "" {
-		return []string{"HEAD"}
+		return []string{theIndex, "HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"}
 	}
 	return []string{commit, "HEAD"}
 }

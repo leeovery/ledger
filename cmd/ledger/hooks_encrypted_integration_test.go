@@ -157,6 +157,32 @@ func TestRenumberMovesABranchsEntriesOnAnEncryptedRecord(t *testing.T) {
 	}
 }
 
+// TestAMergeGitCommitsOfTheEncryptedMainIsCheckedWithTheKeysItBrings merges
+// main, encrypted, into a branch cut before it was, the keys cache gone: the
+// keys are only in the access files the merge brings.
+func TestAMergeGitCommitsOfTheEncryptedMainIsCheckedWithTheKeysItBrings(t *testing.T) {
+	f := newEncryptedFlow(t)
+	f.git("branch", "side")
+	f.commit("encrypted")
+	f.decide("second", "the-ipad-key", "")
+	f.commit("D2")
+	f.git("checkout", "-q", "side")
+	write(t, filepath.Join(f.root, "README.md"), "# Read me\n")
+	f.commit("a readme")
+	if err := os.RemoveAll(filepath.Join(f.root, ".git", "ledger")); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := f.gitMay("merge", "--no-ff", "-m", "merge main", "main")
+
+	if err != nil || strings.Contains(out, "locked") {
+		t.Errorf("git merge of the encrypted main = %v, %q; want the pre-merge-commit check to read it and pass", err, out)
+	}
+	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check --commit HEAD of the merge = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+}
+
 // mainLogAt is the log as origin/main holds it, read plain through the
 // filter.
 func mainLogAt(t *testing.T, f *flow) string {
