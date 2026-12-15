@@ -92,8 +92,9 @@ func heldPaths(s settings.Settings) []string {
 // during a merge the merged branch's too. Each keeps the default branch's
 // text where it meets each of the default branch's refs, and a pushed tip
 // of the default branch what the remote held of it, each commit's text
-// opened as p says with the keys of its own time. A subject with nothing
-// committed before it keeps nothing.
+// opened with the keys of its own time where p or the commit's own settings
+// keep the record encrypted. A subject with nothing committed before it
+// keeps nothing.
 func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subject, tip string) (lineage, error) {
 	if tip == "" {
 		return lineage{}, nil

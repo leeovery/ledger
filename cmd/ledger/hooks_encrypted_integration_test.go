@@ -70,6 +70,54 @@ func TestAnEncryptedRecordCommitsAndPushesThroughTheHooks(t *testing.T) {
 	}
 }
 
+// turnEncryptionOff turns encryption off by hand, as ledger encrypt off
+// will: the setting false, the attributes gone, and .ledger/ staged again,
+// plain.
+func (f *flow) turnEncryptionOff() {
+	f.t.Helper()
+	write(f.t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "encrypt = true", "encrypt = false", 1))
+	f.git("rm", "-q", ".ledger/.gitattributes")
+	f.git("add", "--renormalize", ".ledger")
+	f.git("add", "-A")
+}
+
+func TestTurningEncryptionOffCommitsThroughTheHooks(t *testing.T) {
+	f := encryptedAndPushed(t)
+	f.turnEncryptionOff()
+
+	out, err := f.gitMay("commit", "-q", "-m", "encryption off")
+
+	if err != nil || out != "" {
+		t.Errorf("git commit of encryption turned off = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
+	}
+	if blob := f.git("cat-file", "blob", "HEAD:"+logFile); !strings.Contains(blob, `"title":"first"`) {
+		t.Errorf("git stores the log as %q once encryption is off, want it plain", blob)
+	}
+}
+
+func TestABranchWhoseDefaultBaseIsStillEncryptedKeepsItsRecordPlain(t *testing.T) {
+	f := encryptedAndPushed(t)
+	f.git("checkout", "-q", "-b", "plain")
+	f.turnEncryptionOff()
+	f.commit("encryption off")
+	f.decide("second", "the-ipad-key", "")
+	f.git("add", "-A")
+
+	if out, err := f.gitMay("commit", "-q", "-m", "D2"); err != nil || out != "" {
+		t.Errorf("git commit of D2, main still encrypted = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
+	}
+	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+	want := "nothing to renumber: each of the branch's own entries takes the next free id already\n"
+	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || stdout != want {
+		t.Errorf("ledger renumber against main's encrypted log = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "plain"); err != nil || out != "" {
+		t.Errorf("git push of the plain branch = %v, %q; want the pre-push check to pass, saying nothing", err, out)
+	}
+}
+
 func TestTheHooksRefuseAnEncryptedSessionFileChangedBeforeItsEnd(t *testing.T) {
 	f := encryptedAndPushed(t)
 	write(t, filepath.Join(f.root, sessionFile), strings.Replace(f.read(sessionFile), "Talk.", "Talk, rewritten.", 1))

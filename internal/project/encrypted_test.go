@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
@@ -40,5 +41,40 @@ func TestOpenedNeverAsksTheKeysOfAProjectThatDoesntEncrypt(t *testing.T) {
 
 	if err != nil || locked || len(keys.asked) != 0 {
 		t.Errorf("Opened() of a plain record = locked %v, %v, asking the keys of %q; want it as git holds it, never locked, the keys never asked", locked, err, keys.asked)
+	}
+}
+
+// treeHolding is a commit's tree holding files, read whole.
+func treeHolding(t *testing.T, files map[string]string) git.Tree {
+	t.Helper()
+	const commit = "c0ffee"
+	tree, err := git.Repo{Runner: gittest.New().Tree(commit, files)}.CommitTree(t.Context(), commit, []string{"."}, func(string) bool { return true })
+	if err != nil {
+		t.Fatalf("CommitTree() error = %v", err)
+	}
+	return tree
+}
+
+func TestOpenedAsksTheKeysOfATreeWhoseOwnSettingsEncryptButNeverCallsItLocked(t *testing.T) {
+	keys := &fakeOpener{locked: true}
+	turnedOff := Project{Settings: settings.Settings{}}
+	tree := treeHolding(t, map[string]string{settings.File: "format = 4\nowner = \"Lee\"\nencrypt = true\n"})
+
+	_, locked, err := turnedOff.Opened(t.Context(), keys, "c0ffee", tree)
+
+	if err != nil || locked || !slices.Equal(keys.asked, []string{"c0ffee"}) {
+		t.Errorf("Opened() of a commit encrypted, by a project that no longer is = locked %v, %v, asking the keys of %q; "+
+			"want it opened with c0ffee's keys, and never locked", locked, err, keys.asked)
+	}
+}
+
+func TestOpenedNeverAsksTheKeysOfATreeWhoseOwnSettingsDontEncrypt(t *testing.T) {
+	keys := &fakeOpener{}
+	tree := treeHolding(t, map[string]string{settings.File: "format = 4\nowner = \"Lee\"\nencrypt = false\n"})
+
+	_, _, err := Project{}.Opened(t.Context(), keys, "c0ffee", tree)
+
+	if err != nil || len(keys.asked) != 0 {
+		t.Errorf("Opened() of a plain commit = %v, asking the keys of %q; want them never asked", err, keys.asked)
 	}
 }

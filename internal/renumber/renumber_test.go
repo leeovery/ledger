@@ -44,10 +44,11 @@ func projectOf(t *testing.T, toml string) project.Project {
 
 const commit = "1111111111111111111111111111111111111111"
 
-func TestTextAtReadsOnlyTheLogTheSessionFilesAndThePages(t *testing.T) {
+func TestTextAtReadsOnlyTheSettingsTheLogTheSessionFilesAndThePages(t *testing.T) {
 	p := projectOf(t, "format = 1\nowner = \"Lee\"\npages = [\"*.md\"]\n")
 	root := p.Root
 	fake := gittest.New().Tree(commit, map[string]string{
+		".ledger.toml":                   "format = 1\n",
 		project.LogPath:                  "log\n",
 		".ledger/sessions/2026-12-01.md": "# 1 Dec\n",
 		"README.md":                      "readme\n",
@@ -66,8 +67,8 @@ func TestTextAtReadsOnlyTheLogTheSessionFilesAndThePages(t *testing.T) {
 			read = append(read, f)
 		}
 	}
-	if want := []string{project.LogPath, ".ledger/sessions/2026-12-01.md", "README.md"}; !slices.Equal(slices.Sorted(slices.Values(read)), slices.Sorted(slices.Values(want))) {
-		t.Errorf("TextAt() read %q, want the log, the session file and the page alone, %q", read, want)
+	if want := []string{".ledger.toml", project.LogPath, ".ledger/sessions/2026-12-01.md", "README.md"}; !slices.Equal(slices.Sorted(slices.Values(read)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("TextAt() read %q, want the settings, the log, the session file and the page alone, %q", read, want)
 	}
 }
 
@@ -106,5 +107,17 @@ func TestTextAtRefusesARecordLockedOnThisMachine(t *testing.T) {
 
 	if _, ok := errors.AsType[*renumber.LockedError](err); !ok {
 		t.Errorf("TextAt() of a record locked here error = %v, want a *LockedError", err)
+	}
+}
+
+func TestTextAtOpensACommitWhoseOwnSettingsEncryptThoughTheProjectNoLongerDoes(t *testing.T) {
+	p := projectOf(t, "format = 4\nowner = \"Lee\"\n")
+	fake := gittest.New().Tree(commit, map[string]string{".ledger.toml": encrypted, project.LogPath: "log\n"})
+	keys := &fakeKeys{}
+
+	tree, err := renumber.TextAt(t.Context(), git.Repo{Runner: fake, Dir: p.Root}, keys, p, commit)
+
+	if got, readErr := tree.ReadFile(project.LogPath); err != nil || readErr != nil || string(got) != "LOG\n" || !slices.Equal(keys.asked, []string{commit}) {
+		t.Errorf("TextAt() = log %q, %v, %v, asking the keys of %q; want it opened with %s's keys", got, err, readErr, keys.asked, commit)
 	}
 }

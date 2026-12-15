@@ -17,6 +17,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // errRebasing is renumber asked for while a rebase is under way, when the
@@ -119,15 +120,15 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 }
 
 // TextAt is the text renumbering reports on as the commit holds it: the
-// log, the session files and the pages, reading no other file it lists,
-// opened with keys as p says. Where a line of it stays sealed, it refuses,
-// its error a *LockedError.
+// log, the session files and the pages, reading no other file it lists but
+// the settings, opened with keys as p and those settings say. Where a line
+// of it stays sealed, it refuses, its error a *LockedError.
 func TextAt(ctx context.Context, repo git.Repo, keys project.Opener, p project.Project, commit string) (git.Tree, error) {
 	pages := p.Pages()
 	reported := func(f string) bool {
-		return f == project.LogPath || strings.HasPrefix(f, project.SessionsDir+"/") || pages.Holds(f)
+		return f == settings.File || f == project.LogPath || strings.HasPrefix(f, project.SessionsDir+"/") || pages.Holds(f)
 	}
-	t, err := repo.CommitTree(ctx, commit, append([]string{project.LogPath, project.SessionsDir}, pages.Under()...), reported)
+	t, err := repo.CommitTree(ctx, commit, append([]string{settings.File, project.LogPath, project.SessionsDir}, pages.Under()...), reported)
 	if err != nil {
 		return git.Tree{}, err
 	}
@@ -135,7 +136,7 @@ func TextAt(ctx context.Context, repo git.Repo, keys project.Opener, p project.P
 }
 
 // opened is t, read out of git at commit, as p reads it with keys,
-// refusing it where a line stays sealed.
+// refusing it where p is locked.
 func opened(ctx context.Context, keys project.Opener, p project.Project, commit string, t git.Tree) (git.Tree, error) {
 	t, locked, err := p.Opened(ctx, keys, commit, t)
 	if err == nil && locked {
@@ -173,10 +174,10 @@ func defaultText(ctx context.Context, repo git.Repo, keys project.Opener, p proj
 	return base, tree, true, err
 }
 
-// committedLog is the log as the commit holds it, opened with keys as p
-// says.
+// committedLog is the log as the commit holds it, opened with keys as p and
+// the commit's settings say.
 func committedLog(ctx context.Context, repo git.Repo, keys project.Opener, p project.Project, commit string) ([]byte, error) {
-	tree, err := repo.CommitTree(ctx, commit, []string{project.LogPath}, all)
+	tree, err := repo.CommitTree(ctx, commit, []string{settings.File, project.LogPath}, all)
 	if err != nil {
 		return nil, err
 	}
