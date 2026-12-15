@@ -200,8 +200,9 @@ var marker = " " + record.ClaudesCall
 
 // citations are the problems with what the pages cite, as record's Cites
 // reads them. Each id names an entry or report that exists; no entry is
-// withdrawn; a decision or finding is in force; a question is open. A Claude's call in force is
-// marked, and no id but a Claude's call is. No page names a range of ids.
+// withdrawn; a decision or finding is in force; a question is open. A
+// Claude's call in force is marked, and no id but a Claude's call is. No
+// page names a range of ids.
 func citations(pages []page, state *record.State, reports record.Reports) []Finding {
 	c := citing{state: state, reports: reports}
 	sc := state.Rules().Kinds.Scanner()

@@ -135,7 +135,7 @@ func writeAnswering(out *lines, a *record.Answering) {
 	}
 }
 
-// writeWithdrawal says an entry was withdrawn, and why, where it was.
+// writeWithdrawal says who withdrew an entry, when and why, if anyone did.
 func writeWithdrawal(out *lines, w *record.Entry) {
 	if w != nil {
 		out.event("withdrawn", *w, w.Why)
