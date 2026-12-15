@@ -1,0 +1,55 @@
+package settings
+
+import (
+	"bytes"
+	"fmt"
+	"regexp"
+	"slices"
+
+	"github.com/BurntSushi/toml"
+)
+
+// encryptLine is a line setting encrypt: its key and "=", the value, then
+// what follows it, a comment and the line's end.
+var encryptLine = regexp.MustCompile(`^([ \t]*encrypt[ \t]*=[ \t]*)(?:true|false)([ \t]*(?:#.*)?\r?\n?)$`)
+
+// SetEncryptOn is text, the text of .ledger.toml, with encrypt set to true
+// and nothing else changed: its line rewritten where there is one, else a
+// line added after format's, which comes before any table, so encrypt is
+// read as a setting and not as a key of a table.
+func SetEncryptOn(text []byte) ([]byte, error) {
+	value := []byte("true")
+	out, one := setLine(text, encryptLine, func(m [][]byte) []byte {
+		return slices.Concat(m[1], value, m[2])
+	})
+	if !one {
+		out, one = setLine(text, formatLine, func(m [][]byte) []byte {
+			return slices.Concat(withNewline(m[0]), []byte("encrypt = "), value, []byte("\n"))
+		})
+	}
+	if !one {
+		return nil, fmt.Errorf("%s: there's no one line that sets format alone, as format = 1, to set encrypt after", File)
+	}
+	if on, ok := encryptOf(out); !ok || !on {
+		return nil, fmt.Errorf("%s: setting encrypt didn't set it to true", File)
+	}
+	return out, nil
+}
+
+// withNewline is line ending in a newline, adding one where it has none.
+func withNewline(line []byte) []byte {
+	if bytes.HasSuffix(line, []byte("\n")) {
+		return line
+	}
+	return append(slices.Clip(line), '\n')
+}
+
+// encryptOf is the value of encrypt the text of .ledger.toml sets, read
+// alone, and whether it sets one.
+func encryptOf(text []byte) (bool, bool) {
+	var w struct {
+		Encrypt bool `toml:"encrypt"`
+	}
+	meta, err := toml.Decode(string(text), &w)
+	return w.Encrypt, err == nil && meta.IsDefined("encrypt")
+}

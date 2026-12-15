@@ -24,3 +24,20 @@ func (r Repo) HooksDir(ctx context.Context) (string, error) {
 	}
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
+
+// GlobalSetting is the setting key holds in the person's global git config,
+// and whether it holds one: the last value, where it holds several.
+func (r Repo) GlobalSetting(ctx context.Context, key string) (string, bool, error) {
+	out, ok, err := r.query(ctx, "config", "--global", "--get", key)
+	if !ok {
+		return "", false, err
+	}
+	return strings.TrimSuffix(string(out), "\n"), true, nil
+}
+
+// SetGlobal sets key to value in the person's global git config, in place of
+// every value it held.
+func (r Repo) SetGlobal(ctx context.Context, key, value string) error {
+	_, err := r.git(ctx, "config", "--global", "--replace-all", key, value)
+	return err
+}

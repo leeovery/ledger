@@ -4,7 +4,9 @@ package keys
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,6 +43,15 @@ type Held struct {
 	Skipped []Skipped
 }
 
+// Identities are the keys held, as age opens a file with them.
+func (h Held) Identities() []age.Identity {
+	ids := make([]age.Identity, len(h.Keys))
+	for i, k := range h.Keys {
+		ids[i] = k.identity
+	}
+	return ids
+}
+
 // Skipped is a file in the keys folder that holds no key Ledger can use, as a
 // README or an editor's backup doesn't.
 type Skipped struct {
@@ -48,14 +59,27 @@ type Skipped struct {
 	Err  error  // why; it never quotes the file, which may be secret
 }
 
-// Read is every key the folder holds, by name, then extra, the text of one
-// more key given beside the folder, as LEDGER_KEY gives it, unless it is
-// blank. A file that isn't one post-quantum key is skipped, and Held says
-// why, so the folder's other keys still work. Folders, and files whose names
-// start with a dot, as .DS_Store does, are passed over without a word. A
-// folder that doesn't exist holds no keys. An extra key that isn't one is
-// refused.
-func (f Folder) Read(extra string) (Held, error) {
+// Given is the text of one more key, given beside the keys folder, as
+// LEDGER_KEY gives it. However it is printed or logged, it shows nothing of
+// the key.
+type Given string
+
+// String names the key given, never showing it.
+func (Given) String() string { return "the key given beside the keys folder" }
+
+// Format prints the key given as String names it, whatever the verb.
+func (g Given) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, g.String()) }
+
+// LogValue keeps the key given out of a log line.
+func (g Given) LogValue() slog.Value { return slog.StringValue(g.String()) }
+
+// Read is every key the folder holds, by name, then extra, one more key
+// given beside the folder, unless it is blank. A file that isn't one
+// post-quantum key is skipped, and Held says why, so the folder's other
+// keys still work. Folders, and files whose names start with a dot, as
+// .DS_Store does, are passed over without a word. A folder that doesn't
+// exist holds no keys. An extra key that isn't one is refused.
+func (f Folder) Read(extra Given) (Held, error) {
 	entries, err := os.ReadDir(string(f))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Held{}, fmt.Errorf("read the keys folder: %w", err)
@@ -72,11 +96,11 @@ func (f Folder) Read(extra string) (Held, error) {
 		}
 		held.Keys = append(held.Keys, Key{name: e.Name(), identity: identity})
 	}
-	extra = strings.TrimSpace(extra)
-	if extra == "" {
+	text := strings.TrimSpace(string(extra))
+	if text == "" {
 		return held, nil
 	}
-	identity, err := parse(extra)
+	identity, err := parse(text)
 	if err != nil {
 		return Held{}, fmt.Errorf("read the key given beside the keys folder: %w", err)
 	}

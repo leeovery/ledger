@@ -29,6 +29,9 @@ type Settings struct {
 	// PageLimits are limits in lines, each by its page's path from the
 	// repository's root, cleaned, in place of the page's default.
 	PageLimits map[string]int
+	// Encrypt is the record kept encrypted in git, each line on its own, and
+	// plain on disk on a machine with a key.
+	Encrypt bool
 }
 
 // Freezes reports whether the settings freeze the file at p, a path from the
@@ -53,6 +56,7 @@ type settingsTOML struct {
 	Pages      []string       `toml:"pages,omitempty"`
 	Frozen     []string       `toml:"frozen,omitempty"`
 	PageLimits pageLimitsTOML `toml:"page_limits,omitempty"`
+	Encrypt    bool           `toml:"encrypt,omitempty"`
 	// PageLimit is format 1's one limit for every page, read only for
 	// migrate to move into PageLimits, so never written.
 	PageLimit int `toml:"page_limit,omitzero"`
@@ -68,6 +72,7 @@ func Encode(s Settings) ([]byte, error) {
 		Pages:      s.Pages,
 		Frozen:     s.Frozen,
 		PageLimits: s.PageLimits,
+		Encrypt:    s.Encrypt,
 	}
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(w); err != nil {
@@ -106,6 +111,7 @@ func Parse(text []byte) (Settings, error) {
 		Pages:      w.Pages,
 		Frozen:     w.Frozen,
 		PageLimits: limits,
+		Encrypt:    w.Encrypt,
 	}, nil
 }
 

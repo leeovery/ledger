@@ -1,8 +1,11 @@
 package keys_test
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,7 +70,7 @@ func TestReadGivesEveryKeyInTheFolderThenTheExtraOne(t *testing.T) {
 	bob, alice := newKey(t, f, "bob"), newKey(t, f, "alice")
 	extra := newIdentity(t)
 
-	got, err := f.Read(extra.String())
+	got, err := f.Read(keys.Given(extra.String()))
 
 	if err != nil {
 		t.Fatalf("Read(an extra key) error = %v", err)
@@ -101,11 +104,11 @@ func TestReadOfAFolderThatDoesntExist(t *testing.T) {
 	extra := newIdentity(t)
 	tests := []struct {
 		name  string
-		extra string
+		extra keys.Given
 		want  []string
 	}{
 		{"gives no keys", "", nil},
-		{"gives the extra key alone", extra.String(), []string{extra.Recipient().String()}},
+		{"gives the extra key alone", keys.Given(extra.String()), []string{extra.Recipient().String()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,7 +215,7 @@ func TestReadTrimsTheExtraKey(t *testing.T) {
 	extra := newIdentity(t)
 	text := " \t" + extra.String() + "\n\n"
 
-	got, err := keys.Folder(t.TempDir()).Read(text)
+	got, err := keys.Folder(t.TempDir()).Read(keys.Given(text))
 
 	if want := []string{extra.Recipient().String()}; err != nil || !slices.Equal(recipients(got.Keys), want) {
 		t.Errorf("Read(the extra key between spaces) = %d keys, %v; want it", len(got.Keys), err)
@@ -287,5 +290,39 @@ func TestNewRefusesANameThatCantBeAKeyFile(t *testing.T) {
 				t.Errorf("New(%q) left %d entries in the folder, want none", tt.key, len(entries))
 			}
 		})
+	}
+}
+
+func TestAGivenKeyNeverPrintsItself(t *testing.T) {
+	given := keys.Given(newIdentity(t).String())
+	var logged bytes.Buffer
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("read", "key", given)
+
+	for _, shown := range []string{fmt.Sprint(given), fmt.Sprintf("%v %+v %#v %s %q %x", given, given, given, given, given, given), logged.String()} {
+		if strings.Contains(shown, secretPart(string(given))) {
+			t.Errorf("a given key printed as %q, want its text kept out", shown)
+		}
+	}
+}
+
+func TestHeldIdentitiesOpenWhatEachKeyHeldOpens(t *testing.T) {
+	f := keys.Folder(t.TempDir())
+	newKey(t, f, "laptop")
+	extra := newIdentity(t)
+	held, err := f.Read(keys.Given(extra.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sealed bytes.Buffer
+	w, err := age.Encrypt(&sealed, extra.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("secret")); err != nil || w.Close() != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := age.Decrypt(&sealed, held.Identities()...); err != nil || len(held.Identities()) != 2 {
+		t.Errorf("Identities() = %d keys, opening a file for the extra key: %v; want both keys, and it opened", len(held.Identities()), err)
 	}
 }

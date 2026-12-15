@@ -13,7 +13,12 @@ import (
 	"filippo.io/age/armor"
 
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/record"
 )
+
+// Dir is the folder of a project's access files, from the repository's
+// root: one file for each key the ring is locked for, named for it.
+const Dir = record.Dir + "/access"
 
 // ErrNotOpened is returned, wrapped, when no key given opens an access file.
 var ErrNotOpened = errors.New("no key here opens it")

@@ -147,6 +147,47 @@ func TestDefaultBranch(t *testing.T) {
 	}
 }
 
+func TestDefaultTips(t *testing.T) {
+	remote := git.Branch{Name: "origin/main", Commit: remoteTip}
+	local := git.Branch{Name: "main", Commit: localTip}
+	tests := []struct {
+		name string
+		fake *gittest.Runner
+		want []git.Branch
+	}{
+		{
+			"the remote branch, then the local one, though it's what's checked out",
+			gittest.New().Stdout(remotes, "origin\n").Stdout(originHEAD, "origin/main\n").
+				Stdout(verify("refs/remotes/origin/main"), remoteTip+"\n").Stdout(verify("refs/heads/main"), localTip+"\n"),
+			[]git.Branch{remote, local},
+		},
+		{
+			"the local branch alone where there's no remote",
+			gittest.New().Stdout(remotes, "").Stdout(verify("refs/heads/main"), localTip+"\n"),
+			[]git.Branch{local},
+		},
+		{
+			"the local branch alone where no remote is the one work is shared through",
+			gittest.New().Stdout(remotes, "fork\nupstream\n").Stdout(verify("refs/heads/main"), localTip+"\n"),
+			[]git.Branch{local},
+		},
+		{
+			"none before the first commit",
+			gittest.New().Stdout(remotes, "").Exit(verify("refs/heads/main"), 1).Exit(verify("refs/heads/master"), 1),
+			nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := git.Repo{Runner: tt.fake}.DefaultTips(t.Context())
+
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("DefaultTips() = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestHolds(t *testing.T) {
 	const holds = "rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml"
 	tests := []struct {

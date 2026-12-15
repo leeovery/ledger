@@ -601,3 +601,53 @@ func TestLFSInstalledIsGitFindingGitLFS(t *testing.T) {
 		t.Errorf("LFSInstalled() with git-lfs on the PATH = %t, %v; want true", installed, err)
 	}
 }
+
+func TestGlobalSettingsInARealGit(t *testing.T) {
+	repo := realRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	ctx := t.Context()
+
+	if _, ok, err := r.GlobalSetting(ctx, "filter.ledger.required"); err != nil || ok {
+		t.Fatalf("GlobalSetting(filter.ledger.required) unset = %v, %v; want none", ok, err)
+	}
+	for _, value := range []string{"false", "true"} {
+		if err := r.SetGlobal(ctx, "filter.ledger.required", value); err != nil {
+			t.Fatalf("SetGlobal(filter.ledger.required, %s) error = %v", value, err)
+		}
+	}
+	if got, ok, err := r.GlobalSetting(ctx, "filter.ledger.required"); err != nil || !ok || got != "true" {
+		t.Errorf("GlobalSetting(filter.ledger.required) = %q, %v, %v; want true, the value set last", got, ok, err)
+	}
+	if text, err := os.ReadFile(global); err != nil || !bytes.Contains(text, []byte("required = true")) {
+		t.Errorf("the global config reads %q, %v; want it to hold the setting", text, err)
+	}
+	if res, err := (git.Exec{}).Run(ctx, git.Command{Dir: repo, Args: []string{"config", "--local", "--list"}}); err != nil || bytes.Contains(res.Stdout, []byte("filter.")) {
+		t.Errorf("the repository's own config = %q, %v; want the setting only in the global config", res.Stdout, err)
+	}
+}
+
+func TestRenormalizeStagesATrackedFileAsItsFilterNowStoresIt(t *testing.T) {
+	repo := realRepo(t)
+	runGit(t, repo, "config", "filter.upper.clean", "tr a-z A-Z")
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "quiet\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "unseen\n")
+	runGit(t, repo, "add", "notes/a.txt")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+	writeFile(t, filepath.Join(repo, "notes", ".gitattributes"), "*.txt filter=upper\n")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.Renormalize(t.Context(), []string{"notes"}); err != nil {
+		t.Fatalf("Renormalize(notes) error = %v", err)
+	}
+
+	res, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"show", ":notes/a.txt"}})
+	if err != nil || string(res.Stdout) != "QUIET\n" {
+		t.Errorf("the index holds notes/a.txt as %q, %v; want QUIET, as the filter now stores it", res.Stdout, err)
+	}
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/a.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want only the file git tracked", listed.Stdout, err)
+	}
+}

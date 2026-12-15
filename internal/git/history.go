@@ -86,6 +86,42 @@ func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
 	return d, nil
 }
 
+// DefaultTips are the tips of the branch work joins, as DefaultBranch names
+// it, those that exist: the remote branch, then the local one of its name,
+// checked out or not. Where there are remotes but none is the one work is
+// shared through, there is only the local one.
+func (r Repo) DefaultTips(ctx context.Context) ([]Branch, error) {
+	remotes, err := r.remotes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	remote := pickRemote(remotes)
+	name, err := r.defaultName(ctx, remote)
+	if err != nil {
+		return nil, err
+	}
+	refs := []string{"refs/heads/" + name}
+	if remote != "" {
+		refs = append([]string{"refs/remotes/" + remote + "/" + name}, refs...)
+	}
+	var tips []Branch
+	for _, ref := range refs {
+		commit, ok, err := r.Commit(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			tips = append(tips, Branch{Name: shortName(ref), Commit: commit})
+		}
+	}
+	return tips, nil
+}
+
+// shortName is a branch's name without refs/heads/ or refs/remotes/.
+func shortName(ref string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")
+}
+
 // pickRemote is the remote among remotes work is shared through: origin,
 // else the only remote; none where there is neither.
 func pickRemote(remotes []string) string {
@@ -264,7 +300,7 @@ func (r Repo) branchesHolding(ctx context.Context, path string) ([]string, error
 		if len(fields) != 2 {
 			continue
 		}
-		names = append(names, strings.TrimPrefix(strings.TrimPrefix(fields[1], "refs/heads/"), "refs/remotes/"))
+		names = append(names, shortName(fields[1]))
 		asks.WriteString(fields[0] + ":" + path + "\n")
 	}
 	if len(names) == 0 {

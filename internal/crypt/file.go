@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // ErrLocked is returned, wrapped, when a plain line must be sealed and the
@@ -72,6 +73,24 @@ func (r Ring) Open(stored []byte) []byte {
 		out = append(out, end...)
 	}
 	return out
+}
+
+// Lacks are the ids of the keys that sealed lines in stored, the text of a
+// stored file, that the ring doesn't hold, each once, in the order the lines
+// name them.
+func (r Ring) Lacks(stored []byte) []KeyID {
+	var lacks []KeyID
+	for line := range bytes.Lines(stored) {
+		line, _ = cutNewline(line)
+		id, _, ok := parseStored(line)
+		if !ok || slices.Contains(lacks, id) {
+			continue
+		}
+		if _, held := r.key(id); !held {
+			lacks = append(lacks, id)
+		}
+	}
+	return lacks
 }
 
 // storedLines holds, for each text, the stored lines that hold it, in order.
