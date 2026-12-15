@@ -651,3 +651,42 @@ func TestRenormalizeStagesATrackedFileAsItsFilterNowStoresIt(t *testing.T) {
 		t.Errorf("the index lists %q under notes, %v; want only the file git tracked", listed.Stdout, err)
 	}
 }
+
+func TestDefaultTipsCountTheRemoteBranchOnlyWhereItsHEADNamesIt(t *testing.T) {
+	repo := realRepo(t)
+	commitAll(t, repo, "one")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	local := commitOf(t, r, "HEAD")
+	runGit(t, repo, "remote", "add", "origin", t.TempDir())
+	runGit(t, repo, "checkout", "-q", "--orphan", "planted")
+	commitAll(t, repo, "planted")
+	remote := commitOf(t, r, "HEAD")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/main", remote)
+
+	tips, err := r.DefaultTips(t.Context())
+	if want := []git.Branch{{Name: "main", Commit: local}}; err != nil || !reflect.DeepEqual(tips, want) {
+		t.Errorf("DefaultTips() with origin's HEAD unset = %+v, %v; want %+v, the local branch alone", tips, err, want)
+	}
+
+	runGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	tips, err = r.DefaultTips(t.Context())
+	if want := []git.Branch{{Name: "origin/main", Commit: remote}, {Name: "main", Commit: local}}; err != nil || !reflect.DeepEqual(tips, want) {
+		t.Errorf("DefaultTips() with origin's HEAD naming main = %+v, %v; want %+v", tips, err, want)
+	}
+}
+
+func TestStageStagesAFileGitDoesntTrackYet(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "new\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "left\n")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.Stage(t.Context(), []string{"notes/a.txt"}); err != nil {
+		t.Fatalf("Stage(notes/a.txt) error = %v", err)
+	}
+
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/a.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want notes/a.txt alone", listed.Stdout, err)
+	}
+}

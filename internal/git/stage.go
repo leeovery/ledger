@@ -13,3 +13,14 @@ func (r Repo) Renormalize(ctx context.Context, paths []string) error {
 	_, err := r.git(ctx, append([]string{"add", "--renormalize", "--"}, pathspecs(paths)...)...)
 	return err
 }
+
+// Stage stages each file under paths, each from the repository's root, as
+// git add does: through the filters its attributes name, and a file git
+// doesn't track yet as well.
+func (r Repo) Stage(ctx context.Context, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	_, err := r.git(ctx, append([]string{"add", "--"}, pathspecs(paths)...)...)
+	return err
+}

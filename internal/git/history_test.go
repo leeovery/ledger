@@ -162,6 +162,12 @@ func TestDefaultTips(t *testing.T) {
 			[]git.Branch{remote, local},
 		},
 		{
+			"the local branch alone where origin's HEAD names none, as main is only guessed",
+			gittest.New().Stdout(remotes, "origin\n").Exit(originHEAD, 1).
+				Stdout(verify("refs/remotes/origin/main"), remoteTip+"\n").Stdout(verify("refs/heads/main"), localTip+"\n"),
+			[]git.Branch{local},
+		},
+		{
 			"the local branch alone where there's no remote",
 			gittest.New().Stdout(remotes, "").Stdout(verify("refs/heads/main"), localTip+"\n"),
 			[]git.Branch{local},
