@@ -4,7 +4,7 @@ Every command that writes, such as `ledger add`, refuses:
 
 ```console
 $ ledger add < entry.json
-ledger: .ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it can be read but not written until it's migrated
+ledger: .ledger.toml: the record is format 3, older than this Ledger, which writes format 4, so it can be read but not written until it's migrated
 fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
@@ -12,7 +12,7 @@ Every command that reads, such as `ledger show`, goes on. It prints what you ask
 
 ```console
 $ ledger show D1
-ledger: the record is format 2, older than this Ledger, which writes format 3: run ledger migrate now, do the steps it prints, and commit, then run this command again
+ledger: the record is format 3, older than this Ledger, which writes format 4: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
 The summary at each session start says the same, after where the record stands.
@@ -41,7 +41,7 @@ ledger migrate
 git add -A && git commit -m "Migrate the record"
 ```
 
-From format 2, the migration changes only the `format` line. From format 1, it first renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
+From formats 2 and 3, the migration changes only the `format` line. From format 1, it first renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
 
 Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
 

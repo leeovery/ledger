@@ -36,6 +36,7 @@ Each starts with the page and the line, as above:
 |---|---|
 | `which is answered by D5` | Cite D5, the decision that answered the question |
 | `which was dropped` | Take the citation out |
+| `which is withdrawn, with nothing in its place` | Rewrite the point without it |
 | `which does not exist` | Fix the id, or put a word like `Q4 2027` in a code span |
 | `Claude's call, without " (Claude's call)"` | Write ` (Claude's call)` right after the id |
 | `marks D3 as Claude's call, but it isn't one` | Take the marker out |

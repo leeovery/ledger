@@ -37,7 +37,7 @@ The overview names three lists:
 
 - open questions the owner answers;
 - decisions Claude made that the owner hasn't agreed;
-- entries affected, because they rely on something since replaced.
+- entries affected, because they rely on something since replaced or withdrawn.
 
 If more than ten decisions wait on agreement, the line gives the count, the first ten ids, and `ledger list --unagreed`, which lists them all. The affected line does the same, naming `ledger affected`.
 

@@ -89,6 +89,7 @@ Claude can miss a point while it talks, so a fresh agent checks the record again
   - an `id` or `date` you give, because `add` gives them;
   - a `by` that isn't the owner, Claude, or one of `people` in `.ledger.toml`.
 - A change of mind is a new entry that replaces the old one, never an edit. In a session file, the change of mind is new text at the end.
+- An entry recorded too soon is withdrawn, with nothing in its place.
 - Claude reads the practice, these rules in full, at every session start. See [Session start: Claude begins where you left off](session-start.md).
 
 ## Reference

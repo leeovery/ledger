@@ -3,7 +3,7 @@
 `.ledger.toml` sits at the root of your repository and holds six settings. Only `format` and `owner` are required, and `ledger init` writes both. You add the rest by hand if you need them.
 
 ```toml
-format = 3
+format = 4
 owner = "Sam"
 people = ["Dana"]
 pages = ["CLAUDE.md", "docs/*.md"]

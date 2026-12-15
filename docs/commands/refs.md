@@ -47,6 +47,7 @@ It reads the text as `ledger check` reads a page. An id in fenced code, or in a 
 - open, or answered and by what;
 - dropped;
 - an experiment at its status;
+- withdrawn;
 - not found.
 
 ## Exit codes
