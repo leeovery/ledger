@@ -31,6 +31,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Each page has one job: `product.md` is the whole product as decided, an index; `now.md` holds one line per thread in flight, deleted when done; the glossary keeps one meaning a word (D55). By time: `now.md` is every thread under way, its first line the project's phase; an optional `roadmap.md` holds Next and Later, each line citing its decision or question; no page lists what's done (D74).
 - Decisions belong to the product and name no piece of work. A piece of work lives in Ledger only as its spec, which cites the decisions it draws on, written when the owner agrees to build or started earlier as a draft (D54).
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
+- Open: how a project in a public repository keeps its record unreadable to the public, in one repository (Q9).
 
 ## Specs
 
