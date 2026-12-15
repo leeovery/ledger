@@ -12,6 +12,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/keys"
 )
 
 // classicKey and classicRecipient are an age key that isn't post-quantum,
@@ -119,6 +120,33 @@ func TestOpenTriesEachKeyGiven(t *testing.T) {
 
 	if err != nil || !slices.Equal(ids(got), ids(ring)) {
 		t.Errorf("Open(another key, its key) = %v, %v; want %v", got, err, ring)
+	}
+}
+
+func TestAKeyFromAKeysFolderOpensTheFileLockedForIt(t *testing.T) {
+	folder := keys.Folder(t.TempDir())
+	if _, err := folder.New("other"); err != nil {
+		t.Fatalf("New(other) error = %v", err)
+	}
+	mine, err := folder.New("mine")
+	if err != nil {
+		t.Fatalf("New(mine) error = %v", err)
+	}
+	ring := newRing(t)
+	f := lock(t, ring, mine.Recipient())
+	held, err := folder.Read("")
+	if err != nil {
+		t.Fatalf("Read() error = %v", err)
+	}
+	var identities []age.Identity
+	for _, k := range held {
+		identities = append(identities, k.Identity())
+	}
+
+	got, err := f.Open(identities...)
+
+	if err != nil || !slices.Equal(ids(got), ids(ring)) {
+		t.Errorf("Open(every key in the folder) = %v, %v; want %v", got, err, ring)
 	}
 }
 

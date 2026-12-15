@@ -88,6 +88,18 @@ func TestOpenPassesThroughALineNoKeyInTheRingOpens(t *testing.T) {
 	}
 }
 
+func TestOpenPassesThroughALineItsKeyDoesntOpen(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	underOlder := strings.TrimPrefix(lines(seal(t, crypt.NewRing(older), "secret\n"))[0], "L1:bebbd409:")
+	forged := "L1:7a7b2a85:" + underOlder + "\n"
+
+	got := string(crypt.NewRing(older, newer).Open([]byte(forged)))
+
+	if got != forged {
+		t.Errorf("Open(%q), a line 7a7b2a85 didn't seal = %q, want it unchanged", forged, got)
+	}
+}
+
 func TestOpenPassesThroughEveryLineUnderAnEmptyRing(t *testing.T) {
 	_, newer := fixtureKeys(t)
 	stored := seal(t, crypt.NewRing(newer), "secret\n")

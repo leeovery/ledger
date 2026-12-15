@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// ringJSON is a ring as an access file locks it: its keys, oldest first.
+// ringJSON is a ring as it is stored: its keys, oldest first.
 type ringJSON struct {
 	Keys []keyJSON `json:"keys"`
 }

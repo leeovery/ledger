@@ -30,6 +30,7 @@ func (r Ring) Merge(o Ring) Ring {
 	return r.merged(o.keys)
 }
 
+// merged is the ring with more added, each key held once, in order.
 func (r Ring) merged(more []Key) Ring {
 	merged := Ring{keys: slices.Clone(r.keys)}
 	for _, k := range more {

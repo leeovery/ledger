@@ -57,11 +57,11 @@ func (f Folder) Read(extra string) ([]Key, error) {
 	if strings.TrimSpace(extra) == "" {
 		return held, nil
 	}
-	k, err := parse("", extra)
+	identity, err := parse(extra)
 	if err != nil {
 		return nil, fmt.Errorf("read the key given beside the keys folder: %w", err)
 	}
-	return append(held, k), nil
+	return append(held, Key{identity: identity}), nil
 }
 
 func (f Folder) read(name string) (Key, error) {
@@ -70,28 +70,28 @@ func (f Folder) read(name string) (Key, error) {
 	if err != nil {
 		return Key{}, fmt.Errorf("read a key: %w", err)
 	}
-	k, err := parse(name, string(text))
+	identity, err := parse(string(text))
 	if err != nil {
 		return Key{}, fmt.Errorf("read the key %s: %w", path, err)
 	}
-	return k, nil
+	return Key{name: name, identity: identity}, nil
 }
 
-// parse reads the text of one key. Its errors never quote the text, which is
-// secret.
-func parse(name, text string) (Key, error) {
+// parse reads the text of one key, comment lines and all. Its errors never
+// quote the text, which is secret.
+func parse(text string) (*age.HybridIdentity, error) {
 	ids, err := age.ParseIdentities(strings.NewReader(text))
 	if err != nil {
-		return Key{}, err
+		return nil, err
 	}
 	if len(ids) != 1 {
-		return Key{}, fmt.Errorf("it holds %d keys, where a key file holds one", len(ids))
+		return nil, fmt.Errorf("it holds %d keys, where a key file holds one", len(ids))
 	}
 	identity, ok := ids[0].(*age.HybridIdentity)
 	if !ok {
-		return Key{}, errors.New("it isn't an age post-quantum key, which starts AGE-SECRET-KEY-PQ-1")
+		return nil, errors.New("it isn't an age post-quantum key, which starts AGE-SECRET-KEY-PQ-1")
 	}
-	return Key{name: name, identity: identity}, nil
+	return identity, nil
 }
 
 // names are those a key can take: each becomes a file's name.
@@ -111,15 +111,15 @@ func (f Folder) New(name string) (Key, error) {
 	if err := os.MkdirAll(string(f), 0o700); err != nil {
 		return Key{}, fmt.Errorf("make the key %s: %w", name, err)
 	}
-	if err := writeNew(filepath.Join(string(f), name), identity.String()+"\n"); err != nil {
+	if err := writeNew(filepath.Join(string(f), name), []byte(identity.String()+"\n")); err != nil {
 		return Key{}, fmt.Errorf("make the key %s: %w", name, err)
 	}
 	return Key{name: name, identity: identity}, nil
 }
 
-// writeNew writes text to a file at path that mustn't exist yet, readable by
+// writeNew writes data to a file at path that mustn't exist yet, readable by
 // its owner alone. A write that fails leaves no file.
-func writeNew(path, text string) (err error) {
+func writeNew(path string, data []byte) (err error) {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -129,6 +129,6 @@ func writeNew(path, text string) (err error) {
 			err = errors.Join(err, os.Remove(path))
 		}
 	}()
-	_, err = file.WriteString(text)
+	_, err = file.Write(data)
 	return errors.Join(err, file.Sync(), file.Close())
 }
