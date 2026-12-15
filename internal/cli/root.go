@@ -12,7 +12,9 @@ import (
 
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/renumber"
@@ -48,6 +50,14 @@ type Deps struct {
 	// lfs pre-push, with their output the person's.
 	GitLFS   GitLFS
 	Migrator migrate.Migrator
+	// Keys is the keys folder, where the person's private keys are.
+	Keys keys.Folder
+	// LedgerKey is one more key, given beside the keys folder, as LEDGER_KEY
+	// gives one to a cloud session.
+	LedgerKey keys.Given
+	// Machine puts Ledger's filter in the global git config.
+	Machine setup.Machine
+	Enabler encryption.Enabler
 }
 
 // GitLFS runs Git LFS's commands: a run of git attached to the person's
@@ -86,6 +96,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(deps), newFilterCommand(deps))
 	return root
 }
 

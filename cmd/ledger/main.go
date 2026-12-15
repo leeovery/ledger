@@ -14,7 +14,9 @@ import (
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/cli"
+	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -31,15 +33,19 @@ func main() {
 
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
-// interrupted. Ledger reads no setting of its own from the environment, but
-// the PATH, where init finds the ledger its git hooks call; the git it runs
-// inherits it, as git reads its own there.
+// interrupted. From the environment, Ledger reads the PATH, where it finds
+// the ledger git's hooks and filter call; LEDGER_KEY, a key given beside
+// the keys folder; and XDG_CONFIG_HOME, or else HOME, for where the keys
+// folder is. The git it runs inherits it all, as git reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 
 	repo := git.Repo{Runner: git.Exec{}}
 	writes := record.Format // the record's format this Ledger writes, given to all that read or write it
+	binary, at := onPath(), self()
+	folder := keysFolder()
+	machine := setup.Machine{Git: git.Exec{}, Binary: binary, Self: at}
 	deps := cli.Deps{
 		Version:     version,
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
@@ -50,11 +56,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		ReadFile:    os.ReadFile,
 		Checker:     check.Checker{Git: git.Exec{}},
 		Renumberer:  renumber.Renumberer{Git: git.Exec{}},
-		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: onPath(), Self: self()},
+		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},
 		GitLFS:      git.Exec{},
 		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrate.Migrations()},
+		Keys:        folder,
+		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),
+		Machine:     machine,
+		Enabler:     encryption.Enabler{Git: git.Exec{}, Keys: folder, Machine: machine, Now: time.Now},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)
@@ -70,6 +80,21 @@ func self() string {
 		return ""
 	}
 	return at
+}
+
+// keysFolder is where the person's private keys are: ledger/keys in
+// $XDG_CONFIG_HOME, where it is set to a whole path, else in ~/.config; ""
+// where neither can be found.
+func keysFolder() keys.Folder {
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(config) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		config = filepath.Join(home, ".config")
+	}
+	return keys.Folder(filepath.Join(config, "ledger", "keys"))
 }
 
 // onPath is the ledger on the PATH, by the whole path the PATH gives it, so
