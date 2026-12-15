@@ -53,7 +53,7 @@ Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" 
 
 ## Look for
 - Said and settled in the talk, but never recorded: a decision with no entry, or an answer {owner} gave that never landed.
-- An entry that misstates or overstates what was said: a detail no one discussed, a pushback of {owner}'s softened, a hedge ("perhaps", "maybe") recorded as a decision.
+- An entry that misstates or overstates what was said: a detail no one discussed, a pushback of {owner}'s softened, a point still being thought through recorded as a decision.
 - A decision recorded as {owner}'s that was Claude's: Claude proposed it and {owner} took it as it stood, or {owner} never agreed it, which makes it Claude's call.
 - A question left open that the talk answered or dropped.
 - product.md out of step with the record: a point missing a decision, saying more than its entries, or citing what is no longer in force.

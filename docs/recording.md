@@ -36,32 +36,32 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 
 ## What happens
 
-- Claude talks freely and records only when something settles, not every turn.
+- A decision of yours lands once you agree it, and your leanings and open doubts go in the session file.
 - Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
   - the section of today's session file it settled in.
 - Claude writes one session file a day, `.ledger/sessions/<date>.md`, with a section named for each topic.
 - A heading is never used twice in one file. Once the file is committed, Claude adds only at its end.
-- `ledger add` gives each entry its id and today's date, and prints the id.
-- Before a compaction, Claude records whatever has settled, so nothing is lost with the old context.
+- `ledger add` gives each entry its id and today's date.
+- Before a compaction, Claude records whatever has settled.
 
 ## Older docs join by area
 
-If your product had design docs before Ledger, those docs stay where they are until work first reaches their area. Claude then reads the docs and code for that area, and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
+Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code, and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
 
 ## Your part
 
-Claude keeps the record, and you steer it:
+You steer the record:
 
 - talk the design through;
 - answer the questions Claude raises;
 - agree the calls Claude made without you, or replace them;
-- commit the record, which the hooks check.
+- commit the record.
 
 ## Whose decision it is
 
-Every entry names who made it in `by`. A decision is yours if you made it, or reshaped a proposal of Claude's.
+Every entry names who made it in `by`. A decision is yours if you made it, or reshaped a proposal of Claude's. A decision of yours says only what you said or agreed to.
 
 | If | Then `by` is |
 |---|---|
@@ -73,9 +73,9 @@ Every entry names who made it in `by`. A decision is yours if you made it, or re
 
 Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
 
-## Hedges stay open
+## Thinking aloud stays open
 
-If you say "perhaps", "maybe" or "I wonder", the point stays open. Claude records a question, and can add a note saying which way Claude leans. An "I think" before a clear position still counts as your position.
+If you're thinking aloud, or you like an idea but still have a question, nothing is decided yet. Claude writes your leaning in today's session file and carries on talking.
 
 ## The closing read
 
