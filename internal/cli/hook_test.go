@@ -500,18 +500,20 @@ func pushingBoth(t *testing.T) (*ledger, string) {
 
 func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
 	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
+	// The hook's commit or push goes on, so there's no command to run again.
+	const hookNotice = "ledger: the record is format 4, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit\n"
 	tests := []struct {
 		name    string
 		args    []string
 		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
-		notice  string                                       // what the hook says first, of format 4 to a Ledger writing format 5
+		notice  string                                       // what the hook says, of format 4 to a Ledger writing format 5
 	}{
-		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, olderNotice},
-		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, olderNotice},
-		{"pre-merge-commit, refused", []string{"hook", "pre-merge-commit"}, committing, olderNotice},
-		{"pre-push, passing", prePush, passing, olderNotice},
-		{"pre-push, refused", prePush, pushingBad, olderNotice},
-		{"pre-push of two commits", prePush, pushingBoth, olderNotice},
+		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, hookNotice},
+		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, hookNotice},
+		{"pre-merge-commit, refused", []string{"hook", "pre-merge-commit"}, committing, hookNotice},
+		{"pre-push, passing", prePush, passing, hookNotice},
+		{"pre-push, refused", prePush, pushingBad, hookNotice},
+		{"pre-push of two commits", prePush, pushingBoth, hookNotice},
 		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger, ""},
 		{"pre-push on a branch from before Ledger", prePush, beforeLedger, ""},
 	}

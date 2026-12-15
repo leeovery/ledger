@@ -30,8 +30,8 @@ type judged struct {
 // report a page cites that the subject lacks; an entry of the settings'
 // pages that matches no file; a page past its limit; and, while a rebase is
 // under way, two entries with one id, which renumber gives ids of their own
-// once it has finished. Where it refuses them, and git names no
-// default branch, it says renumber needs one, and how to name it.
+// once it has finished. Where it refuses two entries with one id, and git
+// names no default branch, it says renumber needs one, and how to name it.
 func judge(ctx context.Context, v subjectView) (judged, error) {
 	files := project.NewFiles(v.tree, v.p.Settings, v.holdings)
 	pages, err := readPages(ctx, v.tree, v.holdings, v.p.Pages())

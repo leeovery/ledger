@@ -204,8 +204,8 @@ type hookCheck struct {
 // check checks s, the index or a commit, prints what it found as ledger
 // check does, on stderr, which git shows for a push as for a commit, and
 // reports whether it refused. Where the record s holds is at an older
-// format, it says so first, as ledger check does, once however many
-// subjects the hook checks. Where there was nothing to check, as on a branch
+// format, it says so first, and to migrate, once however many subjects the
+// hook checks. Where there was nothing to check, as on a branch
 // from before Ledger, or in a repository without it under a global hooks
 // folder, it says nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
@@ -213,7 +213,7 @@ func (h *hookCheck) check(s check.Subject) (bool, error) {
 	if err != nil || result.Nothing {
 		return false, err
 	}
-	if notice := project.OlderNotice(result.Format, h.p.Writes()); notice != "" && !h.noticed {
+	if notice := project.OlderHookNotice(result.Format, h.p.Writes()); notice != "" && !h.noticed {
 		h.noticed = true
 		sayNotice(h.cmd.ErrOrStderr(), notice)
 	}
