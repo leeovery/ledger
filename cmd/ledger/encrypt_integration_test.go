@@ -271,19 +271,27 @@ func TestACloneWithABadLEDGER_KEYChecksOutLeavingTheRecordSealedAndSaysSo(t *tes
 		t.Errorf("the clone's %s reads %q, want its lines left sealed", nowFile, got)
 	}
 	if strings.Count(stderr, "were left sealed") != 1 || !strings.Contains(stderr, "LEDGER_KEY isn't a key Ledger can use") ||
-		!strings.Contains(stderr, "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened\n") {
+		!strings.Contains(stderr, "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger\n") {
 		t.Errorf("git clone with a bad LEDGER_KEY said %q; want, once, the lines left sealed, why, and the fix", stderr)
 	}
 
+	draft := filepath.Join(clone, ".ledger", "draft.md")
+	write(t, draft, "a draft, not yet staged\n")
 	t.Setenv("LEDGER_KEY", "")
-	gitAt(t, clone, "rm", "-r", "-q", "--cached", ".ledger")
-	gitAt(t, clone, "checkout", "HEAD", "--", ".ledger")
+	again := exec.CommandContext(t.Context(), "sh", "-c", "grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger")
+	again.Dir = clone
+	if out, err := again.CombinedOutput(); err != nil {
+		t.Fatalf("the fix's commands: %v\n%s", err, out)
+	}
 
 	if got := read(t, filepath.Join(clone, nowFile)); got != nowText {
 		t.Errorf("the clone's %s after LEDGER_KEY is mended and it is checked out again reads %q, want %q", nowFile, got, nowText)
 	}
-	if status := gitAt(t, clone, "status", "--porcelain"); status != "" {
-		t.Errorf("git status in the clone after = %q, want nothing changed", status)
+	if status := gitAt(t, clone, "status", "--porcelain"); status != "?? .ledger/draft.md\n" {
+		t.Errorf("git status in the clone after = %q, want only the draft, untracked", status)
+	}
+	if got := read(t, draft); got != "a draft, not yet staged\n" {
+		t.Errorf("the draft reads %q after, want it left alone", got)
 	}
 }
 

@@ -48,7 +48,7 @@ func TestFilterChecksOutWhatItCanWhereLEDGER_KEYIsntAKeyAndSaysHowToMendIt(t *te
 		t.Errorf("ledger filter with a bad LEDGER_KEY, checking out two files = %d, stdout %q; want 0 and %q, each file as stored", code, stdout, wantOut)
 	}
 	wantErr := "ledger: lines of .ledger were left sealed, as finding the keys to open them failed: LEDGER_KEY isn't a key Ledger can use: "
-	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened\n"
+	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger\n"
 	if !strings.HasPrefix(stderr, wantErr) || !strings.HasSuffix(stderr, wantFix) || strings.Count(stderr, "\n") != 2 {
 		t.Errorf("ledger filter with a bad LEDGER_KEY said %q on stderr; want once %q…%q", stderr, wantErr, wantFix)
 	}

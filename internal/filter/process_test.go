@@ -290,8 +290,8 @@ func TestLeftSealedSaysHowToCheckTheLinesOutAgain(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"a cause with no fix", errors.New("git failed"), "once that is fixed, git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened"},
-		{"a cause with a fix", &filter.LockedError{}, (&filter.LockedError{}).Fix() + "; then git rm -r -q --cached .ledger && git checkout HEAD -- .ledger checks them out again, opened"},
+		{"a cause with no fix", errors.New("git failed"), "once that is fixed, this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger"},
+		{"a cause with a fix", &filter.LockedError{}, (&filter.LockedError{}).Fix() + "; then this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

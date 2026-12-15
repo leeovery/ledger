@@ -99,8 +99,11 @@ func (e *LeftSealedError) Unwrap() error { return e.Err }
 // again.
 func (e *LeftSealedError) Fix() string {
 	// git checkout alone passes over a file left sealed: its stat matches
-	// the index, and cleaning it again gives the blob the index holds.
-	again := "git rm -r -q --cached " + record.Dir + " && git checkout HEAD -- " + record.Dir + " checks them out again, opened"
+	// the index, and cleaning it again gives the blob the index holds. So
+	// the files holding sealed lines go first, and only they, which keeps
+	// what is staged and every other file's edits.
+	again := "this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' " + record.Dir +
+		" | xargs rm -f -- && git checkout -- " + record.Dir
 	if f, ok := errors.AsType[fixer](e.Err); ok {
 		return f.Fix() + "; then " + again
 	}
