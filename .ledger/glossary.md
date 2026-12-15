@@ -9,6 +9,9 @@ Ledger's own words, one meaning each.
 - **Question:** something open, with who answers it and what became of it (D7).
 - **Finding:** a fact the design rests on, not a choice, saying how it's known: read, documented, measured or seen in a spike (D7).
 - **Experiment:** a measurement designed before it runs, with a prediction and a decision rule (D8).
+- **Project key:** the key that encrypts a project's record, one per project; the repository holds a copy of it locked for each person who can read it (D101).
+- **Keys folder:** where a person's private keys sit on each machine; Ledger tries each (D101).
+- **Locked:** an encrypted record on a machine without its key: the files stay ciphertext, and no plain line can be committed (D104).
 - **Session file:** one file per day of talk, only added to at its end (D7).
 - **The current picture:** `product.md`, `now.md` and the glossary, rewritten as things change, citing only what's in force or open (D62).
 - **Claude's call:** a decision of Claude's that Lee hasn't agreed, marked wherever a page cites it (D9).
