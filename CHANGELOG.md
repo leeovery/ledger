@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-15
+
+Withdraw entries take back what was recorded too soon, with nothing left in its place.
+
+💥 Breaking
+- The record moves to format 4 — run `ledger migrate` and commit, since a Ledger from before it refuses a format 4 record and asks you to upgrade.
+
+✨ Added
+- Withdraw entry — takes a decision, question, finding or experiment out of force or open as if never recorded, restores what it replaced, and reopens a question it answered.
+- Withdrawal rules — your decisions, or ones you agreed, are withdrawn only by you; Claude's calls by anyone; others' decisions by anyone but Claude.
+- `ledger show` gives a withdrawal, who made it and why, in text and JSON.
+- `ledger refs` and `ledger affected` report an entry as withdrawn, and entries relying on one are flagged as affected.
+- `ledger check` flags pages citing a withdrawn entry — rewrite the point without it.
+
+🔧 Changed
+- Recording waits for your agreement — leanings and open doubts go in the session file instead of the log, and "perhaps" or "I think" no longer turn into questions.
+- Withdrawn entries are left out of `ledger area`, `ledger list`, `ledger overview` and the summary, and appear in `ledger search` only with `--all`.
+- `ledger add` refuses a replace, update, keep, answer or status move on a withdrawn entry, and an answer naming a withdrawn decision, saying "is withdrawn".
+- The closing read can recommend withdrawing an entry that misstates or overstates what was said.
+
 ## [0.4.1] - 2026-12-14
 
 🔧 Changed
