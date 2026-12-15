@@ -1,4 +1,4 @@
-# `ledger affected`: what rests on a replaced entry
+# `ledger affected`: what rests on a replaced or withdrawn entry
 
 `ledger affected` lists the entries still in force or open that rely on something since replaced or withdrawn. Run it after a change of mind, to see what may need another look.
 

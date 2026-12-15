@@ -251,6 +251,18 @@ func TestLaterEntriesRefuseAWithdrawnEntryWhereTheyNeedALiveOne(t *testing.T) {
 			want:  "new entry: an answer to Q1, which is withdrawn: an answer closes an open question",
 		},
 		{
+			name:  "an answer naming it",
+			given: []obj{dec(), question(), withdrawal("D1")},
+			entry: change("answer", "id", "Q1", "decision", "D1"),
+			want:  "new entry: answered by D1, which is withdrawn, with nothing in its place",
+		},
+		{
+			name:  "an answer naming it among decisions in force",
+			given: []obj{dec(), dec(), question(), withdrawal("D2")},
+			entry: change("answer", "id", "Q1", "decisions", ids("D1", "D2")),
+			want:  "new entry: answered by D2, which is withdrawn, with nothing in its place",
+		},
+		{
 			name:  "a progress moving it on",
 			given: []obj{designed(), withdrawal("E1")},
 			entry: progress("running"),
@@ -268,6 +280,29 @@ func TestLaterEntriesRefuseAWithdrawnEntryWhereTheyNeedALiveOne(t *testing.T) {
 				t.Errorf("add(%s) error = %v,\nwant %s", tt.entry.json(t), err, tt.want)
 			}
 		})
+	}
+}
+
+// A branch's answer can land after the default branch's withdraw of what it
+// names once rebased, so replay holds the line to the rule, not only add.
+func TestReplayRefusesAnAnswerNamingADecisionWithdrawnBeforeIt(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec(), question(), withdrawal("D1"))
+	w.raw(change("answer", "id", "Q1", "decision", "D1").with("date", "2026-12-11"))
+
+	_, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
+
+	if want := ".ledger/record.jsonl:4: answered by D1, which is withdrawn, with nothing in its place"; err == nil || err.Error() != want {
+		t.Errorf("Load() error = %v, want %q", err, want)
+	}
+}
+
+func TestAnAnswerMayNameADecisionWithdrawnAfterIt(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec(), question(), change("answer", "id", "Q1", "decision", "D1"), withdrawal("D1"))
+
+	if s := w.state(); !s.Open("Q1") {
+		t.Errorf("Q1 closed, want it open again: its answer came before D1 was withdrawn")
 	}
 }
 

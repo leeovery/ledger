@@ -53,7 +53,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Open:** a question not yet answered, or an experiment planned or running, and not withdrawn.
 
-**Out of force:** replaced. See Replaced.
+**Out of force:** replaced or withdrawn. See Replaced and Withdrawn.
 
 **Page:** a Markdown file that cites the record. Every project has these pages:
 

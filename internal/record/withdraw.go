@@ -39,8 +39,8 @@ func (s *State) ensureWithdrawer(e Entry) error {
 	return nil
 }
 
-// withdraw takes id out of force or open from the withdraw entry at on, as
-// if it had never been recorded: what it replaced is in force again, its
+// withdraw takes id out of force or open by the withdraw entry at index at,
+// as if it had never been recorded: what it replaced is in force again, its
 // updates no longer apply, and a question it answered opens again.
 func (s *State) withdraw(id ID, at int) {
 	s.withdrawn[id] = at

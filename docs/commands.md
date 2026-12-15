@@ -22,7 +22,7 @@ ledger list --help
 - [`ledger area`: what stands in one area](commands/area.md)
 - [`ledger list`: entries filtered by what you need](commands/list.md)
 - [`ledger search`: find an entry by its words](commands/search.md)
-- [`ledger affected`: what rests on a replaced entry](commands/affected.md)
+- [`ledger affected`: what rests on a replaced or withdrawn entry](commands/affected.md)
 - [`ledger refs`: where each cited id stands](commands/refs.md)
 
 ## Checking

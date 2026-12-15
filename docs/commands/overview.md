@@ -52,5 +52,5 @@ If more than ten decisions wait on agreement, the line gives the count, the firs
 ## Related
 
 - [`ledger area`: what stands in one area](area.md)
-- [`ledger affected`: what rests on a replaced entry](affected.md)
+- [`ledger affected`: what rests on a replaced or withdrawn entry](affected.md)
 - [Claude's calls: see what Claude decided without you](../claudes-calls.md)
