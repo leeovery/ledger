@@ -17,6 +17,10 @@ import (
 // classicKey is an age key that isn't post-quantum, made for these tests.
 const classicKey = "AGE-SECRET-KEY-17XNWJR5LAT3JA08QLGZZQWW0VPYZULUV5Q23JFYRUSCV44LHTPPQ6WZET5"
 
+// secretPart is a stretch of the key text's secret, well past the prefix
+// every key of its kind shares.
+func secretPart(key string) string { return key[30:60] }
+
 func newKey(t *testing.T, f keys.Folder, name string) keys.Key {
 	t.Helper()
 	k, err := f.New(name)
@@ -155,7 +159,7 @@ func TestReadSkipsAFileThatIsntOneKeyAndKeepsTheOthers(t *testing.T) {
 			if len(got.Skipped) != 1 || got.Skipped[0].Name != tt.file || got.Skipped[0].Err == nil {
 				t.Fatalf("Read() beside %s skipped %+v, want %s and why", tt.name, got.Skipped, tt.file)
 			}
-			if why := got.Skipped[0].Err.Error(); strings.Contains(why, one[:20]) || strings.Contains(why, classicKey[:20]) || strings.Contains(why, "My keys") {
+			if why := got.Skipped[0].Err.Error(); strings.Contains(why, secretPart(one)) || strings.Contains(why, secretPart(classicKey)) || strings.Contains(why, "My keys") {
 				t.Errorf("Read() beside %s gave the reason %q, want the file kept out of it", tt.name, why)
 			}
 		})
@@ -199,7 +203,7 @@ func TestReadSkipsAFileItCantRead(t *testing.T) {
 	if len(got.Skipped) != 1 || got.Skipped[0].Name != "locked" || !errors.Is(got.Skipped[0].Err, fs.ErrPermission) {
 		t.Errorf("Read() beside a file it can't read skipped %+v, want locked, for its permissions", got.Skipped)
 	}
-	if strings.Contains(got.Skipped[0].Err.Error(), locked.Identity().String()[:20]) {
+	if strings.Contains(got.Skipped[0].Err.Error(), secretPart(locked.Identity().String())) {
 		t.Errorf("Read() gave the reason %q, want the key kept out of it", got.Skipped[0].Err)
 	}
 }
@@ -218,7 +222,7 @@ func TestReadTrimsTheExtraKey(t *testing.T) {
 func TestReadRefusesAnExtraKeyThatIsntOne(t *testing.T) {
 	_, err := keys.Folder(t.TempDir()).Read(classicKey)
 
-	if err == nil || strings.Contains(err.Error(), classicKey) {
+	if err == nil || strings.Contains(err.Error(), secretPart(classicKey)) {
 		t.Errorf("Read(a classic key) error = %v, want refused, the secret kept out", err)
 	}
 }

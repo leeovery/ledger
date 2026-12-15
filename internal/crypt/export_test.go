@@ -4,4 +4,5 @@ package crypt
 var (
 	ErrIDTaken   = errIDTaken
 	ErrEmptyRing = errEmptyRing
+	ErrNoSecret  = errNoSecret
 )

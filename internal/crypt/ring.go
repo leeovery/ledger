@@ -11,8 +11,12 @@ import (
 )
 
 // errIDTaken is returned, wrapped, for a key whose id the ring already gives
-// another key. An id is 32 bits, so such a key may be made on purpose.
-var errIDTaken = errors.New("the ring holds another key with that id")
+// a key with another secret, or made at another time. An id is 32 bits, so
+// such a key may be made on purpose.
+var errIDTaken = errors.New("the ring gives that id to a different key")
+
+// errNoSecret is returned, wrapped, for the zero Key, which holds no secret.
+var errNoSecret = errors.New("a key with no secret")
 
 // Ring is every project key a project has had, ordered by when each was
 // made, then by id, so the newest is last. A ring only grows, and holds one
@@ -22,19 +26,21 @@ type Ring struct {
 	keys []Key
 }
 
-// NewRing is the ring of keys. It refuses two keys with one id.
+// NewRing is the ring of keys. It refuses two keys with one id, and the zero
+// Key.
 func NewRing(keys ...Key) (Ring, error) {
 	return Ring{}.merged(keys)
 }
 
-// Add is the ring with k added. It refuses a key whose id the ring gives
-// another key.
+// Add is the ring with k added. It refuses a key whose id the ring gives a
+// different key, and the zero Key.
 func (r Ring) Add(k Key) (Ring, error) {
 	return r.merged([]Key{k})
 }
 
 // Merge is every key either ring holds. A key both hold is held once, and two
-// keys with one id are refused.
+// different keys with one id are refused, so a merge either way gives one
+// ring.
 func (r Ring) Merge(o Ring) (Ring, error) {
 	return r.merged(o.keys)
 }
@@ -43,12 +49,15 @@ func (r Ring) Merge(o Ring) (Ring, error) {
 func (r Ring) merged(more []Key) (Ring, error) {
 	merged := Ring{keys: slices.Clone(r.keys)}
 	for _, k := range more {
+		if k.secret == nil {
+			return Ring{}, fmt.Errorf("add a key: %w", errNoSecret)
+		}
 		held, ok := merged.key(k.id)
 		if !ok {
 			merged.keys = append(merged.keys, k)
 			continue
 		}
-		if *held.secret != *k.secret {
+		if *held.secret != *k.secret || !held.made.Equal(k.made) {
 			return Ring{}, fmt.Errorf("add the key %s: %w", k.id, errIDTaken)
 		}
 	}

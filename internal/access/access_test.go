@@ -131,8 +131,9 @@ func TestTheZeroFileHasNoRecipientAndNoText(t *testing.T) {
 func TestLockRefusesAnEmptyRing(t *testing.T) {
 	f, err := access.Lock(crypt.Ring{}, newIdentity(t).Recipient().String())
 
-	if err == nil {
-		t.Errorf("Lock(Ring{}) = %q, want refused", f.Encode())
+	want := "lock the ring: encode a ring: a ring holds at least one key"
+	if err == nil || err.Error() != want {
+		t.Errorf("Lock(Ring{}) = %q, %v; want %q", f.Encode(), err, want)
 	}
 }
 
@@ -295,7 +296,7 @@ func TestLockRefusesAKeyThatIsntPostQuantum(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Lock(ring, %s) succeeded, want refused", tt.name)
 			}
-			if strings.Contains(err.Error(), tt.recipient) {
+			if strings.Contains(err.Error(), tt.recipient[30:60]) {
 				t.Errorf("Lock(ring, %s) error = %q, want the key it was given kept out", tt.name, err)
 			}
 		})

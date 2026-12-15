@@ -122,6 +122,9 @@ func TestRingRefusesAKeyWhoseIDItGivesAnotherKey(t *testing.T) {
 		{"on a merge", func() (crypt.Ring, error) { return clash.Merge(other) }},
 		{"on an add", func() (crypt.Ring, error) { return clash.Add(theirs) }},
 		{"on a new ring", func() (crypt.Ring, error) { return crypt.NewRing(clash.Keys()[0], theirs) }},
+		{"on decoding one ring", func() (crypt.Ring, error) {
+			return crypt.DecodeRing([]byte(strings.Replace(clashingRings[0], "]}", ",", 1) + strings.TrimPrefix(clashingRings[1], `{"keys":[`)))
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,6 +132,51 @@ func TestRingRefusesAKeyWhoseIDItGivesAnotherKey(t *testing.T) {
 
 			if !errors.Is(err, crypt.ErrIDTaken) {
 				t.Errorf("two keys with the id 73932828 = %v, %v; want ErrIDTaken", got, err)
+			}
+		})
+	}
+}
+
+func TestRingMergeRefusesOneKeyMadeAtTwoTimesEitherWay(t *testing.T) {
+	older, _ := fixtureKeys(t)
+	later, err := crypt.DecodeRing([]byte(strings.Replace(fixtureRing, "2026-12-01T09:00:00Z", "2026-12-20T09:00:00Z", 1)))
+	if err != nil {
+		t.Fatalf("DecodeRing(the fixture, made later) error = %v", err)
+	}
+	early := ringOf(t, older)
+	tests := []struct {
+		name string
+		run  func() (crypt.Ring, error)
+	}{
+		{"the earlier ring first", func() (crypt.Ring, error) { return early.Merge(later) }},
+		{"the later ring first", func() (crypt.Ring, error) { return later.Merge(early) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.run()
+
+			if !errors.Is(err, crypt.ErrIDTaken) {
+				t.Errorf("bebbd409 made at two times, merged = %v, %v; want ErrIDTaken", got, err)
+			}
+		})
+	}
+}
+
+func TestRingRefusesTheZeroKey(t *testing.T) {
+	older, _ := fixtureKeys(t)
+	tests := []struct {
+		name string
+		run  func() (crypt.Ring, error)
+	}{
+		{"on a new ring", func() (crypt.Ring, error) { return crypt.NewRing(crypt.Key{}) }},
+		{"on an add", func() (crypt.Ring, error) { return ringOf(t, older).Add(crypt.Key{}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.run()
+
+			if !errors.Is(err, crypt.ErrNoSecret) {
+				t.Errorf("a ring given Key{} = %v, %v; want ErrNoSecret", got, err)
 			}
 		})
 	}
@@ -196,7 +244,6 @@ func TestDecodeRingRefuses(t *testing.T) {
 		{"text that isn't JSON", `keys`},
 		{"a key whose id isn't its own", `{"keys":[{"id":"00000000","made":"2026-12-01T09:00:00Z","key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="}]}`},
 		{"a key of 32 bytes", `{"keys":[{"id":"bebbd409","made":"2026-12-01T09:00:00Z","key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}]}`},
-		{"two keys with one id", strings.Replace(clashingRings[0], "]}", ",", 1) + strings.TrimPrefix(clashingRings[1], `{"keys":[`)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
