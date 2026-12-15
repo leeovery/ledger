@@ -33,18 +33,15 @@ type Keyring struct {
 	find   Finder
 	rings  Rings
 	cached bool // the cache has been read
-	// opened is what the access files open in each commit read, by the
-	// revision it was read by.
+	// opened is what the access files open at each place read: a commit, by
+	// the revision it was read by, or the index.
 	opened   map[string]crypt.Ring
 	keys     []age.Identity
 	keysRead bool
 	// tips are the keys the access files on the default branch's tips lock,
 	// once read.
-	tips     crypt.Ring
-	tipsRead bool
-	// indexed are the keys the access files in the index lock, once read.
-	indexed     crypt.Ring
-	indexRead   bool
+	tips        crypt.Ring
+	tipsRead    bool
 	unsavedSaid bool // a failed write of the cache has been warned of
 }
 
@@ -65,8 +62,8 @@ func (k *Keyring) Opening(ctx context.Context, commit string, stored []byte) (cr
 		return crypt.Ring{}, err
 	}
 	for _, rev := range places(commit) {
-		if _, read := k.opened[rev]; read || len(k.rings.Opening().Lacks(stored)) == 0 {
-			continue
+		if len(k.rings.Opening().Lacks(stored)) == 0 {
+			break
 		}
 		ring, err := k.at(ctx, rev)
 		if err == nil {
@@ -159,19 +156,11 @@ func (k *Keyring) madeSealing(ctx context.Context) (crypt.Ring, error) {
 	if len(made) == 0 {
 		return crypt.Ring{}, nil
 	}
-	if !k.indexRead {
-		ids, err := k.identities()
-		if err != nil {
-			return crypt.Ring{}, err
-		}
-		if len(ids) > 0 {
-			if k.indexed, err = k.find.inIndex(ctx, ids); err != nil {
-				return crypt.Ring{}, err
-			}
-		}
-		k.indexRead = true
+	indexed, err := k.at(ctx, theIndex)
+	if err != nil {
+		return crypt.Ring{}, err
 	}
-	return crypt.NewRing(within(made, k.indexed)...)
+	return crypt.NewRing(within(made, indexed)...)
 }
 
 // without are r's keys that o doesn't hold.
@@ -252,9 +241,9 @@ func (k *Keyring) warn(err error) {
 	}
 }
 
-// at is the ring the access files in the commit rev names open, read once
-// for each rev. With no keys on the machine, nothing opens, and git isn't
-// asked.
+// at is the ring the access files at rev open, a commit or theIndex, read
+// once for each rev. With no keys on the machine, nothing opens, and git
+// isn't asked.
 func (k *Keyring) at(ctx context.Context, rev string) (crypt.Ring, error) {
 	if ring, ok := k.opened[rev]; ok {
 		return ring, nil
@@ -286,11 +275,18 @@ func (k *Keyring) identities() ([]age.Identity, error) {
 	return ids, nil
 }
 
-// open is every ring the access files in the commit rev names lock for one
-// of ids, merged; none where rev names no commit, as HEAD before the first.
-// The files are read from the commit, never from disk, which a checkout may
-// not have written yet.
+// theIndex is the place, among the revisions access files are read at,
+// that is the index: what the next commit holds.
+const theIndex = ""
+
+// open is every ring the access files at rev lock for one of ids, merged:
+// in the index where rev is theIndex, else in the commit rev names, none
+// where it names no commit, as HEAD before the first. The files are read
+// from git, never from disk, which a checkout may not have written yet.
 func (f Finder) open(ctx context.Context, rev string, ids []age.Identity) (crypt.Ring, error) {
+	if rev == theIndex {
+		return f.inIndex(ctx, ids)
+	}
 	commit, ok, err := f.Repo.Commit(ctx, rev)
 	if err != nil || !ok {
 		return crypt.Ring{}, err
