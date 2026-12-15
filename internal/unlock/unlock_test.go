@@ -293,6 +293,38 @@ func TestAKeyMadeHereSealsNothingOnceItsEncryptOnIsUndone(t *testing.T) {
 	}
 }
 
+func TestUnstagedIsAKeyMadeHereThatNoAccessFileInTheIndexLocks(t *testing.T) {
+	lee := newIdentity(t)
+	ring := ringMadeAt(t, made)
+	tests := []struct {
+		name  string
+		index map[string]string
+		ids   []age.Identity
+		want  bool
+	}{
+		{"the index locks it", map[string]string{".ledger/access/lee": accessFile(t, ring, lee)}, []age.Identity{lee}, false},
+		{"the index doesn't", map[string]string{}, []age.Identity{lee}, true},
+		{"no key on the machine to open an access file", map[string]string{}, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := finder(t, onlyMain().Exit(verify(mainTip), 1).Index(tt.index), tt.ids...)
+			if _, err := f.Cache.Add(t.Context(), unlock.MadeHere(ring)); err != nil {
+				t.Fatal(err)
+			}
+			keyring := f.Keyring()
+
+			if _, err := keyring.Sealing(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := keyring.Unstaged(); got != tt.want {
+				t.Errorf("Unstaged() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSealingReadsTheDefaultBranchAgainAfterAFailedRead(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)

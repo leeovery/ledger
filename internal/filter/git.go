@@ -26,6 +26,10 @@ func Attributes() []byte {
 		path.Base(access.Dir) + "/** -filter -diff\n")
 }
 
+// ProcessKey is the setting in git's config naming the ledger git runs as
+// the filter.
+const ProcessKey = "filter." + Driver + ".process"
+
 // Setting is a setting in git's config.
 type Setting struct {
 	Key, Value string
@@ -38,7 +42,7 @@ type Setting struct {
 // opened. cachetextconv is never set: it would keep plain text in git.
 func GitConfig(binary string) []Setting {
 	return []Setting{
-		{Key: "filter." + Driver + ".process", Value: githooks.Quote(binary) + " filter"},
+		{Key: ProcessKey, Value: githooks.Quote(binary) + " filter"},
 		{Key: "filter." + Driver + ".required", Value: "true"},
 		{Key: "diff." + Driver + ".textconv", Value: "cat"},
 	}

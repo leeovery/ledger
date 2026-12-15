@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -56,14 +57,25 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	}
 	stored, err := ring.Seal(crypt.File{Plain: f.Content})
 	if errors.Is(err, crypt.ErrLocked) {
-		return nil, &LockedError{}
+		u, ok := r.Keys.(unstagedKeys)
+		return nil, &LockedError{Unstaged: ok && u.Unstaged()}
 	}
 	return stored, err
 }
 
+// unstagedKeys is a Keyring that knows when a key made on the machine
+// seals nothing only because no access file in the index locks it yet.
+type unstagedKeys interface {
+	Unstaged() bool
+}
+
 // LockedError is a plain line to store where no key on the machine may seal
 // it: the record is locked here.
-type LockedError struct{}
+type LockedError struct {
+	// Unstaged is a key made on the machine that would seal, once the
+	// access file locking it is staged.
+	Unstaged bool
+}
 
 func (*LockedError) Error() string {
 	return "the record is locked on this machine, so no plain line can be stored"
@@ -72,8 +84,13 @@ func (*LockedError) Error() string {
 // Unwrap is crypt.ErrLocked.
 func (*LockedError) Unwrap() error { return crypt.ErrLocked }
 
-// Fix is how the machine gets a key that seals.
-func (*LockedError) Fix() string {
+// Fix is how the machine gets a key that seals: for the person who made
+// it, by staging its access file in a git command of its own, as the
+// filter reads the index once a command.
+func (e *LockedError) Fix() string {
+	if e.Unstaged {
+		return "stage the access file ledger encrypt on wrote first, with git add " + access.Dir + ", then add again"
+	}
 	return "ask someone who can read the record to give your key access; ledger key list prints its public key"
 }
 

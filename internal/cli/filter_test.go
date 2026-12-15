@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 )
 
 // packets is git's pkt-line framing of lines, each a text packet, then a
@@ -65,11 +68,8 @@ func encryptedLedger(t *testing.T) *ledger {
 func TestACommandInAnEncryptedProjectSetsUpAMissingFilterAndSaysSo(t *testing.T) {
 	l := encryptedLedger(t)
 	process := "'" + l.binary + "' filter"
-	l.git.Exit("config --global --get filter.ledger.process", 1).
+	l.git.Stdout(globalRead, "filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00").
 		Stdout("config --global --replace-all filter.ledger.process "+process, "")
-	for key, value := range map[string]string{"filter.ledger.required": "true", "diff.ledger.textconv": "cat"} {
-		l.git.Stdout("config --global --get "+key, value+"\n")
-	}
 
 	code, stdout, stderr := l.run(t.Context(), "", "list")
 
@@ -82,15 +82,27 @@ func TestACommandInAnEncryptedProjectSetsUpAMissingFilterAndSaysSo(t *testing.T)
 func TestACommandInAnEncryptedProjectThatCantSetUpTheFilterWarnsAndGoesOn(t *testing.T) {
 	l := encryptedLedger(t)
 	l.binary = ""
-	l.git.Exit("config --global --get filter.ledger.process", 1)
+	l.git.Exit(globalRead, 1)
 
 	code, stdout, stderr := l.run(t.Context(), "", "list")
 
-	want := "ledger: this record is encrypted, and Ledger's filter is missing from the global git config: ledger isn't on the PATH, " +
+	want := "ledger: this record is encrypted: the global git config lacks Ledger's filter: ledger isn't on the PATH, " +
 		"so the filter Ledger sets in the global git config would have nothing to call, and it set nothing there\n" +
 		"fix: put ledger on the PATH, then run the command again\n"
 	if code != 0 || stdout != "no entries match\n" || stderr != want {
 		t.Errorf("ledger list, the filter missing and no ledger on the PATH = %d, stdout %q, stderr %q; want 0, the list and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestACommandInAnEncryptedProjectThatCantReadTheGlobalConfigSaysSo(t *testing.T) {
+	l := encryptedLedger(t)
+	l.git.Seed(globalRead, git.Result{Stderr: []byte("fatal: $HOME not set\n")}, &gittest.ExitError{Code: 128})
+
+	code, stdout, stderr := l.run(t.Context(), "", "list")
+
+	want := "ledger: this record is encrypted: can't read the global git config, to see whether Ledger's filter is there: "
+	if code != 0 || stdout != "no entries match\n" || !strings.HasPrefix(stderr, want) || !strings.Contains(stderr, "$HOME not set") || strings.Contains(stderr, "missing") {
+		t.Errorf("ledger list, the global config unreadable = %d, stdout %q, stderr %q; want 0, the list and %q…, naming git's reason", code, stdout, stderr, want)
 	}
 }
 

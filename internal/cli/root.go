@@ -117,10 +117,10 @@ func openNoticingOlder(open func(ctx context.Context) (project.Project, error), 
 }
 
 // openMendingFilter is open, which, in a project whose record is encrypted,
-// puts Ledger's filter in the global git config where it is missing, saying
-// so on w, a line (D100, D101). Where it can't, it says why on w and goes
-// on: the command needs no filter, and git refuses to store the record
-// without one.
+// sets those of Ledger's filter's settings the global git config lacks,
+// saying so on w, a line (D100, D101). Where it can't, as where the config
+// can't be read, it says why on w and goes on: the command needs no
+// filter, and git refuses to store the record without one.
 func openMendingFilter(open func(ctx context.Context) (project.Project, error), m setup.Machine, w io.Writer) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
 		p, err := open(ctx)
@@ -130,7 +130,7 @@ func openMendingFilter(open func(ctx context.Context) (project.Project, error), 
 		mended, err := m.Mend(ctx)
 		switch {
 		case err != nil:
-			showText(w, fmt.Errorf("this record is encrypted, and Ledger's filter is missing from the global git config: %w", err))
+			showText(w, fmt.Errorf("this record is encrypted: %w", err))
 		case mended:
 			sayNotice(w, machineSetUp)
 		}
