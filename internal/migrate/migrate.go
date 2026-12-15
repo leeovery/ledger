@@ -237,7 +237,7 @@ func changed(root string, before Texts, after migrated) []atomicfile.File {
 	var writes, removes []atomicfile.File
 	for _, f := range after.texts.paths() {
 		if old, ok := before[f]; f != settings.File && (!ok || !bytes.Equal(old, after.texts[f])) {
-			writes = append(writes, file(at(root, f), after.texts[f], permOf(at(root, after.origin(f)))))
+			writes = append(writes, file(at(root, f), after.texts[f], atomicfile.PermOf(at(root, after.origin(f)))))
 		}
 	}
 	for _, f := range before.paths() {
@@ -246,21 +246,12 @@ func changed(root string, before Texts, after migrated) []atomicfile.File {
 		}
 	}
 	settingsAt := at(root, settings.File)
-	return slices.Concat(writes, removes, []atomicfile.File{file(settingsAt, after.texts[settings.File], permOf(settingsAt))})
+	return slices.Concat(writes, removes, []atomicfile.File{file(settingsAt, after.texts[settings.File], atomicfile.PermOf(settingsAt))})
 }
 
 // at is the path on disk of f, a path from the repository's root at root.
 func at(root, f string) string {
 	return filepath.Join(root, filepath.FromSlash(f))
-}
-
-// permOf is the permissions of the file at path, or the usual ones for a
-// new file where there is none.
-func permOf(path string) os.FileMode {
-	if info, err := os.Stat(path); err == nil {
-		return info.Mode().Perm()
-	}
-	return 0o644
 }
 
 // file is data to write at path with perm, through any link there, so a

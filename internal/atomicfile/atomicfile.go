@@ -18,6 +18,15 @@ type File struct {
 	Remove bool
 }
 
+// PermOf is the permissions of the file at path, for a text that replaces
+// it, or the usual ones for a new file where there is none.
+func PermOf(path string) os.FileMode {
+	if info, err := os.Stat(path); err == nil {
+		return info.Mode().Perm()
+	}
+	return 0o644
+}
+
 // Write replaces path with data. A reader sees the old file or the new one,
 // never part of either.
 func Write(path string, data []byte, perm os.FileMode) error {
