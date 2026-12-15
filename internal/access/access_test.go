@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
@@ -42,7 +43,11 @@ func newRing(t *testing.T) crypt.Ring {
 	if err != nil {
 		t.Fatalf("NewKey() error = %v", err)
 	}
-	return crypt.NewRing(older, newer)
+	ring, err := crypt.NewRing(older, newer)
+	if err != nil {
+		t.Fatalf("NewRing() error = %v", err)
+	}
+	return ring
 }
 
 func lock(t *testing.T, ring crypt.Ring, recipient string) access.File {
@@ -102,13 +107,59 @@ func TestAnAccessFileIsTheRecipientLineThenTheArmoredRing(t *testing.T) {
 	}
 }
 
-func TestAnAccessFileNamesItsRecipient(t *testing.T) {
+func TestAnAccessFileNamesItsRecipientAndHoldsARing(t *testing.T) {
 	recipient := newIdentity(t).Recipient().String()
 
 	f := lock(t, newRing(t), recipient)
 
 	if got := f.Recipient(); got != recipient {
 		t.Errorf("Lock(ring, %q).Recipient() = %q, want it", recipient, got)
+	}
+	if !f.HasRing() {
+		t.Errorf("Lock(ring, %q).HasRing() = false, want true", recipient)
+	}
+}
+
+func TestTheZeroFileHasNoRecipientAndNoText(t *testing.T) {
+	var f access.File
+
+	if f.Recipient() != "" || f.Encode() != nil || f.HasRing() {
+		t.Errorf("File{} = recipient %q, text %q, a ring %t; want none of them", f.Recipient(), f.Encode(), f.HasRing())
+	}
+}
+
+func TestLockRefusesAnEmptyRing(t *testing.T) {
+	f, err := access.Lock(crypt.Ring{}, newIdentity(t).Recipient().String())
+
+	if err == nil {
+		t.Errorf("Lock(Ring{}) = %q, want refused", f.Encode())
+	}
+}
+
+func TestOpenRefusesAFileLockingNoKeys(t *testing.T) {
+	id := newIdentity(t)
+	var locked bytes.Buffer
+	armored := armor.NewWriter(&locked)
+	w, err := age.Encrypt(armored, id.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(`{"keys":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(w.Close(), armored.Close()); err != nil {
+		t.Fatal(err)
+	}
+	f, err := access.Parse([]byte("recipient: " + id.Recipient().String() + "\n" + locked.String()))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+
+	ring, err := f.Open(id)
+
+	want := "read the ring the access file locks: decode a ring: a ring holds at least one key"
+	if err == nil || err.Error() != want {
+		t.Errorf("Open() of a file locking no keys = %v, %v; want %q", ring, err, want)
 	}
 }
 
@@ -139,7 +190,7 @@ func TestAKeyFromAKeysFolderOpensTheFileLockedForIt(t *testing.T) {
 		t.Fatalf("Read() error = %v", err)
 	}
 	var identities []age.Identity
-	for _, k := range held {
+	for _, k := range held.Keys {
 		identities = append(identities, k.Identity())
 	}
 
@@ -194,6 +245,9 @@ func TestParseReadsAFileThatKeepsOnlyItsRecipient(t *testing.T) {
 			}
 			if got, want := string(f.Encode()), "recipient: "+recipient+"\n"; got != want {
 				t.Errorf("Parse(%q).Encode() = %q, want %q", tt.text, got, want)
+			}
+			if f.HasRing() {
+				t.Errorf("Parse(%q).HasRing() = true, want false", tt.text)
 			}
 			if ring, err := f.Open(id); !errors.Is(err, access.ErrNoRing) {
 				t.Errorf("Parse(%q).Open() = %v, %v; want no ring", tt.text, ring, err)

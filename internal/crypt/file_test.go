@@ -22,7 +22,7 @@ func TestSealThenOpenGivesBackEveryByte(t *testing.T) {
 		{"bytes that aren't UTF-8", "\xff\xfe\n\x00bad\x80\n"},
 	}
 	_, newer := fixtureKeys(t)
-	ring := crypt.NewRing(newer)
+	ring := ringOf(t, newer)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sealed := seal(t, ring, tt.plain)
@@ -45,7 +45,7 @@ func TestSealThenOpenGivesBackEveryByte(t *testing.T) {
 func TestSealPinsTheStoredForm(t *testing.T) {
 	_, newer := fixtureKeys(t)
 
-	got := seal(t, crypt.NewRing(newer), "hello\n\n")
+	got := seal(t, ringOf(t, newer), "hello\n\n")
 
 	want := "L1:7a7b2a85:qIwXanfbeLgLGyr23kxNW_23pLJu\nL1:7a7b2a85:g123FsNw1zReS23xM3MRnA\n"
 	if got != want {
@@ -55,7 +55,7 @@ func TestSealPinsTheStoredForm(t *testing.T) {
 
 func TestSealGivesEqualLinesUnderOneKeyEqualCiphertext(t *testing.T) {
 	_, newer := fixtureKeys(t)
-	ring := crypt.NewRing(newer)
+	ring := ringOf(t, newer)
 
 	twice := lines(seal(t, ring, "same\nsame\n"))
 	elsewhere := lines(seal(t, ring, "other\nsame\n"))
@@ -68,8 +68,8 @@ func TestSealGivesEqualLinesUnderOneKeyEqualCiphertext(t *testing.T) {
 func TestSealUnderAnotherKeyGivesOtherCiphertext(t *testing.T) {
 	older, newer := fixtureKeys(t)
 
-	underOlder := seal(t, crypt.NewRing(older), "same\n")
-	underNewer := seal(t, crypt.NewRing(newer), "same\n")
+	underOlder := seal(t, ringOf(t, older), "same\n")
+	underNewer := seal(t, ringOf(t, newer), "same\n")
 
 	if strings.TrimPrefix(underOlder, "L1:bebbd409:") == strings.TrimPrefix(underNewer, "L1:7a7b2a85:") {
 		t.Errorf("Seal(%q) gave %q under one key and %q under another, want other ciphertext", "same\n", underOlder, underNewer)
@@ -78,10 +78,10 @@ func TestSealUnderAnotherKeyGivesOtherCiphertext(t *testing.T) {
 
 func TestOpenPassesThroughALineNoKeyInTheRingOpens(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	sealed := seal(t, crypt.NewRing(older), "kept\nsecret\n")
+	sealed := seal(t, ringOf(t, older), "kept\nsecret\n")
 	stored := sealed + "plain\n"
 
-	got := string(crypt.NewRing(newer).Open([]byte(stored)))
+	got := string(ringOf(t, newer).Open([]byte(stored)))
 
 	if got != stored {
 		t.Errorf("Open(%q) under a ring without its key = %q, want it unchanged", stored, got)
@@ -90,10 +90,10 @@ func TestOpenPassesThroughALineNoKeyInTheRingOpens(t *testing.T) {
 
 func TestOpenPassesThroughALineItsKeyDoesntOpen(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	underOlder := strings.TrimPrefix(lines(seal(t, crypt.NewRing(older), "secret\n"))[0], "L1:bebbd409:")
+	underOlder := strings.TrimPrefix(lines(seal(t, ringOf(t, older), "secret\n"))[0], "L1:bebbd409:")
 	forged := "L1:7a7b2a85:" + underOlder + "\n"
 
-	got := string(crypt.NewRing(older, newer).Open([]byte(forged)))
+	got := string(ringOf(t, older, newer).Open([]byte(forged)))
 
 	if got != forged {
 		t.Errorf("Open(%q), a line 7a7b2a85 didn't seal = %q, want it unchanged", forged, got)
@@ -102,7 +102,7 @@ func TestOpenPassesThroughALineItsKeyDoesntOpen(t *testing.T) {
 
 func TestOpenPassesThroughEveryLineUnderAnEmptyRing(t *testing.T) {
 	_, newer := fixtureKeys(t)
-	stored := seal(t, crypt.NewRing(newer), "secret\n")
+	stored := seal(t, ringOf(t, newer), "secret\n")
 
 	got := string(crypt.Ring{}.Open([]byte(stored)))
 
@@ -113,9 +113,9 @@ func TestOpenPassesThroughEveryLineUnderAnEmptyRing(t *testing.T) {
 
 func TestSealLeavesALineInStoredFormAsItIs(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	stored := seal(t, crypt.NewRing(older), "under the older key\n")
+	stored := seal(t, ringOf(t, older), "under the older key\n")
 
-	got := sealOver(t, crypt.NewRing(newer), stored, "")
+	got := sealOver(t, ringOf(t, newer), stored, "")
 
 	if got != stored {
 		t.Errorf("Seal(%q) under a ring without its key = %q, want it unchanged", stored, got)
@@ -124,7 +124,7 @@ func TestSealLeavesALineInStoredFormAsItIs(t *testing.T) {
 
 func TestSealWithNoKeyKeepsAFileOfStoredLines(t *testing.T) {
 	_, newer := fixtureKeys(t)
-	stored := seal(t, crypt.NewRing(newer), "one\n\ntwo")
+	stored := seal(t, ringOf(t, newer), "one\n\ntwo")
 
 	got := sealOver(t, crypt.Ring{}, stored, "")
 
@@ -135,7 +135,7 @@ func TestSealWithNoKeyKeepsAFileOfStoredLines(t *testing.T) {
 
 func TestSealRefusesAPlainLineWithNoKey(t *testing.T) {
 	_, newer := fixtureKeys(t)
-	stored := seal(t, crypt.NewRing(newer), "one\n")
+	stored := seal(t, ringOf(t, newer), "one\n")
 
 	_, err := crypt.Ring{}.Seal(crypt.File{Plain: []byte(stored + "plain\n"), Prior: []byte(stored)})
 
@@ -146,7 +146,7 @@ func TestSealRefusesAPlainLineWithNoKey(t *testing.T) {
 
 func TestSealSealsALineThatOnlyLooksStored(t *testing.T) {
 	_, newer := fixtureKeys(t)
-	real := lines(seal(t, crypt.NewRing(newer), "x\n"))[0]
+	real := lines(seal(t, ringOf(t, newer), "x\n"))[0]
 	body := strings.TrimPrefix(real, "L1:7a7b2a85:")
 	tests := []struct {
 		name string
@@ -168,7 +168,7 @@ func TestSealSealsALineThatOnlyLooksStored(t *testing.T) {
 		{"a length base64 can't have", "L1:7a7b2a85:" + body + "AA"},
 		{"stray bits in its last digit", "L1:7a7b2a85:" + body[:len(body)-1] + "B"},
 	}
-	ring := crypt.NewRing(newer)
+	ring := ringOf(t, newer)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sealed := seal(t, ring, tt.line+"\n")
@@ -185,9 +185,9 @@ func TestSealSealsALineThatOnlyLooksStored(t *testing.T) {
 
 func TestSealKeepsTheCiphertextOfLinesNobodyChanged(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	prior := seal(t, crypt.NewRing(older), "one\ntwo\nthree\n")
+	prior := seal(t, ringOf(t, older), "one\ntwo\nthree\n")
 
-	got := sealOver(t, crypt.NewRing(older, newer), "one\nTWO\nthree\n", prior)
+	got := sealOver(t, ringOf(t, older, newer), "one\nTWO\nthree\n", prior)
 
 	was, now := lines(prior), lines(got)
 	if now[0] != was[0] || now[2] != was[2] {
@@ -200,8 +200,8 @@ func TestSealKeepsTheCiphertextOfLinesNobodyChanged(t *testing.T) {
 
 func TestSealTakesRepeatedLinesFromThePriorVersionInOrder(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	underOlder := lines(seal(t, crypt.NewRing(older), "x\n"))[0]
-	underNewer := lines(seal(t, crypt.NewRing(newer), "x\n"))[0]
+	underOlder := lines(seal(t, ringOf(t, older), "x\n"))[0]
+	underNewer := lines(seal(t, ringOf(t, newer), "x\n"))[0]
 	tests := []struct {
 		name  string
 		prior string
@@ -209,7 +209,7 @@ func TestSealTakesRepeatedLinesFromThePriorVersionInOrder(t *testing.T) {
 		{"the older key's first", underOlder + "\n" + underNewer + "\n"},
 		{"the newer key's first", underNewer + "\n" + underOlder + "\n"},
 	}
-	ring := crypt.NewRing(older, newer)
+	ring := ringOf(t, older, newer)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := sealOver(t, ring, "x\nx\n", tt.prior)
@@ -223,9 +223,9 @@ func TestSealTakesRepeatedLinesFromThePriorVersionInOrder(t *testing.T) {
 
 func TestSealSealsALineThePriorVersionHoldsTooFewTimesWithTheNewestKey(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	prior := seal(t, crypt.NewRing(older), "x\n")
+	prior := seal(t, ringOf(t, older), "x\n")
 
-	got := sealOver(t, crypt.NewRing(older, newer), "x\nx\n", prior)
+	got := sealOver(t, ringOf(t, older, newer), "x\nx\n", prior)
 
 	now := lines(got)
 	if now[0] != lines(prior)[0] || !strings.HasPrefix(now[1], "L1:7a7b2a85:") {
@@ -235,15 +235,35 @@ func TestSealSealsALineThePriorVersionHoldsTooFewTimesWithTheNewestKey(t *testin
 
 func TestSealReusesNothingFromAPriorVersionNoKeyOpens(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	prior := seal(t, crypt.NewRing(older), "x\n")
+	prior := seal(t, ringOf(t, older), "x\n")
 
-	got := sealOver(t, crypt.NewRing(newer), "x\n", prior)
+	got := sealOver(t, ringOf(t, newer), "x\n", prior)
 
-	if want := seal(t, crypt.NewRing(newer), "x\n"); got != want {
+	if want := seal(t, ringOf(t, newer), "x\n"); got != want {
 		t.Errorf("Seal(%q over %q) under a ring without its key = %q, want %q", "x\n", prior, got, want)
 	}
 }
 
+func TestSealPassesThroughAPastedStoredLineAndOpenOpensIt(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	ring := ringOf(t, newer)
+	pasted := lines(seal(t, ring, "secret\n"))[0]
+	plain := "before\n" + pasted + "\n"
+
+	sealed := seal(t, ring, plain)
+
+	if got := lines(sealed)[1]; got != pasted {
+		t.Errorf("Seal(%q) made line 2 %q, want the pasted stored line as it is", plain, got)
+	}
+	if got, want := string(ring.Open([]byte(sealed))), "before\nsecret\n"; got != want {
+		t.Errorf("Open(Seal(%q)) = %q, want %q: the pasted line opened", plain, got, want)
+	}
+}
+
+// FuzzSealThenOpen checks that Open gives back what Seal stored. It holds for
+// every text but one holding a genuine stored line, which Seal passes through
+// and Open then opens (TestSealPassesThroughAPastedStoredLineAndOpenOpensIt).
+// Making one needs the fixture's key, which the fuzzer can't find.
 func FuzzSealThenOpen(f *testing.F) {
 	for _, seed := range []string{"", "\n", "one\ntwo", "a\r\n\r\n", "\xff\x00\n", "L1:7a7b2a85:AAAAAAAAAAAAAAAAAAAAAA\n"} {
 		f.Add(seed)

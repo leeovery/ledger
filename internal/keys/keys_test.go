@@ -68,10 +68,10 @@ func TestReadGivesEveryKeyInTheFolderThenTheExtraOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read(an extra key) error = %v", err)
 	}
-	if want := []string{"alice", "bob", ""}; !slices.Equal(names(got), want) {
-		t.Errorf("Read(an extra key) names %q, want %q", names(got), want)
+	if want := []string{"alice", "bob", ""}; !slices.Equal(names(got.Keys), want) {
+		t.Errorf("Read(an extra key) names %q, want %q", names(got.Keys), want)
 	}
-	if want := []string{alice.Recipient(), bob.Recipient(), extra.Recipient().String()}; !slices.Equal(recipients(got), want) {
+	if want := []string{alice.Recipient(), bob.Recipient(), extra.Recipient().String()}; !slices.Equal(recipients(got.Keys), want) {
 		t.Errorf("Read(an extra key) gave other keys than alice, bob and the extra one")
 	}
 }
@@ -87,8 +87,8 @@ func TestReadPassesOverDotFilesAndFolders(t *testing.T) {
 
 	got, err := f.Read("")
 
-	if want := []string{"alice"}; err != nil || !slices.Equal(names(got), want) {
-		t.Errorf("Read() = %q, %v; want %q", names(got), err, want)
+	if want := []string{"alice"}; err != nil || !slices.Equal(names(got.Keys), want) || len(got.Skipped) != 0 {
+		t.Errorf("Read() = %q, skipping %+v, %v; want %q, skipping nothing", names(got.Keys), got.Skipped, err, want)
 	}
 }
 
@@ -107,8 +107,8 @@ func TestReadOfAFolderThatDoesntExist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := f.Read(tt.extra)
 
-			if err != nil || !slices.Equal(recipients(got), tt.want) {
-				t.Errorf("Read() of a missing folder = %d keys, %v; want %d", len(got), err, len(tt.want))
+			if err != nil || !slices.Equal(recipients(got.Keys), tt.want) {
+				t.Errorf("Read() of a missing folder = %d keys, %v; want %d", len(got.Keys), err, len(tt.want))
 			}
 		})
 	}
@@ -121,36 +121,97 @@ func TestReadReadsAKeyFileWithComments(t *testing.T) {
 
 	got, err := keys.Folder(dir).Read("")
 
-	if want := []string{id.Recipient().String()}; err != nil || !slices.Equal(recipients(got), want) {
-		t.Errorf("Read() of a key file with comments = %d keys, %v; want its key", len(got), err)
+	if want := []string{id.Recipient().String()}; err != nil || !slices.Equal(recipients(got.Keys), want) {
+		t.Errorf("Read() of a key file with comments = %d keys, %v; want its key", len(got.Keys), err)
 	}
 }
 
-func TestReadRefusesAFileThatIsntOneKey(t *testing.T) {
+func TestReadSkipsAFileThatIsntOneKeyAndKeepsTheOthers(t *testing.T) {
 	one, two := newIdentity(t).String(), newIdentity(t).String()
 	tests := []struct {
 		name string
+		file string
 		text string
 	}{
-		{"a classic key", classicKey + "\n"},
-		{"two keys", one + "\n" + two + "\n"},
-		{"a key cut short", one[:len(one)-10] + "\n"},
-		{"an empty file", ""},
+		{"a readme", "README", "# My keys\nThe laptop's key is " + one + "\n"},
+		{"an editor's backup", "laptop~", one[:len(one)/2] + "\n"},
+		{"a classic key", "old", classicKey + "\n"},
+		{"two keys", "both", one + "\n" + two + "\n"},
+		{"a key cut short", "cut", one[:len(one)-10] + "\n"},
+		{"an empty file", "empty", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeFile(t, filepath.Join(dir, "broken"), tt.text)
+			f := keys.Folder(dir)
+			good := newKey(t, f, "laptop")
+			writeFile(t, filepath.Join(dir, tt.file), tt.text)
 
-			_, err := keys.Folder(dir).Read("")
+			got, err := f.Read("")
 
-			if err == nil {
-				t.Fatalf("Read() of %s succeeded, want refused", tt.name)
+			if err != nil || !slices.Equal(recipients(got.Keys), []string{good.Recipient()}) {
+				t.Fatalf("Read() beside %s = %q, %v; want laptop's key", tt.name, names(got.Keys), err)
 			}
-			if tt.text != "" && strings.Contains(err.Error(), strings.TrimSpace(tt.text)) {
-				t.Errorf("Read() of %s error = %q, want the secret kept out", tt.name, err)
+			if len(got.Skipped) != 1 || got.Skipped[0].Name != tt.file || got.Skipped[0].Err == nil {
+				t.Fatalf("Read() beside %s skipped %+v, want %s and why", tt.name, got.Skipped, tt.file)
+			}
+			if why := got.Skipped[0].Err.Error(); strings.Contains(why, one[:20]) || strings.Contains(why, classicKey[:20]) || strings.Contains(why, "My keys") {
+				t.Errorf("Read() beside %s gave the reason %q, want the file kept out of it", tt.name, why)
 			}
 		})
+	}
+}
+
+func TestReadSkipsALinkToAFolder(t *testing.T) {
+	dir := t.TempDir()
+	f := keys.Folder(dir)
+	good := newKey(t, f, "laptop")
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.Read("")
+
+	if err != nil || !slices.Equal(recipients(got.Keys), []string{good.Recipient()}) {
+		t.Fatalf("Read() beside a link to a folder = %q, %v; want laptop's key", names(got.Keys), err)
+	}
+	if len(got.Skipped) != 1 || got.Skipped[0].Name != "elsewhere" || got.Skipped[0].Err == nil {
+		t.Errorf("Read() beside a link to a folder skipped %+v, want elsewhere and why", got.Skipped)
+	}
+}
+
+func TestReadSkipsAFileItCantRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file of mode 0000")
+	}
+	dir := t.TempDir()
+	f := keys.Folder(dir)
+	good, locked := newKey(t, f, "laptop"), newKey(t, f, "locked")
+	if err := os.Chmod(filepath.Join(dir, "locked"), 0); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.Read("")
+
+	if err != nil || !slices.Equal(recipients(got.Keys), []string{good.Recipient()}) {
+		t.Fatalf("Read() beside a file it can't read = %q, %v; want laptop's key", names(got.Keys), err)
+	}
+	if len(got.Skipped) != 1 || got.Skipped[0].Name != "locked" || !errors.Is(got.Skipped[0].Err, fs.ErrPermission) {
+		t.Errorf("Read() beside a file it can't read skipped %+v, want locked, for its permissions", got.Skipped)
+	}
+	if strings.Contains(got.Skipped[0].Err.Error(), locked.Identity().String()[:20]) {
+		t.Errorf("Read() gave the reason %q, want the key kept out of it", got.Skipped[0].Err)
+	}
+}
+
+func TestReadTrimsTheExtraKey(t *testing.T) {
+	extra := newIdentity(t)
+	text := " \t" + extra.String() + "\n\n"
+
+	got, err := keys.Folder(t.TempDir()).Read(text)
+
+	if want := []string{extra.Recipient().String()}; err != nil || !slices.Equal(recipients(got.Keys), want) {
+		t.Errorf("Read(the extra key between spaces) = %d keys, %v; want it", len(got.Keys), err)
 	}
 }
 
@@ -178,8 +239,8 @@ func TestNewWritesAKeyItsOwnerAloneCanRead(t *testing.T) {
 		t.Errorf("New(laptop) gave the public key %.20q…, want an age post-quantum key, age1pq1…", k.Recipient())
 	}
 	got, err := f.Read("")
-	if want := []string{k.Recipient()}; err != nil || !slices.Equal(recipients(got), want) {
-		t.Errorf("Read() after New(laptop) = %q, %v; want its key", names(got), err)
+	if want := []string{k.Recipient()}; err != nil || !slices.Equal(recipients(got.Keys), want) {
+		t.Errorf("Read() after New(laptop) = %q, %v; want its key", names(got.Keys), err)
 	}
 }
 
@@ -193,8 +254,8 @@ func TestNewRefusesANameAKeyAlreadyHas(t *testing.T) {
 	if !errors.Is(err, fs.ErrExist) {
 		t.Errorf("New(laptop) a second time error = %v, want fs.ErrExist", err)
 	}
-	if got, err := f.Read(""); err != nil || !slices.Equal(recipients(got), []string{first.Recipient()}) {
-		t.Errorf("after New(laptop) a second time the folder holds %q, %v; want the first key alone", names(got), err)
+	if got, err := f.Read(""); err != nil || !slices.Equal(recipients(got.Keys), []string{first.Recipient()}) {
+		t.Errorf("after New(laptop) a second time the folder holds %q, %v; want the first key alone", names(got.Keys), err)
 	}
 }
 

@@ -2,6 +2,7 @@ package crypt_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -19,6 +20,24 @@ func ids(r crypt.Ring) []crypt.KeyID {
 		out = append(out, k.ID())
 	}
 	return out
+}
+
+func merge(t *testing.T, r, o crypt.Ring) crypt.Ring {
+	t.Helper()
+	merged, err := r.Merge(o)
+	if err != nil {
+		t.Fatalf("%v.Merge(%v) error = %v", r, o, err)
+	}
+	return merged
+}
+
+func add(t *testing.T, r crypt.Ring, k crypt.Key) crypt.Ring {
+	t.Helper()
+	added, err := r.Add(k)
+	if err != nil {
+		t.Fatalf("%v.Add(%v) error = %v", r, k, err)
+	}
+	return added
 }
 
 func TestNewKeyMakesAKeyWithAnIDOf8LowerCaseHexDigits(t *testing.T) {
@@ -53,7 +72,7 @@ func TestRingOrdersItsKeysByWhenMadeThenByID(t *testing.T) {
 		lowTie, highTie = highTie, lowTie
 	}
 
-	r := crypt.NewRing(highTie).Merge(crypt.NewRing(lowTie)).Add(first)
+	r := add(t, merge(t, ringOf(t, highTie), ringOf(t, lowTie)), first)
 
 	want := []crypt.KeyID{first.ID(), lowTie.ID(), highTie.ID()}
 	if got := ids(r); !slices.Equal(got, want) {
@@ -68,7 +87,7 @@ func TestRingMergeHoldsAKeyBothRingsHoldOnce(t *testing.T) {
 	made := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	a, b, c := newKey(t, made), newKey(t, made.Add(time.Hour)), newKey(t, made.Add(2*time.Hour))
 
-	got := ids(crypt.NewRing(a, b).Merge(crypt.NewRing(b, c)).Add(a))
+	got := ids(add(t, merge(t, ringOf(t, a, b), ringOf(t, b, c)), a))
 
 	if want := []crypt.KeyID{a.ID(), b.ID(), c.ID()}; !slices.Equal(got, want) {
 		t.Errorf("{a b} merged with {b c}, then a added = %v, want %v", got, want)
@@ -77,12 +96,41 @@ func TestRingMergeHoldsAKeyBothRingsHoldOnce(t *testing.T) {
 
 func TestRingMergeLeavesBothRingsAsTheyWere(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	r, o := crypt.NewRing(older), crypt.NewRing(newer)
+	r, o := ringOf(t, older), ringOf(t, newer)
 
-	_ = r.Merge(o)
+	_ = merge(t, r, o)
 
 	if len(r.Keys()) != 1 || len(o.Keys()) != 1 {
 		t.Errorf("after a merge the rings hold %v and %v, want a key each", r, o)
+	}
+}
+
+func TestRingRefusesAKeyWhoseIDItGivesAnotherKey(t *testing.T) {
+	clash, err := crypt.DecodeRing([]byte(clashingRings[0]))
+	if err != nil {
+		t.Fatalf("DecodeRing(%s) error = %v", clashingRings[0], err)
+	}
+	other, err := crypt.DecodeRing([]byte(clashingRings[1]))
+	if err != nil {
+		t.Fatalf("DecodeRing(%s) error = %v", clashingRings[1], err)
+	}
+	theirs := other.Keys()[0]
+	tests := []struct {
+		name string
+		run  func() (crypt.Ring, error)
+	}{
+		{"on a merge", func() (crypt.Ring, error) { return clash.Merge(other) }},
+		{"on an add", func() (crypt.Ring, error) { return clash.Add(theirs) }},
+		{"on a new ring", func() (crypt.Ring, error) { return crypt.NewRing(clash.Keys()[0], theirs) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.run()
+
+			if !errors.Is(err, crypt.ErrIDTaken) {
+				t.Errorf("two keys with the id 73932828 = %v, %v; want ErrIDTaken", got, err)
+			}
+		})
 	}
 }
 
@@ -105,17 +153,17 @@ func TestEncodeRingPinsItsFormat(t *testing.T) {
 	}
 }
 
-func TestEncodeRingWritesAnEmptyRingAsNoKeys(t *testing.T) {
+func TestEncodeRingRefusesAnEmptyRing(t *testing.T) {
 	got, err := crypt.EncodeRing(crypt.Ring{})
 
-	if want := `{"keys":[]}`; err != nil || string(got) != want {
-		t.Errorf("EncodeRing(Ring{}) = %s, %v; want %s", got, err, want)
+	if !errors.Is(err, crypt.ErrEmptyRing) {
+		t.Errorf("EncodeRing(Ring{}) = %s, %v; want ErrEmptyRing", got, err)
 	}
 }
 
 func TestDecodeRingGivesBackWhatEncodeRingWrote(t *testing.T) {
 	made := time.Date(2026, 12, 15, 21, 30, 15, 123456789, time.UTC)
-	r := crypt.NewRing(newKey(t, made), newKey(t, made.Add(time.Minute)))
+	r := ringOf(t, newKey(t, made), newKey(t, made.Add(time.Minute)))
 	sealed := seal(t, r, "secret\n")
 	encoded, err := crypt.EncodeRing(r)
 	if err != nil {
@@ -148,6 +196,7 @@ func TestDecodeRingRefuses(t *testing.T) {
 		{"text that isn't JSON", `keys`},
 		{"a key whose id isn't its own", `{"keys":[{"id":"00000000","made":"2026-12-01T09:00:00Z","key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="}]}`},
 		{"a key of 32 bytes", `{"keys":[{"id":"bebbd409","made":"2026-12-01T09:00:00Z","key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}]}`},
+		{"two keys with one id", strings.Replace(clashingRings[0], "]}", ",", 1) + strings.TrimPrefix(clashingRings[1], `{"keys":[`)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -158,9 +207,20 @@ func TestDecodeRingRefuses(t *testing.T) {
 	}
 }
 
-func TestKeysAndRingsKeepTheirSecretsOutOfPrint(t *testing.T) {
+func TestDecodeRingRefusesARingWithNoKeys(t *testing.T) {
+	r, err := crypt.DecodeRing([]byte(`{"keys":[]}`))
+
+	if !errors.Is(err, crypt.ErrEmptyRing) {
+		t.Errorf("DecodeRing(no keys) = %v, %v; want ErrEmptyRing", r, err)
+	}
+}
+
+// verbs are every fmt verb a byte or a slice of them prints with.
+var verbs = []string{"%v", "%+v", "%#v", "%s", "%q", "%d", "%o", "%b", "%x", "%X", "%c", "%U"}
+
+func TestKeysAndRingsPrintAsTheirIDs(t *testing.T) {
 	older, newer := fixtureKeys(t)
-	ring := crypt.NewRing(older, newer)
+	ring := ringOf(t, older, newer)
 	tests := []struct {
 		name  string
 		value any
@@ -171,7 +231,7 @@ func TestKeysAndRingsKeepTheirSecretsOutOfPrint(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+			for _, verb := range verbs {
 				if got := fmt.Sprintf(verb, tt.value); got != tt.want {
 					t.Errorf("Sprintf(%q) = %q, want %q", verb, got, tt.want)
 				}
@@ -183,4 +243,41 @@ func TestKeysAndRingsKeepTheirSecretsOutOfPrint(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNoVerbPrintsASecretHeldInsideAnotherValue(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ring := ringOf(t, older, newer)
+	type holder struct {
+		ring crypt.Ring
+		key  crypt.Key
+		keys []crypt.Key
+	}
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{"the ring's keys", ring.Keys()},
+		{"unexported fields", holder{ring: ring, key: newer, keys: ring.Keys()}},
+		{"a pointer to unexported fields", &holder{ring: ring, key: newer, keys: ring.Keys()}},
+		{"a map of keys", map[string]crypt.Key{"older": older}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, verb := range verbs {
+				got := fmt.Sprintf(verb, tt.value)
+				for _, secret := range fixtureSecrets() {
+					if part := shown(verb, secret[8:16]); strings.Contains(got, part) {
+						t.Errorf("Sprintf(%q) = %q, want no secret; it holds %q", verb, got, part)
+					}
+				}
+			}
+		})
+	}
+}
+
+// shown is the bytes b as verb prints a slice of them, without the brackets,
+// braces or quotes around them.
+func shown(verb string, b []byte) string {
+	return strings.Trim(strings.TrimPrefix(fmt.Sprintf(verb, b), "[]byte{"), `[]{}"`)
 }

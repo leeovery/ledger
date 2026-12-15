@@ -2,46 +2,60 @@ package crypt
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
 )
 
+// errIDTaken is returned, wrapped, for a key whose id the ring already gives
+// another key. An id is 32 bits, so such a key may be made on purpose.
+var errIDTaken = errors.New("the ring holds another key with that id")
+
 // Ring is every project key a project has had, ordered by when each was
-// made, then by id, so the newest is last. A ring only grows. The zero Ring
-// holds no keys: no line seals under it, and none opens. It prints and logs
-// as its keys' ids alone.
+// made, then by id, so the newest is last. A ring only grows, and holds one
+// key for each id. The zero Ring holds no keys: no line seals under it, and
+// none opens. However it is printed or logged, it shows its keys' ids alone.
 type Ring struct {
 	keys []Key
 }
 
-// NewRing is the ring of keys.
-func NewRing(keys ...Key) Ring {
+// NewRing is the ring of keys. It refuses two keys with one id.
+func NewRing(keys ...Key) (Ring, error) {
 	return Ring{}.merged(keys)
 }
 
-// Add is the ring with k added.
-func (r Ring) Add(k Key) Ring {
+// Add is the ring with k added. It refuses a key whose id the ring gives
+// another key.
+func (r Ring) Add(k Key) (Ring, error) {
 	return r.merged([]Key{k})
 }
 
-// Merge is every key either ring holds. A key both hold is held once.
-func (r Ring) Merge(o Ring) Ring {
+// Merge is every key either ring holds. A key both hold is held once, and two
+// keys with one id are refused.
+func (r Ring) Merge(o Ring) (Ring, error) {
 	return r.merged(o.keys)
 }
 
 // merged is the ring with more added, each key held once, in order.
-func (r Ring) merged(more []Key) Ring {
+func (r Ring) merged(more []Key) (Ring, error) {
 	merged := Ring{keys: slices.Clone(r.keys)}
 	for _, k := range more {
-		if _, held := merged.key(k.id); !held {
+		held, ok := merged.key(k.id)
+		if !ok {
 			merged.keys = append(merged.keys, k)
+			continue
+		}
+		if *held.secret != *k.secret {
+			return Ring{}, fmt.Errorf("add the key %s: %w", k.id, errIDTaken)
 		}
 	}
 	slices.SortFunc(merged.keys, func(a, b Key) int {
 		return cmp.Or(a.made.Compare(b.made), cmp.Compare(a.id, b.id))
 	})
-	return merged
+	return merged, nil
 }
 
 // Newest is the key made last, which seals every line sealed afresh. It is
@@ -67,7 +81,7 @@ func (r Ring) key(id KeyID) (Key, bool) {
 	return r.keys[i], true
 }
 
-// String names the ring's keys by id, keeping their secrets out of print.
+// String names the ring's keys by id.
 func (r Ring) String() string {
 	ids := make([]string, len(r.keys))
 	for i, k := range r.keys {
@@ -76,8 +90,9 @@ func (r Ring) String() string {
 	return "ring [" + strings.Join(ids, " ") + "]"
 }
 
-// GoString keeps the ring's secrets out of %#v.
-func (r Ring) GoString() string { return r.String() }
+// Format prints the ring as String names it, whatever the verb, so that no
+// verb prints its keys' secrets.
+func (r Ring) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, r.String()) }
 
 // LogValue keeps the ring's secrets out of a log line.
 func (r Ring) LogValue() slog.Value { return slog.StringValue(r.String()) }

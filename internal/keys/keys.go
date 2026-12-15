@@ -34,47 +34,63 @@ func (k Key) Identity() *age.HybridIdentity { return k.identity }
 // Recipient is the key's public half, to give out.
 func (k Key) Recipient() string { return k.identity.Recipient().String() }
 
+// Held is what a machine holds: its keys, and the files in its keys folder
+// that hold no key it can use, each with why.
+type Held struct {
+	Keys    []Key
+	Skipped []Skipped
+}
+
+// Skipped is a file in the keys folder that holds no key Ledger can use, as a
+// README or an editor's backup doesn't.
+type Skipped struct {
+	Name string // the file's name
+	Err  error  // why; it never quotes the file, which may be secret
+}
+
 // Read is every key the folder holds, by name, then extra, the text of one
 // more key given beside the folder, as LEDGER_KEY gives it, unless it is
-// empty. A folder that doesn't exist holds no keys, and a file whose name
-// starts with a dot, as .DS_Store does, is no key.
-func (f Folder) Read(extra string) ([]Key, error) {
+// blank. A file that isn't one post-quantum key is skipped, and Held says
+// why, so the folder's other keys still work. Folders, and files whose names
+// start with a dot, as .DS_Store does, are passed over without a word. A
+// folder that doesn't exist holds no keys. An extra key that isn't one is
+// refused.
+func (f Folder) Read(extra string) (Held, error) {
 	entries, err := os.ReadDir(string(f))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read the keys folder: %w", err)
+		return Held{}, fmt.Errorf("read the keys folder: %w", err)
 	}
-	var held []Key
+	var held Held
 	for _, e := range entries {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		k, err := f.read(e.Name())
+		identity, err := f.read(e.Name())
 		if err != nil {
-			return nil, err
+			held.Skipped = append(held.Skipped, Skipped{Name: e.Name(), Err: err})
+			continue
 		}
-		held = append(held, k)
+		held.Keys = append(held.Keys, Key{name: e.Name(), identity: identity})
 	}
-	if strings.TrimSpace(extra) == "" {
+	extra = strings.TrimSpace(extra)
+	if extra == "" {
 		return held, nil
 	}
 	identity, err := parse(extra)
 	if err != nil {
-		return nil, fmt.Errorf("read the key given beside the keys folder: %w", err)
+		return Held{}, fmt.Errorf("read the key given beside the keys folder: %w", err)
 	}
-	return append(held, Key{identity: identity}), nil
+	held.Keys = append(held.Keys, Key{identity: identity})
+	return held, nil
 }
 
-func (f Folder) read(name string) (Key, error) {
-	path := filepath.Join(string(f), name)
-	text, err := os.ReadFile(path)
+// read is the key in the folder's file called name.
+func (f Folder) read(name string) (*age.HybridIdentity, error) {
+	text, err := os.ReadFile(filepath.Join(string(f), name))
 	if err != nil {
-		return Key{}, fmt.Errorf("read a key: %w", err)
+		return nil, err
 	}
-	identity, err := parse(string(text))
-	if err != nil {
-		return Key{}, fmt.Errorf("read the key %s: %w", path, err)
-	}
-	return Key{name: name, identity: identity}, nil
+	return parse(string(text))
 }
 
 // parse reads the text of one key, comment lines and all. Its errors never

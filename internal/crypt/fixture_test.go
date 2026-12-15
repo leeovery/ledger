@@ -15,6 +15,24 @@ const fixtureRing = `{"keys":[` +
 	`{"id":"7a7b2a85","made":"2026-12-15T21:00:00Z","key":"QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+fw=="}` +
 	`]}`
 
+// fixtureSecrets are the fixture keys' secrets, the older first.
+func fixtureSecrets() [2][]byte {
+	var secrets [2][]byte
+	for i := range secrets {
+		for b := range 64 {
+			secrets[i] = append(secrets[i], byte(64*i+b))
+		}
+	}
+	return secrets
+}
+
+// clashingRings are two rings of one key each, the keys' secrets different
+// and their ids the same, 73932828: a search of 87,129 random keys found them.
+var clashingRings = [2]string{
+	`{"keys":[{"id":"73932828","made":"2026-12-01T09:00:00Z","key":"3aSfZOymgnrD6nuv+hqxQfak6dcwnnzETZA09Uhg4cF0kMl9uAIMt1YZZSgQA/Pd0ZqJhX8JasdoiHKdUtNVCw=="}]}`,
+	`{"keys":[{"id":"73932828","made":"2026-12-15T21:00:00Z","key":"apBdSHtf3UeSN7Z7jQTNsJyVeAW9s6hjEVnRoOoclE1Uqb2H+cGFqoE2usxykathe+MC5LecVNpgCNpmO5ZIpQ=="}]}`,
+}
+
 // fixtureKeys are the fixture ring's keys, the older first.
 func fixtureKeys(t *testing.T) (older, newer crypt.Key) {
 	t.Helper()
@@ -37,6 +55,16 @@ func newKey(t *testing.T, made time.Time) crypt.Key {
 		t.Fatalf("NewKey(%v) error = %v", made, err)
 	}
 	return k
+}
+
+// ringOf is the ring of keys.
+func ringOf(t *testing.T, keys ...crypt.Key) crypt.Ring {
+	t.Helper()
+	r, err := crypt.NewRing(keys...)
+	if err != nil {
+		t.Fatalf("NewRing(%v) error = %v", keys, err)
+	}
+	return r
 }
 
 // seal is text sealed under r with no prior version.

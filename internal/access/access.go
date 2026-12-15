@@ -33,7 +33,7 @@ type File struct {
 }
 
 // Lock is an access file locking the ring for the public key recipient, an
-// age post-quantum key (age1pq1…).
+// age post-quantum key (age1pq1…). It refuses an empty ring.
 func Lock(ring crypt.Ring, recipient string) (File, error) {
 	to, err := parseRecipient(recipient)
 	if err != nil {
@@ -41,7 +41,7 @@ func Lock(ring crypt.Ring, recipient string) (File, error) {
 	}
 	plain, err := crypt.EncodeRing(ring)
 	if err != nil {
-		return File{}, err
+		return File{}, fmt.Errorf("lock the ring: %w", err)
 	}
 	var locked bytes.Buffer
 	armored := armor.NewWriter(&locked)
@@ -93,19 +93,32 @@ func parseRecipient(text string) (*age.HybridRecipient, error) {
 	return to, nil
 }
 
-// Encode is the access file as it is stored.
+// Encode is the access file as it is stored. The zero File has none.
 func (f File) Encode() []byte {
-	out := []byte(recipientLine + f.recipient.String() + "\n")
+	if f.recipient == nil {
+		return nil
+	}
+	out := []byte(recipientLine + f.Recipient() + "\n")
 	return append(out, f.locked...)
 }
 
-// Recipient is the public key the file locks the ring for.
-func (f File) Recipient() string { return f.recipient.String() }
+// Recipient is the public key the file locks the ring for. The zero File has
+// none.
+func (f File) Recipient() string {
+	if f.recipient == nil {
+		return ""
+	}
+	return f.recipient.String()
+}
+
+// HasRing reports whether the file locks a ring. One that doesn't keeps only
+// its recipient, as encryption turned off leaves it.
+func (f File) HasRing() bool { return f.locked != nil }
 
 // Open is the ring the file locks, opened with whichever of identities opens
 // it. Where none does, the error matches ErrNotOpened.
 func (f File) Open(identities ...age.Identity) (crypt.Ring, error) {
-	if f.locked == nil {
+	if !f.HasRing() {
 		return crypt.Ring{}, fmt.Errorf("open the access file: %w", errNoRing)
 	}
 	if len(identities) == 0 {
@@ -122,5 +135,9 @@ func (f File) Open(identities ...age.Identity) (crypt.Ring, error) {
 	if err != nil {
 		return crypt.Ring{}, fmt.Errorf("open the access file: %w", err)
 	}
-	return crypt.DecodeRing(plain)
+	ring, err := crypt.DecodeRing(plain)
+	if err != nil {
+		return crypt.Ring{}, fmt.Errorf("read the ring the access file locks: %w", err)
+	}
+	return ring, nil
 }
