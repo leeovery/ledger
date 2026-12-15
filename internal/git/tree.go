@@ -280,6 +280,28 @@ func (t Tree) Join(o Tree) Tree {
 	return joined
 }
 
+// Map is t with each file it read holding what f makes of it. f is given
+// the path of the file whose contents those are, as Target says, so a link
+// listed as a file is mapped as the file it leads to; files t didn't read
+// stay unread, and a link's own target is never given. It stops at f's
+// first error.
+func (t Tree) Map(f func(path string, data []byte) ([]byte, error)) (Tree, error) {
+	mapped := t
+	mapped.files = make(map[string]treeFile, len(t.files))
+	for _, p := range t.Files() {
+		file := t.files[p]
+		if file.read {
+			data, err := f(t.Target(p), file.data)
+			if err != nil {
+				return Tree{}, err
+			}
+			file.data = data
+		}
+		mapped.files[p] = file
+	}
+	return mapped, nil
+}
+
 // Holds reports whether t holds a file, a link or a submodule at p, a path
 // from the repository's root, or a folder holding one, as Holds judges.
 func (t Tree) Holds(p string) bool {

@@ -3,6 +3,7 @@
 package check
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1126,5 +1127,85 @@ func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
 		"remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml"}}
 	if got := r.check(WorkingTree()); got.Refused() || !reflect.DeepEqual(got.Reports, want) {
 		t.Errorf("Check(working tree), .ledger/ ignored, its files tracked = %+v, want it passed with %+v", got, want)
+	}
+}
+
+// leeEncrypts are settings keeping the record encrypted.
+const leeEncrypts = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
+
+// keys opens nothing, notes each commit it was asked to open a tree of, and
+// says a line of each stayed sealed where locked is set.
+type keys struct {
+	asked  []string
+	locked bool
+}
+
+func (k *keys) OpenTree(_ context.Context, commit string, t git.Tree) (git.Tree, bool, error) {
+	k.asked = append(k.asked, commit)
+	return t, k.locked, nil
+}
+
+// checkWith checks s with keys.
+func (r *repo) checkWith(k *keys, s Subject) Result {
+	r.t.Helper()
+	got, err := Checker{Git: git.Exec{}, Keys: k}.Check(r.t.Context(), r.project(), s)
+	if err != nil {
+		r.t.Fatalf("Check() error = %v", err)
+	}
+	return got
+}
+
+func (r *repo) commitID(rev string) string {
+	r.t.Helper()
+	return strings.TrimSpace(r.git("rev-parse", rev))
+}
+
+func TestACheckOpensEachTreeOfAnEncryptedRecordWithTheKeysOfItsOwnCommit(t *testing.T) {
+	r := newRepo(t, leeEncrypts)
+	r.commit()
+	r.branchOff()
+	r.write(sessionPath, session+"\n## More\n")
+	r.commit()
+	r.stage(sessionPath, session+"\n## More\n\nAnd more.\n")
+	k := &keys{}
+
+	r.checkWith(k, Index())
+
+	want := []string{"", r.commitID("HEAD"), r.commitID("origin/main")}
+	if got := slices.Compact(slices.Sorted(slices.Values(k.asked))); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+		t.Errorf("Check(index) asked the keys of %q; want the index, HEAD and origin/main each by its own, %q", k.asked, want)
+	}
+}
+
+func TestALockedRecordsContentIsNotCheckedAndTheCheckPasses(t *testing.T) {
+	r := newRepo(t, leeEncrypts)
+	r.write(logPath, dec("D1", "title", q("first")))
+	r.commit()
+	r.stage(logPath, "not JSON\n")
+	if got := r.checkWith(&keys{}, Index()); !got.Refused() || got.Locked {
+		t.Fatalf("Check(index) of a broken log the keys open = %+v; want it refused, and nothing locked", got)
+	}
+
+	got := r.checkWith(&keys{locked: true}, Index())
+
+	if got.Refused() || !got.Locked {
+		t.Errorf("Check(index) of a broken log the keys leave sealed = %+v; want no problem found, and the record locked", got)
+	}
+}
+
+func TestAPlainRecordsCheckNeverAsksTheKeys(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(logPath, dec("D1", "title", q("first")))
+	r.commit()
+	r.stage(logPath, r.read(logPath)+dec("D2", "title", q("second")))
+	k := &keys{locked: true}
+
+	for _, s := range []Subject{WorkingTree(), Index(), Commit("HEAD")} {
+		if got := r.checkWith(k, s); got.Locked {
+			t.Errorf("Check(%+v) of a plain record = locked; want it never locked", s)
+		}
+	}
+	if len(k.asked) != 0 {
+		t.Errorf("checks of a plain record asked the keys of %q, want none", k.asked)
 	}
 }

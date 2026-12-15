@@ -36,6 +36,10 @@ type Result struct {
 	// Format is the record's format, as the subject's settings name it; 0
 	// where it was judged without them.
 	Format int
+	// Locked is the record kept encrypted, and a line of it read out of git
+	// that no key on this machine opens: what reads its content wasn't
+	// checked.
+	Locked bool
 }
 
 // Refused reports whether the check found a problem.
@@ -93,6 +97,10 @@ func (s Subject) FromGit() bool { return s.index || s.isCommit() }
 // Checker checks a project's record.
 type Checker struct {
 	Git git.Runner
+	// Keys opens what the machine's keys open of a record kept encrypted, as
+	// it is read out of git: one keyring for the process, given once the
+	// project is located. A record kept plain never asks it.
+	Keys project.Opener
 }
 
 // Check judges what s names in the project p, by the settings s holds: for
@@ -106,8 +114,11 @@ type Checker struct {
 // git hooks not turned on. Where git names no default branch, it says so
 // only in refusing two entries with one id, which renumber needs one to
 // mend. While a rebase is under way, it reports two entries with one id
-// rather than refusing them. Its error is a failure to look, never a
-// problem found.
+// rather than refusing them. Where the record is kept encrypted, what it
+// reads out of git is opened with c.Keys first; where a line of it stays
+// sealed, the record is locked on this machine, and it checks none of its
+// content, finding only what git ignores and the hooks, and says so in
+// Locked. Its error is a failure to look, never a problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -119,20 +130,23 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{Problems: []Finding{inConflict(conflicted)}}, nil
 		}
 	}
-	v, ok, err := view(ctx, repo, p, s)
+	rd := &reader{repo: repo, keys: c.Keys}
+	v, ok, err := view(ctx, rd, p, s)
 	if err != nil {
 		return Result{}, err
 	}
-	held, err := lineageOf(ctx, repo, v.p.Settings, s, v.tip)
+	held, err := lineageOf(ctx, rd, v.p, s, v.tip)
 	if err != nil {
 		return Result{}, err
 	}
 	if !ok {
 		return unset(v, held)
 	}
-	found, err := judgeContent(ctx, repo, v, held, s)
-	if err != nil {
-		return Result{}, err
+	var found judged
+	if !rd.locked {
+		if found, err = judgeContent(ctx, rd, v, held, s); err != nil {
+			return Result{}, err
+		}
 	}
 	ignored, err := ignoredReport(ctx, repo)
 	if err != nil {
@@ -146,6 +160,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		Problems: found.problems,
 		Reports:  slices.Concat(found.reports, ignored, hooks),
 		Format:   v.p.Settings.Format,
+		Locked:   rd.locked,
 	}, nil
 }
 
@@ -153,7 +168,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 // v against what the lineage held keeps: the log and the session files kept,
 // the frozen files unchanged, no new blank line in the log, the record
 // judged, and the working tree's log renumbered and not yet committed.
-func judgeContent(ctx context.Context, repo git.Repo, v subjectView, held lineage, s Subject) (judged, error) {
+func judgeContent(ctx context.Context, rd *reader, v subjectView, held lineage, s Subject) (judged, error) {
 	var err error
 	if held.renumberedLog, err = renumberedLog(v.p, held); err != nil {
 		return judged{}, err
@@ -173,7 +188,7 @@ func judgeContent(ctx context.Context, repo git.Repo, v subjectView, held lineag
 	if err != nil {
 		return judged{}, err
 	}
-	renumbered, err := renumbering(ctx, repo, v, held, s)
+	renumbered, err := renumbering(ctx, rd, v, held, s)
 	if err != nil {
 		return judged{}, err
 	}
@@ -219,19 +234,21 @@ type subjectView struct {
 // view is the subject's view, and whether it holds settings. The index and
 // a commit are read from git, and only what a check reads: .ledger.toml and
 // .ledger/, then the pages, the frozen files and the evidence beyond it
-// their settings and log name. The working tree is read from disk, what it
-// holds being what git sees there, as the index's is what it lists.
-func view(ctx context.Context, repo git.Repo, p project.Project, s Subject) (subjectView, bool, error) {
-	v, ok, err := filesOf(ctx, repo, p, s)
-	v.repo = repo
+// their settings and log name, each opened as those settings say. The
+// working tree is read from disk, what it holds being what git sees there,
+// as the index's is what it lists.
+func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjectView, bool, error) {
+	v, ok, err := filesOf(ctx, rd, p, s)
+	v.repo = rd.repo
 	if err != nil || !ok || s.isCommit() {
 		return v, ok, err
 	}
-	v.rebasing, err = repo.Rebasing(ctx)
+	v.rebasing, err = rd.repo.Rebasing(ctx)
 	return v, true, err
 }
 
-func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (subjectView, bool, error) {
+func filesOf(ctx context.Context, rd *reader, p project.Project, s Subject) (subjectView, bool, error) {
+	repo := rd.repo
 	if !s.FromGit() {
 		head, _, err := repo.Commit(ctx, "HEAD")
 		if err != nil {
@@ -256,8 +273,14 @@ func filesOf(ctx context.Context, repo git.Repo, p project.Project, s Subject) (
 	if err != nil || !ok {
 		return subjectView{tree: ledger, tip: src.tip, what: src.what}, false, err
 	}
+	if ledger, err = rd.opened(ctx, sp, src.at, ledger); err != nil {
+		return subjectView{}, false, err
+	}
 	beyond, err := src.list(beyondLedger(ledger, sp), checked(sp))
 	if err != nil {
+		return subjectView{}, false, err
+	}
+	if beyond, err = rd.opened(ctx, sp, src.at, beyond); err != nil {
 		return subjectView{}, false, err
 	}
 	tree := ledger.Join(beyond)
@@ -279,6 +302,7 @@ func workingTree(ctx context.Context, repo git.Repo, p project.Project) (project
 // lists what it holds under paths, reading those want accepts.
 type source struct {
 	list func(paths []string, want func(string) bool) (git.Tree, error)
+	at   string // the commit the files are read from: "" for the index
 	tip  string // the commit the subject builds on
 	what string // the subject, as a finding names it
 }
@@ -301,7 +325,7 @@ func sourceOf(ctx context.Context, repo git.Repo, s Subject) (source, error) {
 	list := func(paths []string, want func(string) bool) (git.Tree, error) {
 		return repo.CommitTree(ctx, id, paths, want)
 	}
-	return source{list: list, tip: id, what: "commit " + s.rev}, nil
+	return source{list: list, at: id, tip: id, what: "commit " + s.rev}, nil
 }
 
 // beyondLedger are the paths beyond .ledger/ a check reads: where the pages

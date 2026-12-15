@@ -93,6 +93,17 @@ func (r Ring) Lacks(stored []byte) []KeyID {
 	return lacks
 }
 
+// Sealed reports whether a line of text is in stored form: still sealed,
+// where text is a file as it was opened.
+func Sealed(text []byte) bool {
+	for line := range bytes.Lines(text) {
+		if line, _ = cutNewline(line); isStored(line) {
+			return true
+		}
+	}
+	return false
+}
+
 // storedLines holds, for each text, the stored lines that hold it, in order.
 type storedLines map[string][][]byte
 

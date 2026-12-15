@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/fs"
 
-	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/renumber"
 )
@@ -13,8 +12,10 @@ import (
 // committed, as renumber.Pending finds it: the ids moved, then each line
 // renumber asks about, in HEAD's text, so a question left unanswered still
 // points back until the renumbering is committed. The index and a commit
-// report nothing, as committing the index is what ends it.
-func renumbering(ctx context.Context, repo git.Repo, v subjectView, l lineage, s Subject) ([]Finding, error) {
+// report nothing, as committing the index is what ends it. Where what it
+// reads of the base or HEAD stays locked on this machine, it reports
+// nothing, and the reader notes the lock.
+func renumbering(ctx context.Context, rd *reader, v subjectView, l lineage, s Subject) ([]Finding, error) {
 	if s.FromGit() || l.base == nil {
 		return nil, nil
 	}
@@ -30,12 +31,12 @@ func renumbering(ctx context.Context, repo git.Repo, v subjectView, l lineage, s
 	if len(pending.Moved) == 0 {
 		return nil, nil
 	}
-	base, err := renumber.TextAt(ctx, repo, v.p, l.base.commit)
-	if err != nil {
+	base, read, err := rd.textAt(ctx, v.p, l.base.commit)
+	if err != nil || !read {
 		return nil, err
 	}
-	head, err := renumber.TextAt(ctx, repo, v.p, v.tip)
-	if err != nil {
+	head, read, err := rd.textAt(ctx, v.p, v.tip)
+	if err != nil || !read {
 		return nil, err
 	}
 	questions, err := renumber.Questions(v.p, pending.Moved, head, base)

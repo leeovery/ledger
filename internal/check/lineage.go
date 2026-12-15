@@ -87,18 +87,26 @@ func heldPaths(s settings.Settings) []string {
 	return append([]string{settings.File, project.Dir}, project.OutsideDir(s.Frozen)...)
 }
 
-// lineageOf is what the subject keeps, by the settings s it holds. The
-// working tree and the index keep HEAD's text, and during a merge the merged
-// branch's too. Each keeps the default branch's text where it meets each of
-// the default branch's refs, and a pushed tip of the default branch what the
-// remote held of it. A subject with nothing committed before it keeps
-// nothing.
-func lineageOf(ctx context.Context, repo git.Repo, s settings.Settings, subject Subject, tip string) (lineage, error) {
+// lineageOf is what the subject keeps, by its project p, read by the
+// settings it holds. The working tree and the index keep HEAD's text, and
+// during a merge the merged branch's too. Each keeps the default branch's
+// text where it meets each of the default branch's refs, and a pushed tip
+// of the default branch what the remote held of it, each commit's text
+// opened as p says with the keys of its own time. A subject with nothing
+// committed before it keeps nothing.
+func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subject, tip string) (lineage, error) {
 	if tip == "" {
 		return lineage{}, nil
 	}
+	repo, s := rd.repo, p.Settings
 	paths, want := heldPaths(s), func(f string) bool { return held(f, s) }
-	treeOf := func(commit string) (git.Tree, error) { return repo.CommitTree(ctx, commit, paths, want) }
+	treeOf := func(commit string) (git.Tree, error) {
+		t, err := repo.CommitTree(ctx, commit, paths, want)
+		if err != nil {
+			return git.Tree{}, err
+		}
+		return rd.opened(ctx, p, commit, t)
+	}
 	d, err := repo.DefaultBranch(ctx)
 	if err != nil {
 		return lineage{}, err
