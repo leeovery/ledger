@@ -3,5 +3,5 @@
 Phase: built and released; changes come as features and fixes, each from its decisions or a spec.
 
 - **The sitrep board's session** for this work is sr-a57ryt; gaps in Ledger found on the way are parked there.
-- **Encrypting the record** in public repositories: recorded as decided (D93, D94, D95) before Lee had settled it. Lee likes the design; the three are withdrawn once withdrawing is built (D98), with D99 and the answer it gave, recorded the same way. The talk goes on: a summary of encryption is with Lee before anything is locked in, and it is built first.
+- **Encrypting the record** in public repositories (Q9, Q11): designed and summed up for Lee to lock in, and first in line. The entries recorded too soon are withdrawn.
 - **Several people on one project** (Q12): researched (R3) and talked through; after encryption, in two pieces, the ids and then people.

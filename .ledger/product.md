@@ -32,10 +32,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Each page has one job: `product.md` is the whole product as decided, an index; `now.md` holds one line per thread in flight, deleted when done; the glossary keeps one meaning a word (D55). By time: `now.md` is every thread under way, its first line the project's phase; an optional `roadmap.md` holds Next and Later, each line citing its decision or question; no page lists what's done (D74).
 - Decisions belong to the product and name no piece of work. A piece of work lives in Ledger only as its spec, which cites the decisions it draws on, written when the owner agrees to build or started earlier as a draft (D54).
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
-- A project in a public repository can encrypt its record in place, line by line, through Ledger's own git filter, automatically; file names and commit messages stay readable (D93).
-- Each project has its own key, with a copy locked for each person who can read it; each person's private keys sit in a keys folder, and one can open every project (D94). Removing someone or changing a key works forward, and nothing is re-encrypted (D95).
-- Ledger encrypts its own record once encryption is built; the repository stays public, and its earlier history stays as it is (D99).
-- Open: a history rewrite after a leaked key (Q10); how several people work on one project (Q12).
+- Open: how a project in a public repository keeps its record unreadable to the public (Q9), whether Ledger's own record does (Q11), and a history rewrite after a leaked key (Q10); how several people work on one project (Q12).
 
 ## Specs
 
