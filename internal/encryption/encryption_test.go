@@ -1,0 +1,271 @@
+package encryption_test
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/keys"
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/setup"
+	"github.com/leeovery/ledger/internal/unlock"
+)
+
+const (
+	settingsText = "format = 4\nowner = \"Lee\"\n"
+	renormalize  = "add --renormalize -- :(top,literal).ledger"
+)
+
+// world is a project set up for Ledger in a folder of its own, a keys
+// folder beside it, and git faked, its global config holding nothing.
+type world struct {
+	root string
+	keys keys.Folder
+	git  *gittest.Runner
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".ledger.toml"), settingsText)
+	writeFile(t, filepath.Join(root, ".ledger", "now.md"), "# Now\n")
+	fake := gittest.New().
+		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
+		Stdout(renormalize, "")
+	for _, key := range []string{"filter.ledger.process", "filter.ledger.required", "diff.ledger.textconv"} {
+		fake.Exit("config --global --get "+key, 1)
+	}
+	return &world{root: root, keys: keys.Folder(filepath.Join(t.TempDir(), "keys")), git: fake}
+}
+
+// enabler is an Enabler for w, the ledger on the PATH this one.
+func (w *world) enabler(t *testing.T) encryption.Enabler {
+	t.Helper()
+	ledger := filepath.Join(t.TempDir(), "ledger")
+	writeFile(t, ledger, "#!/bin/sh\n")
+	for _, value := range []string{"'" + ledger + "' filter", "true", "cat"} {
+		for _, key := range []string{"filter.ledger.process", "filter.ledger.required", "diff.ledger.textconv"} {
+			w.git.Stdout("config --global --replace-all "+key+" "+value, "")
+		}
+	}
+	return encryption.Enabler{
+		Git:     w.git,
+		Keys:    w.keys,
+		Machine: setup.Machine{Git: w.git, Binary: ledger, Self: ledger},
+		Now:     func() time.Time { return time.Date(2026, 12, 15, 21, 0, 0, 0, time.UTC) },
+	}
+}
+
+// on is what Enable takes to lock the project key for the key named key,
+// the keys w's folder holds.
+func (w *world) on(t *testing.T, key string) encryption.On {
+	t.Helper()
+	held, err := w.keys.Read("")
+	if err != nil {
+		t.Fatalf("Read() error = %v", err)
+	}
+	return encryption.On{Held: held.Keys, Key: key}
+}
+
+func (w *world) project(t *testing.T) project.Project {
+	t.Helper()
+	p, err := project.Open(t.Context(), git.Repo{Runner: w.git}, 4)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	return p
+}
+
+func (w *world) newKey(t *testing.T, name string) keys.Key {
+	t.Helper()
+	k, err := w.keys.New(name)
+	if err != nil {
+		t.Fatalf("New(%s) error = %v", name, err)
+	}
+	return k
+}
+
+func (w *world) read(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(w.root, filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ran(fake *gittest.Runner) []string {
+	var out []string
+	for _, c := range fake.Ran() {
+		out = append(out, strings.Join(c.Args, " "))
+	}
+	return out
+}
+
+func TestEnableLocksANewProjectKeyForThePersonsKey(t *testing.T) {
+	w := newWorld(t)
+	lee := w.newKey(t, "lee")
+
+	got, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+	if err != nil {
+		t.Fatalf("Enable() error = %v", err)
+	}
+
+	file, err := access.Parse([]byte(w.read(t, ".ledger/access/lee")))
+	if err != nil || file.Recipient() != lee.Recipient() {
+		t.Fatalf("the access file reads %v; want one locked for lee's key", err)
+	}
+	ring, err := file.Open(lee.Identity())
+	if newest, _ := ring.Newest(); err != nil || newest.ID() != got.Key {
+		t.Errorf("lee's key opens %v, %v; want the ring of the project key made, %s", ring, err, got.Key)
+	}
+	want := encryption.Enabled{Key: got.Key, For: "lee", Wrote: []string{".ledger/access/lee", ".ledger/.gitattributes", ".ledger.toml"}, Machine: true}
+	if got.For != want.For || !slices.Equal(got.Wrote, want.Wrote) || !got.Machine {
+		t.Errorf("Enable() = %+v, want %+v", got, want)
+	}
+}
+
+func TestEnableWritesTheAttributesAndTheSettingThenStagesTheRecordAgain(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err != nil {
+		t.Fatalf("Enable() error = %v", err)
+	}
+
+	if got, want := w.read(t, ".ledger/.gitattributes"), "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"; got != want {
+		t.Errorf(".ledger/.gitattributes reads %q, want %q", got, want)
+	}
+	if got, want := w.read(t, ".ledger.toml"), "format = 4\nencrypt = true\nowner = \"Lee\"\n"; got != want {
+		t.Errorf(".ledger.toml reads %q, want %q", got, want)
+	}
+	if !slices.Contains(ran(w.git), renormalize) {
+		t.Errorf("Enable() ran %q, want git add --renormalize of .ledger", ran(w.git))
+	}
+}
+
+func TestEnableKeepsTheProjectKeyInTheCacheAsOneThatSeals(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+
+	got, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+	if err != nil {
+		t.Fatalf("Enable() error = %v", err)
+	}
+
+	cached, err := unlock.CacheIn(filepath.Join(w.root, ".git")).Read()
+	if newest, _ := cached.Sealing().Newest(); err != nil || newest.ID() != got.Key {
+		t.Errorf("the cache seals with %v, %v; want %s, the key made here", cached.Sealing(), err, got.Key)
+	}
+}
+
+func TestEnableLocksForTheKeyNamedAmongSeveral(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "laptop")
+	desk := w.newKey(t, "desk")
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "desk")); err != nil {
+		t.Fatalf("Enable(--key desk) error = %v", err)
+	}
+
+	if file, err := access.Parse([]byte(w.read(t, ".ledger/access/desk"))); err != nil || file.Recipient() != desk.Recipient() {
+		t.Errorf("the access file for desk reads %v; want one locked for desk's key", err)
+	}
+}
+
+func TestEnableRefusesAndWritesNothing(t *testing.T) {
+	tests := []struct {
+		name       string
+		keys       []string // the keys in the keys folder, by name
+		key        string   // the key named, "" for none
+		settings   string   // .ledger.toml, where it isn't settingsText
+		attributes string   // .ledger/.gitattributes, where it is there
+		want       string
+		wantFix    string
+	}{
+		{
+			name:    "a keys folder with no key",
+			want:    "there's no key in the keys folder, ",
+			wantFix: "make one with ledger key new NAME, then ledger encrypt on",
+		},
+		{
+			name:    "several keys and none named",
+			keys:    []string{"laptop", "desk"},
+			want:    "the keys folder holds 2 keys, desk, laptop, and encrypt on locks the project key for one",
+			wantFix: "name it: ledger encrypt on --key NAME",
+		},
+		{
+			name:    "a key named that isn't there",
+			keys:    []string{"laptop"},
+			key:     "desk",
+			want:    "the keys folder holds no key named desk: it holds laptop",
+			wantFix: "ledger encrypt on --key NAME, naming one of them",
+		},
+		{
+			name:     "a record already encrypted",
+			keys:     []string{"lee"},
+			settings: settingsText + "encrypt = true\n",
+			want:     "encryption is already on: .ledger.toml sets encrypt = true",
+		},
+		{
+			name:       "attributes of the record's own",
+			keys:       []string{"lee"},
+			attributes: "*.md diff=markdown\n",
+			want:       ".ledger/.gitattributes is already there, holding attributes of its own, and encrypt on writes the record's",
+			wantFix:    "move .ledger/.gitattributes aside, then ledger encrypt on",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			for _, name := range tt.keys {
+				w.newKey(t, name)
+			}
+			if tt.settings != "" {
+				writeFile(t, filepath.Join(w.root, ".ledger.toml"), tt.settings)
+			}
+			if tt.attributes != "" {
+				writeFile(t, filepath.Join(w.root, ".ledger", ".gitattributes"), tt.attributes)
+			}
+			settingsBefore := w.read(t, ".ledger.toml")
+
+			_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, tt.key))
+
+			fixer, ok := errors.AsType[interface {
+				error
+				Fix() string
+			}](err)
+			if !ok || !strings.HasPrefix(err.Error(), tt.want) || fixer.Fix() != tt.wantFix {
+				t.Errorf("Enable(%q) error = %v; want %q, fix %q", tt.key, err, tt.want, tt.wantFix)
+			}
+			if _, err := os.Stat(filepath.Join(w.root, ".ledger", "access")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("Enable(%q) refused made .ledger/access: %v; want nothing written", tt.key, err)
+			}
+			if got := w.read(t, ".ledger.toml"); got != settingsBefore {
+				t.Errorf("Enable(%q) refused left .ledger.toml reading %q, want it as it was", tt.key, got)
+			}
+			if got := ran(w.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "add ") || strings.Contains(c, "--replace-all") }) {
+				t.Errorf("Enable(%q) refused ran %q, want nothing staged or set", tt.key, got)
+			}
+		})
+	}
+}
