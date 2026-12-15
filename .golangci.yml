@@ -146,6 +146,9 @@ linters:
             - "**/internal/setup/**"
             - "**/internal/claudehooks/**"
             - "**/internal/agent/**"
+            - "**/internal/crypt/**"
+            - "**/internal/access/**"
+            - "**/internal/keys/**"
             - "!$test"
           deny:
             - pkg: net/http
