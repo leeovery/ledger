@@ -1,0 +1,126 @@
+// Package access locks a project's ring for one person's public key, as an
+// access file under .ledger/access holds it, and opens it again.
+package access
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"filippo.io/age"
+	"filippo.io/age/armor"
+
+	"github.com/leeovery/ledger/internal/crypt"
+)
+
+// ErrNotOpened is returned, wrapped, when no key given opens an access file.
+var ErrNotOpened = errors.New("no key here opens it")
+
+// errNoRing is returned, wrapped, by Open on an access file that holds no
+// ring, as encryption turned off leaves it.
+var errNoRing = errors.New("it holds no ring")
+
+const recipientLine = "recipient: "
+
+// File is an access file: one public key, and the project's ring locked for
+// it with age. Where encryption was turned off, the file keeps its public key
+// and holds no ring.
+type File struct {
+	recipient *age.HybridRecipient
+	locked    []byte // the ring, armored; nil when the file holds none
+}
+
+// Lock is an access file locking the ring for the public key recipient, an
+// age post-quantum key (age1pq1…).
+func Lock(ring crypt.Ring, recipient string) (File, error) {
+	to, err := parseRecipient(recipient)
+	if err != nil {
+		return File{}, err
+	}
+	plain, err := crypt.EncodeRing(ring)
+	if err != nil {
+		return File{}, err
+	}
+	var locked bytes.Buffer
+	armored := armor.NewWriter(&locked)
+	w, err := age.Encrypt(armored, to)
+	if err != nil {
+		return File{}, fmt.Errorf("lock the ring: %w", err)
+	}
+	if _, err := w.Write(plain); err != nil {
+		return File{}, fmt.Errorf("lock the ring: %w", err)
+	}
+	if err := errors.Join(w.Close(), armored.Close()); err != nil {
+		return File{}, fmt.Errorf("lock the ring: %w", err)
+	}
+	return File{recipient: to, locked: locked.Bytes()}, nil
+}
+
+// Parse reads an access file: a line "recipient: <public key>", then the
+// locked ring, armored, or nothing more where encryption was turned off.
+func Parse(data []byte) (File, error) {
+	first, rest, _ := bytes.Cut(data, []byte("\n"))
+	key, ok := strings.CutPrefix(string(first), recipientLine)
+	if !ok {
+		return File{}, errors.New(`the first line isn't "recipient: " and a public key`)
+	}
+	to, err := parseRecipient(key)
+	if err != nil {
+		return File{}, err
+	}
+	if len(bytes.TrimSpace(rest)) == 0 {
+		return File{recipient: to}, nil
+	}
+	if _, err := io.Copy(io.Discard, armor.NewReader(bytes.NewReader(rest))); err != nil {
+		return File{}, fmt.Errorf("read the locked ring: %w", err)
+	}
+	return File{recipient: to, locked: bytes.Clone(rest)}, nil
+}
+
+// parseRecipient reads a public key, which must be one of age's post-quantum
+// keys. A text that isn't one is never quoted back, since it may be a private
+// key given by mistake.
+func parseRecipient(text string) (*age.HybridRecipient, error) {
+	if !strings.HasPrefix(text, "age1pq1") {
+		return nil, errors.New("the public key isn't an age post-quantum key, which starts age1pq1")
+	}
+	to, err := age.ParseHybridRecipient(text)
+	if err != nil {
+		return nil, fmt.Errorf("read the public key: %w", err)
+	}
+	return to, nil
+}
+
+// Encode is the access file as it is stored.
+func (f File) Encode() []byte {
+	out := []byte(recipientLine + f.recipient.String() + "\n")
+	return append(out, f.locked...)
+}
+
+// Recipient is the public key the file locks the ring for.
+func (f File) Recipient() string { return f.recipient.String() }
+
+// Open is the ring the file locks, opened with whichever of identities opens
+// it. Where none does, the error matches ErrNotOpened.
+func (f File) Open(identities ...age.Identity) (crypt.Ring, error) {
+	if f.locked == nil {
+		return crypt.Ring{}, fmt.Errorf("open the access file: %w", errNoRing)
+	}
+	if len(identities) == 0 {
+		return crypt.Ring{}, fmt.Errorf("open the access file with no keys: %w", ErrNotOpened)
+	}
+	r, err := age.Decrypt(armor.NewReader(bytes.NewReader(f.locked)), identities...)
+	if _, ok := errors.AsType[*age.NoIdentityMatchError](err); ok {
+		return crypt.Ring{}, fmt.Errorf("open the access file with %d keys: %w", len(identities), ErrNotOpened)
+	}
+	if err != nil {
+		return crypt.Ring{}, fmt.Errorf("open the access file: %w", err)
+	}
+	plain, err := io.ReadAll(r)
+	if err != nil {
+		return crypt.Ring{}, fmt.Errorf("open the access file: %w", err)
+	}
+	return crypt.DecodeRing(plain)
+}
