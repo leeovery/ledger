@@ -55,16 +55,16 @@ func treeHolding(t *testing.T, files map[string]string) git.Tree {
 	return tree
 }
 
-func TestOpenedAsksTheKeysOfATreeWhoseOwnSettingsEncryptButNeverCallsItLocked(t *testing.T) {
+func TestOpenedAsksTheKeysOfATreeWhoseOwnSettingsEncryptAndSaysWhereItStaysLocked(t *testing.T) {
 	keys := &fakeOpener{locked: true}
 	turnedOff := Project{Settings: settings.Settings{}}
 	tree := treeHolding(t, map[string]string{settings.File: "format = 4\nowner = \"Lee\"\nencrypt = true\n"})
 
 	_, locked, err := turnedOff.Opened(t.Context(), keys, "c0ffee", tree)
 
-	if err != nil || locked || !slices.Equal(keys.asked, []string{"c0ffee"}) {
+	if err != nil || !locked || !slices.Equal(keys.asked, []string{"c0ffee"}) {
 		t.Errorf("Opened() of a commit encrypted, by a project that no longer is = locked %v, %v, asking the keys of %q; "+
-			"want it opened with c0ffee's keys, and never locked", locked, err, keys.asked)
+			"want it opened with c0ffee's keys, and locked where the keys leave a line sealed", locked, err, keys.asked)
 	}
 }
 

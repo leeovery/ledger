@@ -157,12 +157,25 @@ func TestRenumberMovesABranchsEntriesOnAnEncryptedRecord(t *testing.T) {
 	}
 }
 
-// TestAMergeGitCommitsOfTheEncryptedMainIsCheckedWithTheKeysItBrings merges
-// main, encrypted, into a branch cut before it was, the keys cache gone: the
-// keys are only in the access files the merge brings.
-func TestAMergeGitCommitsOfTheEncryptedMainIsCheckedWithTheKeysItBrings(t *testing.T) {
-	f := newEncryptedFlow(t)
+// TestAMergeGitCommitsOfAnEncryptedBranchIsCheckedWithTheKeysItBrings
+// merges a feature branch that turned encryption on into a branch cut
+// before it, the keys cache gone: main, the default branch, stays plain, so
+// only the access files the merge brings, which the index holds, lock the
+// key.
+func TestAMergeGitCommitsOfAnEncryptedBranchIsCheckedWithTheKeysItBrings(t *testing.T) {
+	f := newFlow(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("LEDGER_KEY", "")
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
 	f.git("branch", "side")
+	f.git("checkout", "-q", "-b", "secret")
+	for _, args := range [][]string{{"key", "new", "lee"}, {"encrypt", "on"}} {
+		if code, stdout, stderr := ledger(t, "", args...); code != 0 {
+			t.Fatalf("ledger %s = %d, stdout %q, stderr %q", strings.Join(args, " "), code, stdout, stderr)
+		}
+	}
 	f.commit("encrypted")
 	f.decide("second", "the-ipad-key", "")
 	f.commit("D2")
@@ -173,10 +186,10 @@ func TestAMergeGitCommitsOfTheEncryptedMainIsCheckedWithTheKeysItBrings(t *testi
 		t.Fatal(err)
 	}
 
-	out, err := f.gitMay("merge", "--no-ff", "-m", "merge main", "main")
+	out, err := f.gitMay("merge", "--no-ff", "-m", "merge secret", "secret")
 
 	if err != nil || strings.Contains(out, "locked") {
-		t.Errorf("git merge of the encrypted main = %v, %q; want the pre-merge-commit check to read it and pass", err, out)
+		t.Errorf("git merge of the encrypted branch = %v, %q; want the pre-merge-commit check to read it and pass", err, out)
 	}
 	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check --commit HEAD of the merge = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
@@ -233,6 +246,28 @@ func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testin
 	}
 	if code, _, stderr := ledger(t, "", "renumber"); code != 1 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine, so renumber can't read what git holds of it\n") {
 		t.Errorf("ledger renumber of the locked record = %d, stderr %q; want it refused, as the record is locked", code, stderr)
+	}
+}
+
+// TestACloneWithNoKeyMergesTheTurnOffOfEncryptionSayingItsLocked merges,
+// into a commit from the encrypted time, a main that has since turned
+// encryption off: the commit's record, sealed here, is locked, not compared
+// as ciphertext with the plain record.
+func TestACloneWithNoKeyMergesTheTurnOffOfEncryptionSayingItsLocked(t *testing.T) {
+	f := encryptedAndPushed(t)
+	clone := keylessClone(t, f)
+	write(t, filepath.Join(clone, "README.md"), "# Read me\n")
+	gitAt(t, clone, "add", "README.md")
+	gitAt(t, clone, "commit", "-q", "-m", "a readme")
+	f.turnEncryptionOff()
+	f.commit("encryption off")
+	f.git("push", "-q", "origin", "main")
+	gitAt(t, clone, "fetch", "-q", "origin")
+
+	_, stderr, err := gitMay(t, clone, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+
+	if err != nil || stderr != lockedNotice {
+		t.Errorf("git merge of encryption turned off, with no key = %v, stderr %q; want it through, saying %q", err, stderr, lockedNotice)
 	}
 }
 

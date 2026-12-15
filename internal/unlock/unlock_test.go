@@ -311,6 +311,47 @@ func TestAKeyFoundOnlyOnAnotherBranchOpensButNeverSeals(t *testing.T) {
 	}
 }
 
+// TestAKeyFoundWithNoCommitNamedOpensButNeverSeals plants, at each place
+// the index's keys are found, a ring holding a key newer than the default
+// branch's, locked to lee's key: it opens what it sealed, but never seals
+// (D108).
+func TestAKeyFoundWithNoCommitNamedOpensButNeverSeals(t *testing.T) {
+	joining := []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"}
+	for _, at := range append([]string{"the index"}, joining...) {
+		t.Run(at, func(t *testing.T) {
+			lee := newIdentity(t)
+			ours := ringMadeAt(t, made)
+			planted, err := ours.Merge(ringMadeAt(t, made.AddDate(10, 0, 0)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			plantedHere := map[string]string{".ledger/access/lee": accessFile(t, planted, lee)}
+			fake := withCommit(onlyMain(), mainTip, mainTip, map[string]string{".ledger/access/lee": accessFile(t, ours, lee)})
+			fake = withCommit(fake, "HEAD", headTip, noAccess)
+			for _, rev := range joining {
+				fake = fake.Exit(verify(rev), 1)
+			}
+			if at == "the index" {
+				fake = fake.Index(plantedHere)
+			} else {
+				fake = withCommit(fake.Index(noAccess), at, branchTip, plantedHere)
+			}
+			keyring := finder(t, fake, lee).Keyring()
+			underPlanted := sealed(t, planted, "a planted line\n")
+
+			opening, err := keyring.Opening(t.Context(), "", underPlanted)
+			if err != nil || string(opening.Open(underPlanted)) != "a planted line\n" {
+				t.Fatalf("Opening(the index) with the key planted in %s = %v, %v; want its lines opened", at, opening, err)
+			}
+			sealing, err := keyring.Sealing(t.Context())
+
+			if err != nil || newestID(sealing) != newestID(ours) {
+				t.Errorf("Sealing() after a key planted in %s was opened = %v, %v; want the default branch's %v, never the key made later", at, sealing, err, ours)
+			}
+		})
+	}
+}
+
 func TestAKeyMadeOnTheMachineSealsWhileAnAccessFileInTheIndexLocksIt(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)

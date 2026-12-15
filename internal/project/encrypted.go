@@ -20,16 +20,14 @@ type Opener interface {
 // Opened is t, read out of git at commit, "" for the index, as p reads it.
 // Where p keeps its record encrypted, or the settings t holds say the record
 // was kept encrypted at commit, as before encryption was turned off, each
-// line of the record keys opens is opened. Where p keeps its record
-// encrypted, it reports whether a line of it stayed sealed: the record is
-// locked on this machine. Elsewhere it is t as git holds it, never locked,
-// and keys are never asked.
+// line of the record keys opens is opened, and it reports whether a line of
+// it stayed sealed: the record is locked on this machine. Elsewhere it is t
+// as git holds it, never locked, and keys are never asked.
 func (p Project) Opened(ctx context.Context, keys Opener, commit string, t git.Tree) (git.Tree, bool, error) {
 	if !p.Settings.Encrypt && !encryptedIn(t) {
 		return t, false, nil
 	}
-	opened, sealed, err := keys.OpenTree(ctx, commit, t)
-	return opened, sealed && p.Settings.Encrypt, err
+	return keys.OpenTree(ctx, commit, t)
 }
 
 // encryptedIn reports whether the settings tree holds, where it holds and
