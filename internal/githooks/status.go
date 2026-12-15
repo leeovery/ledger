@@ -336,7 +336,7 @@ func (s Status) fullOwn(binary string) string {
 	}
 	ledger := "ledger"
 	if binary != "" {
-		ledger = quote(binary)
+		ledger = Quote(binary)
 	}
 	advice := hookAdvice(own, ledger)
 	if s.lefthook {
