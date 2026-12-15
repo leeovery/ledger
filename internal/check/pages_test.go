@@ -11,8 +11,9 @@ const product = ".ledger/product.md"
 
 // cited is a record in which each id stands somewhere different: D1
 // replaced by D2, then D3; D4 Claude's call; D5 Claude's, agreed; Q1
-// answered by D2; Q2 dropped; Q3 open; F1 replaced by F2; E1 planned; and
-// D6, Claude's call, Q4, F3 and E2 withdrawn.
+// answered by D2; Q2 dropped; Q3 open; F1 replaced by F2; E1 planned; E3
+// running; E4 done; E5 dropped; and D6, Claude's call, Q4, F3 and E2
+// withdrawn.
 func cited() []string {
 	return []string{
 		dec("D1"),
@@ -36,6 +37,11 @@ func cited() []string {
 		change("withdraw", "id", q("Q4"), "why", q("never asked")),
 		change("withdraw", "id", q("F3"), "why", q("never found")),
 		change("withdraw", "id", q("E2"), "why", q("never planned")),
+		exp("E3", "prediction", q("p"), "rule", q("r"), "status", q("running")),
+		exp("E4", "prediction", q("p"), "rule", q("r")),
+		change("progress", "by", q("Claude"), "id", q("E4"), "status", q("done"), "results", q("heard")),
+		exp("E5"),
+		change("progress", "by", q("Claude"), "id", q("E5"), "status", q("dropped"), "why", q("no time")),
 	}
 }
 
@@ -55,15 +61,15 @@ func TestPagesCiteOnlyWhatIsInForceOrOpen(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"what is in force, open or recorded", "- (D3, D4 (Claude's call), D5, Q3, F2, E1, R6)", nil},
+		{"what is in force, open or recorded", "- (D3, D4 (Claude's call), D5, Q3, F2, E1, E3, R6)", nil},
 		{"an id that doesn't exist", "- (D9)", []string{"cites D9, which does not exist; a word that only looks like an id, such as a quarter " +
 			"or a product's name, goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one"}},
-		{"a report that doesn't exist", "- (R7)", []string{"cites R7, which has no report in research/: a report's file is named for its number, " +
-			"two digits or more, then a hyphen, as 07-survey.md"}},
 		{"a decision replaced, twice over", "- (D1)", []string{"cites D1, which is out of force: cite D3, which stands in its place"}},
 		{"a finding replaced", "- (F1)", []string{"cites F1, which is out of force: cite F2, which stands in its place"}},
 		{"a question answered", "- (Q1)", []string{"cites Q1, which is answered by D3, D5"}},
 		{"a question dropped", "- (Q2)", []string{"cites Q2, which was dropped"}},
+		{"an experiment done", "- (E4)", []string{"cites E4, which is done: cite an experiment only while it is planned or running"}},
+		{"an experiment dropped", "- (E5)", []string{"cites E5, which is dropped: cite an experiment only while it is planned or running"}},
 		{"a decision withdrawn", "- (D6)", []string{"cites D6, which is withdrawn, with nothing in its place"}},
 		{"a Claude's call withdrawn, marked", "- (D6 (Claude's call))", []string{"cites D6, which is withdrawn, with nothing in its place"}},
 		{"a question withdrawn", "- (Q4)", []string{"cites Q4, which is withdrawn, with nothing in its place"}},
@@ -77,6 +83,16 @@ func TestPagesCiteOnlyWhatIsInForceOrOpen(t *testing.T) {
 				t.Errorf("a page saying %q has problems %q, want %q", tt.line, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAPageCitingAReportThatDoesNotExistIsReportedNeverRefused(t *testing.T) {
+	got := judgeAll(t, ledgerTree(cited(), product, "- (D3)\n- (R7)\n"))
+
+	want := []Finding{{File: product, Line: 2, Text: "cites R7, which has no report in research/: a report's file is named for its number, " +
+		"two digits or more, then a hyphen, as 07-survey.md"}}
+	if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, want) {
+		t.Errorf("judge() of a page citing R7 = problems %+v, reports %+v; want no problems, and reports %+v", got.problems, got.reports, want)
 	}
 }
 
@@ -219,7 +235,7 @@ func TestADefaultPatternMatchingNoFileIsFine(t *testing.T) {
 	}
 }
 
-func TestAPagesEntryMatchingNoFileIsRefused(t *testing.T) {
+func TestAPagesEntryMatchingNoFileIsReportedNeverRefused(t *testing.T) {
 	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/missing.md\", \"notes/*.md\", \".ledger/spec.md\"]\n")
 	tree := ledgerTree(cited(), "CLAUDE.md", "# Map\n", ".ledger/spec.md", "- (D3)\n", "notes/a.txt", "text\n")
 
@@ -230,8 +246,8 @@ func TestAPagesEntryMatchingNoFileIsRefused(t *testing.T) {
 		{File: ".ledger.toml", Text: `pages entry "docs/missing.md"` + why},
 		{File: ".ledger.toml", Text: `pages entry "notes/*.md"` + why},
 	}
-	if err != nil || !reflect.DeepEqual(j.problems, want) {
-		t.Errorf("judge() = %+v, %v;\nwant %+v", j.problems, err, want)
+	if err != nil || len(j.problems) != 0 || !reflect.DeepEqual(j.reports, want) {
+		t.Errorf("judge() = problems %+v, reports %+v, %v;\nwant no problems, and reports %+v", j.problems, j.reports, err, want)
 	}
 }
 

@@ -50,10 +50,10 @@ Every project has these pages, with no setting:
 - an entry may name files under `.ledger/`, such as `.ledger/architecture.md`;
 - a file two entries reach is checked once.
 
-An entry that matches no file is refused, because it would turn a check off without a word:
+An entry that matches no file is reported at every check, because it would turn a check off without a word:
 
 ```text
-.ledger.toml: pages entry "notes/*.md" matches no file, so it checks nothing: name a file there is, or take the entry out
+report: .ledger.toml: pages entry "notes/*.md" matches no file, so it checks nothing: name a file there is, or take the entry out
 ```
 
 ## Linked pages
@@ -104,7 +104,7 @@ Ledger reads `.ledger.toml` before anything else, and refuses to run if a settin
 | A limit in `page_limits` below 1 | Refused |
 | `page_limit`, from format 2 | Refused, with the fix to use `page_limits` |
 | `.ledger.toml` or the log in `pages` | Refused: neither is a page |
-| A `pages` entry matching no file | Refused by `ledger check` |
+| A `pages` entry matching no file | Reported by `ledger check`, never refused |
 
 ## Related
 

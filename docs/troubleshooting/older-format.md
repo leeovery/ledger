@@ -15,7 +15,7 @@ $ ledger show D1
 ledger: the record is format 3, older than this Ledger, which writes format 4: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
-The summary at each session start says the same, after where the record stands.
+The git hooks print the line too, once a run, without "then run this command again", because the commit or push goes on. They pass or refuse it as before. The summary at each session start says the same, after where the record stands.
 
 ## Cause: you upgraded Ledger
 

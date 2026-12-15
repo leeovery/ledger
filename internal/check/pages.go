@@ -39,20 +39,18 @@ func (p page) finding(line int, text string) Finding {
 	return Finding{File: p.path, Line: line, Through: p.through, Text: text}
 }
 
-// subjectPages are the pages the subject holds, read; a problem for each
-// entry of the settings' pages that matches no file there; and a report of
-// each file a page that is a link leads to that isn't followed, which isn't
-// checked.
+// subjectPages are the pages the subject holds, read, and a report of each
+// entry of the settings' pages that matches no file there, and of each file
+// a page that is a link leads to that isn't followed, which isn't checked.
 type subjectPages struct {
-	read     []page
-	problems []Finding
-	reports  []Finding
+	read    []page
+	reports []Finding
 }
 
-// readPages are the pages the subject, tree, holds, in order, and a
-// problem for each entry that matches none of them, saying why as its
-// holdings tell; and a report of each target a page that is a link leads
-// to and isn't followed, once however many pages lead there.
+// readPages are the pages the subject, tree, holds, in order; a report of
+// each target a page that is a link leads to and isn't followed, once
+// however many pages lead there; and a report of each entry that matches
+// none of them, saying why as its holdings tell.
 func readPages(ctx context.Context, tree project.Tree, h project.Holdings, pages project.Pages) (subjectPages, error) {
 	var sp subjectPages
 	for _, p := range pages.In(tree) {
@@ -92,7 +90,7 @@ func readPages(ctx context.Context, tree project.Tree, h project.Holdings, pages
 		if err != nil {
 			return subjectPages{}, err
 		}
-		sp.problems = append(sp.problems, Finding{File: settings.File, Text: text})
+		sp.reports = append(sp.reports, Finding{File: settings.File, Text: text})
 	}
 	return sp, nil
 }
@@ -198,15 +196,22 @@ func pageLengths(pages []page, s settings.Settings) []Finding {
 // marker is the marker of Claude's call as a refusal quotes it, after an id.
 var marker = " " + record.ClaudesCall
 
+// pagesCited is what a check found in what the pages cite.
+type pagesCited struct {
+	problems []Finding
+	reports  []Finding
+}
+
 // citations are the problems with what the pages cite, as record's Cites
-// reads them. Each id names an entry or report that exists; no entry is
-// withdrawn; a decision or finding is in force; a question is open. A
-// Claude's call in force is marked, and no id but a Claude's call is. No
-// page names a range of ids.
-func citations(pages []page, state *record.State, reports record.Reports) []Finding {
+// reads them, and the reports. Each entry id names an entry that exists; no
+// entry is withdrawn; a decision or finding is in force; a question is
+// open; an experiment is planned or running. A Claude's call in force is
+// marked, and no id but a Claude's call is. No page names a range of ids.
+// A research report that doesn't exist is reported, never refused.
+func citations(pages []page, state *record.State, reports record.Reports) pagesCited {
 	c := citing{state: state, reports: reports}
 	sc := state.Rules().Kinds.Scanner()
-	var problems []Finding
+	var pc pagesCited
 	for _, p := range pages {
 		var found []Finding
 		cited := sc.Cites(p.text)
@@ -217,11 +222,14 @@ func citations(pages []page, state *record.State, reports record.Reports) []Find
 			for _, text := range c.problems(ct) {
 				found = append(found, p.finding(ct.Line, text))
 			}
+			if text := c.missingReport(ct.ID); text != "" {
+				pc.reports = append(pc.reports, p.finding(ct.Line, text))
+			}
 		}
 		slices.SortStableFunc(found, func(a, b Finding) int { return cmp.Compare(a.Line, b.Line) })
-		problems = append(problems, found...)
+		pc.problems = append(pc.problems, found...)
 	}
-	return problems
+	return pc
 }
 
 // citing judges what a page cites against the record.
@@ -255,13 +263,20 @@ func (c citing) marking(id record.ID, marked bool) string {
 	return ""
 }
 
-// standing is the problem with citing id, if there is one: it doesn't exist,
-// it is withdrawn or out of force, or it is a question answered.
+// missingReport is the report of citing id, if there is one: a research
+// report that doesn't exist.
+func (c citing) missingReport(id record.ID) string {
+	if id.Prefix() != record.ResearchPrefix || c.reports.Has(id.Number()) {
+		return ""
+	}
+	return "cites " + record.ReportMissing(id)
+}
+
+// standing is the problem with citing id, an entry's, if there is one: it
+// doesn't exist, it is withdrawn or out of force, it is a question answered,
+// or it is an experiment finished.
 func (c citing) standing(id record.ID) string {
 	if id.Prefix() == record.ResearchPrefix {
-		if !c.reports.Has(id.Number()) {
-			return "cites " + record.ReportMissing(id)
-		}
 		return ""
 	}
 	h, err := c.state.History(id)
@@ -280,6 +295,9 @@ func (c citing) standing(id record.ID) string {
 			return fmt.Sprintf("cites %s, which is answered by %s", id, joinIDs(decided))
 		}
 		return fmt.Sprintf("cites %s, which was dropped", id)
+	}
+	if t := h.Trial; t != nil && !c.state.Live(id) {
+		return fmt.Sprintf("cites %s, which is %s: cite an experiment only while it is planned or running", id, t.Status)
 	}
 	return ""
 }

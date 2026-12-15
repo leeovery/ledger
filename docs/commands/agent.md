@@ -43,7 +43,7 @@ The summary says:
 - whether the git hooks are off, and what to do;
 - how much is in force and running;
 - what waits on the owner, with the first ten open questions, Claude's calls and affected entries;
-- the first ten live specs, each with the decision signing it off and the open questions it cites;
+- every live spec, each with the decision signing it off and the open questions it cites;
 - the pages past their limit, if any, in one line.
 
 The practice follows. It covers:

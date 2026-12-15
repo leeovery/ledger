@@ -39,7 +39,8 @@ func newCommitHookCommand(deps Deps, name string) *cobra.Command {
 				return err
 			}
 			rewriteOlderHooks(cmd, p.Git(deps.Git))
-			refused, err := checkForHook(cmd, deps, p, check.Index())
+			h := hookCheck{cmd: cmd, deps: deps, p: p}
+			refused, err := h.check(check.Index())
 			if err != nil {
 				return err
 			}
@@ -113,7 +114,7 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 	if err != nil {
 		return err
 	}
-	c := pushCheck{cmd: cmd, deps: deps, p: p, remote: remote, held: held, alone: make(map[string]bool)}
+	c := pushCheck{hook: hookCheck{cmd: cmd, deps: deps, p: p}, remote: remote, held: held, alone: make(map[string]bool)}
 	failed := false
 	for _, tip := range tips {
 		refused, err := c.refuses(tip)
@@ -138,9 +139,7 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 // each commit whose check doesn't depend on the ref it's pushed to checked
 // once, however many refs push it.
 type pushCheck struct {
-	cmd          *cobra.Command
-	deps         Deps
-	p            project.Project
+	hook         hookCheck
 	remote, held string
 	alone        map[string]bool // whether each commit checked alone was refused, by its id
 }
@@ -149,12 +148,12 @@ type pushCheck struct {
 func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 	push := check.Push{Remote: c.remote, Ref: tip.RemoteRef, Tip: tip.RemoteSHA}
 	if push.Held(c.held) {
-		return checkForHook(c.cmd, c.deps, c.p, check.Pushed(tip.LocalSHA, push))
+		return c.hook.check(check.Pushed(tip.LocalSHA, push))
 	}
 	if refused, seen := c.alone[tip.LocalSHA]; seen {
 		return refused, nil
 	}
-	refused, err := checkForHook(c.cmd, c.deps, c.p, check.Commit(tip.LocalSHA))
+	refused, err := c.hook.check(check.Commit(tip.LocalSHA))
 	c.alone[tip.LocalSHA] = refused
 	return refused, err
 }
@@ -194,17 +193,31 @@ func runLFSPrePush(cmd *cobra.Command, deps Deps, repo git.Repo, args []string, 
 	return nil
 }
 
-// checkForHook checks s, the index or a commit, in the project p, located,
-// prints what it found as ledger check does, on stderr, which git shows for
-// a push as for a commit, and reports whether it refused. Where there was
-// nothing to check, as on a branch from before Ledger, or in a repository
-// without it under a global hooks folder, it says nothing.
-func checkForHook(cmd *cobra.Command, deps Deps, p project.Project, s check.Subject) (bool, error) {
-	result, err := deps.Checker.Check(cmd.Context(), p, s)
+// hookCheck checks what a git hook runs on in the project p, located.
+type hookCheck struct {
+	cmd     *cobra.Command
+	deps    Deps
+	p       project.Project
+	noticed bool // whether it has said the record is at an older format
+}
+
+// check checks s, the index or a commit, prints what it found as ledger
+// check does, on stderr, which git shows for a push as for a commit, and
+// reports whether it refused. Where the record s holds is at an older
+// format, it says so first, and to migrate, once however many subjects the
+// hook checks. Where there was nothing to check, as on a branch
+// from before Ledger, or in a repository without it under a global hooks
+// folder, it says nothing.
+func (h *hookCheck) check(s check.Subject) (bool, error) {
+	result, err := h.deps.Checker.Check(h.cmd.Context(), h.p, s)
 	if err != nil || result.Nothing {
 		return false, err
 	}
-	return result.Refused(), writeCheck(cmd.ErrOrStderr(), result)
+	if notice := project.OlderHookNotice(result.Format, h.p.Writes()); notice != "" && !h.noticed {
+		h.noticed = true
+		sayNotice(h.cmd.ErrOrStderr(), notice)
+	}
+	return result.Refused(), writeCheck(h.cmd.ErrOrStderr(), result)
 }
 
 func newSessionStartCommand(deps Deps) *cobra.Command {

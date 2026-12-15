@@ -419,11 +419,23 @@ func (p Project) OlderNotice() string {
 // writes the format writes, where it is older; "" where it isn't, or where
 // format is 0, as no settings were read: a record's format is 1 or more.
 func OlderNotice(format, writes int) string {
+	return olderNotice(format, writes, migrateNow+", then run this command again")
+}
+
+// OlderHookNotice is what a git hook says of a record of format, as
+// OlderNotice does, but with nothing to run again: the commit or push the
+// hook checks goes on, or is refused, as it would be anyway.
+func OlderHookNotice(format, writes int) string {
+	return olderNotice(format, writes, migrateNow)
+}
+
+// olderNotice says a record of format is older than the format writes,
+// then fix; "" where it isn't, or where format is 0.
+func olderNotice(format, writes int, fix string) string {
 	if format == 0 || format >= writes {
 		return ""
 	}
-	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s, then run this command again",
-		format, writes, migrateNow)
+	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s", format, writes, fix)
 }
 
 // Writable is the problem with writing the record, as its settings stood when

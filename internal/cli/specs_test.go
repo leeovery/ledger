@@ -36,17 +36,20 @@ func TestAgentListsEachLiveSpecWithItsSignOffAndTheOpenQuestionsItCites(t *testi
 	}
 }
 
-func TestAgentListsTheFirstTenLiveSpecs(t *testing.T) {
+func TestAgentListsEveryLiveSpec(t *testing.T) {
 	l := newLedger(t)
-	for i := range 11 {
-		write(t, filepath.Join(l.root, ".ledger", "specs", fmt.Sprintf("spec-%02d.md", i+1)), "# Spec\n")
+	var want strings.Builder
+	want.WriteString("live specs: 12, all below\n")
+	for i := range 12 {
+		name := fmt.Sprintf("spec-%02d.md", i+1)
+		write(t, filepath.Join(l.root, ".ledger", "specs", name), "# Spec\n")
+		want.WriteString("- specs/" + name + ": not signed off\n")
 	}
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	want := "live specs: 11, the first 10 below\n- specs/spec-01.md: not signed off\n"
-	if !strings.Contains(stdout, want) || !strings.Contains(stdout, "- specs/spec-10.md") || strings.Contains(stdout, "spec-11") {
-		t.Errorf("ledger agent with 11 live specs:\n%s\nwant it to hold %q and list spec-01 to spec-10 alone", stdout, want)
+	if !strings.Contains(stdout, want.String()) {
+		t.Errorf("ledger agent with 12 live specs:\n%s\nwant it to hold %q", stdout, want.String())
 	}
 }
 

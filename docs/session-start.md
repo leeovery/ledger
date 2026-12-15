@@ -47,7 +47,7 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 | `open questions for Sam` | The count, then the first ten |
 | `Claude's calls not agreed` | Decisions waiting on Sam to agree, the first ten by id |
 | `affected` | Entries in force or open that rest on something since replaced or withdrawn, the first ten by id |
-| `live specs` | The count, then the first ten specs in `.ledger/specs/`, each with its sign-off and the open questions it cites |
+| `live specs` | The count, then every spec in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
 
 In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all, such as `ledger affected`. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If a git hook is missing, the summary says so, with the fix:
@@ -60,7 +60,7 @@ git hooks are off, so nothing checks the record before a push: .git/hooks/pre-pu
 
 - The session-start hook runs `ledger hook session-start`, which prints the same text as `ledger agent`.
 - The practice lives in the binary, so upgrading Ledger updates it in every project.
-- The summary and the practice together run to about 100 lines, most of them the practice. Each open question for Sam adds a line, up to ten, and so does each live spec.
+- The summary and the practice together run to about 100 lines, most of them the practice. Each open question for Sam adds a line, up to ten. Each live spec adds a line too, however many there are.
 - A page past its limit is for Claude to tidy, and Claude never raises it with you. Your time goes on the product, not on the size of a file.
 - If Ledger can't read the record, the error takes the place of the summary, and the practice still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
 

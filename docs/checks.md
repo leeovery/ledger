@@ -29,7 +29,7 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 
 - The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger renumber` or `ledger migrate` made it.
 - A heading used twice in one session file is refused.
-- Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, or an answered question is refused.
+- Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, an answered question or a finished experiment is refused.
 - A built spec, in `.ledger/specs/built/`, is frozen: once committed, a change to it is refused.
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
 - A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
@@ -48,9 +48,11 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 `ledger check` reports:
 
 - a session section or a research report that an entry names but that is no longer there;
+- a research report that a page cites but that isn't there;
 - an `evidence` path that an entry in force names but that is no longer there;
 - a page longer than its limit;
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
+- an entry in `pages` that matches no file;
 - a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
 - git hooks that are off, or that Ledger can't confirm.
 
