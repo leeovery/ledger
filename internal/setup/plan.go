@@ -237,20 +237,43 @@ type binary struct {
 	unusable error
 }
 
-// hookLedger is the ledger Ledger's git hooks call: the first on the PATH,
-// at onPath, as the PATH gives it, where it is this ledger, at self, their
-// links resolved. A hook calling another would run another ledger's checks.
+// gitCall is a way git calls a ledger, as a refusal to set it up words it.
+type gitCall struct {
+	caller string // what would call it, as "the git hooks init writes"
+	undone string // what was left undone, as "it wrote nothing"
+	// fixNone and fixOther say what lets it be set up: where no ledger is on
+	// the PATH, and where another is first on it.
+	fixNone, fixOther string
+}
+
+// hooksCall is Ledger's git hooks calling a ledger.
+var hooksCall = gitCall{
+	caller:   "the git hooks init writes",
+	undone:   "it wrote nothing",
+	fixNone:  "put ledger on the PATH, then ledger init",
+	fixOther: "run ledger init as the ledger on the PATH, or put this one first on it",
+}
+
+// hookLedger is the ledger Ledger's git hooks call, as calledLedger finds it.
 func hookLedger(onPath, self string) binary {
+	return calledLedger(onPath, self, hooksCall)
+}
+
+// calledLedger is the ledger git calls, the way c says: the first on the
+// PATH, at onPath, as the PATH gives it, where it is this ledger, at self,
+// their links resolved. Git calling another would run another ledger's
+// code.
+func calledLedger(onPath, self string, c gitCall) binary {
 	if onPath == "" {
 		return binary{unusable: &refusedError{
-			why: "ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing",
-			fix: "put ledger on the PATH, then ledger init",
+			why: fmt.Sprintf("ledger isn't on the PATH, so %s would have nothing to call, and %s", c.caller, c.undone),
+			fix: c.fixNone,
 		}}
 	}
 	if resolved(onPath) != resolved(self) {
 		return binary{unusable: &refusedError{
-			why: fmt.Sprintf("the ledger first on the PATH is %s, not this one, %s, so the git hooks init writes would run another, and it wrote nothing", onPath, self),
-			fix: "run ledger init as the ledger on the PATH, or put this one first on it",
+			why: fmt.Sprintf("the ledger first on the PATH is %s, not this one, %s, so %s would run another, and %s", onPath, self, c.caller, c.undone),
+			fix: c.fixOther,
 		}}
 	}
 	return binary{path: onPath}
