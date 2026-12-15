@@ -34,7 +34,8 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
 - A project in a public repository can encrypt its record in place, line by line, through Ledger's own git filter, automatically; file names and commit messages stay readable (D93).
 - Each project has its own key, with a copy locked for each person who can read it; each person's private keys sit in a keys folder, and one can open every project (D94). Removing someone or changing a key works forward, and nothing is re-encrypted (D95).
-- Open: a history rewrite after a leaked key (Q10); whether Ledger's own record encrypts (Q11); how several people work on one project (Q12).
+- Ledger encrypts its own record once encryption is built; the repository stays public, and its earlier history stays as it is (D99).
+- Open: a history rewrite after a leaked key (Q10); how several people work on one project (Q12).
 
 ## Specs
 
