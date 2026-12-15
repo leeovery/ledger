@@ -227,12 +227,12 @@ Who may withdraw an entry depends on whose it is:
 | Another person's decision | Anyone but Claude |
 | A question, finding or experiment | Anyone |
 
-`ledger add` refuses a withdraw naming an entry no longer in force or open. Once an entry is withdrawn, it also refuses:
+`ledger add` refuses a withdraw naming an entry no longer in force or open. Once an entry is withdrawn, `ledger add` also refuses:
 
-- a decision or finding that replaces it, or a decision that updates it;
-- a keep of it, or a keep resting on it;
-- an answer to it, or an answer naming it;
-- a progress entry moving it to another status.
+- a decision or finding that replaces the entry, or a decision that updates it;
+- a keep of the entry, or a keep resting on it;
+- an answer to the entry, or an answer naming it;
+- a progress entry moving the withdrawn experiment to another status.
 
 ## Shared fields
 
