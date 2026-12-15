@@ -4,6 +4,7 @@ package check
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1133,15 +1134,22 @@ func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
 // leeEncrypts are settings keeping the record encrypted.
 const leeEncrypts = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
 
-// keys opens nothing, notes each commit it was asked to open a tree of, and
-// says a line of each stayed sealed where locked is set.
+// keys opens nothing, notes each tree it was asked to open, and says a line
+// of each stayed sealed where locked is set.
 type keys struct {
-	asked  []string
+	asked  []asked
 	locked bool
 }
 
+// asked is a tree keys were asked to open: the commit it was read at, and
+// the session file it holds, "" where it holds none.
+type asked struct {
+	commit, session string
+}
+
 func (k *keys) OpenTree(_ context.Context, commit string, t git.Tree) (git.Tree, bool, error) {
-	k.asked = append(k.asked, commit)
+	text, _ := fs.ReadFile(t, sessionPath) // a tree holding none notes none
+	k.asked = append(k.asked, asked{commit: commit, session: string(text)})
 	return t, k.locked, nil
 }
 
@@ -1171,9 +1179,23 @@ func TestACheckOpensEachTreeOfAnEncryptedRecordWithTheKeysOfItsOwnCommit(t *test
 
 	r.checkWith(k, Index())
 
-	want := []string{"", r.commitID("HEAD"), r.commitID("origin/main")}
-	if got := slices.Compact(slices.Sorted(slices.Values(k.asked))); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
-		t.Errorf("Check(index) asked the keys of %q; want the index, HEAD and origin/main each by its own, %q", k.asked, want)
+	want := map[string]string{
+		"":                        session + "\n## More\n\nAnd more.\n",
+		r.commitID("HEAD"):        session + "\n## More\n",
+		r.commitID("origin/main"): session,
+	}
+	opened := make(map[string]bool)
+	for _, a := range k.asked {
+		if a.session == "" {
+			continue
+		}
+		opened[a.commit] = true
+		if a.session != want[a.commit] {
+			t.Errorf("Check(index) asked the keys of %q for a tree holding the session file %q; want only %q's own, %q", a.commit, a.session, a.commit, want[a.commit])
+		}
+	}
+	if len(opened) != len(want) {
+		t.Errorf("Check(index) asked the keys of %+v; want the index, HEAD and origin/main each opened, by its own", k.asked)
 	}
 }
 
@@ -1206,6 +1228,6 @@ func TestAPlainRecordsCheckNeverAsksTheKeys(t *testing.T) {
 		}
 	}
 	if len(k.asked) != 0 {
-		t.Errorf("checks of a plain record asked the keys of %q, want none", k.asked)
+		t.Errorf("checks of a plain record asked the keys of %+v, want none", k.asked)
 	}
 }
