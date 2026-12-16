@@ -12,6 +12,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 )
 
 const (
@@ -478,36 +479,8 @@ func TestInitLinesOfHooksAnOlderLedgerWroteSayTheyCheckAndToRewriteThem(t *testi
 	}
 }
 
-const (
-	probe   = "-c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit"
-	entries = `config --local --null --get-regexp ^hook\.ledger-`
-)
-
-// setting is one setting as git config --null --get-regexp prints it.
-func setting(key, value string) string {
-	return key + "\n" + value + "\x00"
-}
-
-// entry is Ledger's entry for the hook as git prints it, calling the
-// ledger at binary.
-func entry(hook, binary string) string {
-	return setting(githooks.Entry(hook)+".event", hook) + setting(githooks.Entry(hook)+".command", githooks.Command(binary, hook))
-}
-
-// ledgersEntries are Ledger's three entries as git prints them, calling
-// the ledger in bin, but for any hook given in place, mapped to what git
-// prints in its stead.
-func ledgersEntries(place map[string]string) string {
-	var out strings.Builder
-	for _, hook := range githooks.Names() {
-		text, placed := place[hook]
-		if !placed {
-			text = entry(hook, bin+"/ledger")
-		}
-		out.WriteString(text)
-	}
-	return out.String()
-}
+// binLedger stands for the ledger in bin, made in each test.
+const binLedger = bin + "/ledger"
 
 func TestRead(t *testing.T) {
 	const (
@@ -519,9 +492,9 @@ func TestRead(t *testing.T) {
 		entries string // what git prints of Ledger's entries in its config; "" for none
 		want    []string
 	}{
-		{name: "Ledger's entries, as it writes them", entries: ledgersEntries(nil)},
+		{name: "Ledger's githookstest.Entries, as it writes them", entries: githookstest.Ledgers(binLedger, githooks.Names()...)},
 		{
-			name: "Ledger's entries, enabled said in so many words", entries: ledgersEntries(nil) + setting("hook.ledger-pre-commit.enabled", "true"),
+			name: "Ledger's githookstest.Entries, enabled said in so many words", entries: githookstest.Ledgers(binLedger, githooks.Names()...) + githookstest.Setting("hook.ledger-pre-commit.enabled", "true"),
 		},
 		{
 			name: "none, as before ledger init",
@@ -529,73 +502,71 @@ func TestRead(t *testing.T) {
 				"and hook.ledger-pre-push isn't in git's config; run ledger init"},
 		},
 		{
-			name: "pre-push's missing", entries: ledgersEntries(map[string]string{"pre-push": ""}),
+			name: "pre-push's missing", entries: githookstest.Ledgers(binLedger, "pre-commit", "pre-merge-commit"),
 			want: []string{off + "a push: hook.ledger-pre-push isn't in git's config; run ledger init"},
 		},
 		{
-			name: "pre-merge-commit's missing", entries: ledgersEntries(map[string]string{"pre-merge-commit": ""}),
+			name: "pre-merge-commit's missing", entries: githookstest.Ledgers(binLedger, "pre-commit", "pre-push"),
 			want: []string{off + "a merge: hook.ledger-pre-merge-commit isn't in git's config; run ledger init"},
 		},
 		{
-			name: "pre-commit's out of date", entries: ledgersEntries(map[string]string{
-				"pre-commit": setting("hook.ledger-pre-commit.event", "pre-commit") + setting("hook.ledger-pre-commit.command", "exec '"+bin+"/ledger' hook pre-commit"),
-			}),
+			name: "pre-commit's out of date", entries: githookstest.Ledgers(binLedger, "pre-merge-commit", "pre-push") +
+				githookstest.Setting("hook.ledger-pre-commit.event", "pre-commit") + githookstest.Setting("hook.ledger-pre-commit.command", "exec '"+binLedger+"' hook pre-commit"),
 			want: []string{off + "a commit: hook.ledger-pre-commit isn't as Ledger writes it now; run ledger init"},
 		},
 		{
-			name: "someone else's command under pre-push's name", entries: ledgersEntries(map[string]string{
-				"pre-push": setting("hook.ledger-pre-push.event", "pre-push") + setting("hook.ledger-pre-push.command", "npx lint-staged"),
-			}),
+			name: "someone else's command under pre-push's name", entries: githookstest.Ledgers(binLedger, "pre-commit", "pre-merge-commit") +
+				githookstest.Setting("hook.ledger-pre-push.event", "pre-push") + githookstest.Setting("hook.ledger-pre-push.command", "npx lint-staged"),
 			want: []string{off + "a push: hook.ledger-pre-push isn't as Ledger writes it now; run ledger init"},
 		},
 		{
-			name: "pre-push's for another event", entries: ledgersEntries(map[string]string{
-				"pre-push": setting("hook.ledger-pre-push.event", "pre-commit") + setting("hook.ledger-pre-push.command", githooks.Command(bin+"/ledger", "pre-push")),
-			}),
+			name: "pre-push's for another event", entries: githookstest.Ledgers(binLedger, "pre-commit", "pre-merge-commit") +
+				githookstest.Setting("hook.ledger-pre-push.event", "pre-commit") + githookstest.Setting("hook.ledger-pre-push.command", githooks.Command(binLedger, "pre-push")),
 			want: []string{off + "a push: hook.ledger-pre-push isn't as Ledger writes it now; run ledger init"},
 		},
 		{
-			name: "pre-commit's with its command alone", entries: ledgersEntries(map[string]string{
-				"pre-commit": setting("hook.ledger-pre-commit.command", githooks.Command(bin+"/ledger", "pre-commit")),
-			}),
+			name: "pre-commit's with its command alone", entries: githookstest.Ledgers(binLedger, "pre-merge-commit", "pre-push") +
+				githookstest.Setting("hook.ledger-pre-commit.command", githooks.Command(binLedger, "pre-commit")),
 			want: []string{off + "a commit: hook.ledger-pre-commit isn't as Ledger writes it now; run ledger init"},
 		},
 		{
-			name: "one missing and one out of date, in one line", entries: ledgersEntries(map[string]string{
-				"pre-commit": "",
-				"pre-push":   setting("hook.ledger-pre-push.event", "pre-push") + setting("hook.ledger-pre-push.command", "true"),
-			}),
+			name: "one missing and one out of date, in one line", entries: githookstest.Ledgers(binLedger, "pre-merge-commit") +
+				githookstest.Setting("hook.ledger-pre-push.event", "pre-push") + githookstest.Setting("hook.ledger-pre-push.command", "true"),
 			want: []string{off + "a commit or a push: hook.ledger-pre-commit isn't in git's config and hook.ledger-pre-push isn't as Ledger writes it now; run ledger init"},
 		},
 		{
-			name: "pre-push's disabled", entries: ledgersEntries(nil) + setting("hook.ledger-pre-push.enabled", "false"),
+			name: "pre-push's disabled", entries: githookstest.Ledgers(binLedger, githooks.Names()...) + githookstest.Setting("hook.ledger-pre-push.enabled", "false"),
 			want: []string{off + "a push: hook.ledger-pre-push.enabled is false; " + unset + "hook.ledger-pre-push.enabled"},
 		},
 		{
-			name: "two disabled, as git reads a boolean", entries: ledgersEntries(nil) + setting("hook.ledger-pre-commit.enabled", "Off") + setting("hook.ledger-pre-push.enabled", "0"),
+			name: "two disabled, as git reads a boolean", entries: githookstest.Ledgers(binLedger, githooks.Names()...) + githookstest.Setting("hook.ledger-pre-commit.enabled", "Off") + githookstest.Setting("hook.ledger-pre-push.enabled", "0"),
 			want: []string{off + "a commit or a push: hook.ledger-pre-commit.enabled and hook.ledger-pre-push.enabled are false; " +
 				"unset them with git config --unset hook.ledger-pre-commit.enabled and git config --unset hook.ledger-pre-push.enabled"},
 		},
 		{
-			name: "disabled and missing, a line each", entries: setting("hook.ledger-pre-commit.enabled", "no") + ledgersEntries(map[string]string{"pre-commit": ""}),
+			name: "disabled and missing, a line each", entries: githookstest.Setting("hook.ledger-pre-commit.enabled", "no") + githookstest.Ledgers(binLedger, "pre-merge-commit", "pre-push"),
 			want: []string{
 				off + "a commit: hook.ledger-pre-commit isn't in git's config; run ledger init",
 				off + "a commit: hook.ledger-pre-commit.enabled is false; " + unset + "hook.ledger-pre-commit.enabled",
 			},
 		},
 		{
-			name: "pre-commit's calling a ledger that isn't there", entries: ledgersEntries(map[string]string{"pre-commit": entry("pre-commit", "/nowhere/ledger")}),
-			want: []string{"hook.ledger-pre-commit calls /nowhere/ledger, which isn't there, so every commit goes unchecked" + path},
+			name: "pre-commit's calling a ledger that isn't there", entries: githookstest.Entry("pre-commit", "/nowhere/ledger") + githookstest.Ledgers(binLedger, "pre-merge-commit", "pre-push"),
+			want: []string{"hook.ledger-pre-commit calls /nowhere/ledger, which isn't there or can't run, so every commit goes unchecked" + path},
 		},
 		{
-			name: "each calling a ledger that isn't there, named once", entries: entry("pre-commit", "/nowhere/ledger") + entry("pre-merge-commit", "/nowhere/ledger") + entry("pre-push", "/nowhere/ledger"),
-			want: []string{"hook.ledger-pre-commit, hook.ledger-pre-merge-commit and hook.ledger-pre-push call /nowhere/ledger, which isn't there, so every commit and push goes unchecked" + path},
+			name: "pre-push's calling a ledger that can't run", entries: githookstest.Entry("pre-push", bin+"/plain/ledger") + githookstest.Ledgers(binLedger, "pre-commit", "pre-merge-commit"),
+			want: []string{"hook.ledger-pre-push calls " + bin + "/plain/ledger, which isn't there or can't run, so every push goes unchecked" + path},
 		},
 		{
-			name: "calling two ledgers that aren't there, a line each", entries: entry("pre-commit", "/nowhere/ledger") + entry("pre-merge-commit", bin+"/ledger") + entry("pre-push", "/gone/ledger"),
+			name: "each calling a ledger that isn't there, named once", entries: githookstest.Entry("pre-commit", "/nowhere/ledger") + githookstest.Entry("pre-merge-commit", "/nowhere/ledger") + githookstest.Entry("pre-push", "/nowhere/ledger"),
+			want: []string{"hook.ledger-pre-commit, hook.ledger-pre-merge-commit and hook.ledger-pre-push call /nowhere/ledger, which isn't there or can't run, so every commit and push goes unchecked" + path},
+		},
+		{
+			name: "calling two ledgers that aren't there, a line each", entries: githookstest.Entry("pre-commit", "/nowhere/ledger") + githookstest.Entry("pre-merge-commit", binLedger) + githookstest.Entry("pre-push", "/gone/ledger"),
 			want: []string{
-				"hook.ledger-pre-commit calls /nowhere/ledger, which isn't there, so every commit goes unchecked" + path,
-				"hook.ledger-pre-push calls /gone/ledger, which isn't there, so every push goes unchecked" + path,
+				"hook.ledger-pre-commit calls /nowhere/ledger, which isn't there or can't run, so every commit goes unchecked" + path,
+				"hook.ledger-pre-push calls /gone/ledger, which isn't there or can't run, so every push goes unchecked" + path,
 			},
 		},
 	}
@@ -603,21 +574,26 @@ func TestRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ledgerDir := t.TempDir()
 			writeFile(t, filepath.Join(ledgerDir, "ledger"), "#!/bin/sh\n", 0o755)
-			fake := gittest.New().Stdout(probe, "ledger-probe\n").Stdout(entries, strings.ReplaceAll(tt.entries, bin, ledgerDir))
+			writeFile(t, filepath.Join(ledgerDir, "plain", "ledger"), "#!/bin/sh\n", 0o644)
+			fake := gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Stdout(githookstest.Entries, strings.ReplaceAll(tt.entries, bin, ledgerDir))
 			if tt.entries == "" {
-				fake.Exit(entries, 1)
+				fake.Exit(githookstest.Entries, 1)
 			}
 
 			got, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: t.TempDir()})
 
-			if err != nil || !slices.Equal(got.Reports(), tt.want) || got.On() != (len(tt.want) == 0) {
-				t.Errorf("Read() = on %v, %q, %v\nwant on %v, %q", got.On(), got.Reports(), err, len(tt.want) == 0, tt.want)
+			var want []string
+			for _, line := range tt.want {
+				want = append(want, strings.ReplaceAll(line, bin, ledgerDir))
 			}
-			if lines := got.HookReports(); !slices.Equal(lines, tt.want) {
-				t.Errorf("HookReports() = %q\nwant %q", lines, tt.want)
+			if err != nil || !slices.Equal(got.Reports(), want) || got.On() != (len(want) == 0) {
+				t.Errorf("Read() = on %v, %q, %v\nwant on %v, %q", got.On(), got.Reports(), err, len(want) == 0, want)
 			}
-			if lines := got.InitReports(filepath.Join(ledgerDir, "ledger")); !slices.Equal(lines, tt.want) {
-				t.Errorf("InitReports() = %q\nwant %q", lines, tt.want)
+			if lines := got.HookReports(); !slices.Equal(lines, want) {
+				t.Errorf("HookReports() = %q\nwant %q", lines, want)
+			}
+			if lines := got.InitReports(filepath.Join(ledgerDir, "ledger")); !slices.Equal(lines, want) {
+				t.Errorf("InitReports() = %q\nwant %q", lines, want)
 			}
 		})
 	}
@@ -628,9 +604,9 @@ func TestReadSaysTheGitOnThePathRunsNoConfigHooks(t *testing.T) {
 		name string
 		fake *gittest.Runner // answering the probe alone, as Ledger's entries go unread
 	}{
-		{"a git without git hook", gittest.New().Exit(probe, 1)},
-		{"a git without git hook list", gittest.New().Exit(probe, 129)},
-		{"a git that lists no config hook", gittest.New().Stdout(probe, "")},
+		{"a git without git hook", gittest.New().Exit(githookstest.Probe, 1)},
+		{"a git without git hook list", gittest.New().Exit(githookstest.Probe, 129)},
+		{"a git that lists no config hook", gittest.New().Stdout(githookstest.Probe, "")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -645,7 +621,7 @@ func TestReadSaysTheGitOnThePathRunsNoConfigHooks(t *testing.T) {
 }
 
 func TestReadReadsNothingButLedgersEntries(t *testing.T) {
-	fake := gittest.New().Stdout(probe, "ledger-probe\n").Stdout(entries, "")
+	fake := gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Stdout(githookstest.Entries, "")
 	if _, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
@@ -654,7 +630,7 @@ func TestReadReadsNothingButLedgersEntries(t *testing.T) {
 	for _, c := range fake.Ran() {
 		ran = append(ran, strings.Join(c.Args, " "))
 	}
-	if want := []string{probe, entries}; !slices.Equal(ran, want) {
+	if want := []string{githookstest.Probe, githookstest.Entries}; !slices.Equal(ran, want) {
 		t.Errorf("Read() ran git %q, want %q", ran, want)
 	}
 }
@@ -664,8 +640,8 @@ func TestReadFailsWhereGitDoes(t *testing.T) {
 		name string
 		fake *gittest.Runner
 	}{
-		{"asked whether it runs config hooks", gittest.New().Exit(probe, 128)},
-		{"reading its config", gittest.New().Stdout(probe, "ledger-probe\n").Exit(entries, 128)},
+		{"asked whether it runs config hooks", gittest.New().Exit(githookstest.Probe, 128)},
+		{"reading its config", gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Exit(githookstest.Entries, 128)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -679,7 +655,7 @@ func TestReadFailsWhereGitDoes(t *testing.T) {
 func TestInitLinesOfEntriesThatAreOnSayTheyCheck(t *testing.T) {
 	ledgerDir := t.TempDir()
 	writeFile(t, filepath.Join(ledgerDir, "ledger"), "#!/bin/sh\n", 0o755)
-	fake := gittest.New().Stdout(probe, "ledger-probe\n").Stdout(entries, strings.ReplaceAll(ledgersEntries(nil), bin, ledgerDir))
+	fake := gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Stdout(githookstest.Entries, strings.ReplaceAll(githookstest.Ledgers(binLedger, githooks.Names()...), bin, ledgerDir))
 	status, err := githooks.Read(t.Context(), git.Repo{Runner: fake, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

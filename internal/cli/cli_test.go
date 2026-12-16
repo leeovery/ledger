@@ -21,6 +21,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
@@ -68,8 +69,6 @@ func newLedger(t *testing.T) *ledger {
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
-		Stdout(hooksProbe, "ledger-probe\n").
-		Stdout(hookEntries, ledgersEntries(binary)).
 		Exit(hooksPath, 1).
 		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
@@ -80,6 +79,7 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
+	githookstest.On(fake, binary)
 	return &ledger{
 		t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format,
 		migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
@@ -94,11 +94,7 @@ const globalRead = `config --global --null --get-regexp ^(filter\.ledger\.proces
 const (
 	unmerged  = "ls-files --unmerged --full-name -z -- :/"
 	hooksPath = "config --get core.hooksPath"
-	// hooksProbe asks git whether it runs hooks set in its config, and
-	// hookEntries reads Ledger's entries there.
-	hooksProbe  = "-c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit"
-	hookEntries = `config --local --null --get-regexp ^hook\.ledger-`
-	hooksDir    = "rev-parse --path-format=absolute --git-path hooks"
+	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
 	// folderIgnored, filesIgnored and ignoredUnder are how git is asked
 	// what of the record it ignores: the folder, the files named, and the
 	// files under the folder it doesn't track.
@@ -225,7 +221,7 @@ func fakeLedger(t *testing.T) string {
 // writes the entries.
 func (l *ledger) removeHooks() {
 	l.t.Helper()
-	l.git.Exit(hookEntries, 1)
+	l.git.Exit(githookstest.Entries, 1)
 	if err := os.RemoveAll(filepath.Join(l.root, ".git", "hooks")); err != nil {
 		l.t.Fatal(err)
 	}
@@ -252,16 +248,6 @@ func (l *ledger) removeClaudeSetup() {
 			l.t.Fatal(err)
 		}
 	}
-}
-
-// ledgersEntries is what git config --null --get-regexp prints of Ledger's
-// entries in git's config, each calling the ledger at binary.
-func ledgersEntries(binary string) string {
-	var out strings.Builder
-	for _, name := range githooks.Names() {
-		fmt.Fprintf(&out, "%s.event\n%s\x00%s.command\n%s\x00", githooks.Entry(name), name, githooks.Entry(name), githooks.Command(binary, name))
-	}
-	return out.String()
 }
 
 // writeLedgersHooks writes Ledger's git hooks, each making call, into git's

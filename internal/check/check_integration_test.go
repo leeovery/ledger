@@ -72,8 +72,7 @@ func newRepo(t *testing.T, toml string) *repo {
 // repository at root, calling a ledger that passes everything.
 func writeLedgersEntries(t *testing.T, root string) {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "ledger")
-	writeFile(t, binary, "#!/bin/sh\nexit 0\n")
+	binary := passingLedger(t)
 	r := git.Repo{Runner: git.Exec{}, Dir: root}
 	for _, hook := range githooks.Names() {
 		for key, value := range map[string]string{".event": hook, ".command": githooks.Command(binary, hook)} {

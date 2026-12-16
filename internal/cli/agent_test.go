@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 )
 
 func TestAgentOnAnEmptyRecord(t *testing.T) {
@@ -287,14 +290,14 @@ var hooksFaults = []struct {
 	{
 		name: "an entry disabled",
 		arrange: func(l *ledger) {
-			l.git.Stdout(hookEntries, ledgersEntries(l.binary)+"hook.ledger-pre-push.enabled\nfalse\x00")
+			l.git.Stdout(githookstest.Entries, githookstest.Ledgers(l.binary, githooks.Names()...)+githookstest.Setting("hook.ledger-pre-push.enabled", "false"))
 		},
 		report: "git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push.enabled is false; " +
 			"unset it with git config --unset hook.ledger-pre-push.enabled\n",
 	},
 	{
 		name:    "a git that runs no config hooks",
-		arrange: func(l *ledger) { l.git.Exit(hooksProbe, 129) },
+		arrange: func(l *ledger) { l.git.Exit(githookstest.Probe, 129) },
 		report:  "git hooks are off, so nothing checks the record before a commit or a push: the git on the PATH runs no config hooks; upgrade git, then run ledger init\n",
 	},
 }

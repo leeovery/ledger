@@ -67,7 +67,7 @@ const (
 	entryMissing  entryKind = iota // no entry of Ledger's name
 	entryStale                     // an entry of Ledger's name, but not as Ledger writes it now
 	entryDisabled                  // the entry's enabled is false, so git skips it
-	entryLost                      // Ledger's entry, calling a ledger that isn't there, so it checks nothing
+	entryLost                      // Ledger's entry, calling a ledger that isn't there or can't run, so it checks nothing
 )
 
 // Read is the status of Ledger's git hooks in the repository whose checkout
@@ -575,7 +575,7 @@ func (s Status) disabledLine() string {
 }
 
 // entryLostLines say which of Ledger's entries call a ledger that isn't
-// there, a line for each such ledger, naming it once.
+// there, or can't run, a line for each such ledger, naming it once.
 func (s Status) entryLostLines() []string {
 	var binaries []string
 	byBinary := make(map[string][]string)
@@ -596,7 +596,7 @@ func (s Status) entryLostLines() []string {
 		if len(hooks) > 1 {
 			verb = " call "
 		}
-		lines = append(lines, andList(entries)+verb+binary+", which isn't there, so every "+andList(operations(hooks, ""))+
+		lines = append(lines, andList(entries)+verb+binary+", which isn't there or can't run, so every "+andList(operations(hooks, ""))+
 			" goes unchecked; run ledger init as the ledger on the PATH")
 	}
 	return lines

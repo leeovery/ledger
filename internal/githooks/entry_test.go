@@ -27,7 +27,7 @@ func TestCommandIsAShellFunctionCalledLast(t *testing.T) {
 	got := githooks.Command("/opt/homebrew/bin/ledger", "pre-push")
 
 	want := `ledger_hook() { if [ -x '/opt/homebrew/bin/ledger' ]; then exec '/opt/homebrew/bin/ledger' hook pre-push "$@"; ` +
-		`else printf '%s\n' "ledger: not installed at /opt/homebrew/bin/ledger, so the record isn't checked" >&2; fi; }; ledger_hook`
+		`else printf '%s\n' "ledger: not installed at "'/opt/homebrew/bin/ledger'", so the record isn't checked" >&2; fi; }; ledger_hook`
 	if got != want {
 		t.Errorf("Command(/opt/homebrew/bin/ledger, pre-push) = %q\nwant %q", got, want)
 	}
@@ -79,6 +79,40 @@ func TestAnEntryWarnsAndPassesWhereItsLedgerIsGone(t *testing.T) {
 	}
 }
 
+// shellish are folders a ledger's path may pass through that mean
+// something to the shell, each saying "injected" on stderr if it runs.
+var shellish = []string{`say "hi"`, `$(echo injected >&2)`, "`echo injected >&2`", `${HOME}`}
+
+func TestAnEntryCallsALedgerWhateverItsPathHolds(t *testing.T) {
+	for _, folder := range shellish {
+		t.Run(folder, func(t *testing.T) {
+			ledger := filepath.Join(t.TempDir(), folder, "ledger")
+			writeScript(t, ledger, fakeLedger)
+
+			got := runEntry(t, "pre-commit", ledger, "", "0")
+
+			if got.code != 0 || got.ran != "hook pre-commit\n" || got.stderr != "" {
+				t.Errorf("pre-commit calling %s = %d, ran %q, stderr %q; want 0, hook pre-commit and nothing", ledger, got.code, got.ran, got.stderr)
+			}
+		})
+	}
+}
+
+func TestAnEntryWarnsAndPassesWhateverTheGoneLedgersPathHolds(t *testing.T) {
+	for _, folder := range shellish {
+		t.Run(folder, func(t *testing.T) {
+			gone := filepath.Join(t.TempDir(), folder, "ledger")
+
+			got := runEntry(t, "pre-commit", gone, "", "0")
+
+			want := "ledger: not installed at " + gone + ", so the record isn't checked\n"
+			if got.code != 0 || got.stderr != want {
+				t.Errorf("pre-commit calling %s, gone = %d, stderr %q; want 0 and %q", gone, got.code, got.stderr, want)
+			}
+		})
+	}
+}
+
 func TestParseEntry(t *testing.T) {
 	const binary = "/opt/homebrew/bin/ledger"
 	tests := []struct {
@@ -92,6 +126,7 @@ func TestParseEntry(t *testing.T) {
 		{"as Ledger writes it", "pre-commit", "pre-commit", githooks.Command(binary, "pre-commit"), binary, true},
 		{"calling a ledger at another path", "pre-push", "pre-push", githooks.Command("/usr/local/bin/ledger", "pre-push"), "/usr/local/bin/ledger", true},
 		{"calling a ledger at a path that needs quoting", "pre-push", "pre-push", githooks.Command("/Users/sam/it's here/ledger", "pre-push"), "/Users/sam/it's here/ledger", true},
+		{"calling a ledger at a path the shell reads", "pre-push", "pre-push", githooks.Command(`/Users/sam/"$(x)"/ledger`, "pre-push"), `/Users/sam/"$(x)"/ledger`, true},
 		{"for another event", "pre-commit", "pre-push", githooks.Command(binary, "pre-commit"), "", false},
 		{"with no event", "pre-commit", "", githooks.Command(binary, "pre-commit"), "", false},
 		{"running another hook", "pre-commit", "pre-commit", githooks.Command(binary, "pre-push"), "", false},

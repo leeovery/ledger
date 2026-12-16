@@ -24,11 +24,13 @@ func Entry(hook string) string {
 // handing git's call to the ledger at binary, a whole path. Git appends its
 // arguments to a config hook's command, so the command is a shell function
 // called last, taking them as its own. Where the ledger is gone, as after
-// it is uninstalled, the hook warns and passes.
+// it is uninstalled, the hook warns and passes. The warning names the
+// ledger quoted between its double-quoted halves, so no path is read as
+// shell.
 func Command(binary, hook string) string {
 	ledger := Quote(binary)
 	return commandStart + ledger + ` ]; then exec ` + ledger + ` hook ` + hook + ` "$@"; ` +
-		`else printf '%s\n' "ledger: not installed at ` + binary + `, so the record isn't checked" >&2; fi; }; ledger_hook`
+		`else printf '%s\n' "ledger: not installed at "` + ledger + `", so the record isn't checked" >&2; fi; }; ledger_hook`
 }
 
 // ParseEntry reads an entry under Ledger's name for the hook, its event

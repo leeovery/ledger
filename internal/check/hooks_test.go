@@ -1,11 +1,9 @@
 package check
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/claudehooks"
@@ -13,11 +11,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
-)
-
-const (
-	hooksProbe  = "-c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit"
-	hookEntries = `config --local --null --get-regexp ^hook\.ledger-`
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 )
 
 func TestHooksAreReportedInGithooksWords(t *testing.T) {
@@ -35,7 +29,7 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			fake := gittest.New().Stdout(hooksProbe, "ledger-probe\n").Stdout(hookEntries, ledgersEntries(t, tt.hooks...))
+			fake := gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Stdout(githookstest.Entries, githookstest.Ledgers(passingLedger(t), tt.hooks...))
 			writeClaudeSetup(t, root)
 
 			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root}, Checker{ByHook: tt.byHook}.hooksReports())
@@ -49,7 +43,7 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 
 func TestWhatIsMissingOfLedgersClaudeCodeSetupIsReportedInClaudesetupsWords(t *testing.T) {
 	root := t.TempDir()
-	fake := gittest.New().Stdout(hooksProbe, "ledger-probe\n").Stdout(hookEntries, ledgersEntries(t, githooks.Names()...))
+	fake := githookstest.On(gittest.New(), passingLedger(t))
 
 	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root}, githooks.Status.Reports)
 
@@ -73,17 +67,12 @@ func writeClaudeSetup(t *testing.T, root string) {
 	writeFile(t, filepath.Join(root, claudesetup.File), claudesetup.Section)
 }
 
-// ledgersEntries is what git prints of Ledger's entries for the hooks of
-// the names in git's config, each calling a ledger that passes everything.
-func ledgersEntries(t *testing.T, names ...string) string {
+// passingLedger is the path to a ledger that passes everything.
+func passingLedger(t *testing.T) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "ledger")
 	writeFile(t, binary, "#!/bin/sh\nexit 0\n")
-	var out strings.Builder
-	for _, name := range names {
-		fmt.Fprintf(&out, "%s.event\n%s\x00%s.command\n%s\x00", githooks.Entry(name), name, githooks.Entry(name), githooks.Command(binary, name))
-	}
-	return out.String()
+	return binary
 }
 
 // writeFile writes an executable file at path.
