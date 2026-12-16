@@ -41,6 +41,7 @@ The summary says:
 - what to read first;
 - whether today's session file is started;
 - whether the git hooks are off, and what to do;
+- whether the record is locked on this machine, and who can give your key access;
 - whether Ledger's Claude Code hooks or `CLAUDE.md` section are missing, naming `ledger init` as the fix;
 - how much is in force and running;
 - what waits on the owner, with the first ten open questions, Claude's calls and affected entries;
@@ -54,6 +55,7 @@ The practice follows. It covers:
 - when to record, and bringing in an area's past when work first touches that area;
 - when to write a spec;
 - how to keep each file and page;
+- keeping an encrypted record as usual, and recording nothing while it is locked;
 - what to do when a page runs past its limit;
 - whose decision it is;
 - how to read the record, and the note for a decision built but cited by no spec;

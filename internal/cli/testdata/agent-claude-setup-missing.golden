@@ -43,6 +43,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 ## The files
 - One session file a day: sessions/<YYYY-MM-DD>.md. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.
 - Only `ledger add` writes record.jsonl. Never edit it.
+- In a project whose record is encrypted, the record is plain on disk: keep it as usual. When the summary above says the record is locked, tell Lee so, and record nothing until someone who can read it gives this machine's key access.
 
 ## The pages
 Each page has one job.
