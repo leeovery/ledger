@@ -48,9 +48,9 @@ func unquote(s string) (string, string, bool) {
 	}
 }
 
-// Runnable reports whether the file at path can be run: a file, through
+// runnable reports whether the file at path can be run: a file, through
 // any link, that is executable.
-func Runnable(path string) bool {
+func runnable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }

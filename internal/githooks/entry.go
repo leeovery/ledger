@@ -33,11 +33,11 @@ func Command(binary, hook string) string {
 		`else printf '%s\n' "ledger: not installed at "` + ledger + `", so the record isn't checked" >&2; fi; }; ledger_hook`
 }
 
-// ParseEntry reads an entry under Ledger's name for the hook, its event
+// parseEntry reads an entry under Ledger's name for the hook, its event
 // and its command, as Ledger's own and current: the ledger it calls, and
 // whether it is. It is only where it is exactly as Ledger writes it, with
 // any whole path to a binary named ledger.
-func ParseEntry(hook, event, command string) (string, bool) {
+func parseEntry(hook, event, command string) (string, bool) {
 	rest, ok := strings.CutPrefix(command, commandStart)
 	if !ok || event != hook {
 		return "", false
@@ -62,20 +62,20 @@ const (
 )
 
 // ReadEntry is Ledger's entry for the hook in held, the settings of git's
-// config by key: what it is, as ParseEntry and Runnable find it, and the
+// config by key: what it is, as parseEntry and runnable find it, and the
 // ledger it calls, where it is Ledger's and current. Whether it is enabled
 // is beside the point: git keeps that apart from the entry.
 func ReadEntry(hook string, held map[string]string) (EntryState, string) {
 	key := Entry(hook)
 	event, hasEvent := held[key+".event"]
 	command, hasCommand := held[key+".command"]
-	binary, ledgers := ParseEntry(hook, event, command)
+	binary, ledgers := parseEntry(hook, event, command)
 	switch {
 	case !hasEvent && !hasCommand:
 		return EntryMissing, ""
 	case !ledgers:
 		return EntryStale, ""
-	case !Runnable(binary):
+	case !runnable(binary):
 		return EntryLost, binary
 	}
 	return EntryCurrent, binary

@@ -191,8 +191,8 @@ func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
 	}
 	if !runs {
 		return &refusedError{
-			why: "the git on the PATH runs no config hooks, so it wouldn't run Ledger's git hooks, and init wrote nothing",
-			fix: "upgrade git, then run ledger init",
+			why: githooks.NoConfigHooks + ", so it wouldn't run Ledger's git hooks, and init wrote nothing",
+			fix: githooks.NoConfigHooksFix,
 		}
 	}
 	held, err := repo.LocalSettings(ctx, githooks.EntryPattern)

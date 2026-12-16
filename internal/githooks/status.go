@@ -15,22 +15,22 @@ type Status struct {
 	entries       []entryFault // what keeps Ledger's entries in git's config from checking the record
 }
 
-// entryFault is what keeps one of Ledger's entries in git's config from
-// checking the record.
-type entryFault struct {
-	hook   string // the hook's name, such as pre-commit
-	kind   entryKind
-	binary string // the ledger the entry calls, where that is the fault
-}
-
-type entryKind int
-
+// What git says, and what to do, where the git on the PATH runs no hooks set
+// in its config, as init's refusal and the reports word it.
 const (
-	entryMissing  entryKind = iota // no entry of Ledger's name
-	entryStale                     // an entry of Ledger's name, but not as Ledger writes it now
-	entryDisabled                  // the entry's enabled is false, so git skips it
-	entryLost                      // Ledger's entry, calling a ledger that isn't there or can't run, so it checks nothing
+	NoConfigHooks    = "the git on the PATH runs no config hooks"
+	NoConfigHooksFix = "upgrade git, then run ledger init"
 )
+
+// entryFault is what keeps one of Ledger's entries in git's config from
+// checking the record: its state, unless current, and whether it is
+// disabled, which is a fault beside any state, since init can't mend it.
+type entryFault struct {
+	hook     string // the hook's name, such as pre-commit
+	state    EntryState
+	binary   string // the ledger the entry calls, as ReadEntry finds it
+	disabled bool   // the entry's enabled is false, so git skips it
+}
 
 // Read is the status of Ledger's git hooks in the repository whose checkout
 // is at repo.Dir: whether the git on the PATH runs hooks set in its config,
@@ -51,30 +51,13 @@ func Read(ctx context.Context, repo git.Repo) (Status, error) {
 	}
 	var s Status
 	for _, hook := range Names() {
-		s.entries = append(s.entries, examineEntry(hook, held)...)
+		state, binary := ReadEntry(hook, held)
+		f := entryFault{hook: hook, state: state, binary: binary, disabled: disabled(held[Entry(hook)+".enabled"])}
+		if f.disabled || f.state != EntryCurrent {
+			s.entries = append(s.entries, f)
+		}
 	}
 	return s, nil
-}
-
-// examineEntry reads Ledger's entry for the hook from held, the settings of
-// git's config by key: what keeps it from checking the record. A disabled
-// entry is a fault beside any other, since init can't mend it.
-func examineEntry(hook string, held map[string]string) []entryFault {
-	key := Entry(hook)
-	var faults []entryFault
-	if disabled(held[key+".enabled"]) {
-		faults = append(faults, entryFault{hook: hook, kind: entryDisabled})
-	}
-	switch state, binary := ReadEntry(hook, held); state {
-	case EntryMissing:
-		faults = append(faults, entryFault{hook: hook, kind: entryMissing})
-	case EntryStale:
-		faults = append(faults, entryFault{hook: hook, kind: entryStale})
-	case EntryLost:
-		faults = append(faults, entryFault{hook: hook, kind: entryLost, binary: binary})
-	case EntryCurrent:
-	}
-	return faults
 }
 
 // disabled reports whether value, a setting of git's config, is false as
@@ -101,7 +84,7 @@ func (s Status) Reports() []string {
 	case s.On():
 		return nil
 	case s.noConfigHooks:
-		return []string{off(Names()) + "the git on the PATH runs no config hooks; upgrade git, then run ledger init"}
+		return []string{off(Names()) + NoConfigHooks + "; " + NoConfigHooksFix}
 	}
 	return s.entryLines()
 }
@@ -154,22 +137,27 @@ func (s Status) entryLines() []string {
 	return slices.DeleteFunc(lines, func(line string) bool { return line == "" })
 }
 
-// entriesOf are the faults of the kinds, in the order of the hooks.
-func (s Status) entriesOf(kinds ...entryKind) []entryFault {
-	return slices.DeleteFunc(slices.Clone(s.entries), func(f entryFault) bool { return !slices.Contains(kinds, f.kind) })
+// entriesWhere are the faults that keep keeps, in the order of the hooks.
+func (s Status) entriesWhere(keep func(entryFault) bool) []entryFault {
+	return slices.DeleteFunc(slices.Clone(s.entries), func(f entryFault) bool { return !keep(f) })
+}
+
+// inStates is a filter for entriesWhere, keeping the faults in the states.
+func inStates(states ...EntryState) func(entryFault) bool {
+	return func(f entryFault) bool { return slices.Contains(states, f.state) }
 }
 
 // unwrittenLine says which of Ledger's entries init must write, where any:
 // missing, or not as Ledger writes them now.
 func (s Status) unwrittenLine() string {
-	faults := s.entriesOf(entryMissing, entryStale)
+	faults := s.entriesWhere(inStates(EntryMissing, EntryStale))
 	if len(faults) == 0 {
 		return ""
 	}
 	names, why := make([]string, len(faults)), make([]string, len(faults))
 	for i, f := range faults {
 		names[i], why[i] = f.hook, Entry(f.hook)+" isn't as Ledger writes it now"
-		if f.kind == entryMissing {
+		if f.state == EntryMissing {
 			why[i] = Entry(f.hook) + " isn't in git's config"
 		}
 	}
@@ -180,7 +168,7 @@ func (s Status) unwrittenLine() string {
 // how to enable them, which init never does, since someone disabled them on
 // purpose.
 func (s Status) disabledLine() string {
-	faults := s.entriesOf(entryDisabled)
+	faults := s.entriesWhere(func(f entryFault) bool { return f.disabled })
 	if len(faults) == 0 {
 		return ""
 	}
@@ -201,7 +189,7 @@ func (s Status) disabledLine() string {
 func (s Status) entryLostLines() []string {
 	var binaries []string
 	byBinary := make(map[string][]string)
-	for _, f := range s.entriesOf(entryLost) {
+	for _, f := range s.entriesWhere(inStates(EntryLost)) {
 		if _, seen := byBinary[f.binary]; !seen {
 			binaries = append(binaries, f.binary)
 		}

@@ -42,7 +42,7 @@ The report names the reason after the colon. If it names another, the fix differ
 |---|---|
 | `isn't in git's config` | `ledger init` |
 | `isn't as Ledger writes it now` | `ledger init` |
-| `enabled is false` | The `git config --unset` command the report gives |
+| `.enabled` | The `git config --unset` command the report gives |
 | `runs no config hooks` | Upgrade git to 2.54 or later, then `ledger init` |
 
 `ledger init` never changes an `enabled` setting, because someone set it on purpose. If the report says `which isn't there or can't run`, see [Ledger isn't on the PATH, or another ledger is first](ledger-not-on-path.md).
