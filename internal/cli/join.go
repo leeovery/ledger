@@ -19,13 +19,15 @@ func newJoinCommand(deps Deps) *cobra.Command {
 		Use:   "join --name NAME [--key KEY]",
 		Short: "Join the project as this machine's person",
 		Long: "Join the project as this machine's person, by the id ledger.person in git's config gives, as git reads it here. " +
-			"With none, the machine takes the id of the person NAME names, or a new one, added to the people in .ledger.toml. " +
+			"With none, the machine takes the id of the person NAME names, or a new one, added to the people in .ledger/people.toml. " +
 			"With one the project doesn't know, it refuses where NAME is one of the people, by another id, saying how to take theirs, " +
-			"and otherwise adds a person of that id. With one the project knows, it says so and changes nothing. " +
+			"and otherwise adds a person of that id. With one the project knows, it says so. " +
 			"It sets ledger.person in the global git config where it holds none, and never changes one set. " +
-			"Where the record is encrypted and no key here opens it, it asks for access: it writes .ledger/access/ID holding only the public key " +
-			"of the key --key names in your keys folder, or the only one there, or one it makes, and someone with access grants it with ledger access add NAME. " +
-			"It stages what it writes, and commits nothing.",
+			"Where the record is encrypted and no key here opens it, it asks for access, in each case: it writes .ledger/access/ID holding only the public key " +
+			"of the key --key names in your keys folder, or the only one there, or one it makes, printing its public half, and someone with access grants it with ledger access add NAME. " +
+			"Where your access file locks the record already, for a key on another machine, it refuses: bring that key here. " +
+			"It refuses NAME where a contact goes by it, and a record of another format than this Ledger writes. " +
+			"It judges all of this before writing anything, stages what it writes, and commits nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -55,15 +57,14 @@ func newJoinCommand(deps Deps) *cobra.Command {
 func writeJoined(w io.Writer, done people.Joined, folder keys.Folder) error {
 	out := &lines{w: w}
 	who := done.Person
-	if done.Known {
-		out.say("this machine's person is %s, %s, one of the people already: nothing to change", who.Name, who.ID)
-		return out.err
-	}
-	staged := []string{}
-	if done.Listed {
-		out.say("added %s to the people in %s, as %s, and staged it", who.Name, settings.File, who.ID)
-		staged = append(staged, settings.File)
-	} else {
+	var staged []string
+	switch {
+	case done.Listed:
+		out.say("added %s to the people in %s, as %s, and staged it", who.Name, settings.PeopleFile, who.ID)
+		staged = append(staged, settings.PeopleFile)
+	case done.Known:
+		out.say("this machine's person is %s, %s, one of the people already", who.Name, who.ID)
+	default:
 		out.say("this machine is %s's, %s, one of the people already", who.Name, who.ID)
 	}
 	if done.Seated {
@@ -79,10 +80,12 @@ func writeJoined(w io.Writer, done people.Joined, folder keys.Folder) error {
 		staged = append(staged, request)
 	case encryption.RequestedAlready:
 		out.say("asked for access already: %s holds your public key", request)
-	case encryption.RequestedHeld, encryption.RequestedUnknown:
+	case encryption.RequestedHeld, encryption.RequestedNeeded, encryption.RequestedUnknown:
 	}
 	if len(staged) > 0 {
 		out.say("next: commit %s, and push", joinPaths(staged))
+	} else if done.Known && done.Access != encryption.RequestedAlready {
+		out.say("nothing to change")
 	}
 	if done.Access == encryption.RequestedMade || done.Access == encryption.RequestedAlready {
 		out.say("then someone with access grants it with ledger access add %s, and once you pull that, the record opens here", who.Name)
@@ -121,8 +124,8 @@ func newContactCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			out := &lines{w: deps.Out}
-			out.say("added %s to the contacts in %s, as %s, and staged it", c.Name, settings.File, c.ID)
-			out.say("next: commit %s", settings.File)
+			out.say("added %s to the contacts in %s, as %s, and staged it", c.Name, settings.PeopleFile, c.ID)
+			out.say("next: commit %s", settings.PeopleFile)
 			return out.err
 		},
 	})

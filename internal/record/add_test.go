@@ -290,7 +290,7 @@ func TestAddRefusesAWordThatNamesNoOne(t *testing.T) {
 		{"a person no one is", dec("by", "Sam"), "new entry: by names Sam, who isn't one of the people, nor Claude"},
 		{"a contact where a person goes", question("for", "counsel"), "new entry: for names counsel, a contact: give one of the people, or Claude, and name the contact in ask or from"},
 		{"a contact no one is", question("ask", "accountant"), "new entry: ask names accountant, who isn't one of the contacts"},
-		{"a person where a contact goes", dec("from", "Dalia"), "new entry: from names Dalia, who isn't one of the contacts"},
+		{"a person where a contact goes", dec("from", "Dalia"), "new entry: from names Dalia, one of the people, not a contact: a person is named in by, for or agreed, and a contact, outside Ledger, in ask or from"},
 		{"Claude agreeing", dec("by", "Dalia", "agreed", ids("Claude")), "new entry: agreed names Claude, who never agrees a decision: a person agrees Claude's calls"},
 	}
 	for _, tt := range tests {
@@ -387,15 +387,13 @@ func TestAnAgreedCallMayReplaceAndUpdate(t *testing.T) {
 	}
 }
 
-func TestAPersonsQuestionIsClosedByAnyoneButClaudesOwnCall(t *testing.T) {
+func TestAQuestionIsClosedByAnyPerson(t *testing.T) {
 	tests := []struct {
 		name   string
 		given  []obj
 		answer obj
 	}{
-		{"by a call someone agreed on it", []obj{dec("by", "Claude", "agreed", ids("Dalia"))}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
-		{"by a call someone agreed later", []obj{dec("by", "Claude"), change("agree", "by", "Dalia", "ids", ids("D1"))}, change("answer", "id", "Q1", "decisions", ids("D1"))},
-		{"by its person's own decision", []obj{dec()}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
+		{"by its person, with Claude's call", []obj{dec("by", "Claude")}, change("answer", "id", "Q1", "decision", "D1")},
 		{"by another person's decision", []obj{dec("by", "Dalia")}, change("answer", "by", "Dalia", "id", "Q1", "decision", "D1")},
 		{"by another person dropping it", nil, change("answer", "by", "Dalia", "id", "Q1", "dropped", "moot")},
 	}
@@ -414,31 +412,38 @@ func TestAPersonsQuestionIsClosedByAnyoneButClaudesOwnCall(t *testing.T) {
 	}
 }
 
-func TestAQuestionForAnotherIsClosedByAnyone(t *testing.T) {
-	w := newWorld(t)
-	w.must(dec("by", "Claude"), question("for", "Claude"), question("for", "Dalia"))
+func TestClaudeAnswersOnlyAQuestionForClaude(t *testing.T) {
+	tests := []struct {
+		name string
+		for_ string
+		want string
+	}{
+		{"a question for Claude", "Claude", ""},
+		{"a question for the person at the keyboard", "Lee", "new entry: an answer by Claude to Q1, which is for Lee: Claude answers only a question for Claude, so Lee answers it, or assigns it to Claude"},
+		{"a question for another person", "Dalia", "new entry: an answer by Claude to Q1, which is for Dalia: Claude answers only a question for Claude, so Dalia answers it, or assigns it to Claude"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.must(question("for", tt.for_))
 
-	w.must(
-		change("answer", "by", "Claude", "id", "Q1", "decision", "D1"),
-		change("answer", "by", "Claude", "id", "Q2", "dropped", "answered elsewhere"),
-	)
+			_, err := w.add(change("answer", "by", "Claude", "id", "Q1", "dropped", "moot"))
 
-	if s := w.state(); s.Open("Q1") || s.Open("Q2") {
-		t.Errorf("after their answers, Q1 open %v and Q2 open %v; want both closed", s.Open("Q1"), s.Open("Q2"))
+			if got := errText(err); got != tt.want || w.state().Open("Q1") != (tt.want != "") {
+				t.Errorf("an answer by Claude to a question for %s: error %q, Q1 open %v; want %q", tt.for_, got, w.state().Open("Q1"), tt.want)
+			}
+		})
 	}
 }
 
-func TestAPersonsQuestionIsClosedEvenByClaudesOwnCall(t *testing.T) {
+func TestClaudeAgreesNothing(t *testing.T) {
 	w := newWorld(t)
-	w.must(dec("by", "Claude"), question(), question())
+	w.must(dec("by", "Dalia"))
 
-	w.must(
-		change("answer", "by", "Claude", "id", "Q1", "decision", "D1"),
-		change("answer", "by", "Claude", "id", "Q2", "dropped", "answered elsewhere"),
-	)
+	_, err := w.add(change("agree", "by", "Claude", "ids", ids("D1")))
 
-	if s := w.state(); s.Open("Q1") || s.Open("Q2") {
-		t.Errorf("after their answers, Q1 open %v and Q2 open %v; want both closed: no one owns answering", s.Open("Q1"), s.Open("Q2"))
+	if want := "new entry: an agree by Claude: Claude agrees nothing, as a person agrees Claude's calls"; errText(err) != want {
+		t.Errorf("an agree by Claude error = %v, want %q", err, want)
 	}
 }
 

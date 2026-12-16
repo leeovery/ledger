@@ -11,7 +11,7 @@ import (
 // unseated is the machine with no person in git's config, which joining
 // sets in the global git config to the first person drawn.
 func (l *ledger) unseated() *ledger {
-	l.git.Exit(personRead, 1).Exit(globalPersonRead, 1).Stdout(seat, "").Stdout("add -- :(top,literal).ledger.toml", "")
+	l.git.Exit(personRead, 1).Exit(globalPersonRead, 1).Stdout(seat, "").Stdout("add -- :(top,literal).ledger/people.toml", "")
 	return l
 }
 
@@ -26,9 +26,9 @@ func TestJoinSaysWhatItDidAndWhatIsLeftToCommit(t *testing.T) {
 			name:    "someone new, on a machine with no person",
 			arrange: func(l *ledger) { l.unseated() },
 			joins:   "Sam",
-			want: "added Sam to the people in .ledger.toml, as " + firstPerson + ", and staged it\n" +
+			want: "added Sam to the people in .ledger/people.toml, as " + firstPerson + ", and staged it\n" +
 				"set ledger.person = " + firstPerson + " in the global git config: every project knows this machine's person by it\n" +
-				"next: commit .ledger.toml, and push\n",
+				"next: commit .ledger/people.toml, and push\n",
 		},
 		{
 			name:    "one of the people, on a machine with no person",
@@ -41,7 +41,14 @@ func TestJoinSaysWhatItDidAndWhatIsLeftToCommit(t *testing.T) {
 			name:    "on a machine whose person is one of the people",
 			arrange: func(*ledger) {},
 			joins:   "Lee",
-			want:    "this machine's person is Lee, " + lee + ", one of the people already: nothing to change\n",
+			want:    "this machine's person is Lee, " + lee + ", one of the people already\nnothing to change\n",
+		},
+		{
+			name:    "one of the people, by their id",
+			arrange: func(l *ledger) { l.unseated() },
+			joins:   dalia,
+			want: "this machine is Dalia's, " + dalia + ", one of the people already\n" +
+				"set ledger.person = " + dalia + " in the global git config: every project knows this machine's person by it\n",
 		},
 	}
 	for _, tt := range tests {
@@ -67,7 +74,7 @@ func TestJoinOfAnEncryptedRecordAsksForAccessAndTheSummaryOfSomeoneWithAccessSay
 	code, stdout, stderr := l.run(t.Context(), "", "join", "--name", "Sam")
 
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "asked for access: wrote .ledger/access/"+firstPerson+", holding only your public key, and staged it\n") ||
-		!strings.HasSuffix(stdout, "next: commit .ledger.toml and .ledger/access/"+firstPerson+", and push\n"+
+		!strings.HasSuffix(stdout, "next: commit .ledger/people.toml and .ledger/access/"+firstPerson+", and push\n"+
 			"then someone with access grants it with ledger access add Sam, and once you pull that, the record opens here\n") {
 		t.Fatalf("ledger join --name Sam = %d, stdout %q, stderr %q; want the request written, and what is left to do", code, stdout, stderr)
 	}
@@ -122,11 +129,11 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 
 func TestContactAddAddsAContactAQuestionMayAsk(t *testing.T) {
 	l := newLedger(t)
-	l.git.Stdout("add -- :(top,literal).ledger.toml", "")
+	l.git.Stdout("add -- :(top,literal).ledger/people.toml", "")
 
 	code, stdout, stderr := l.run(t.Context(), "", "contact", "add", "the accountant")
 
-	want := "added the accountant to the contacts in .ledger.toml, as " + firstContact + ", and staged it\nnext: commit .ledger.toml\n"
+	want := "added the accountant to the contacts in .ledger/people.toml, as " + firstContact + ", and staged it\nnext: commit .ledger/people.toml\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Fatalf("ledger contact add = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
@@ -180,8 +187,7 @@ func TestAddRefusesWhatNamesNoOneAndWritesNothing(t *testing.T) {
 		{
 			name:  "one of the people as whom to ask",
 			input: entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("Dalia")),
-			want: "ledger: new entry: ask names Dalia, who isn't one of the contacts\n" +
-				"fix: where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add Dalia\n",
+			want:  "ledger: new entry: ask names Dalia, one of the people, not a contact: a person is named in by, for or agreed, and a contact, outside Ledger, in ask or from\n",
 		},
 		{
 			name:  "with, which add gives",
@@ -235,10 +241,36 @@ func TestListAskListsTheQuestionsAContactIsAsked(t *testing.T) {
 	}
 }
 
+func TestListAskRefusesAPersonSayingTheyreOne(t *testing.T) {
+	l := newLedger(t)
+
+	code, stdout, stderr := l.run(t.Context(), "", "list", "--ask", "Dalia")
+
+	want := "ledger: --ask names Dalia, one of the people, not a contact: a person is named in by, for or agreed, and a contact, outside Ledger, in ask or from\n"
+	if code != 2 || stdout != "" || stderr != want {
+		t.Errorf("ledger list --ask Dalia = %d, stdout %q, stderr %q; want 2, nothing and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestReadersSayWhoseWordAnEntryRecords(t *testing.T) {
+	l := newLedger(t)
+	l.add(dec("from", q("counsel")), entry("note", "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Filed."), "from", q("counsel")))
+
+	_, show, _ := l.run(t.Context(), "", "show", "D1")
+	_, list, _ := l.run(t.Context(), "", "list")
+
+	if !strings.HasPrefix(show, "D1 decision, 2026-12-11, by Lee, from counsel, in ipad\n") || !strings.Contains(show, "note, 2026-12-11, by Lee, from counsel: Filed.\n") || strings.Contains(show, "from: ") {
+		t.Errorf("ledger show D1:\n%s\nwant the decision and its note each by Lee, from counsel", show)
+	}
+	if !strings.Contains(list, "D1 2026-12-11, ipad, from counsel, in force: ") {
+		t.Errorf("ledger list:\n%s\nwant D1 from counsel", list)
+	}
+}
+
 func TestReadersPrintThePersonsNameAsItIsNow(t *testing.T) {
 	l := newLedger(t)
 	l.add(dec("by", q("Dalia")))
-	write(t, filepath.Join(l.root, ".ledger.toml"), strings.Replace(settingsWith(""), `name = "Dalia"`, `name = "Dalia Ruiz"`, 1))
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, `name = "Dalia"`, `name = "Dalia Ruiz"`, 1))
 
 	_, stdout, _ := l.run(t.Context(), "", "show", "D1")
 
@@ -266,5 +298,21 @@ func TestAnyoneChangesAnyonesDecisionAndClaudesCallsWaitOnWhoseSessionMadeThem(t
 	_, shown, _ = l.run(t.Context(), "", "show", "D2")
 	if !strings.Contains(shown, "agreed, 2026-12-11, by Dalia\n") {
 		t.Errorf("D2 once Dalia agrees it:\n%s\nwant it agreed by Dalia", shown)
+	}
+}
+
+func TestEncryptOnRefusesAMachineWhosePersonIsntOneOfThePeople(t *testing.T) {
+	l := newLedger(t)
+	l.git.Exit(personRead, 1)
+
+	code, stdout, stderr := l.run(t.Context(), "", "encrypt", "on")
+
+	want := "ledger: this machine's person isn't one of the project's people: git's config sets no ledger.person, so nothing says whose session this is\n" +
+		"fix: join the project, as the person at the keyboard: ledger join --name NAME\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger encrypt on, unjoined = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+	if s := read(t, l.root, ".ledger.toml"); s != settingsWith("") {
+		t.Errorf("ledger encrypt on that was refused wrote .ledger.toml as %q", s)
 	}
 }

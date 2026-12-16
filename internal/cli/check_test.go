@@ -132,7 +132,7 @@ func TestCheckReportsWhatOfTheRecordGitIgnoresAndPasses(t *testing.T) {
 func TestThePreCommitHookReportsWhatOfTheRecordGitIgnores(t *testing.T) {
 	l := newLedger(t)
 	ignoresTheFolder(l)
-	noDefaultBranch(l.git.Index(map[string]string{".ledger.toml": settingsWith(""), ".ledger/record.jsonl": ""}))
+	noDefaultBranch(l.git.Index(map[string]string{".ledger.toml": settingsWith(""), peopleFile: thePeople, ".ledger/record.jsonl": ""}))
 
 	code, stdout, stderr := l.run(t.Context(), "", "hook", "pre-commit")
 
@@ -146,6 +146,7 @@ func TestCheckJudgesWhatItsFlagsName(t *testing.T) {
 	tree := func(cites string) map[string]string {
 		return map[string]string{
 			".ledger.toml":         settingsWith(""),
+			peopleFile:             thePeople,
 			".ledger/record.jsonl": line("D1"),
 			sessionPath:            session,
 			".ledger/product.md":   "- A point (" + cites + ").\n",
@@ -187,6 +188,7 @@ func TestCheckOfTheIndexOrACommitReadsTheSettingsItHoldsAlone(t *testing.T) {
 	)
 	setUp := map[string]string{
 		".ledger.toml":         settingsWith(""),
+		peopleFile:             thePeople,
 		".ledger/record.jsonl": "",
 		".ledger/product.md":   "- A point (D8).\n",
 	}

@@ -22,7 +22,8 @@ type Settings struct {
 	Format int // the record's format
 	// People are those who use Ledger, each an id with a name; Claude is
 	// always one, unlisted. Contacts are those outside it whose answer or
-	// word the record carries (D5pgvw).
+	// word the record carries (D5pgvw). From format 7, PeopleFile lists
+	// both, and Parse, reading .ledger.toml alone, leaves them to be set.
 	People   []record.Named[record.Person]
 	Contacts []record.Named[record.Contact]
 	// Pages are checked beyond .ledger/product.md, now.md and glossary.md.
@@ -77,21 +78,19 @@ type settingsTOML struct {
 }
 
 // settingsOut is .ledger.toml as it is written: the required settings
-// first, then each optional one that holds something, the people and the
-// contacts last, as tables.
+// first, then each optional one that holds something.
 type settingsOut struct {
 	Format     int            `toml:"format"`
 	Pages      []string       `toml:"pages,omitempty"`
 	Frozen     []string       `toml:"frozen,omitempty"`
 	PageLimits pageLimitsTOML `toml:"page_limits,omitempty"`
 	Encrypt    bool           `toml:"encrypt,omitempty"`
-	People     []namedTOML    `toml:"people,omitempty"`
-	Contacts   []namedTOML    `toml:"contacts,omitempty"`
 }
 
 // Encode is the text of .ledger.toml holding s: the required settings first,
-// then each optional one s sets, the people and the contacts last. Parse
-// reads it back as s. Former is never written.
+// then each optional one s sets. Parse reads it back as s. The people, the
+// contacts and Former are never written here: EncodePeople writes the
+// people and the contacts.
 func Encode(s Settings) ([]byte, error) {
 	w := settingsOut{
 		Format:     s.Format,
@@ -99,8 +98,6 @@ func Encode(s Settings) ([]byte, error) {
 		Frozen:     s.Frozen,
 		PageLimits: s.PageLimits,
 		Encrypt:    s.Encrypt,
-		People:     namedOut(s.People),
-		Contacts:   namedOut(s.Contacts),
 	}
 	var buf bytes.Buffer
 	if err := encoder(&buf).Encode(w); err != nil {
@@ -114,7 +111,7 @@ func Encode(s Settings) ([]byte, error) {
 // read only to be judged, and refused from format 2, where each page has a
 // limit of its own; migrate moves it into page_limits. An owner, and people
 // listed by name, are read only before format 7, as Former; migrate makes
-// the people and contacts from them.
+// the people and contacts from them, in PeopleFile.
 func Parse(text []byte) (Settings, error) {
 	var w settingsTOML
 	meta, err := toml.Decode(string(text), &w)
@@ -126,8 +123,7 @@ func Parse(text []byte) (Settings, error) {
 		problems = append(problems, fmt.Sprintf("unknown setting %q", key.String()))
 	}
 	problems = append(problems, required(&meta, w)...)
-	persons, contacts, whoProblems := who(w)
-	problems = append(problems, whoProblems...)
+	problems = append(problems, who(w)...)
 	problems = append(problems, paths("pages", w.Pages)...)
 	problems = append(problems, paths("frozen", w.Frozen)...)
 	limits, limitProblems := w.PageLimits.cleaned()
@@ -137,8 +133,6 @@ func Parse(text []byte) (Settings, error) {
 	}
 	return Settings{
 		Format:     w.Format,
-		People:     persons,
-		Contacts:   contacts,
 		Pages:      w.Pages,
 		Frozen:     w.Frozen,
 		PageLimits: limits,

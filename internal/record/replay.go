@@ -1,6 +1,7 @@
 package record
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -40,7 +41,7 @@ func (s *State) ensure(e Entry) error {
 	if err := ensureNoRepeats(e); err != nil {
 		return err
 	}
-	if err := ensureWith(e); err != nil {
+	if err := s.ensureWith(e); err != nil {
 		return err
 	}
 	switch e.Type {
@@ -86,10 +87,14 @@ func (s *State) ensureNotSelf(e Entry) error {
 }
 
 // ensureWith refuses with on an entry not by Claude: it names whose session
-// made one of Claude's entries (D8vx7x).
-func ensureWith(e Entry) error {
-	if e.With != "" && e.By != Claude {
+// made one of Claude's entries (D8vx7x). Where the rules require it, it
+// refuses one of Claude's entries without it.
+func (s *State) ensureWith(e Entry) error {
+	switch {
+	case e.With != "" && e.By != Claude:
 		return fmt.Errorf("with names whose session made an entry of Claude's, and this one is by %s", e.By)
+	case e.With == "" && e.By == Claude && s.rules.WithRequired:
+		return errors.New("with is missing: each of Claude's entries names the person whose session made it, as ledger add gives it")
 	}
 	return nil
 }

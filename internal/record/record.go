@@ -43,6 +43,9 @@ const ClaudesCall = "(Claude's call)"
 type Rules struct {
 	Kinds  Kinds
 	People People
+	// WithRequired is each of Claude's entries naming, in with, the person
+	// whose session made it, as from format 7 (D8vx7x).
+	WithRequired bool
 }
 
 // NewRules are Ledger's kinds, with these people and contacts.

@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/atomicfile"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
@@ -143,6 +145,15 @@ func (m Migrator) read(ctx context.Context, p project.Project, steps []Migration
 			return nil, nil, err
 		}
 	}
+	if anyReads(steps, Access) {
+		accessFiles, err := filesIn(work, access.Dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		if parts[Access], err = readEach(work, accessFiles, texts); err != nil {
+			return nil, nil, err
+		}
+	}
 	var files []string
 	for _, step := range steps {
 		files = append(files, step.Files...)
@@ -151,6 +162,25 @@ func (m Migrator) read(ctx context.Context, p project.Project, steps []Migration
 		return nil, nil, err
 	}
 	return texts, parts, nil
+}
+
+// filesIn are the files in the folder dir of tree, by their paths from its
+// root; none where there's no such folder.
+func filesIn(tree fs.FS, dir string) ([]string, error) {
+	entries, err := fs.ReadDir(tree, dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			files = append(files, path.Join(dir, e.Name()))
+		}
+	}
+	return files, nil
 }
 
 // readEach reads each of files that tree holds into texts, and gives those

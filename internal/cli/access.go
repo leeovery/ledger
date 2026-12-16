@@ -2,7 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"filippo.io/age"
@@ -42,14 +45,17 @@ func newAccessAddCommand(deps Deps) *cobra.Command {
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
-				if len(args) == 2 {
-					return deps.Access.Add(ctx, p, held, args[0], args[1])
-				}
-				who, err := p.Rules().People.Person("NAME", args[0])
-				if err != nil {
+				people := p.Rules().People
+				name, err := holder(people, args[0])
+				switch {
+				case err != nil:
 					return encryption.Changed{}, err
+				case len(args) == 2:
+					return deps.Access.Add(ctx, p, held, name, args[1])
+				case !people.Has(record.Person(name)):
+					return encryption.Changed{}, &record.UnknownNameError{Field: "NAME", Word: name}
 				}
-				return deps.Access.Grant(ctx, p, held, record.Named[record.Person]{ID: who, Name: p.Rules().People.Name(string(who))})
+				return deps.Access.Grant(ctx, p, held, record.Named[record.Person]{ID: record.Person(name), Name: people.Name(name)})
 			})
 		},
 	}
@@ -66,7 +72,11 @@ func newAccessRemoveCommand(deps Deps) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
-				return deps.Access.Remove(ctx, p, held, args[0])
+				name, err := holder(p.Rules().People, args[0])
+				if err != nil {
+					return encryption.Changed{}, err
+				}
+				return deps.Access.Remove(ctx, p, held, name)
 			})
 		},
 	}
@@ -84,6 +94,40 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 			return changeAccess(cmd.Context(), deps, deps.Access.Rotate)
 		},
 	}
+}
+
+// holders words the access files named files as a list, each of one of
+// the people by their current name.
+func (l *lines) holders(files []string) string {
+	names := make([]string, len(files))
+	for i, file := range files {
+		names[i] = l.name(file)
+	}
+	return strings.Join(names, ", ")
+}
+
+// errNoAccessForClaude refuses access for Claude, who works in a person's
+// session, with their key.
+var errNoAccessForClaude = errors.New("no access is given to Claude, who works in a person's session, with their key")
+
+// holder is the name of the access file NAME gives: the id of the person
+// it names, as a person keeps one access file, named by their id; or NAME
+// as given, for a key of no person, such as a build machine's. It refuses
+// Claude and a contact, who hold no access.
+func holder(people record.People, name string) (string, error) {
+	if strings.EqualFold(name, string(record.Claude)) {
+		return "", errNoAccessForClaude
+	}
+	if found := people.Lookup(name); len(found) > 0 {
+		who, err := people.Person("NAME", name)
+		return string(who), err
+	}
+	if contacts := people.Contacts(); slices.ContainsFunc(contacts, func(c record.Named[record.Contact]) bool {
+		return strings.EqualFold(c.Name, name) || string(c.ID) == name
+	}) {
+		return "", fmt.Errorf("%s is a contact, outside Ledger, who holds no access: give it to one of the people", name)
+	}
+	return name, nil
 }
 
 // changeAccess opens the project, reads the machine's keys, and changes
@@ -119,7 +163,7 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 	if done.Removed != "" {
 		out.say("removed %s/%s", access.Dir, done.Removed)
 	}
-	out.say("made the project key %s, and locked the ring again for %s", done.Key, strings.Join(done.Locked, ", "))
+	out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
 	out.say("staged %s/", access.Dir)
 	out.say("next: commit %s/; new lines seal with %s here at once, and on other machines once it reaches the default branch", access.Dir, done.Key)
 	return out.err
@@ -146,12 +190,12 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			if asJSON {
 				return writeJSON(deps.Out, accessListResult(holders))
 			}
-			out := &lines{w: deps.Out}
+			out := &lines{w: deps.Out, people: p.Rules().People}
 			for _, h := range holders {
 				if h.Locked {
-					out.say("%s %s", h.Name, h.Recipient)
+					out.say("%s %s", out.name(h.Name), h.Recipient)
 				} else {
-					out.say("%s %s %s", h.Name, h.Recipient, recipientOnly)
+					out.say("%s %s %s", out.name(h.Name), h.Recipient, recipientOnly)
 				}
 			}
 			return out.err

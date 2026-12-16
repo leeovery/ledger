@@ -17,11 +17,13 @@ const brings7 = "people by id, their names as labels, with no owner: anyone may 
 	"and each of Claude's calls waits on the person whose session made it; and contacts, outside Ledger, whom a question asks, or whose word an entry records"
 
 // The ids the migration makes from the names of the format 6 record below:
-// Lee, its owner, a person; Dalia and counsel, its people, contacts.
+// Lee, its owner, a person; Dalia and counsel, its people, and Sam, since
+// taken out of them, contacts.
 const (
 	lee     = "p938es"
 	dalia   = "c8a8e2"
 	counsel = "c9zeuw"
+	sam     = "c8nbdy"
 )
 
 // format6Log is a format 6 log naming its owner, the people beyond them,
@@ -56,14 +58,25 @@ var format7Log = strings.Join([]string{
 	`{"type":"assign","date":"2026-12-02","by":"` + lee + `","said":"s.md#a","ids":["Q1"],"for":"` + lee + `","ask":"` + dalia + `"}`,
 	`{"type":"question","id":"Q3","date":"2026-12-02","by":"` + lee + `","from":"` + dalia + `","said":"s.md#a","area":"ipad","for":"Claude","text":"q"}`,
 	``,
-	`{"by":"Sam","type":"finding","id":"F1","date":"2026-12-02","said":"s.md#a","area":"ipad","text":"f","known":"read"}`,
+	`{"type":"finding","id":"F1","date":"2026-12-02","by":"` + lee + `","from":"` + sam + `","said":"s.md#a","area":"ipad","text":"f","known":"read"}`,
 }, "\n") + "\n"
 
 const settings6 = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\", \"counsel\"]\n"
 
-// settings7 are settings6 migrated.
-const settings7 = "format = 7\n\n[[people]]\nid = \"" + lee + "\"\nname = \"Lee\"\n\n" +
-	"[[contacts]]\nid = \"" + dalia + "\"\nname = \"Dalia\"\n\n[[contacts]]\nid = \"" + counsel + "\"\nname = \"counsel\"\n"
+// settings7 are settings6 migrated, and people7 the people file it writes.
+const (
+	settings7 = "format = 7\n"
+	people7   = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n\n" +
+		"contacts = [\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n  { id = \"" + counsel + "\", name = \"counsel\" },\n" +
+		"  { id = \"" + sam + "\", name = \"Sam\" },\n]\n"
+)
+
+// The record's attributes before the migration, a line of the project's own
+// among them, and after it.
+const (
+	attributes6 = "record.jsonl merge=union\nsessions/** merge=union\n*.md diff=markdown\n"
+	attributes7 = attributes6 + "people.toml merge=union\n"
+)
 
 // format6 is a format 6 project holding format6Log, for a Ledger that
 // writes format 7.
@@ -72,25 +85,47 @@ func format6(t *testing.T) project.Project {
 	p := newProject(t, 7)
 	write(t, p.Root, settings.File, settings6)
 	write(t, p.Root, logFile, format6Log)
+	write(t, p.Root, attributesFile, attributes6)
+	write(t, p.Root, ".ledger/access/LEE", "recipient: age1pq1x\n")
 	return p
 }
+
+const attributesFile = ".ledger/.gitattributes"
 
 func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 	p := format6(t)
 
 	r, err := migrate.Migrator{Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
-	did := "gave Lee the person's id " + lee + ", and made each of the people beyond them a contact: Dalia " + dalia + " and counsel " + counsel +
-		"; rewrote 10 lines of the log to name them by id, and took out 1 line agreeing only decisions now their agreer's own; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
-	want := migrate.Report{From: 6, To: 7, Applied: []migrate.Applied{{To: 7, Did: did, Brings: brings7}}, Changed: []string{logFile, settings.File}}
+	did := "gave Lee the person's id " + lee + ", in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dalia " + dalia +
+		", counsel " + counsel + " and Sam " + sam + "; renamed .ledger/access/LEE to .ledger/access/" + lee +
+		"; rewrote 11 lines of the log to name them by id, and took out 1 line agreeing only decisions now their agreer's own; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
+	changed := []string{attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, ".ledger/access/LEE", settings.File}
+	want := migrate.Report{From: 6, To: 7, Applied: []migrate.Applied{{To: 7, Did: did, Brings: brings7}}, Changed: changed}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() = %+v, %v;\nwant %+v", r, err, want)
 	}
 	if got := read(t, p.Root, logFile); got != format7Log {
 		t.Errorf("the log reads\n%s\nwant\n%s", got, format7Log)
 	}
-	if got := read(t, p.Root, settings.File); got != settings7 {
-		t.Errorf("the settings read %q, want %q", got, settings7)
+	for f, want := range map[string]string{settings.File: settings7, settings.PeopleFile: people7, attributesFile: attributes7, ".ledger/access/" + lee: "recipient: age1pq1x\n"} {
+		if got := read(t, p.Root, f); got != want {
+			t.Errorf("%s reads %q, want %q", f, got, want)
+		}
+	}
+}
+
+func TestMigrationToFormat7KeepsThePeopleFilePlainInAnEncryptedRecord(t *testing.T) {
+	p := format6(t)
+	encrypted := attributes6 + "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
+	write(t, p.Root, attributesFile, encrypted)
+
+	if _, err := (migrate.Migrator{Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := read(t, p.Root, attributesFile), encrypted+"people.toml merge=union\npeople.toml -filter -diff\n"; got != want {
+		t.Errorf("the attributes read %q, want %q", got, want)
 	}
 }
 
@@ -104,7 +139,7 @@ func TestMigrationToFormat7IsTheSameOnEveryRun(t *testing.T) {
 		}
 	}
 
-	for _, f := range []string{logFile, settings.File} {
+	for _, f := range []string{logFile, settings.File, settings.PeopleFile, attributesFile} {
 		if a, b := read(t, first.Root, f), read(t, second.Root, f); a != b {
 			t.Errorf("%s migrated twice reads\n%s\nthen\n%s\nwant the same bytes", f, a, b)
 		}

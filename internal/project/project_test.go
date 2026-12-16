@@ -24,15 +24,12 @@ const said = "sessions/2026-12-01.md#the-ipad-key"
 // lee is the one person of the projects these tests add to, at the keyboard.
 const lee record.Person = "p4tq8n"
 
-// people lists lee as the one person, as .ledger.toml does from format 7.
-const people = "\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n"
-
-// lees are the settings of a project of this Ledger's format, Lee its one
-// person.
-const lees = "format = 7\n" + people
+// leeAlone lists lee as the one person, as the people file does from
+// format 7.
+const leeAlone = "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n"
 
 func TestOpenReadsTheProjectAtTheCheckoutsRoot(t *testing.T) {
-	root := newProject(t, "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Dalia\"\n[[contacts]]\nid = \"c7hw2d\"\nname = \"counsel\"\n")
+	root := newPeopleProject(t, "format = 7\n", "people = [\n  { id = \"p4tq8n\", name = \"Dalia\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"counsel\" },\n]\n")
 
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 
@@ -54,7 +51,7 @@ func TestKeyboardIsTheMachinesPersonAsGitReadsIt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, err := Open(t.Context(), repoAt(newProject(t, "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n")), record.Format)
+			p, err := Open(t.Context(), repoAt(newPeopleProject(t, "format = 7\n", leeAlone)), record.Format)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +159,7 @@ func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
 		want     string
 	}{
 		{"settings missing the owner", "format = 1\n", ".ledger.toml: owner is missing: whose agreement Claude's calls wait on"},
-		{"a person named Claude", "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Claude\"\n", ".ledger.toml: people: p4tq8n is named Claude, the name Claude goes by"},
+		{"people in the settings", "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n", ".ledger.toml: people and contacts are listed in .ledger/people.toml from format 7, never here"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,6 +197,31 @@ func TestARecordBeforeFormat7NamesItsPeopleByName(t *testing.T) {
 	want := []record.Named[record.Person]{{ID: "Lee", Name: "Lee"}, {ID: "Dalia", Name: "Dalia"}}
 	if !slices.Equal(got, want) || len(p.Rules().People.Contacts()) != 0 {
 		t.Errorf("People of a format 6 record = %v, contacts %v; want %v, each by name, and no contacts", got, p.Rules().People.Contacts(), want)
+	}
+}
+
+func TestAsReadsThePeopleTheTreeHolds(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newPeopleProject(t, "format = 7\n", leeAlone)), record.Format)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := fstest.MapFS{
+		settings.File:       {Data: []byte("format = 7\n")},
+		settings.PeopleFile: {Data: []byte("people = [\n  { id = \"p7dxw2\", name = \"Dalia\" },\n]\n")},
+	}
+
+	got, ok, err := p.As(tree, "the index")
+
+	if people := got.Rules().People; err != nil || !ok || people.Has(lee) || people.Name("p7dxw2") != "Dalia" || !got.Rules().WithRequired {
+		t.Errorf("As() = %+v, %v, %v; want the tree's people, Dalia alone, and with required", got, ok, err)
+	}
+}
+
+func TestAProjectWithNoPeopleFileListsNoOne(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 7\n")), record.Format)
+
+	if err != nil || len(p.Rules().People.Persons()) != 0 {
+		t.Errorf("Open() with no people file = %v, people %v; want it open, with no one", err, p.Rules().People.Persons())
 	}
 }
 
@@ -283,7 +305,7 @@ func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
 }
 
 func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
-	root := newProject(t, lees)
+	root := newPeopleProject(t, "format = 7\n", leeAlone)
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +336,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 }
 
 func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
-	root := newProject(t, "format = 7\nfrozen = [\".ledger/history/\"]\n"+people)
+	root := newPeopleProject(t, "format = 7\nfrozen = [\".ledger/history/\"]\n", leeAlone)
 	write(t, filepath.Join(root, ".ledger", "history", "old.md"), "# Old\n\n## Decision\n")
 	write(t, filepath.Join(root, "src", "main.go"), "package main\n")
 	p, err := Open(t.Context(), repoAt(root), record.Format)
@@ -589,6 +611,15 @@ func newProject(t *testing.T, settings string) string {
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+// newPeopleProject is a project as newProject makes it, whose people file
+// lists people.
+func newPeopleProject(t *testing.T, settings, people string) string {
+	t.Helper()
+	root := newProject(t, settings)
+	write(t, filepath.Join(root, ".ledger", "people.toml"), people)
 	return root
 }
 

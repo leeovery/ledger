@@ -266,7 +266,7 @@ func (p Project) As(tree fs.FS, what string) (Project, bool, error) {
 	if err != nil {
 		return Project{}, false, err
 	}
-	s, err := p.parse(text)
+	s, err := p.parse(text, func(name string) ([]byte, error) { return fs.ReadFile(tree, name) })
 	if err != nil {
 		return Project{}, false, fmt.Errorf("%s: %w", what, err)
 	}
@@ -275,29 +275,49 @@ func (p Project) As(tree fs.FS, what string) (Project, bool, error) {
 }
 
 // CurrentSettings are the settings .ledger.toml holds now, read again from
-// the working tree, as its text and as read. Where there is no settings
-// file, the error matches fs.ErrNotExist.
+// the working tree, as its text and as read, with the people and the
+// contacts the people file lists. Where there is no settings file, the
+// error matches fs.ErrNotExist.
 func (p Project) CurrentSettings() ([]byte, settings.Settings, error) {
 	text, err := os.ReadFile(filepath.Join(p.Root, settings.File))
 	if err != nil {
 		return nil, settings.Settings{}, fmt.Errorf("read settings: %w", err)
 	}
-	s, err := p.parse(text)
+	s, err := p.parse(text, func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(p.Root, filepath.FromSlash(name))) })
 	return text, s, err
 }
 
-// parse reads settings from the text of .ledger.toml. It judges the format
-// first, alone, and refuses one newer than this Ledger's before any other
-// setting, as a newer Ledger may know a setting, or an entry, this one
-// doesn't.
-func (p Project) parse(text []byte) (settings.Settings, error) {
+// parse reads settings from the text of .ledger.toml, and from format 7 the
+// people and the contacts from the people file, as read reads it from where
+// the settings are. It judges the format first, alone, and refuses one
+// newer than this Ledger's before any other setting, as a newer Ledger may
+// know a setting, or an entry, this one doesn't. A people file that isn't
+// there lists no one.
+func (p Project) parse(text []byte, read func(name string) ([]byte, error)) (settings.Settings, error) {
 	if format, ok := settings.FormatOf(text); ok && format > p.writes {
 		return settings.Settings{}, &NewerFormatError{Format: format, Knows: p.writes}
 	}
-	return settings.Parse(text)
+	s, err := settings.Parse(text)
+	if err != nil || s.Format < settings.PeopleFormat {
+		return s, err
+	}
+	listed, err := read(settings.PeopleFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return settings.Settings{}, fmt.Errorf("read %s: %w", settings.PeopleFile, err)
+	}
+	who, err := settings.ParsePeople(listed)
+	if err != nil {
+		return settings.Settings{}, err
+	}
+	s.People, s.Contacts = who.People, who.Contacts
+	return s, nil
 }
 
-// withSettings is p with the settings s, and the rules they give. The
+// withSettings is p with the settings s, and the rules they give: from
+// format 7, each of Claude's entries names whose session made it. The
 // settings, the log and the built specs are no page.
 func (p Project) withSettings(s settings.Settings) (Project, error) {
 	for _, page := range s.Pages {
@@ -306,6 +326,7 @@ func (p Project) withSettings(s settings.Settings) (Project, error) {
 		}
 	}
 	p.Settings, p.rules = s, record.NewRules(peopleOf(s))
+	p.rules.WithRequired = s.Format >= settings.PeopleFormat
 	return p, nil
 }
 

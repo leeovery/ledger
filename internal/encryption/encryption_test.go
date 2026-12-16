@@ -206,6 +206,26 @@ func TestEnableLocksANewProjectKeyForThePersonsKey(t *testing.T) {
 	}
 }
 
+func TestEnableNamesThePersonsAccessFileByTheirID(t *testing.T) {
+	w := newWorld(t)
+	lee := w.newKey(t, "laptop")
+	w.git.Stdout("add -- :(top,literal).ledger/access/p4tq8n", "")
+	on := w.on(t, "")
+	on.Person = "p4tq8n"
+
+	got, err := w.enabler(t).Enable(t.Context(), w.project(t), on)
+	if err != nil {
+		t.Fatalf("Enable() error = %v", err)
+	}
+
+	if file, err := access.Parse([]byte(w.read(t, ".ledger/access/p4tq8n"))); err != nil || file.Recipient() != lee.Recipient() {
+		t.Errorf("access/p4tq8n reads %v; want it locked for the key laptop", err)
+	}
+	if !slices.Contains(got.Wrote, ".ledger/access/p4tq8n") || slices.Contains(got.Wrote, ".ledger/access/laptop") {
+		t.Errorf("Enable() wrote %q, want the access file named by Lee's id, not the key's name", got.Wrote)
+	}
+}
+
 func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOnAndStagesIt(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
@@ -214,7 +234,7 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOnAndStages
 		t.Fatalf("Enable() error = %v", err)
 	}
 
-	want := "record.jsonl merge=union\nsessions/** merge=union\n* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
+	want := "record.jsonl merge=union\nsessions/** merge=union\npeople.toml merge=union\n* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\npeople.toml -filter -diff\n"
 	if got := w.read(t, ".ledger/.gitattributes"); got != want {
 		t.Errorf(".ledger/.gitattributes reads %q, want %q: the filter's lines beside the union lines", got, want)
 	}

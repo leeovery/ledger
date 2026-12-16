@@ -71,7 +71,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err := state.Apply(l); err != nil {
 			return nil, err
 		}
-		if problems := slices.Concat(state.References(l), Places(l, a.Files.Frozen), Missing(ctx, l, a.Files, reports)); len(problems) > 0 {
+		if problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), Missing(ctx, l, a.Files, reports)); len(problems) > 0 {
 			return nil, errors.Join(problems...)
 		}
 		line, err := encodeLine(e)

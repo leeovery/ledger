@@ -11,17 +11,19 @@ import (
 
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // File is where the record's attributes are, from the repository's root.
 const File = project.Dir + "/.gitattributes"
 
-// Union are the lines that have git merge the log and each session file by
-// its union rule (D121): where two branches both appended, it keeps both
-// sides' lines, with no conflict.
+// Union are the lines that have git merge the log, each session file and
+// the people file by its union rule (D121, D6qbqw): where two branches both
+// appended, it keeps both sides' lines, with no conflict.
 func Union() []byte {
 	return []byte(path.Base(project.LogPath) + " merge=union\n" +
-		path.Base(project.SessionsDir) + "/** merge=union\n")
+		path.Base(project.SessionsDir) + "/** merge=union\n" +
+		path.Base(settings.PeopleFile) + " merge=union\n")
 }
 
 // With is text, the attributes' own, with each of lines it lacks added at

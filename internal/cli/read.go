@@ -31,10 +31,15 @@ func entryLine(h record.History, details ...string) string {
 	return line + ": " + oneLine(h.Entry.Label())
 }
 
-// listedLine is an entry as a list across areas shows it: with its area and
-// where it stands, naming each person by their current name in people.
+// listedLine is an entry as a list across areas shows it: with its area,
+// the contact whose word it records, where it has one, and where it stands,
+// naming each person by their current name in people.
 func listedLine(h record.History, people record.People) string {
-	return entryLine(h, append([]string{string(h.Area)}, standing(h, people)...)...)
+	parts := []string{string(h.Area)}
+	if from := h.Entry.From; from != "" {
+		parts = append(parts, "from "+people.Name(string(from)))
+	}
+	return entryLine(h, append(parts, standing(h, people)...)...)
 }
 
 // standing words where an entry stands: withdrawn; in force, or what

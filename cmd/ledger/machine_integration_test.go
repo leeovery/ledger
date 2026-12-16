@@ -66,9 +66,23 @@ const (
 	dalia = "p7dxw2"
 )
 
-// leeAlone are the settings of a project of this Ledger's format, Lee its
-// one person.
-const leeAlone = "format = 7\n\n[[people]]\nid = \"" + lee + "\"\nname = \"Lee\"\n"
+// leeAlone lists Lee as the one person of a project of this Ledger's
+// format, as its people file does; leeAndDalia lists Dalia too.
+const (
+	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n"
+	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n]\n"
+)
+
+// peopleFile is where a project of this Ledger's format lists its people.
+const peopleFile = ".ledger/people.toml"
+
+// writeLeeAlone writes the settings of a project of this Ledger's format at
+// root, and its people file, listing Lee alone.
+func writeLeeAlone(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 7\n")
+	write(t, filepath.Join(root, filepath.FromSlash(peopleFile)), leeAlone)
+}
 
 // failOnRaces fails t with each race report a process wrote in dir.
 func failOnRaces(t *testing.T, dir string) {

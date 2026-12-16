@@ -68,6 +68,7 @@ func TestPeopleReadAPersonByNameOrID(t *testing.T) {
 		{"lee", lee},
 		{string(dalia), dalia},
 		{"Claude", Claude},
+		{"claude", Claude},
 	}
 	for _, tt := range tests {
 		t.Run(tt.word, func(t *testing.T) {
@@ -154,6 +155,25 @@ func TestReplayRefusesWithOnAnEntryNotClaudes(t *testing.T) {
 
 	if want := ".ledger/record.jsonl:1: with names whose session made an entry of Claude's, and this one is by Lee"; err == nil || err.Error() != want {
 		t.Errorf("Load() error = %v, want %q", err, want)
+	}
+}
+
+func TestReplayRefusesOneOfClaudesEntriesWithoutWithWhereTheRulesRequireIt(t *testing.T) {
+	for _, required := range []bool{false, true} {
+		w := newWorld(t)
+		w.raw(dec("id", "D1", "date", "2026-12-01", "by", "Claude"))
+		rules := w.rules
+		rules.WithRequired = required
+
+		_, err := Loader{Log: w.log, Rules: rules}.Load(t.Context())
+
+		want := ""
+		if required {
+			want = ".ledger/record.jsonl:1: with is missing: each of Claude's entries names the person whose session made it, as ledger add gives it"
+		}
+		if got := errText(err); got != want {
+			t.Errorf("Load(), with required %v, error = %q, want %q", required, got, want)
+		}
 	}
 }
 

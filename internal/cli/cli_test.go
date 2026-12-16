@@ -83,6 +83,7 @@ func newLedger(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".ledger.toml"), settingsWith(""))
+	write(t, filepath.Join(root, filepath.FromSlash(peopleFile)), thePeople)
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
@@ -122,11 +123,22 @@ const (
 const personRead = "config --get ledger.person"
 
 // settingsWith are the settings newLedger writes, with these settings beside
-// the format, before the people and the contact, so no table takes them.
+// the format.
 func settingsWith(settings string) string {
-	return fmt.Sprintf("format = %d\n%s\n[[people]]\nid = %q\nname = \"Lee\"\n\n[[people]]\nid = %q\nname = \"Dalia\"\n\n[[contacts]]\nid = %q\nname = \"counsel\"\n",
-		record.Format, settings, lee, dalia, counsel)
+	return fmt.Sprintf("format = %d\n%s", record.Format, settings)
 }
+
+// peopleFile is where newLedger lists its people and contact.
+const peopleFile = ".ledger/people.toml"
+
+// thePeople are the people and the contact newLedger lists: Lee and Dalia,
+// and counsel.
+const thePeople = "people = [\n" +
+	"  { id = \"" + lee + "\", name = \"Lee\" },\n" +
+	"  { id = \"" + dalia + "\", name = \"Dalia\" },\n" +
+	"]\n\ncontacts = [\n" +
+	"  { id = \"" + counsel + "\", name = \"counsel\" },\n" +
+	"]\n"
 
 // globalRead is how git is asked for the filter's settings in the global
 // git config.

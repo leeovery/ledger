@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -66,5 +67,49 @@ func TestAccessListAsJSONRefusesARecordThatIsntEncryptedAsJSON(t *testing.T) {
 	want := `{"error":{"kind":"failed","message":"the record isn't encrypted: .ledger.toml doesn't set encrypt = true","fix":"turn encryption on first, with ledger encrypt on"}}` + "\n"
 	if code != 1 || stdout != want || stderr != "" {
 		t.Errorf("ledger access list --json, not encrypted = %d, stdout %q, stderr %q; want 1, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
+func TestAccessListNamesEachPersonsFileByTheirName(t *testing.T) {
+	l := encryptedAndSetUp(t)
+	key := publicKey(t)
+	locked, err := access.Lock(ringOf(t), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia), string(locked.Encode()))
+	write(t, filepath.Join(l.root, ".ledger", "access", "build"), string(locked.Encode()))
+
+	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
+
+	if want := "build " + key + "\nDalia " + key + "\n"; code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
+func TestAccessAddRefusesClaudeAndAContactAndWritesNothing(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"Claude, by name", []string{"claude"}, "ledger: no access is given to Claude, who works in a person's session, with their key\n"},
+		{"Claude, with a key", []string{"Claude", "age1pq1x"}, "ledger: no access is given to Claude, who works in a person's session, with their key\n"},
+		{"a contact, by name", []string{"counsel"}, "ledger: counsel is a contact, outside Ledger, who holds no access: give it to one of the people\n"},
+		{"a contact, with a key", []string{"Counsel", "age1pq1x"}, "ledger: Counsel is a contact, outside Ledger, who holds no access: give it to one of the people\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := encryptedAndSetUp(t)
+
+			code, stdout, stderr := l.run(t.Context(), "", append([]string{"access", "add"}, tt.args...)...)
+
+			if code != 1 || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger access add %v = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.args, code, stdout, stderr, tt.want)
+			}
+			if files, _ := os.ReadDir(filepath.Join(l.root, ".ledger", "access")); len(files) != 0 {
+				t.Errorf("ledger access add %v that was refused wrote %d access files", tt.args, len(files))
+			}
+		})
 	}
 }

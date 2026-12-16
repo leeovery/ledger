@@ -34,7 +34,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	m := newMachine(t)
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), leeAlone)
+	writeLeeAlone(t, root)
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	m.cd(filepath.Join(root, ".ledger", "sessions"))
 
@@ -69,9 +69,11 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 	if want := "migrated the record from format 1 to format 7\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
-	want := "format = 7\npage_limits = { \".ledger/product.md\" = 3000 }\n\n[[people]]\nid = \"p938es\"\nname = \"Lee\"\n"
-	if got := read(t, filepath.Join(root, ".ledger.toml")); got != want {
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 7\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
+	}
+	if got, want := read(t, filepath.Join(root, filepath.FromSlash(peopleFile))), "people = [\n  { id = \"p938es\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"; got != want {
+		t.Errorf("%s reads %q, want %q", peopleFile, got, want)
 	}
 	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {
 		t.Errorf(".ledger/now.md reads %q, want plan.md's text", got)
@@ -417,7 +419,7 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
-	write(t, filepath.Join(root, ".ledger.toml"), leeAlone)
+	writeLeeAlone(t, root)
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init to write Ledger's entries = %d, stderr %q", code, stderr)

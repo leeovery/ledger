@@ -26,33 +26,25 @@ const stageSamsRequest = "add -- :(top,literal).ledger/access/" + samID
 func newPeopleWorld(t *testing.T) *encryptedWorld {
 	t.Helper()
 	e := newEncryptedWorld(t)
-	writeFile(t, filepath.Join(e.root, ".ledger.toml"), fmt.Sprintf(
-		"format = %d\nencrypt = true\n\n[[people]]\nid = %q\nname = \"Lee\"\n\n[[people]]\nid = %q\nname = \"Sam\"\n",
-		record.Format, leeID, samID))
+	writeFile(t, filepath.Join(e.root, ".ledger.toml"), fmt.Sprintf("format = %d\nencrypt = true\n", record.Format))
+	writeFile(t, filepath.Join(e.root, ".ledger", "people.toml"), fmt.Sprintf(
+		"people = [\n  { id = %q, name = \"Lee\" },\n  { id = %q, name = \"Sam\" },\n]\n", leeID, samID))
 	e.git.Stdout(stageSamsRequest, "")
 	return e
 }
 
-// asked is a recipient that notes it was asked, giving key.
-func asked(key string, was *bool) func() (string, error) {
-	return func() (string, error) {
-		*was = true
-		return key, nil
-	}
-}
+// sam is Sam, by id and name.
+var sam = record.Named[record.Person]{ID: samID, Name: "Sam"}
 
 func TestRequestWritesThePersonsAccessFileHoldingOnlyTheirPublicKeyAndStagesIt(t *testing.T) {
 	e := newPeopleWorld(t)
-	e.keys = nil
-	sam := newIdentity(t).Recipient().String()
-	var was bool
+	key := newIdentity(t).Recipient().String()
 
-	got, err := e.access().Request(t.Context(), e.project(t), e.held(), samID, asked(sam, &was))
-
-	if err != nil || got != encryption.RequestedMade || !was {
-		t.Fatalf("Request(Sam) = %v, %v, asked %v; want the request made, the key asked for", got, err, was)
+	if err := e.access().Request(t.Context(), e.project(t), samID, key); err != nil {
+		t.Fatalf("Request(Sam) error = %v", err)
 	}
-	if text := e.read(t, ".ledger/access/"+samID); text != "recipient: "+sam+"\n" {
+
+	if text := e.read(t, ".ledger/access/"+samID); text != "recipient: "+key+"\n" {
 		t.Errorf("access/%s reads %q, want only Sam's public key", samID, text)
 	}
 	if !slices.Contains(ran(e.git), stageSamsRequest) {
@@ -60,7 +52,7 @@ func TestRequestWritesThePersonsAccessFileHoldingOnlyTheirPublicKeyAndStagesIt(t
 	}
 }
 
-func TestRequestWritesNothingAndAsksNoKeyWhereNoneIsNeeded(t *testing.T) {
+func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		name    string
 		arrange func(t *testing.T, e *encryptedWorld)
@@ -80,23 +72,43 @@ func TestRequestWritesNothingAndAsksNoKeyWhereNoneIsNeeded(t *testing.T) {
 			},
 			want: encryption.RequestedAlready,
 		},
+		{
+			name: "the person has no access file",
+			arrange: func(t *testing.T, e *encryptedWorld) {
+				t.Helper()
+				e.keys = nil
+			},
+			want: encryption.RequestedNeeded,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newPeopleWorld(t)
 			tt.arrange(t, e)
 			before := e.accessFiles(t)
-			var was bool
 
-			got, err := e.access().Request(t.Context(), e.project(t), e.held(), samID, asked("age1pq1x", &was))
+			got, err := e.access().Asking(e.project(t), e.held(), sam)
 
-			if err != nil || got != tt.want || was {
-				t.Errorf("Request(Sam) = %v, %v, asked %v; want %v, no key asked for", got, err, was, tt.want)
+			if err != nil || got != tt.want {
+				t.Errorf("Asking(Sam) = %v, %v; want %v", got, err, tt.want)
 			}
 			if after := e.accessFiles(t); len(after) != len(before) || adds(e.git) {
-				t.Errorf("Request(Sam) changed .ledger/access, or staged it: %d files, want %d", len(after), len(before))
+				t.Errorf("Asking(Sam) changed .ledger/access, or staged it: %d files, want %d", len(after), len(before))
 			}
 		})
+	}
+}
+
+func TestAskingRefusesAPersonWhoseAccessFileLocksTheRingForAKeyElsewhere(t *testing.T) {
+	e := newPeopleWorld(t)
+	e.lock(t, samID, newIdentity(t).Recipient().String())
+	e.keys = nil
+
+	_, err := e.access().Asking(e.project(t), e.held(), sam)
+
+	want := "Sam has access already: .ledger/access/" + samID + " locks the ring for a key on another machine, and no key here opens it"
+	if err == nil || err.Error() != want {
+		t.Errorf("Asking(Sam), Sam's file locking the ring = %v, want %q", err, want)
 	}
 }
 

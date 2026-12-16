@@ -129,11 +129,12 @@ func unwritten(name string, err error) Step {
 	return Step{Path: name, Action: ActionSkipped, Detail: err.Error() + "; mend " + name + ", then ledger init"}
 }
 
-// ledger plans the settings, at format, listing first as the one person, the record's folder, its empty log,
-// its attributes, merging the log and the session files by union (D121),
+// ledger plans the settings, at format, the record's folder, its empty log,
+// the people file listing first as the one person, its attributes, merging
+// the log, the session files and the people file by union (D121, D6qbqw),
 // its folders and its three pages.
 func (p *plan) ledger(first record.Named[record.Person], format int) error {
-	text, err := settings.Encode(settings.Settings{Format: format, People: []record.Named[record.Person]{first}})
+	text, err := settings.Encode(settings.Settings{Format: format})
 	if err != nil {
 		return err
 	}
@@ -141,6 +142,7 @@ func (p *plan) ledger(first record.Named[record.Person], format int) error {
 	p.report.Steps = append(p.report.Steps, Step{Path: settings.File, Action: ActionCreated})
 	p.dirs = append(p.dirs, p.at(project.Dir))
 	p.create(project.LogPath, []byte{}, filePerm)
+	p.create(settings.PeopleFile, settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{first}}), filePerm)
 	p.create(attributes.File, attributes.Union(), filePerm)
 	for _, dir := range recordFolders() {
 		p.folder(dir)

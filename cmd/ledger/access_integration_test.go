@@ -92,7 +92,7 @@ func TestSamGivenAccessOpensTheRecordAndARotationAfterAPull(t *testing.T) {
 
 	key := newestKey(t, p.mustLedger("access", "rotate"))
 	p.commit("rotated")
-	if changed := p.git("show", "--name-only", "--format=", "HEAD"); changed != ".ledger/access/lee\n.ledger/access/sam\n" {
+	if changed := p.git("show", "--name-only", "--format=", "HEAD"); changed != ".ledger/access/"+lee+"\n.ledger/access/sam\n" {
 		t.Errorf("the rotation's commit changed %q, want the access files alone", changed)
 	}
 	p.decide("second", "the-ipad-key", "")
@@ -116,7 +116,7 @@ func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testi
 
 	stdout := p.mustLedger("access", "remove", "sam")
 	key := newestKey(t, stdout)
-	if !strings.HasPrefix(stdout, "removed .ledger/access/sam\nmade the project key "+key+", and locked the ring again for lee\nstaged .ledger/access/\nnext: commit .ledger/access/;") {
+	if !strings.HasPrefix(stdout, "removed .ledger/access/sam\nmade the project key "+key+", and locked the ring again for Lee\nstaged .ledger/access/\nnext: commit .ledger/access/;") {
 		t.Errorf("ledger access remove sam = %q, want what it removed, the key it made, who it locked it for, and the commit left to make", stdout)
 	}
 	p.commit("sam's access taken away")
@@ -139,12 +139,12 @@ func TestAccessListNamesEachFileAndItsPublicKey(t *testing.T) {
 	p := newPair(t)
 	p.giveSam()
 	write(t, filepath.Join(p.root, ".ledger", "access", "desk"), "recipient: "+p.samKey+"\n")
-	_, lee, _ := strings.Cut(strings.TrimSuffix(p.mustLedger("key", "list"), "\n"), " ")
+	_, leesKey, _ := strings.Cut(strings.TrimSuffix(p.mustLedger("key", "list"), "\n"), " ")
 
 	code, stdout, stderr := p.ledger("", "access", "list")
 
 	want := "desk " + p.samKey + " (its public key alone, locking no ring: ledger access rotate locks the ring for it)\n" +
-		"lee " + lee + "\nsam " + p.samKey + "\n"
+		"Lee " + leesKey + "\nsam " + p.samKey + "\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want %q", code, stdout, stderr, want)
 	}
@@ -156,7 +156,7 @@ func TestTakingAwayTheLastAccessFileIsRefused(t *testing.T) {
 
 	code, stdout, stderr := p.ledger("", "access", "remove", "lee")
 
-	want := "ledger: lee's is the only access file, and taking it away would lock everyone out of the record\nfix: give another key access first, with ledger access add NAME KEY\n"
+	want := "ledger: Lee's is the only access file, and taking it away would lock everyone out of the record\nfix: give another key access first, with ledger access add NAME KEY\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger access remove lee, the only one = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}

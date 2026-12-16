@@ -58,7 +58,7 @@ func TestPlainLinesPassesWhatTheFilterNeverSeals(t *testing.T) {
 		".ledger/.gitattributes":          "* filter=ledger diff=ledger -text\n",
 		".ledger/research/.gitattributes": "*.pdf binary\n",
 		".ledger/access/lee":              "recipient: age1pq1x\n",
-		".ledger.toml":                    leeAloneWith("encrypt = true\n"),
+		".ledger.toml":                    settingsWith("encrypt = true\n"),
 		"README.md":                       "# Read me\n",
 	})
 

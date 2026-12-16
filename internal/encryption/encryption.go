@@ -39,11 +39,23 @@ type Enabler struct {
 }
 
 // On is what turning encryption on takes: the keys the machine holds, as
-// read from the keys folder, and the name of the one to lock the project
-// key for, "" for the only one.
+// read from the keys folder, the name of the one to lock the project key
+// for, "" for the only one, and the person at the keyboard, whose access
+// file is named by their id. Where it names no person, as on a record
+// before format 7, the file is named for the key.
 type On struct {
-	Held []keys.Key
-	Key  string
+	Held   []keys.Key
+	Key    string
+	Person record.Person
+}
+
+// fileName is the name of the access file of the person at the keyboard,
+// locking the project key for chosen: their id, else the key's name.
+func (o On) fileName(chosen keys.Key) string {
+	if o.Person != "" {
+		return string(o.Person)
+	}
+	return chosen.Name()
 }
 
 // Enabled is what Enable did.
@@ -195,7 +207,7 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err != nil {
 		return plan{}, err
 	}
-	l, err := lockFor(ring, chosen, kept)
+	l, err := lockFor(ring, chosen, on.fileName(chosen), kept)
 	if err != nil {
 		return plan{}, err
 	}
@@ -216,9 +228,9 @@ type locks struct {
 
 // lockFor is the access files locking ring: one for the key of each file
 // kept, the access files encryption turned off left, then one for the
-// person's key, chosen, named for it, where no kept file is for it. It
-// refuses a kept file named as chosen is, in any case, for another key.
-func lockFor(ring crypt.Ring, chosen keys.Key, kept []named) (locks, error) {
+// person's key, chosen, named name, where no kept file is for it. It
+// refuses a kept file named name, in any case, for another key.
+func lockFor(ring crypt.Ring, chosen keys.Key, name string, kept []named) (locks, error) {
 	var l locks
 	mine := false
 	for _, k := range kept {
@@ -236,7 +248,7 @@ func lockFor(ring crypt.Ring, chosen keys.Key, kept []named) (locks, error) {
 	if mine {
 		return l, nil
 	}
-	if other, ok := taken(kept, chosen.Name()); ok {
+	if other, ok := taken(kept, name); ok {
 		return locks{}, &refusedError{
 			why: fmt.Sprintf("%s, kept from when encryption was last on, is for another key than your key %s", accessPath(other), chosen.Name()),
 			fix: fmt.Sprintf("name another key with --key, or move %s aside, then ledger encrypt on", accessPath(other)),
@@ -246,7 +258,7 @@ func lockFor(ring crypt.Ring, chosen keys.Key, kept []named) (locks, error) {
 	if err != nil {
 		return locks{}, err
 	}
-	l.files = append(l.files, file{accessPath(chosen.Name()), locked.Encode()})
+	l.files = append(l.files, file{accessPath(name), locked.Encode()})
 	return l, nil
 }
 

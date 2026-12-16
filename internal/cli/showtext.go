@@ -19,7 +19,7 @@ import (
 func writeHistory(w io.Writer, h record.History, specs []string, people record.People) error {
 	out := &lines{w: w, people: people}
 	e := h.Entry
-	out.say("%s %s, %s, by %s, in %s", e.ID, h.Kind.Name, e.Date, out.name(string(e.By)), h.Area)
+	out.say("%s %s, %s, by %s, in %s", e.ID, h.Kind.Name, e.Date, out.author(e), h.Area)
 	fields, err := record.Fields(e)
 	if err != nil {
 		return err
@@ -194,7 +194,7 @@ func namesPeople(field string) bool {
 // lines below it don't.
 func inHeader(field string) bool {
 	switch field {
-	case "type", "id", "date", "by", "area":
+	case "type", "id", "date", "by", "from", "area":
 		return true
 	}
 	return false
@@ -268,10 +268,19 @@ func (l *lines) say(format string, args ...any) {
 	}
 }
 
+// author is who made e, by their current name: its by, and the contact
+// whose word it records, where it has from, as "Lee, from Dalia".
+func (l *lines) author(e record.Entry) string {
+	if e.From == "" {
+		return l.name(string(e.By))
+	}
+	return l.name(string(e.By)) + ", from " + l.name(string(e.From))
+}
+
 // event is one thing that happened, by the entry that did it: what, its
 // date, by whom, then any detail.
 func (l *lines) event(what string, by record.Entry, detail string) {
-	line := fmt.Sprintf("%s, %s, by %s", what, by.Date, l.name(string(by.By)))
+	line := fmt.Sprintf("%s, %s, by %s", what, by.Date, l.author(by))
 	if detail != "" {
 		line += ": " + indented(detail)
 	}

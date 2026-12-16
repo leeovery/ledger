@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/leeovery/ledger/internal/record"
 )
 
 func TestParse(t *testing.T) {
@@ -36,28 +34,6 @@ page_limits = { ".ledger/product.md" = 500, "CLAUDE.md" = 80 }
 				Frozen:     []string{".ledger/history/"},
 				PageLimits: map[string]int{".ledger/product.md": 500, "CLAUDE.md": 80},
 				Former:     Former{Owner: "Lee", People: []string{"Dalia"}},
-			},
-		},
-		{
-			name: "reads the people and the contacts from format 7",
-			text: `format = 7
-
-[[people]]
-id = "p4tq8n"
-name = "Lee"
-
-[[people]]
-id = "p7dxw2"
-name = "Dalia"
-
-[[contacts]]
-id = "c7hw2d"
-name = "counsel"
-`,
-			want: Settings{
-				Format:   7,
-				People:   []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p7dxw2", Name: "Dalia"}},
-				Contacts: []record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
 			},
 		},
 		{
@@ -161,48 +137,22 @@ func TestParseRefuses(t *testing.T) {
 		{
 			name: "an owner from format 7",
 			text: "format = 7\nowner = \"Lee\"\n",
-			want: ".ledger.toml: owner is a setting before format 7, and the record is format 7, which names no owner: list each person under [[people]]",
+			want: ".ledger.toml: owner is a setting before format 7, and the record is format 7, which names no owner: .ledger/people.toml lists the people",
 		},
 		{
 			name: "people by name from format 7",
 			text: "format = 7\npeople = [\"Dalia\"]\n",
-			want: ".ledger.toml: people lists names, as before format 7, and the record is format 7: list each person under [[people]], with an id and a name",
+			want: ".ledger.toml: people and contacts are listed in .ledger/people.toml from format 7, never here",
+		},
+		{
+			name: "people with ids from format 7",
+			text: "format = 7\n[[contacts]]\nid = \"c7hw2d\"\nname = \"counsel\"\n",
+			want: ".ledger.toml: people and contacts are listed in .ledger/people.toml from format 7, never here",
 		},
 		{
 			name: "people with ids before format 7",
 			text: "format = 6\nowner = \"Lee\"\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n",
-			want: ".ledger.toml: people and contacts with ids are settings from format 7, and the record is format 6: ledger migrate moves it on",
-		},
-		{
-			name: "a person's id not of a person's shape",
-			text: "format = 7\n[[people]]\nid = \"c7hw2d\"\nname = \"Lee\"\n",
-			want: `.ledger.toml: people: "c7hw2d" is not an id of the shape Ledger gives for a person, such as p4tq8n`,
-		},
-		{
-			name: "a contact with no name",
-			text: "format = 7\n[[contacts]]\nid = \"c7hw2d\"\nname = \" \"\n",
-			want: ".ledger.toml: contacts: c7hw2d has no name",
-		},
-		{
-			name: "a person named Claude",
-			text: "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"claude\"\n",
-			want: ".ledger.toml: people: p4tq8n is named Claude, the name Claude goes by",
-		},
-		{
-			name: "a person without an id",
-			text: "format = 7\n[[people]]\nname = \"Lee\"\n",
-			want: ".ledger.toml: people holds a table without an id and a name, as strings: map[name:Lee]\n" +
-				`.ledger.toml: people: "" is not an id of the shape Ledger gives for a person, such as p4tq8n`,
-		},
-		{
-			name: "a person with a setting it doesn't know",
-			text: "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\nemail = \"x\"\n",
-			want: `.ledger.toml: people holds a table with the setting "email", which it doesn't know`,
-		},
-		{
-			name: "an id listed twice",
-			text: "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n[[people]]\nid = \"p4tq8n\"\nname = \"Sam\"\n",
-			want: ".ledger.toml: the id p4tq8n is listed twice",
+			want: ".ledger.toml: people and contacts with ids are listed in .ledger/people.toml from format 7, and the record is format 6: ledger migrate moves it on",
 		},
 		{
 			name: "a page given two limits",
@@ -274,24 +224,6 @@ func TestEncodeWritesTheRequiredSettingsAlone(t *testing.T) {
 	}
 }
 
-func TestEncodeWritesThePeopleAndTheContactsLast(t *testing.T) {
-	s := Settings{
-		Format:     7,
-		People:     []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}},
-		Contacts:   []record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
-		Frozen:     []string{".ledger/history/"},
-		PageLimits: map[string]int{".ledger/product.md": 500, "CLAUDE.md": 80},
-	}
-
-	got, err := Encode(s)
-
-	want := "format = 7\nfrozen = [\".ledger/history/\"]\npage_limits = { \".ledger/product.md\" = 500, \"CLAUDE.md\" = 80 }\n\n" +
-		"[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n\n[[contacts]]\nid = \"c7hw2d\"\nname = \"counsel\"\n"
-	if err != nil || string(got) != want {
-		t.Errorf("Encode(%+v) = %q, %v; want %q", s, got, err, want)
-	}
-}
-
 func TestEncodeWritesEncryptOnlyWhereItIsOn(t *testing.T) {
 	tests := []struct {
 		name string
@@ -320,8 +252,6 @@ func TestEncodeIsReadBackAsWhatItEncoded(t *testing.T) {
 		{"the required settings", Settings{Format: 7}},
 		{"every setting", Settings{
 			Format:     7,
-			People:     []record.Named[record.Person]{{ID: "p4tq8n", Name: `Lee "the first"`}, {ID: "p7dxw2", Name: "Dalia"}},
-			Contacts:   []record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
 			Pages:      []string{"CLAUDE.md"},
 			Frozen:     []string{".ledger/history/"},
 			PageLimits: map[string]int{".ledger/product.md": 500, "docs/a \"quoted\" page.md": 90},

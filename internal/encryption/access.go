@@ -117,7 +117,7 @@ func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identi
 	}
 	if len(cur.files) == 1 {
 		return Changed{}, &refusedError{
-			why: fmt.Sprintf("%s's is the only access file, and taking it away would lock everyone out of the record", name),
+			why: fmt.Sprintf("%s's is the only access file, and taking it away would lock everyone out of the record", p.Rules().People.Name(name)),
 			fix: "give another key access first, with ledger access add NAME KEY",
 		}
 	}

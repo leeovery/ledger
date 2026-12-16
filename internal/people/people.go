@@ -5,7 +5,9 @@ package people
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,16 +41,35 @@ func ensureName(name string) error {
 	return nil
 }
 
+// ensureNoContact refuses name for a new person where a contact goes by
+// it, as one name naming both a person and a contact reads as either.
+func ensureNoContact(people record.People, name string) error {
+	for _, c := range people.Contacts() {
+		if strings.EqualFold(c.Name, name) {
+			return &refusedError{
+				why: fmt.Sprintf("%s is a contact's name, %s's, and a person and a contact never share one", c.Name, c.ID),
+				fix: "join under a name of your own, such as your full name",
+			}
+		}
+	}
+	return nil
+}
+
 // AddContact adds a contact named name to p, its id drawn by newID, at the
-// end of .ledger.toml, every other line kept as written, and stages the
-// settings. It commits nothing (D123). It refuses a name a contact goes by
-// already, and one no one can go by.
+// end of the contacts in the people file, every other line kept as
+// written, and stages it. It commits nothing (D123). It refuses a name one
+// of the people or the contacts goes by already, one no one can go by, and
+// a record of another format than the one this Ledger writes.
 func AddContact(ctx context.Context, p project.Project, r git.Runner, name string, newID func() record.Contact) (record.Named[record.Contact], error) {
+	if err := p.Writable(); err != nil {
+		return record.Named[record.Contact]{}, err
+	}
 	name = strings.TrimSpace(name)
 	if err := ensureName(name); err != nil {
 		return record.Named[record.Contact]{}, err
 	}
-	for _, c := range p.Rules().People.Contacts() {
+	people := p.Rules().People
+	for _, c := range people.Contacts() {
 		if strings.EqualFold(c.Name, name) {
 			return record.Named[record.Contact]{}, &refusedError{
 				why: fmt.Sprintf("%s is a contact already, as %s", c.Name, c.ID),
@@ -56,27 +77,40 @@ func AddContact(ctx context.Context, p project.Project, r git.Runner, name strin
 			}
 		}
 	}
+	if found := people.Lookup(name); len(found) > 0 {
+		return record.Named[record.Contact]{}, &refusedError{
+			why: fmt.Sprintf("%s is one of the people, as %s, and a person and a contact never share a name", found[0].Name, ids(found)),
+			fix: "give the contact a name of their own, such as their full name or their role",
+		}
+	}
 	c := record.Named[record.Contact]{ID: newID(), Name: name}
-	err := editSettings(ctx, p, r, func(text []byte) ([]byte, error) { return settings.AddContact(text, c) })
+	err := editPeople(ctx, p, r, func(text []byte) ([]byte, error) { return settings.AddContact(text, c) })
 	if err != nil {
 		return record.Named[record.Contact]{}, err
 	}
 	return c, nil
 }
 
-// editSettings rewrites .ledger.toml as edit makes it, under the log's
-// lock, so no migration reads it halfway, then stages it.
-func editSettings(ctx context.Context, p project.Project, r git.Runner, edit func([]byte) ([]byte, error)) error {
-	at := filepath.Join(p.Root, settings.File)
+// editPeople rewrites the people file as edit makes it, under the log's
+// lock, so no migration reads it halfway, then stages it. A people file
+// that isn't there is edited from nothing. It refuses where the settings,
+// read again under the lock, are of another format than this Ledger
+// writes.
+func editPeople(ctx context.Context, p project.Project, r git.Runner, edit func([]byte) ([]byte, error)) error {
+	at := filepath.Join(p.Root, filepath.FromSlash(settings.PeopleFile))
 	err := p.Log().Hold(ctx, func() error {
-		text, err := os.ReadFile(at)
+		set, err := os.ReadFile(filepath.Join(p.Root, settings.File))
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
-		if format, ok := settings.FormatOf(text); ok {
+		if format, ok := settings.FormatOf(set); ok {
 			if err := project.FormatWritable(format, p.Writes()); err != nil {
 				return err
 			}
+		}
+		text, err := os.ReadFile(at)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("read %s: %w", settings.PeopleFile, err)
 		}
 		edited, err := edit(text)
 		if err != nil {
@@ -87,8 +121,8 @@ func editSettings(ctx context.Context, p project.Project, r git.Runner, edit fun
 	if err != nil {
 		return err
 	}
-	if err := p.Git(r).Stage(ctx, []string{settings.File}); err != nil {
-		return fmt.Errorf("stage %s: %w", settings.File, err)
+	if err := p.Git(r).Stage(ctx, []string{settings.PeopleFile}); err != nil {
+		return fmt.Errorf("stage %s: %w", settings.PeopleFile, err)
 	}
 	return nil
 }

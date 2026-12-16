@@ -18,12 +18,18 @@ import (
 
 const said = "sessions/2026-12-01.md#the-ipad-key"
 
-// newProject is a project with these settings, its files on disk beside the
-// trees the tests judge.
+// newProject is a project with these settings, Lee and Dalia its people,
+// its files on disk beside the trees the tests judge.
 func newProject(t *testing.T, toml string) project.Project {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".ledger.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".ledger"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(peopleFile)), []byte(leeAndDalia), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p, err := project.Open(t.Context(), locator{root: root}, record.Format)
@@ -39,20 +45,25 @@ const (
 	dalia = "p7dxw2"
 )
 
-// leeOwns are the settings of a project of this Ledger's format, with Lee
-// and Dalia its people.
-var leeOwns = leeOwnsWith("")
+// plainSettings are the settings of a project of this Ledger's format, its
+// record kept plain.
+var plainSettings = settingsWith("")
 
-// leeOwnsWith are leeOwns, with these settings beside the format, before
-// the people, so a table never takes them.
-func leeOwnsWith(settings string) string {
-	return leeAloneWith(settings) + "\n[[people]]\nid = \"" + dalia + "\"\nname = \"Dalia\"\n"
+// settingsWith are the settings of a project of this Ledger's format, with
+// these settings beside the format.
+func settingsWith(settings string) string {
+	return fmt.Sprintf("format = %d\n%s", record.Format, settings)
 }
 
-// leeAloneWith are leeAlone, with these settings beside the format.
-func leeAloneWith(settings string) string {
-	return fmt.Sprintf("format = %d\n%s\n[[people]]\nid = %q\nname = \"Lee\"\n", record.Format, settings, lee)
-}
+// peopleFile is where a project of this Ledger's format lists its people.
+const peopleFile = ".ledger/people.toml"
+
+// leeAndDalia lists Lee and Dalia as the people, as the projects the tests
+// check do; leeAlone, Lee alone.
+const (
+	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n]\n"
+	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n"
+)
 
 // locator is git finding the checkout at root.
 type locator struct{ root string }
@@ -131,11 +142,11 @@ func question(id string, fields ...string) string {
 }
 
 func finding(id string, fields ...string) string {
-	return entry("finding", append(made(id, "by", q("Claude"), "text", q("t"), "known", q("read")), fields...)...)
+	return entry("finding", append(made(id, "by", q("Claude"), "with", q(lee), "text", q("t"), "known", q("read")), fields...)...)
 }
 
 func exp(id string, fields ...string) string {
-	return entry("experiment", append(made(id, "by", q("Claude"), "title", q("t"), "question", q("q"), "method", q("m"), "status", q("planned")), fields...)...)
+	return entry("experiment", append(made(id, "by", q("Claude"), "with", q(lee), "title", q("t"), "question", q("q"), "method", q("m"), "status", q("planned")), fields...)...)
 }
 
 func change(kind string, fields ...string) string {

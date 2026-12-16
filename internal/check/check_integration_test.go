@@ -66,6 +66,7 @@ func newRepo(t *testing.T, toml string) *repo {
 		t.Fatal(err)
 	}
 	r.write(".ledger.toml", toml)
+	r.write(peopleFile, leeAndDalia)
 	r.write(attributes.File, string(attributes.Union()))
 	r.write(sessionPath, session)
 	r.write(logPath, "")
@@ -191,7 +192,7 @@ func (r *repo) settingsReports(s Subject) []Finding {
 }
 
 func TestCheckRefusesCommittedLogTextChangedOrRemoved(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "title", q("first"))+dec("D2", "title", q("second")))
 	r.commit()
 	before := r.read(logPath)
@@ -214,7 +215,7 @@ func TestCheckRefusesCommittedLogTextChangedOrRemoved(t *testing.T) {
 }
 
 func TestStagedCheckReadsTheIndexNotTheWorkingTree(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "title", q("first")))
 	r.commit()
 	before := r.read(logPath)
@@ -230,7 +231,7 @@ func TestStagedCheckReadsTheIndexNotTheWorkingTree(t *testing.T) {
 }
 
 func TestStagedCheckJudgesWhatIsStagedAlone(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1"))
 	r.commit()
 	r.write(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n")
@@ -248,7 +249,7 @@ func TestStagedCheckJudgesWhatIsStagedAlone(t *testing.T) {
 func TestACommitThatSkippedTheHookIsCaughtAgainstTheDefaultBranch(t *testing.T) {
 	for _, branch := range []string{"main", "feature"} {
 		t.Run("on "+branch, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			r.write(logPath, dec("D1", "title", q("first")))
 			r.commit()
 			r.shareAsMain()
@@ -291,7 +292,7 @@ func TestOnMainAfterAPullTheLogKeepsWhatWasPushedInEitherOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			pulled(r, tt.order)
 
 			if got := r.problems(WorkingTree()); len(got) != 0 {
@@ -302,7 +303,7 @@ func TestOnMainAfterAPullTheLogKeepsWhatWasPushedInEitherOrder(t *testing.T) {
 }
 
 func TestOnMainAfterAPullALineThatWasPushedCantGo(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	pulled(r, func(d1, _, mine string) string { return d1 + mine })
 
 	got := r.problems(WorkingTree())
@@ -313,7 +314,7 @@ func TestOnMainAfterAPullALineThatWasPushedCantGo(t *testing.T) {
 }
 
 func TestOnABranchTheLocalMainAheadOfWhatWasPushedIsHeldToo(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1"))
 	r.commit()
 	r.shareAsMain()
@@ -332,7 +333,7 @@ func TestOnABranchTheLocalMainAheadOfWhatWasPushedIsHeldToo(t *testing.T) {
 }
 
 func TestABadCommitIsRecoveredByPuttingTheDefaultBranchsTextBack(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "title", q("first")))
 	r.commit()
 	r.branchOff()
@@ -351,7 +352,7 @@ func TestABadCommitIsRecoveredByPuttingTheDefaultBranchsTextBack(t *testing.T) {
 }
 
 func TestACommitIsCheckedByItsOwnTree(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "title", q("first")))
 	r.commit()
 	r.branchOff()
@@ -374,7 +375,7 @@ func TestACommitIsCheckedByItsOwnTree(t *testing.T) {
 }
 
 func TestCheckOfACommitThatDoesNotExistFails(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	p, err := project.Open(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
 	if err != nil {
@@ -388,28 +389,29 @@ func TestCheckOfACommitThatDoesNotExistFails(t *testing.T) {
 	}
 }
 
-func TestTheIndexAndACommitAreJudgedByTheSettingsTheyHold(t *testing.T) {
-	r := newRepo(t, leeAlone)
+func TestTheIndexAndACommitAreJudgedByThePeopleTheyHold(t *testing.T) {
+	r := newRepo(t, plainSettings)
+	r.write(peopleFile, leeAlone)
 	r.commit()
 	r.git("checkout", "-q", "-b", "feature")
 	r.stage(logPath, dec("D1", "by", q(dalia)))
-	r.write(".ledger.toml", leeOwns)
+	r.write(peopleFile, leeAndDalia)
 	dalia := []Finding{{File: logPath, Line: 1, Text: "by names p7dxw2, who isn't one of the people, nor Claude"}}
 
 	if got := r.problems(WorkingTree()); len(got) != 0 {
-		t.Errorf("Check(working tree), its settings naming Dalia = %+v, want no problems", got)
+		t.Errorf("Check(working tree), its people file naming Dalia = %+v, want no problems", got)
 	}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, dalia) {
-		t.Errorf("Check(index), its settings naming no Dalia = %+v, want %+v", got, dalia)
+		t.Errorf("Check(index), its people file naming no Dalia = %+v, want %+v", got, dalia)
 	}
 	r.git("commit", "-q", "--no-verify", "-m", "Dalia's decision")
 	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, dalia) {
-		t.Errorf("Check(commit HEAD), its settings naming no Dalia = %+v, want %+v", got, dalia)
+		t.Errorf("Check(commit HEAD), its people file naming no Dalia = %+v, want %+v", got, dalia)
 	}
 }
 
 func TestASubjectHoldingNoSettingsHasNothingToCheck(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.git("commit", "-q", "--allow-empty", "-m", "before Ledger", "--no-verify")
 	r.write(".ledger.toml", "not = [toml\n")
 	p, err := project.Locate(t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, record.Format)
@@ -428,7 +430,7 @@ func TestASubjectHoldingNoSettingsHasNothingToCheck(t *testing.T) {
 }
 
 func TestRemovingTheSettingsIsRefusedWhereWhatIsKeptHoldsThem(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1"))
 	r.commit()
 	r.shareAsMain()
@@ -452,7 +454,7 @@ func TestRemovingTheSettingsIsRefusedWhereWhatIsKeptHoldsThem(t *testing.T) {
 }
 
 func TestAPushedTipOfTheDefaultBranchKeepsWhatTheRemoteHeld(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "title", q("first")))
 	r.commit()
 	r.write(logPath, r.read(logPath)+dec("D2", "title", q("pushed")))
@@ -481,12 +483,12 @@ func TestAPushedTipOfTheDefaultBranchKeepsWhatTheRemoteHeld(t *testing.T) {
 }
 
 func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "by", q(dalia))+question("Q1", "for", q(dalia)))
 	r.commit()
 	r.branchOff()
-	r.write(".ledger.toml", leeAlone)
-	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
+	r.write(peopleFile, leeAlone)
+	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude"), "with", q(lee)))
 	r.git("add", "-A")
 
 	eachSubject(t, r, Result{Format: record.Format})
@@ -519,14 +521,14 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testi
 		{"pushed first to an empty remote", true, Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: zeros})},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			if !tt.remote {
 				r.git("remote", "remove", "origin")
 			}
 			r.write(logPath, dec("D1", "by", q(dalia)))
 			r.commit()
-			r.write(".ledger.toml", leeAlone)
-			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
+			r.write(peopleFile, leeAlone)
+			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude"), "with", q(lee)))
 			r.commit()
 
 			if got := r.problems(tt.subject); len(got) != 0 {
@@ -537,7 +539,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testi
 }
 
 func TestSessionFilesAreOnlyAddedToAtTheirEnd(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	tests := []struct {
 		name string
@@ -565,7 +567,7 @@ func TestSessionFilesAreOnlyAddedToAtTheirEnd(t *testing.T) {
 }
 
 func TestUncommittedSessionTextCanChange(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	r.stage(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n\nDraft.\n")
 	r.stage(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n\nRedrafted.\n")
@@ -603,7 +605,7 @@ func divergeAs(r *repo, ours, theirs string) (main, feature string) {
 }
 
 func TestABranchBehindTheDefaultBranchPasses(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	diverge(r)
 
 	if got := r.problems(WorkingTree()); len(got) != 0 {
@@ -612,7 +614,7 @@ func TestABranchBehindTheDefaultBranchPasses(t *testing.T) {
 }
 
 func TestARepositoryWithNoDefaultBranchKeepsHEADAlone(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.git("checkout", "-q", "-b", "trunk")
 	r.write(logPath, dec("D1"))
 	r.commit()
@@ -624,7 +626,7 @@ func TestARepositoryWithNoDefaultBranchKeepsHEADAlone(t *testing.T) {
 }
 
 func TestARebaseWithTheDefaultBranchsTextFirstPasses(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	main, feature := diverge(r)
 	r.git("reset", "-q", "--hard", "main")
 	r.write(logPath, main+strings.SplitAfter(feature, "\n")[1])
@@ -653,7 +655,7 @@ func TestAMergeKeepingEachSidesLinesInEitherOrderPasses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			main, feature := diverge(r)
 			r.mergeTo(tt.log(main, feature))
 
@@ -681,7 +683,7 @@ func TestAMergeThatDropsASidesLinesIsRefused(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			main, feature := diverge(r)
 			r.mergeTo(tt.log(main, feature))
 
@@ -710,7 +712,7 @@ func TestTheIndexOfAMergeGitMadeKeepsHEADsLinesWhereverTheMergePutThem(t *testin
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			main, feature := diverge(r)
 			r.stage(logPath, tt.log(main, feature))
 
@@ -722,7 +724,7 @@ func TestTheIndexOfAMergeGitMadeKeepsHEADsLinesWhereverTheMergePutThem(t *testin
 }
 
 func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	main, feature := divergeAs(r, "D7k2mx", "D7k2mx")
 	r.mergeTo(feature + strings.SplitAfter(main, "\n")[1])
 
@@ -800,7 +802,7 @@ func TestALineMentioningAnotherIDIsHeldWhereNoIDClashes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := newRepo(t, leeOwns)
+			r := newRepo(t, plainSettings)
 			r.write(logPath, dec("D1"))
 			r.commit()
 			r.stage(logPath, tt.log(r))
@@ -817,7 +819,7 @@ func TestALineMentioningAnotherIDIsHeldWhereNoIDClashes(t *testing.T) {
 // origin/main, as git pull with no rebase does: with a remote, the remote
 // is the default branch, so main's own line is the one to rename.
 func TestAMergingPullOnMainNamesAndFreesTheLocalLine(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1"))
 	r.commit()
 	r.git("checkout", "-q", "-b", "upstream")
@@ -856,7 +858,7 @@ func TestAMergingPullOnMainNamesAndFreesTheLocalLine(t *testing.T) {
 // which holds both lines, so neither is free, and the refusal says the mend
 // skips the hooks too.
 func TestAClashTheDefaultBranchHoldsIsHeldAtCommit(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	first, second := dec("D7k2mx", "title", q("first")), dec("D7k2mx", "title", q("second"))
 	r.write(logPath, dec("D1")+first+second)
 	r.commit()
@@ -896,7 +898,7 @@ func TestAMendOnMainHoldsEveryOtherLine(t *testing.T) {
 	for _, pushed := range []bool{true, false} {
 		for _, tt := range mendings {
 			t.Run(map[bool]string{true: "D1 pushed", false: "no remote branch"}[pushed]+"/"+tt.name, func(t *testing.T) {
-				r := newRepo(t, leeOwns)
+				r := newRepo(t, plainSettings)
 				r.write(logPath, dec("D1"))
 				r.commit()
 				if pushed {
@@ -925,7 +927,7 @@ func TestAMendOnMainHoldsEveryOtherLine(t *testing.T) {
 // main a branch that merged main before main moved on: union put the
 // branch's line among main's, each of HEAD's lines kept in order.
 func TestASquashOfABranchThatMergedMainKeepsHEADsLinesInOrder(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1"))
 	r.commit()
 	r.git("checkout", "-q", "-b", "feature")
@@ -957,7 +959,7 @@ func TestASquashOfABranchThatMergedMainKeepsHEADsLinesInOrder(t *testing.T) {
 // merges main into a branch keeping the branch's text alone: the commit
 // holds main's tip, so the default branch's lines are held to it.
 func TestAMergeByTheOursStrategyIsRefusedWhereItDropsTheDefaultBranchsLines(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	diverge(r)
 	r.git("merge", "-q", "-s", "ours", "--no-verify", "-m", "merge", "main")
 
@@ -967,7 +969,7 @@ func TestAMergeByTheOursStrategyIsRefusedWhereItDropsTheDefaultBranchsLines(t *t
 }
 
 func TestACommitMendingAClashARebaseBroughtInPasses(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	main, feature := divergeAs(r, "D7k2mx", "D7k2mx")
 	r.git("reset", "-q", "--hard", "main")
 	r.write(logPath, main+strings.SplitAfter(feature, "\n")[1])
@@ -981,7 +983,7 @@ func TestACommitMendingAClashARebaseBroughtInPasses(t *testing.T) {
 }
 
 func TestAPushedCommitIsHeldToOriginMainWithNoOriginHEAD(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	remote := filepath.Join(t.TempDir(), "origin.git")
 	r.git("init", "-q", "--bare", remote)
 	r.git("remote", "set-url", "origin", remote)
@@ -1002,7 +1004,7 @@ func TestAPushedCommitIsHeldToOriginMainWithNoOriginHEAD(t *testing.T) {
 }
 
 func TestABehindBranchThatRewritesTheMergeBasesTextIsRefused(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	diverge(r)
 	r.write(logPath, strings.Replace(r.read(logPath), "shared", "changed", 1))
 	r.commit()
@@ -1017,7 +1019,7 @@ func TestABehindBranchThatRewritesTheMergeBasesTextIsRefused(t *testing.T) {
 // TestAConflictIsReportedAloneButNotWhenJudgingACommit has each side write
 // the product page its own way: union merges the log, but not a page.
 func TestAConflictIsReportedAloneButNotWhenJudgingACommit(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	diverge(r)
 	r.write(".ledger/product.md", "- The branch's point.\n")
 	r.commit()
@@ -1039,7 +1041,7 @@ func TestAConflictIsReportedAloneButNotWhenJudgingACommit(t *testing.T) {
 }
 
 func TestAFrozenFileNeverChangesOnceCommitted(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("frozen = [\".ledger/history/\", \"docs/old.md\"]\n"))
+	r := newRepo(t, settingsWith("frozen = [\".ledger/history/\", \"docs/old.md\"]\n"))
 	r.write(historyPath, "# Old\n\nFirst.\n")
 	r.write("docs/old.md", "# Old docs\n")
 	r.commit()
@@ -1069,7 +1071,7 @@ func TestAFrozenFileNeverChangesOnceCommitted(t *testing.T) {
 
 func TestABuiltSpecNeverChangesOnceCommittedWithNoSettingFreezingIt(t *testing.T) {
 	const built = ".ledger/specs/built/first.md"
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(built, "# First\n")
 	r.commit()
 	r.branchOff()
@@ -1083,7 +1085,7 @@ func TestABuiltSpecNeverChangesOnceCommittedWithNoSettingFreezingIt(t *testing.T
 }
 
 func TestEvidenceIsJudgedAsTheSubjectHoldsIt(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write("pipeline/E1/data.json", "{}\n")
 	r.commit()
 	r.write(logPath, exp("E1", "evidence", `["../pipeline/E1/data.json","../pipeline/E1/"]`))
@@ -1104,7 +1106,7 @@ func TestEvidenceIsJudgedAsTheSubjectHoldsIt(t *testing.T) {
 }
 
 func TestAFileTheLogNamesCanGoWithoutBlockingACommit(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write("src/a.go", "package a\n")
 	committed := dec("D1", "evidence", `["../src/a.go"]`)
 	r.write(logPath, committed)
@@ -1131,7 +1133,7 @@ func TestAFileTheLogNamesCanGoWithoutBlockingACommit(t *testing.T) {
 }
 
 func TestTheIndexSaysWhyItLacksWhatTheLogNames(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(".gitignore", "data/\n")
 	r.write("notes/b2.txt", "b2\n")
 	r.write("src/b.go", "package b\n")
@@ -1168,7 +1170,7 @@ func TestTheIndexSaysWhyItLacksWhatTheLogNames(t *testing.T) {
 }
 
 func TestEvidenceInsideASubmoduleIsHeldWhereTheSubmoduleIs(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	lib := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(lib, "docs"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1212,7 +1214,7 @@ func TestEvidenceInsideASubmoduleIsHeldWhereTheSubmoduleIs(t *testing.T) {
 }
 
 func TestAPlaceNotASessionFileNorFrozenIsRefused(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	r.stage(logPath, dec("D1", "said", q("product.md#product")))
 
@@ -1223,7 +1225,7 @@ func TestAPlaceNotASessionFileNorFrozenIsRefused(t *testing.T) {
 }
 
 func TestAPagesEntryNamingAFileGitIgnoresSaysSo(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"notes.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"notes.md\"]\n"))
 	r.write(".gitignore", "notes.md\n")
 	r.write("notes.md", "- Nothing cited.\n")
 	r.commit()
@@ -1237,7 +1239,7 @@ func TestAPagesEntryNamingAFileGitIgnoresSaysSo(t *testing.T) {
 }
 
 func TestPagesAreMatchedAgainstWhatTheSubjectHolds(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"docs/*.md\", \"*.md\", \".ledger/spec.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"docs/*.md\", \"*.md\", \".ledger/spec.md\"]\n"))
 	r.write("docs/a.md", "- (D9)\n")
 	r.write("README.md", "- (D8)\n")
 	r.write(".ledger/spec.md", "- (D7)\n")
@@ -1279,7 +1281,7 @@ func TestPagesAreMatchedAgainstWhatTheSubjectHolds(t *testing.T) {
 }
 
 func TestTheWorkingTreeAndTheIndexMatchPagesAgainstTheFilesGitSees(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"docs/*.md\", \"*/notes.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"docs/*.md\", \"*/notes.md\"]\n"))
 	r.write(".gitignore", "docs/draft.md\n.cache/\n")
 	r.write("docs/a.md", "- Nothing cited.\n")
 	r.commit()
@@ -1319,7 +1321,7 @@ func sameFindings(got, want []Finding) bool {
 }
 
 func TestCheckReportsHooksNotTurnedOn(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.git("config", "--local", "--remove-section", "hook.ledger-pre-push")
 
 	got := r.check(WorkingTree())
@@ -1331,7 +1333,7 @@ func TestCheckReportsHooksNotTurnedOn(t *testing.T) {
 }
 
 func TestCheckReportsLedgersClaudeCodeSetupMissingWhateverItJudges(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	for _, name := range []string{claudehooks.SettingsFile, claudesetup.DirFile} {
 		if err := os.Remove(filepath.Join(r.root, filepath.FromSlash(name))); err != nil {
@@ -1380,7 +1382,7 @@ func (r *repo) link(link, target string) {
 }
 
 func TestAPageThatIsALinkIsCheckedThroughItInEachSubject(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"CLAUDE.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"CLAUDE.md\"]\n"))
 	r.write(logPath, dec("D1"))
 	r.write("AGENTS.md", "# Agents\n\n- Rests on D9.\n")
 	r.link("CLAUDE.md", "AGENTS.md")
@@ -1390,7 +1392,7 @@ func TestAPageThatIsALinkIsCheckedThroughItInEachSubject(t *testing.T) {
 }
 
 func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"CLAUDE.md\"]\npage_limits = { \"CLAUDE.md\" = 2 }\n"))
+	r := newRepo(t, settingsWith("pages = [\"CLAUDE.md\"]\npage_limits = { \"CLAUDE.md\" = 2 }\n"))
 	r.write(logPath, dec("D1"))
 	r.write("AGENTS.md", "# Agents\n\n- Rests on D1.\n")
 	r.link("CLAUDE.md", "AGENTS.md")
@@ -1400,7 +1402,7 @@ func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
 }
 
 func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"CLAUDE.md\", \"*.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"CLAUDE.md\", \"*.md\"]\n"))
 	r.write(logPath, dec("D1"))
 	r.write("AGENTS.md", "# Agents\n\n- Rests on D9.\n")
 	r.link("CLAUDE.md", "AGENTS.md")
@@ -1411,7 +1413,7 @@ func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
 }
 
 func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarget(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"OUT.md\", \"DIR.md\", \"GONE.md\", \"ALSO.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"OUT.md\", \"DIR.md\", \"GONE.md\", \"ALSO.md\"]\n"))
 	r.write(logPath, dec("D1"))
 	r.link("OUT.md", "../outside.md")
 	r.link("DIR.md", ".ledger")
@@ -1427,7 +1429,7 @@ func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarg
 }
 
 func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testing.T) {
-	r := newRepo(t, leeOwnsWith("pages = [\"CLAUDE.md\", \"SHARED.md\", \"LINKED.md\"]\n"))
+	r := newRepo(t, settingsWith("pages = [\"CLAUDE.md\", \"SHARED.md\", \"LINKED.md\"]\n"))
 	r.write(logPath, dec("D1"))
 	r.write("AGENTS.md", "# Agents\n")
 	r.link("CLAUDE.md", "AGENTS.md")
@@ -1454,7 +1456,7 @@ func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testin
 }
 
 func TestABlankLineInTheLogIsRefusedUntilItIsCommitted(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1")+"\n"+dec("D2"))
 
 	want := []Finding{{File: logPath, Line: 2, Text: "a blank line: the log is one JSON object a line, so take it out"}}
@@ -1472,7 +1474,7 @@ func TestABlankLineInTheLogIsRefusedUntilItIsCommitted(t *testing.T) {
 }
 
 func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	r.write(".git/info/exclude", "# git's own lines\n/.ledger/now.md\n")
 	r.write(".ledger/now.md", "# Now\n")
@@ -1494,19 +1496,12 @@ func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
 	}
 }
 
-// leeAlone are the settings of a project of this Ledger's format, Lee its
-// one person; leeEncrypts, its record encrypted.
-var (
-	leeAlone    = leeAloneWith("")
-	leeEncrypts = leeAloneWith("encrypt = true\n")
-)
-
 // newEncryptedRepo is a repository whose record is kept encrypted under the
 // ring it gives, its session file in stored form, as Ledger's filter stores
 // it; the tests seal what they write with sealedWith.
 func newEncryptedRepo(t *testing.T) (*repo, crypt.Ring) {
 	t.Helper()
-	r := newRepo(t, leeEncrypts)
+	r := newRepo(t, encryptedSettings)
 	ring := ringOf(t)
 	r.write(sessionPath, sealedWith(t, ring, session))
 	return r, ring
@@ -1693,14 +1688,14 @@ func TestACheckRefusesAPlainLineThoughTheRecordIsLockedOnThisMachine(t *testing.
 }
 
 func TestACheckJudgesPlainLinesByTheIndexsOwnSettings(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
-	r.stage(".ledger.toml", leeEncrypts)
-	r.write(".ledger.toml", leeOwns)
+	r.stage(".ledger.toml", encryptedSettings)
+	r.write(".ledger.toml", plainSettings)
 
 	encrypted := r.checkWith(&keys{}, Index())
-	r.stage(".ledger.toml", leeOwns)
-	r.write(".ledger.toml", leeEncrypts)
+	r.stage(".ledger.toml", plainSettings)
+	r.write(".ledger.toml", encryptedSettings)
 	plain := r.checkWith(&keys{}, Index())
 
 	if want := []Finding{{File: sessionPath, Line: 1, Text: storedPlain}}; !reflect.DeepEqual(encrypted.Problems, want) {
@@ -1876,10 +1871,10 @@ func TestStoredPlainSentLeavesAPlainCommitTheRemoteHoldsToWhoeverPushedIt(t *tes
 }
 
 func TestStoredPlainSentJudgesEachCommitByItsOwnSettings(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.commit()
 	ring := ringOf(t)
-	r.write(".ledger.toml", leeEncrypts)
+	r.write(".ledger.toml", encryptedSettings)
 	r.stage(sessionPath, sealedWith(t, ring, session))
 	r.commit()
 
@@ -1889,7 +1884,7 @@ func TestStoredPlainSentJudgesEachCommitByItsOwnSettings(t *testing.T) {
 }
 
 func TestAPlainRecordsCheckNeverAsksTheKeys(t *testing.T) {
-	r := newRepo(t, leeOwns)
+	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "title", q("first")))
 	r.commit()
 	r.stage(logPath, r.read(logPath)+dec("D2", "title", q("second")))
@@ -1904,3 +1899,7 @@ func TestAPlainRecordsCheckNeverAsksTheKeys(t *testing.T) {
 		t.Errorf("checks of a plain record asked the keys of %+v, want none", k.asked)
 	}
 }
+
+// encryptedSettings are the settings of a project of this Ledger's format,
+// its record encrypted.
+var encryptedSettings = settingsWith("encrypt = true\n")

@@ -9,7 +9,6 @@ import (
 
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
-	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/record/recordtest"
 )
 
@@ -130,7 +129,7 @@ func TestAgentSaysWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 
 func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), fmt.Sprintf("format = %d\n\n[[people]]\nid = \"p8nbdy\"\nname = \"Sam\"\n", record.Format))
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \"p8nbdy\", name = \"Sam\" },\n]\n")
 	l.git.Stdout(personRead, "p8nbdy\n")
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")

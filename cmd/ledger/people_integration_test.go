@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// joined is what join prints first of someone new, and the id it gave them.
-var joined = regexp.MustCompile(`^added Sam to the people in \.ledger\.toml, as (p[2-9][2-9a-hjkmnp-z]{4}), and staged it\n`)
+// joined is what join prints first of someone new: their name, and the id
+// it gave them.
+var joined = regexp.MustCompile(`^added (\w+) to the people in \.ledger/people\.toml, as (p[2-9][2-9a-hjkmnp-z]{4}), and staged it\n`)
 
 // samsMachine is Sam's own machine, with a home, a keys folder and a global
 // git config of its own, and no person yet, and on it a clone of what f
@@ -43,12 +44,19 @@ func (m *machine) add(input string) string {
 // join joins Sam, on m, and gives the id join gave them.
 func join(t *testing.T, m *machine) string {
 	t.Helper()
-	code, stdout, stderr := m.ledger("", "join", "--name", "Sam")
+	return joinAs(t, m, "Sam")
+}
+
+// joinAs joins someone new named name, on m, and gives the id join gave
+// them.
+func joinAs(t *testing.T, m *machine, name string) string {
+	t.Helper()
+	code, stdout, stderr := m.ledger("", "join", "--name", name)
 	found := joined.FindStringSubmatch(stdout)
-	if code != 0 || found == nil {
-		t.Fatalf("ledger join --name Sam = %d, stdout %q, stderr %q; want Sam added with a new id", code, stdout, stderr)
+	if code != 0 || found == nil || found[1] != name {
+		t.Fatalf("ledger join --name %s = %d, stdout %q, stderr %q; want %s added with a new id", name, code, stdout, stderr, name)
 	}
-	return found[1]
+	return found[2]
 }
 
 func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
@@ -133,5 +141,63 @@ func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpe
 	}
 	if got, want := read(t, filepath.Join(clone, logFile)), lee.read(logFile); got != want {
 		t.Errorf("Sam's log reads %q, want it plain, %q", got, want)
+	}
+}
+
+func TestTwoPeopleJoiningOnOneDayMergeWithNoConflict(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		pull string
+	}{
+		{"merged", "--no-rebase"},
+		{"rebased", "--rebase"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lee := newFlow(t)
+			lee.decide("first", "the-ipad-key", "")
+			lee.commit("D1")
+			lee.git("push", "-q", "origin", "main")
+			ann, annsClone := samsMachine(t, lee)
+			bob, bobsClone := samsMachine(t, lee)
+			annID, bobID := joinAs(t, ann, "Ann"), joinAs(t, bob, "Bob")
+			ann.gitAt(annsClone, "commit", "-q", "-m", "Ann joins")
+			ann.gitAt(annsClone, "push", "-q", "origin", "main")
+			bob.gitAt(bobsClone, "commit", "-q", "-m", "Bob joins")
+
+			_, stderr, err := bob.gitMayAt(bobsClone, "pull", "-q", tt.pull, "--no-edit", "origin", "main")
+
+			if err != nil {
+				t.Fatalf("git pull %s of Ann's join onto Bob's = %v, %q; want no conflict", tt.pull, err, stderr)
+			}
+			people := read(t, filepath.Join(bobsClone, filepath.FromSlash(peopleFile)))
+			if !strings.Contains(people, `{ id = "`+annID+`", name = "Ann" }`) || !strings.Contains(people, `{ id = "`+bobID+`", name = "Bob" }`) {
+				t.Errorf("%s once %s reads\n%s\nwant Ann and Bob both listed", peopleFile, tt.name, people)
+			}
+			if code, _, stderr := bob.ledger("", "check"); code != 0 {
+				t.Errorf("ledger check once %s = %d, stderr %q; want the people file read", tt.name, code, stderr)
+			}
+		})
+	}
+}
+
+func TestJoiningAsSomeoneWhoseKeyIsElsewhereIsRefusedAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := encryptedAndPushed(t)
+	laptop, clone := samsMachine(t, f)
+
+	code, stdout, stderr := laptop.ledger("", "join", "--name", "Lee")
+
+	want := "\nledger: Lee has access already: .ledger/access/" + lee + " locks the ring for a key on another machine, and no key here opens it\n" +
+		"fix: bring that key to this machine, into your keys folder, as each person keeps one key and one access file; ledger key list on the other machine names it\n"
+	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) {
+		t.Errorf("ledger join --name Lee on a second machine = %d, stdout %q, stderr %q; want 1, nothing, and stderr ending %q", code, stdout, stderr, want)
+	}
+	if status := laptop.gitAt(clone, "status", "--porcelain"); status != "" {
+		t.Errorf("git status after the refusal = %q, want nothing changed", status)
+	}
+	if out, _, err := laptop.gitMayAt(clone, "config", "--get", "ledger.person"); err == nil {
+		t.Errorf("ledger.person after the refusal = %q, want none set", out)
 	}
 }

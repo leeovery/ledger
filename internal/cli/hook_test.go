@@ -147,6 +147,7 @@ func TestHookCommitHooksCheckWhatTheNextCommitHolds(t *testing.T) {
 			l := newLedger(t)
 			noDefaultBranch(l.git.Index(map[string]string{
 				".ledger.toml":         settingsWith(""),
+				peopleFile:             thePeople,
 				".ledger/record.jsonl": "",
 				".ledger/product.md":   "- A point (D8).\n",
 			}))
@@ -197,6 +198,7 @@ func pushed(t *testing.T) (l *ledger, good, bad string) {
 	tree := func(cites string) map[string]string {
 		return map[string]string{
 			".ledger.toml":         settingsWith(""),
+			peopleFile:             thePeople,
 			".ledger/record.jsonl": line("D1"),
 			sessionPath:            session,
 			".ledger/product.md":   "- A point (" + cites + ").\n",
@@ -322,6 +324,7 @@ func committing(t *testing.T) (*ledger, string) {
 	l := newLedger(t)
 	noDefaultBranch(l.git.Index(map[string]string{
 		".ledger.toml":         settingsWith(""),
+		peopleFile:             thePeople,
 		".ledger/record.jsonl": "",
 		".ledger/product.md":   "- A point (D8).\n",
 	}))
@@ -353,7 +356,7 @@ func beforeLedger(t *testing.T) (*ledger, string) {
 func passing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l, good, _ := pushed(t)
-	l.git.Index(map[string]string{".ledger.toml": settingsWith(""), ".ledger/record.jsonl": ""})
+	l.git.Index(map[string]string{".ledger.toml": settingsWith(""), peopleFile: thePeople, ".ledger/record.jsonl": ""})
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
@@ -475,6 +478,7 @@ func TestHookPreMergeCommitHoldsHEADsLinesWhereverGitsMergePutsThem(t *testing.T
 			l := newLedger(t)
 			committed := map[string]string{
 				".ledger.toml":         settingsWith(""),
+				peopleFile:             thePeople,
 				".ledger/record.jsonl": line("D1") + line("D7k2mx"),
 				sessionPath:            session,
 			}

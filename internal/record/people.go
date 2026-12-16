@@ -160,7 +160,7 @@ func (p People) Lookup(word string) []Named[Person] {
 // their id. field names what gave it, in the refusal. It refuses a word that
 // names no one, or a contact, and a name two of the people share.
 func (p People) Person(field, word string) (Person, error) {
-	if Person(word) == Claude {
+	if strings.EqualFold(word, string(Claude)) {
 		return Claude, nil
 	}
 	found := matching(p.persons, word)
@@ -175,10 +175,13 @@ func (p People) Person(field, word string) (Person, error) {
 
 // Contact reads word, a name or an id, as one of the contacts, by their id.
 // field names what gave it, in the refusal. It refuses a word that names no
-// contact, and a name two contacts share.
+// contact, or one of the people, and a name two contacts share.
 func (p People) Contact(field, word string) (Contact, error) {
 	found := matching(p.contacts, word)
-	if len(found) == 0 {
+	switch {
+	case len(found) == 0 && len(matching(p.persons, word)) > 0:
+		return "", fmt.Errorf("%s names %s, one of the people, not a contact: a person is named in by, for or agreed, and a contact, outside Ledger, in ask or from", field, word)
+	case len(found) == 0:
 		return "", &UnknownNameError{Field: field, Word: word, Contact: true}
 	}
 	return one(field, word, found)

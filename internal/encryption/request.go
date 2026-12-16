@@ -13,7 +13,7 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// Requested is what asking for access found, or did.
+// Requested is what asking for access finds, or did.
 type Requested int
 
 // What asking for access finds, or does.
@@ -21,18 +21,18 @@ const (
 	RequestedUnknown Requested = iota
 	RequestedHeld              // a key here opens the record already
 	RequestedAlready           // the person's access file asks already, holding only its public key
+	RequestedNeeded            // the person has no access file, so one is to be written
 	RequestedMade              // it wrote the person's access file, holding only its public key
 )
 
-// Request asks for access to p's record for person, where no key of held
-// opens it: it writes .ledger/access/<person's id> holding only the public
-// key recipient gives, and stages it (D873ft). recipient is asked only
-// then, so a key is made only where one is needed. Where the person's
-// access file is there already, holding only its public key, it says so,
-// and writes nothing. A request alone gives nothing: someone with access
-// grants it, with Grant. It refuses a project whose record isn't
+// Asking is what asking for access to p's record for person finds, writing
+// nothing: a key of held opens it; the person's access file asks already,
+// holding only its public key; or they have none, and need one. It refuses
+// where their access file locks the ring, for a key on another machine, as
+// a person keeps one access file, and the key that opens it is brought
+// here, never another made (D101); and a project whose record isn't
 // encrypted.
-func (a Access) Request(ctx context.Context, p project.Project, held []age.Identity, person record.Person, recipient func() (string, error)) (Requested, error) {
+func (a Access) Asking(p project.Project, held []age.Identity, person record.Named[record.Person]) (Requested, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return RequestedUnknown, err
 	}
@@ -45,23 +45,30 @@ func (a Access) Request(ctx context.Context, p project.Project, held []age.Ident
 	if err != nil {
 		return RequestedUnknown, err
 	}
-	if slices.ContainsFunc(files, func(f named) bool { return f.name == string(person) && !f.file.HasRing() }) {
-		return RequestedAlready, nil
+	i := slices.IndexFunc(files, func(f named) bool { return f.name == string(person.ID) })
+	switch {
+	case i < 0:
+		return RequestedNeeded, nil
+	case files[i].file.HasRing():
+		return RequestedUnknown, &refusedError{
+			why: fmt.Sprintf("%s has access already: %s locks the ring for a key on another machine, and no key here opens it", person.Name, accessPath(string(person.ID))),
+			fix: "bring that key to this machine, into your keys folder, as each person keeps one key and one access file; ledger key list on the other machine names it",
+		}
 	}
-	key, err := recipient()
+	return RequestedAlready, nil
+}
+
+// Request asks for access to p's record for person: it writes
+// .ledger/access/<person's id> holding only the public key recipient, and
+// stages it (D873ft). Asking says first whether one is needed. A request
+// alone gives nothing: someone with access grants it, with Grant.
+func (a Access) Request(ctx context.Context, p project.Project, person record.Person, recipient string) error {
+	asked, err := access.Request(recipient)
 	if err != nil {
-		return RequestedUnknown, err
-	}
-	asked, err := access.Request(key)
-	if err != nil {
-		return RequestedUnknown, err
+		return err
 	}
 	f := file{accessPath(string(person)), asked.Encode()}
-	ch := change{run: accessCommand("ledger join"), fresh: &f, staging: []string{f.path}}
-	if err := a.apply(ctx, p, ch); err != nil {
-		return RequestedUnknown, err
-	}
-	return RequestedMade, nil
+	return a.apply(ctx, p, change{run: accessCommand("ledger join"), fresh: &f, staging: []string{f.path}})
 }
 
 // Grant gives person access to p's record, where their access file asks for

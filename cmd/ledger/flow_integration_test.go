@@ -60,7 +60,7 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 	}
 	f.git("remote", "add", remote, f.remote)
 	m.setEntries(root, m.ledgerAt)
-	write(t, filepath.Join(root, ".ledger.toml"), leeAlone)
+	writeLeeAlone(t, root)
 	write(t, filepath.Join(root, attributes.File), string(attributes.Union()))
 	write(t, filepath.Join(root, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")
 	settings, _, err := claudehooks.Merge(nil)
@@ -192,13 +192,13 @@ func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
 func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *testing.T) {
 	t.Parallel()
 	f := newFlow(t)
-	write(t, filepath.Join(f.root, ".ledger.toml"), leeAlone+"\n[[people]]\nid = \""+dalia+"\"\nname = \"Dalia\"\n")
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndDalia)
 	input := `{"type":"decision","by":"Dalia","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"first","text":"x"}`
 	if code, stdout, stderr := f.ledger(input, "add"); code != 0 {
 		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	f.commit("D1")
-	write(t, filepath.Join(f.root, ".ledger.toml"), leeAlone)
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
 	f.decide("second", "the-ipad-key", "")
 	f.commit("D2")
 

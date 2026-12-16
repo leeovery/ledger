@@ -1,31 +1,42 @@
 package migrate
 
 import (
+	"bytes"
 	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/attributes"
+	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
 // toFormat7 is the migration to format 7, which brings people by id, with
 // no owner, and contacts (D2pdsm, D49yqu, D5pgvw, D9rhpz). It gives the
-// owner a person's id, and each of the people listed beyond them a
-// contact's id, each made from their name, so every machine makes the same;
-// lists them in the settings as the one person and the contacts; and
-// rewrites every line of the log naming them to name them by id, each entry
-// by a contact the former owner's, from them, each question for a contact
-// the former owner's, asking them, each of Claude's entries with the former
-// owner, and each question for no one the former owner's. It adds no
-// machine's person: the first session after it onboards whoever is at the
-// keyboard (D3hvyr). Knowing the owner lives only here.
+// owner a person's id, and each of the people listed beyond them, and each
+// other name the log uses, a contact's id, each made from their name, so
+// every machine makes the same (D90). It lists them in the people file, as
+// the one person and the contacts, merged by union, as its line in the
+// record's attributes says, and kept plain where the record is encrypted
+// (D6qbqw); takes the owner and the people out of the settings; renames an
+// access file named for the owner to their id; and rewrites every line of
+// the log naming them to name them by id, each entry by a contact the
+// former owner's, from them, each question for a contact the former
+// owner's, asking them, each of Claude's entries with the former owner, and
+// each question for no one the former owner's. It adds no machine's person:
+// the first session after it onboards whoever is at the keyboard (D3hvyr).
+// Knowing the owner lives only here.
 func toFormat7() Migration {
 	return Migration{
 		To: 7,
 		Brings: "people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, " +
 			"and each of Claude's calls waits on the person whose session made it; and contacts, outside Ledger, whom a question asks, or whose word an entry records",
-		Reads: []Part{Log, Settings},
+		Reads: []Part{Log, Settings, Access},
+		Files: []string{attributes.File, settings.PeopleFile},
 		Apply: applyFormat7,
 	}
 }
@@ -35,16 +46,82 @@ func applyFormat7(in Texts) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
-	m := newPeopleMove(s.Former)
+	used, err := namesIn(in[record.LogPath])
+	if err != nil {
+		return Change{}, err
+	}
+	m := newPeopleMove(s.Former, used)
 	log, n, err := m.log(in[record.LogPath])
 	if err != nil {
 		return Change{}, err
 	}
-	text, err := settings.MovePeople(in[settings.File], []record.Named[record.Person]{m.owner}, m.contacts)
+	text, err := settings.DropFormer(in[settings.File])
 	if err != nil {
 		return Change{}, err
 	}
-	return Change{Write: Texts{record.LogPath: log, settings.File: text}, Did: m.did(n)}, nil
+	c := Change{
+		Write: Texts{
+			record.LogPath:      log,
+			settings.File:       text,
+			settings.PeopleFile: settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
+			attributes.File:     peopleAttributes(in[attributes.File]),
+		},
+		Move: m.ownersAccess(in),
+	}
+	c.Did = m.did(n, c.Move)
+	return c, nil
+}
+
+// peopleAttributes are the record's attributes with the people file's union
+// line, and, where they send the record through the filter, the line that
+// keeps the people file plain.
+func peopleAttributes(text []byte) []byte {
+	out := attributes.With(text, attributes.Union())
+	if bytes.Contains(text, filter.Attributes()[:bytes.IndexByte(filter.Attributes(), '\n')]) {
+		out = attributes.With(out, filter.Attributes())
+	}
+	return out
+}
+
+// ownersAccess moves the access file named for the former owner, matched
+// without case, to their id, where no file has that name already.
+func (m peopleMove) ownersAccess(in Texts) map[string]string {
+	to := path.Join(access.Dir, string(m.owner.ID))
+	if _, there := in[to]; there {
+		return nil
+	}
+	for _, f := range slices.Sorted(maps.Keys(in)) {
+		if path.Dir(f) == access.Dir && strings.EqualFold(path.Base(f), m.owner.Name) {
+			return map[string]string{f: to}
+		}
+	}
+	return nil
+}
+
+// namesIn are the names the log's entries use, in by, for and agreed, in
+// the order the log first uses each.
+func namesIn(log []byte) ([]string, error) {
+	var names []string
+	add := func(name string) {
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for i, raw := range record.LineTexts(log) {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		e, err := record.ParseLine([]byte(raw), record.DefaultKinds())
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", record.LogPath, i+1, err)
+		}
+		add(string(e.By))
+		add(string(e.For))
+		for _, a := range e.Agreed {
+			add(string(a))
+		}
+	}
+	return names, nil
 }
 
 // peopleMove is who the migration to format 7 names by id: the former owner,
@@ -55,12 +132,12 @@ type peopleMove struct {
 }
 
 // newPeopleMove gives the owner a person's id, and each of the people
-// beyond them a contact's, each made from their name, each once, in the
-// order listed. Claude, and the owner listed among the people, are no
-// contact.
-func newPeopleMove(former settings.Former) peopleMove {
+// beyond them, then each other name the log uses, a contact's, each made
+// from their name, each once, in the order listed, then used. Claude, and
+// the owner, are no contact.
+func newPeopleMove(former settings.Former, used []string) peopleMove {
 	m := peopleMove{owner: record.Named[record.Person]{ID: record.PersonFromName(former.Owner), Name: former.Owner}}
-	for _, name := range former.People {
+	for _, name := range slices.Concat(former.People, used) {
 		if name == former.Owner || record.Person(name) == record.Claude || m.contact(name) != "" {
 			continue
 		}
@@ -77,8 +154,8 @@ func (m peopleMove) contact(name string) record.Contact {
 	return ""
 }
 
-// person is who name is: the former owner's id, Claude, or as written, as
-// for someone taken out of the people before (D90).
+// person is who name is: the former owner's id, or Claude, as every other
+// name the log uses is a contact's.
 func (m peopleMove) person(name record.Person) record.Person {
 	if string(name) == m.owner.Name {
 		return m.owner.ID
@@ -179,21 +256,26 @@ func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (rec
 	return e, len(e.IDs) > 0
 }
 
-// did says what the migration did.
-func (m peopleMove) did(n counts) string {
-	did := fmt.Sprintf("gave %s the person's id %s", m.owner.Name, m.owner.ID)
+// did says what the migration did, of the log's lines counted, and of the
+// access files moved, the owner's alone.
+func (m peopleMove) did(n counts, moved map[string]string) string {
+	var did strings.Builder
+	fmt.Fprintf(&did, "gave %s the person's id %s, in %s", m.owner.Name, m.owner.ID, settings.PeopleFile)
 	if len(m.contacts) > 0 {
 		named := make([]string, len(m.contacts))
 		for i, c := range m.contacts {
 			named[i] = fmt.Sprintf("%s %s", c.Name, c.ID)
 		}
-		did += ", and made each of the people beyond them a contact: " + record.AndList(named)
+		did.WriteString(", and made each of the people beyond them, and each other name the log uses, a contact: " + record.AndList(named))
 	}
-	did += fmt.Sprintf("; rewrote %s of the log to name them by id", lineCount(n.rewritten))
+	for _, from := range slices.Sorted(maps.Keys(moved)) {
+		fmt.Fprintf(&did, "; renamed %s to %s", from, moved[from])
+	}
+	fmt.Fprintf(&did, "; rewrote %s of the log to name them by id", lineCount(n.rewritten))
 	if n.gone > 0 {
-		did += fmt.Sprintf(", and took out %s agreeing only decisions now their agreer's own", lineCount(n.gone))
+		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", lineCount(n.gone))
 	}
-	return did + "; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
+	return did.String() + "; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
 }
 
 // lineCount words a number of lines: "1 line", "3 lines".
