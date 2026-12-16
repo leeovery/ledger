@@ -49,6 +49,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A check blocks a commit only for the record's own integrity, for the pages citing only what's in force or open, and for a repeated session heading, a session file changed before its end, or a changed frozen file (D106). Everything else it reports, a missing heading, report or evidence file among it (D62), evidence only while its entry is in force (D71), such as a page grown past a set size (D26).
 - Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it, for the files Ledger reads only (D89), with the rule and where it's set, `init` stops on it, and `migrate` says so (D87).
 - A `core.hooksPath` naming git's own hooks folder counts as unset: init writes Ledger's hooks there (D88).
+- Whether Ledger registers its git hooks through git's config-based hooks, instead of files in `.git/hooks`, is open (Q15).
 - Where git runs the project's own hooks, Ledger can't confirm they check the record, and says so in the summary and in `ledger check` run by hand, never judging the hooks by their text; a git hook's own run leaves the line out, since it proves that hook calls Ledger (D111).
 - Where `core.hooksPath` names a folder that isn't there, `check`, the summary and init say plainly that git runs no hooks at all, so nothing checks the record, and to put the folder back or unset it and run `ledger init` (D113).
 - Each git hook passes with a warning where Ledger is no longer installed; Ledger has no uninstall command (D91).
