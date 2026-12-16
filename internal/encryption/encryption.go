@@ -11,12 +11,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/leeovery/ledger/internal/access"
-	"github.com/leeovery/ledger/internal/atomicfile"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git"
@@ -72,12 +70,12 @@ func (e *refusedError) Fix() string { return e.fix }
 // which seals while an access file in the index locks it (D108). It writes
 // and stages the access file, then the record's attributes, then stages
 // .ledger/ again, so what git tracks of it is staged encrypted. Last, it
-// sets encrypt in the settings. Where any step of those fails, it undoes
-// what it wrote, even where it was interrupted, and takes the key it made
-// out of the cache, so encryption stays off and Enable can be run again. It
-// commits nothing. It refuses a record already encrypted, a keys folder
-// with no key, or several and none named, and attributes of another's, and
-// then writes nothing.
+// sets encrypt in the settings. Where any step of those fails, it puts back
+// what it wrote, and the index under .ledger/, even where it was
+// interrupted, and takes the key it made out of the cache, so encryption
+// stays off and Enable can be run again. It commits nothing. It refuses a
+// record already encrypted, a keys folder with no key, or several and none
+// named, and attributes of another's, and then writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
 	pl, err := e.plan(p, on)
 	if err != nil {
@@ -87,12 +85,15 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled,
 	if err != nil {
 		return Enabled{}, err
 	}
+	w, err := begin(ctx, p.Root, p.Git(e.Git), []string{record.Dir})
+	if err != nil {
+		return Enabled{}, err
+	}
 	cache := unlock.CacheIn(p.GitDir())
 	if _, err := cache.Add(ctx, unlock.MadeHere(pl.ring)); err != nil {
 		return Enabled{}, err
 	}
-	w := &writing{root: p.Root, repo: p.Git(e.Git)}
-	if failed := w.turnOn(ctx, pl); failed != nil {
+	if failed := turnOn(ctx, w, pl); failed != nil {
 		// An interrupt that stopped it mustn't stop the undoing too.
 		undoing := context.WithoutCancel(ctx)
 		failed.undo = errors.Join(w.undo(undoing), cache.Remove(undoing, ids(pl.ring)))
@@ -102,16 +103,12 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled,
 	return Enabled{Key: newest.ID(), For: pl.key.Name(), Wrote: paths(append(pl.files, pl.settings)), Machine: machine}, nil
 }
 
-// writing is one run of Enable writing a project's files: what it made and
-// staged, so a failure can undo it.
-type writing struct {
-	root   string
-	repo   git.Repo
-	made   []string // the files it made, from the repository's root, in order
-	staged []string // those of made it staged
-	dirs   []string // the folders it made, in order
-	// renormalizing is whether it began to stage .ledger/ again encrypted.
-	renormalizing bool
+// encryptOn is ledger encrypt on, as its failures word it.
+var encryptOn = command{
+	name:  "ledger encrypt on",
+	stays: "encryption stays off",
+	half:  "encryption may be half on",
+	again: "once what stopped it is fixed, run ledger encrypt on again, which writes what it needs afresh",
 }
 
 // turnOn writes and stages each of pl's files in turn, then stages what git
@@ -120,129 +117,22 @@ type writing struct {
 // filter seals with the key made here only once the access file is in the
 // index, and git may clean a file of the record as soon as the attributes
 // are there.
-func (w *writing) turnOn(ctx context.Context, pl plan) *notOnError {
+func turnOn(ctx context.Context, w *writing, pl plan) *stoppedError {
 	for _, f := range pl.files {
 		if err := w.write(f); err != nil {
-			return &notOnError{what: "write " + f.path, err: err, fix: retryFix}
+			return &stoppedError{run: encryptOn, what: "write " + f.path, err: err, fix: encryptOn.retryFix()}
 		}
 		if err := w.repo.Stage(ctx, []string{f.path}); err != nil {
-			return &notOnError{what: "stage " + f.path, err: err, fix: stagingFix}
-		}
-		if slices.Contains(w.made, f.path) {
-			w.staged = append(w.staged, f.path)
+			return &stoppedError{run: encryptOn, what: "stage " + f.path, err: err, fix: encryptOn.stagingFix()}
 		}
 	}
-	w.renormalizing = true
 	if err := w.repo.Renormalize(ctx, []string{record.Dir}); err != nil {
-		return &notOnError{what: "stage " + record.Dir + "/ encrypted", err: err, fix: stagingFix}
+		return &stoppedError{run: encryptOn, what: "stage " + record.Dir + "/ encrypted", err: err, fix: encryptOn.stagingFix()}
 	}
 	if err := w.write(pl.settings); err != nil {
-		return &notOnError{what: "write " + pl.settings.path, err: err, fix: retryFix}
+		return &stoppedError{run: encryptOn, what: "write " + pl.settings.path, err: err, fix: encryptOn.retryFix()}
 	}
 	return nil
-}
-
-// write writes f with the permissions of the file it replaces, making its
-// folder first, and notes what it made.
-func (w *writing) write(f file) error {
-	at := filepath.Join(w.root, filepath.FromSlash(f.path))
-	if _, err := os.Stat(filepath.Dir(at)); errors.Is(err, fs.ErrNotExist) {
-		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
-			return err
-		}
-		w.dirs = append(w.dirs, filepath.Dir(at))
-	}
-	_, err := os.Lstat(at)
-	there := err == nil
-	if err := atomicfile.Write(at, f.data, atomicfile.PermOf(at)); err != nil {
-		return err
-	}
-	if !there {
-		w.made = append(w.made, f.path)
-	}
-	return nil
-}
-
-// undo undoes what w wrote: it removes the files and folders it made, and
-// takes those files it staged out of the index. Where it began to stage
-// .ledger/ again encrypted, under attributes it made, it stages again,
-// plain, each file there the index holds sealed. A file that was there
-// before, it leaves as this run wrote it.
-func (w *writing) undo(ctx context.Context) error {
-	var errs []error
-	for _, made := range slices.Backward(w.made) {
-		if err := os.Remove(filepath.Join(w.root, filepath.FromSlash(made))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	for _, dir := range slices.Backward(w.dirs) {
-		_ = os.Remove(dir) // a folder holding something else stays
-	}
-	errs = append(errs, w.repo.Untrack(ctx, w.staged))
-	if w.renormalizing && slices.Contains(w.made, filter.AttributesFile) {
-		errs = append(errs, w.restagePlain(ctx))
-	}
-	return errors.Join(errs...)
-}
-
-// restagePlain stages again, as they are on disk, the files under .ledger/
-// the index holds sealed: git add --renormalize stages what it can of them
-// before it fails, so some may be sealed though it failed.
-func (w *writing) restagePlain(ctx context.Context) error {
-	index, err := w.repo.IndexTree(ctx, []string{record.Dir}, func(string) bool { return true })
-	if err != nil {
-		return err
-	}
-	var sealed []string
-	for _, path := range index.Files() {
-		data, err := index.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		// An empty ring lacks the key of every stored line.
-		if len(crypt.Ring{}.Lacks(data)) > 0 {
-			sealed = append(sealed, path)
-		}
-	}
-	return w.repo.Renormalize(ctx, sealed)
-}
-
-// Fixes for a failed encrypt on, once it is undone.
-const (
-	stagingFix = "once git can stage, as when another git command holding the index has finished, run ledger encrypt on again"
-	retryFix   = "once what stopped it is fixed, run ledger encrypt on again"
-)
-
-// notOnError is encrypt on stopped once it began to write. What it wrote is
-// undone, so encryption stays off, unless undoing failed too.
-type notOnError struct {
-	what string // what it couldn't do, as "stage .ledger/ encrypted"
-	err  error
-	fix  string // how to turn encryption on, once undone
-	undo error  // why undoing what it wrote failed, if it did
-}
-
-func (e *notOnError) Error() string {
-	if e.undo == nil {
-		return fmt.Sprintf("can't %s, so encryption stays off: %v", e.what, e.err)
-	}
-	return fmt.Sprintf("can't %s: %v; undoing it failed too, so encryption may be half on: %v", e.what, e.err, e.undo)
-}
-
-func (e *notOnError) Unwrap() []error {
-	if e.undo == nil {
-		return []error{e.err}
-	}
-	return []error{e.err, e.undo}
-}
-
-// Fix is how to turn encryption on. Where undoing failed, running encrypt
-// on again still does it, as it writes every file afresh.
-func (e *notOnError) Fix() string {
-	if e.undo == nil {
-		return e.fix
-	}
-	return "once what stopped it is fixed, run ledger encrypt on again, which writes what it needs afresh"
 }
 
 // plan is what Enable writes, decided before it writes anything.

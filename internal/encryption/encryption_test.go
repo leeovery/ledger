@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/keys"
@@ -26,11 +28,11 @@ const (
 	settingsText = "format = 4\nowner = \"Lee\"\n"
 	stageLee     = "add -- :(top,literal).ledger/access/lee"
 	stageAttrs   = "add -- :(top,literal).ledger/.gitattributes"
-	untrackLee   = "rm --cached -r -f -q --ignore-unmatch -- :(top,literal).ledger/access/lee"
-	untrackBoth  = untrackLee + " :(top,literal).ledger/.gitattributes"
-	// restage stages again, plain, what the index holds sealed.
-	restage     = "add --renormalize -- :(top,literal).ledger/now.md"
-	renormalize = "add --renormalize -- :(top,literal).ledger"
+	renormalize  = "add --renormalize -- :(top,literal).ledger"
+	// listRecord lists what the index holds under .ledger/, every stage.
+	listRecord = "ls-files --stage --full-name -z -- :(top,literal).ledger"
+	// putBack puts entries back in the index.
+	putBack = "update-index -z --index-info"
 )
 
 // indexLocked is git refusing to stage, as another git command holds the
@@ -40,11 +42,12 @@ var indexLocked = git.Result{Stderr: []byte("fatal: Unable to create '.git/index
 // world is a project set up for Ledger in a folder of its own, a keys
 // folder beside it, and git faked: its global config holding nothing, and
 // its index now.md sealed, as a renormalize may leave it, and plain.md
-// plain.
+// plain, which each add that succeeds changes.
 type world struct {
-	root string
-	keys keys.Folder
-	git  *gittest.Runner
+	root  string
+	keys  keys.Folder
+	git   *gittest.Runner
+	index map[string]string // what the index holds, by path
 }
 
 func newWorld(t *testing.T) *world {
@@ -57,9 +60,34 @@ func newWorld(t *testing.T) *world {
 		Stdout(stageLee, "").
 		Stdout(stageAttrs, "").
 		Stdout(renormalize, "").
-		Index(map[string]string{".ledger/now.md": "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n", ".ledger/plain.md": "plain\n"})
+		Stdout(putBack, "")
 	fake.Exit(`config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`, 1)
-	return &world{root: root, keys: keys.Folder(filepath.Join(t.TempDir(), "keys")), git: fake}
+	w := &world{root: root, keys: keys.Folder(filepath.Join(t.TempDir(), "keys")), git: fake}
+	w.setIndex(map[string]string{".ledger/now.md": "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n", ".ledger/plain.md": "plain\n"})
+	return w
+}
+
+// setIndex has the index hold files, each path mapped to its text.
+func (w *world) setIndex(files map[string]string) {
+	w.index = maps.Clone(files)
+	w.git.Index(w.index)
+}
+
+// staging is git as w fakes it, where each add that succeeds changes the
+// index, as git's does: each path added is then in it, staged.
+type staging struct{ w *world }
+
+func (s staging) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	res, err := s.w.git.Run(ctx, cmd)
+	if err != nil || len(cmd.Args) == 0 || cmd.Args[0] != "add" {
+		return res, err
+	}
+	_, added, _ := strings.Cut(strings.Join(cmd.Args, " "), " -- ")
+	for p := range strings.FieldsSeq(added) {
+		s.w.index[strings.TrimPrefix(p, ":(top,literal)")] = "staged\n"
+	}
+	s.w.git.Index(s.w.index)
+	return res, nil
 }
 
 // enabler is an Enabler for w, the ledger on the PATH this one.
@@ -73,7 +101,7 @@ func (w *world) enabler(t *testing.T) encryption.Enabler {
 		}
 	}
 	return encryption.Enabler{
-		Git:     w.git,
+		Git:     staging{w},
 		Keys:    w.keys,
 		Machine: setup.Machine{Git: w.git, Binary: ledger, Self: ledger},
 		Now:     func() time.Time { return time.Date(2026, 12, 15, 21, 0, 0, 0, time.UTC) },
@@ -179,24 +207,45 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOn(t *testi
 	}
 }
 
+// indexBefore is what the index lists under .ledger/, every stage, before
+// Enable runs.
+func (w *world) indexBefore(t *testing.T) string {
+	t.Helper()
+	res, err := w.git.Run(t.Context(), git.Command{Args: strings.Fields(listRecord)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(res.Stdout)
+}
+
+// putBackWith is what was last piped to git to put the index back, and
+// whether it was.
+func putBackWith(fake *gittest.Runner) (string, bool) {
+	for _, c := range slices.Backward(fake.Ran()) {
+		if strings.Join(c.Args, " ") == putBack {
+			return string(c.Stdin), true
+		}
+	}
+	return "", false
+}
+
 func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testing.T) {
 	tests := []struct {
 		name     string
 		fail     string // the git command that fails, if one does
 		lockRoot bool   // whether the repository's root can't be written, so the settings can't
-		untrack  string // how what it staged is taken out of the index, if it staged anything
-		restaged bool   // whether what the index holds sealed is staged again, plain
+		staged   bool   // whether it staged anything before it failed, so the index is put back
 	}{
 		{name: "staging the access file", fail: stageLee},
-		{name: "staging the attributes", fail: stageAttrs, untrack: untrackLee},
-		{name: "staging the record again", fail: renormalize, untrack: untrackBoth, restaged: true},
-		{name: "writing the settings", lockRoot: true, untrack: untrackBoth, restaged: true},
+		{name: "staging the attributes", fail: stageAttrs, staged: true},
+		{name: "staging the record again", fail: renormalize, staged: true},
+		{name: "writing the settings", lockRoot: true, staged: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.newKey(t, "lee")
-			w.git.Stdout(untrackLee, "").Stdout(untrackBoth, "").Stdout(restage, "")
+			before := w.indexBefore(t)
 			if tt.fail != "" {
 				w.git.Seed(tt.fail, indexLocked, &gittest.ExitError{Code: 128})
 			}
@@ -221,12 +270,8 @@ func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testin
 			if got := w.read(t, ".ledger.toml"); got != settingsText {
 				t.Errorf(".ledger.toml after Enable() failed at %s reads %q, want it as it was", tt.name, got)
 			}
-			untracked := slices.DeleteFunc(ran(w.git), func(c string) bool { return !strings.HasPrefix(c, "rm ") })
-			if want := slices.DeleteFunc([]string{tt.untrack}, func(c string) bool { return c == "" }); !slices.Equal(untracked, want) {
-				t.Errorf("Enable() failing at %s took %q out of the index, want %q: what it staged alone", tt.name, untracked, want)
-			}
-			if got := slices.Contains(ran(w.git), restage); got != tt.restaged {
-				t.Errorf("Enable() failing at %s staged what the index holds sealed again: %t, want %t", tt.name, got, tt.restaged)
+			if got, ok := putBackWith(w.git); ok != tt.staged || ok && !strings.HasSuffix(got, before) {
+				t.Errorf("Enable() failing at %s put the index back with %q, %t; want %t, ending in what the index held before, %q", tt.name, got, ok, tt.staged, before)
 			}
 
 			unlockRoot(t, w.root)
@@ -242,6 +287,79 @@ func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testin
 				t.Errorf(".ledger/access/lee after the run for desk: %v; want no access file left from the run that failed", err)
 			}
 		})
+	}
+}
+
+func TestEnableThatFailsLeavesTheFilesThatWereThereAsTheyWere(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string // on disk before, from the root
+	}{
+		{"attributes already the filter's", map[string]string{".ledger/.gitattributes": string(filter.Attributes())}},
+		{"an access file already there", map[string]string{".ledger/access/lee": "an older access file\n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.newKey(t, "lee")
+			for path, text := range tt.files {
+				writeFile(t, filepath.Join(w.root, filepath.FromSlash(path)), text)
+			}
+			before := w.indexBefore(t)
+			lockRoot(t, w.root)
+
+			if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err == nil {
+				t.Fatalf("Enable() with %s, the settings unwritable = no error, want it failed", tt.name)
+			}
+
+			for path, text := range tt.files {
+				if got := w.read(t, path); got != text {
+					t.Errorf("%s after Enable() failed reads %q, want it as it was, %q", path, got, text)
+				}
+			}
+			if got, ok := putBackWith(w.git); !ok || !strings.HasSuffix(got, before) {
+				t.Errorf("Enable() failing put the index back with %q, %t; want it ending in what the index held before, %q, the record staged plain as it was", got, ok, before)
+			}
+		})
+	}
+}
+
+func TestEnableThatFailsPutsBackAnAccessFileTrackedButNotOnDisk(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.setIndex(map[string]string{".ledger/now.md": "# Now\n", ".ledger/access/lee": "an older access file\n"})
+	before := w.indexBefore(t)
+	w.git.Seed(stageAttrs, indexLocked, &gittest.ExitError{Code: 128})
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err == nil {
+		t.Fatal("Enable() with the index locked = no error, want it failed")
+	}
+
+	if _, err := os.Stat(filepath.Join(w.root, ".ledger", "access", "lee")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(".ledger/access/lee after Enable() failed: %v; want it not on disk, as before", err)
+	}
+	if got, ok := putBackWith(w.git); !ok || !strings.HasSuffix(got, before) || !strings.Contains(before, ".ledger/access/lee") {
+		t.Errorf("Enable() failing put the index back with %q, %t; want it ending in what the index held before, %q, access/lee tracked", got, ok, before)
+	}
+	if got := ran(w.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "rm ") }) {
+		t.Errorf("Enable() failing ran %q, want no file's deletion staged", got)
+	}
+}
+
+func TestEnableThatFailsTakesAwayEveryFolderItMade(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	if err := os.RemoveAll(filepath.Join(w.root, ".ledger")); err != nil {
+		t.Fatal(err)
+	}
+	w.git.Seed(stageLee, indexLocked, &gittest.ExitError{Code: 128})
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err == nil {
+		t.Fatal("Enable() with the index locked = no error, want it failed")
+	}
+
+	if _, err := os.Stat(filepath.Join(w.root, ".ledger")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(".ledger after Enable() failed, made by it with access/ inside: %v; want it gone", err)
 	}
 }
 
@@ -267,11 +385,11 @@ func (r interrupting) Run(ctx context.Context, cmd git.Command) (git.Result, err
 func TestEnableInterruptedStillUndoesWhatItWrote(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
-	w.git.Stdout(untrackBoth, "").Stdout(restage, "")
+	before := w.indexBefore(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	e := w.enabler(t)
-	e.Git = interrupting{next: w.git, at: renormalize, cancel: cancel}
+	e.Git = interrupting{next: e.Git, at: renormalize, cancel: cancel}
 
 	_, err := e.Enable(ctx, w.project(t), w.on(t, ""))
 
@@ -283,8 +401,8 @@ func TestEnableInterruptedStillUndoesWhatItWrote(t *testing.T) {
 			t.Errorf("%s after Enable() was interrupted: %v; want it gone", gone, err)
 		}
 	}
-	if got := ran(w.git); !slices.Contains(got, untrackBoth) || !slices.Contains(got, restage) {
-		t.Errorf("Enable() interrupted ran %q, want %q and %q all the same", got, untrackBoth, restage)
+	if got, ok := putBackWith(w.git); !ok || !strings.HasSuffix(got, before) {
+		t.Errorf("Enable() interrupted put the index back with %q, %t; want it put back all the same", got, ok)
 	}
 }
 
@@ -307,8 +425,7 @@ func TestEnableSaysWhereUndoingFailedToo(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
 	w.git.Seed(renormalize, indexLocked, &gittest.ExitError{Code: 128}).
-		Seed(untrackBoth, indexLocked, &gittest.ExitError{Code: 128}).
-		Stdout(restage, "")
+		Seed(putBack, indexLocked, &gittest.ExitError{Code: 128})
 
 	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
 
