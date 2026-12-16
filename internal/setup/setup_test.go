@@ -1105,6 +1105,50 @@ func wantLeft(t *testing.T, got setup.Report, err error, path, cause string) {
 	}
 }
 
+func TestInitInARepositoryAlreadySetUpWritesGitsHooksWhereDotClaudeLeadsNowhere(t *testing.T) {
+	r := newRepo(t)
+	r.recordSetUp(t)
+	r.write(t, "CLAUDE.md", claudesetup.Section)
+	linkTo(t, "gone", filepath.Join(r.root, ".claude"))
+
+	got, err := r.init(t, "")
+
+	wantUnwritten(t, got, err, "no such file or directory; nothing was changed")
+}
+
+func TestInitInARepositoryAlreadySetUpWritesGitsHooksWhereDotClaudeCantBeWrittenIn(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in a folder whatever its permissions")
+	}
+	r := newRepo(t)
+	r.recordSetUp(t)
+	r.write(t, "CLAUDE.md", claudesetup.Section)
+	dir := filepath.Join(r.root, ".claude")
+	if err := os.Mkdir(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) }) // so TempDir can remove it
+
+	got, err := r.init(t, "")
+
+	wantUnwritten(t, got, err, "permission denied; nothing was changed")
+}
+
+// wantUnwritten fails the test unless init, which gave got and err, wrote
+// git's hooks and skipped .claude/settings.json as a file it failed to
+// write, for a reason ending cause, saying to mend it.
+func wantUnwritten(t *testing.T, got setup.Report, err error, cause string) {
+	t.Helper()
+	if err != nil || !got.Hooks.On() {
+		t.Fatalf("Init() = %+v, %v, hooks on %v; want git's hooks written", got.Steps, err, got.Hooks.On())
+	}
+	i := slices.IndexFunc(got.Steps, func(s setup.Step) bool { return s.Path == ".claude/settings.json" })
+	end := cause + "; mend .claude/settings.json, then ledger init"
+	if i < 0 || got.Steps[i].Action != setup.ActionSkipped || !strings.HasSuffix(got.Steps[i].Detail, end) {
+		t.Errorf("Init() steps = %+v, want .claude/settings.json skipped, ending %q", got.Steps, end)
+	}
+}
+
 func TestInitFindsItsSectionBesideACLAUDEmdItCantRead(t *testing.T) {
 	r := newRepo(t)
 	r.setUp(t)

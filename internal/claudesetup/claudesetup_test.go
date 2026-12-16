@@ -67,6 +67,33 @@ func TestReportsSayWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 				".claude/settings.json lacks Ledger's SessionStart hooks; run ledger init"},
 		},
 		{
+			name: "settings with the guard alone",
+			files: map[string]string{
+				".claude/settings.json": `{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "ledger hook guard"}]}]}}`,
+				"CLAUDE.md":             claudesetup.Section,
+			},
+			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction: " +
+				".claude/settings.json lacks Ledger's SessionStart hooks; run ledger init"},
+		},
+		{
+			name: "settings with the session-start hook on a compaction and the guard",
+			files: map[string]string{
+				".claude/settings.json": `{"hooks": {"SessionStart": [{"matcher": "compact", "hooks": [{"type": "command", "command": "ledger hook session-start"}]}], "PreToolUse": [{"hooks": [{"type": "command", "command": "ledger hook guard"}]}]}}`,
+				"CLAUDE.md":             claudesetup.Section,
+			},
+			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start or after /clear: " +
+				".claude/settings.json lacks Ledger's SessionStart hooks; run ledger init"},
+		},
+		{
+			name: "settings with the session-start hooks on a start and on /clear",
+			files: map[string]string{
+				".claude/settings.json": `{"hooks": {"SessionStart": [{"matcher": "startup|clear", "hooks": [{"type": "command", "command": "ledger hook session-start"}]}]}}`,
+				"CLAUDE.md":             claudesetup.Section,
+			},
+			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints after a compaction, and nothing stops an edit of the log: " +
+				".claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init"},
+		},
+		{
 			name:  "settings that won't parse",
 			files: map[string]string{".claude/settings.json": `{"model": "opus"`, "CLAUDE.md": claudesetup.Section},
 			want: []string{"Ledger can't tell whether Claude Code's settings hold its hooks: .claude/settings.json: not JSON: it ends before the object does; " +

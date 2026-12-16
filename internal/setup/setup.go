@@ -126,27 +126,29 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 }
 
 // mendSetup writes what is missing of Ledger's own in a repository already
-// set up, such as a fresh clone, as a fresh init does: the record's folders
-// git dropped as empty, Ledger's git hooks that are missing or out of date,
-// calling ledger, its Claude Code hooks, and its section of CLAUDE.md. It
-// writes nothing else of the record. Where Claude Code's settings or a
-// CLAUDE.md can't be read or can't take Ledger's part, it leaves that file,
-// saying why, and writes the rest, so git's hooks are still mended.
+// set up, such as a fresh clone, as a fresh init does, in two stages. First
+// the record's folders git dropped as empty and Ledger's git hooks that are
+// missing or out of date, calling ledger, written together. Then its Claude
+// Code hooks and its section of CLAUDE.md, as mendClaude says: one that
+// can't be planned or written is left, saying why, never failing init or
+// undoing the first stage, so git's hooks are mended whatever state the
+// Claude Code files are in. It writes nothing else of the record.
 func mendSetup(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
 	p := plan{root: root, hooksCall: ledger, mending: true, report: Report{AlreadySetUp: true, Binary: ledger.path}}
 	err := p.missingFolders()
 	if err == nil {
-		err = p.ledgersOwn(ctx, repo)
+		err = p.gitHooks(ctx, repo)
+	}
+	if err == nil {
+		err = ensureNoneIgnored(ctx, repo, p.recordPaths())
+	}
+	if err == nil {
+		err = p.write()
 	}
 	if err != nil {
 		return Report{}, err
 	}
-	if err := ensureNoneIgnored(ctx, repo, p.recordPaths()); err != nil {
-		return Report{}, err
-	}
-	if err := p.write(); err != nil {
-		return Report{}, err
-	}
+	p.report.Steps = append(p.report.Steps, mendClaude(root)...)
 	p.report.Hooks = p.place.Status()
 	return p.report, nil
 }

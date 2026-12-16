@@ -58,17 +58,75 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 	return p, nil
 }
 
-// ledgersOwn plans Ledger's own parts beside the record, as a fresh init
-// and init in a repository already set up both write them: its git hooks,
-// its Claude Code hooks and its section of CLAUDE.md.
+// ledgersOwn plans Ledger's own parts beside the record in a fresh init:
+// its git hooks, then its Claude Code files, as claudeParts lists them.
 func (p *plan) ledgersOwn(ctx context.Context, repo git.Repo) error {
 	if err := p.gitHooks(ctx, repo); err != nil {
 		return err
 	}
-	if err := p.claudeSettings(); err != nil {
-		return err
+	for _, part := range claudeParts() {
+		if err := part.plan(p); err != nil {
+			return err
+		}
 	}
-	return p.claudeInstructions()
+	return nil
+}
+
+// claudePart is one of Ledger's Claude Code files: the file a failure to
+// write it names, and how init plans it.
+type claudePart struct {
+	name string
+	plan func(*plan) error
+}
+
+// claudeParts are Ledger's Claude Code files, as both a fresh init and
+// init in a repository already set up plan them: its hooks in the
+// settings, and its section of CLAUDE.md.
+func claudeParts() []claudePart {
+	return []claudePart{
+		{name: claudehooks.SettingsFile, plan: (*plan).claudeSettings},
+		{name: claudesetup.File, plan: (*plan).claudeInstructions},
+	}
+}
+
+// mendClaude plans and writes each of Ledger's Claude Code files in the
+// repository at root, already set up, each on its own, once git's hooks
+// are written. Whatever keeps one from being planned or written, it is
+// skipped, saying why and to mend it, and the rest go on: the steps say
+// what became of each.
+func mendClaude(root string) []Step {
+	var steps []Step
+	for _, part := range claudeParts() {
+		p := plan{root: root, mending: true}
+		if err := part.plan(&p); err != nil {
+			steps = append(steps, unwritten(part.name, err))
+			continue
+		}
+		if err := p.write(); err != nil {
+			steps = append(steps, p.unwrittenSteps(err)...)
+			continue
+		}
+		steps = append(steps, p.report.Steps...)
+	}
+	return steps
+}
+
+// unwrittenSteps are p's steps once its write failed for err: each file it
+// would have changed skipped, saying why.
+func (p *plan) unwrittenSteps(err error) []Step {
+	steps := slices.Clone(p.report.Steps)
+	for i, s := range steps {
+		if s.Action != ActionSkipped {
+			steps[i] = unwritten(s.Path, err)
+		}
+	}
+	return steps
+}
+
+// unwritten is the file at name, from the root, skipped for err, and what
+// lets init write it.
+func unwritten(name string, err error) Step {
+	return Step{Path: name, Action: ActionSkipped, Detail: err.Error() + "; mend " + name + ", then ledger init"}
 }
 
 // ledger plans the settings, at format, the record's folder, its empty log,

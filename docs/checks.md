@@ -56,7 +56,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
 - git hooks that are off, or that Ledger can't confirm;
 - Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix;
-- a `.claude/settings.json` that won't parse, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds.
+- a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds.
 
 The evidence a replaced entry names is history, so Ledger stops looking for those files.
 
