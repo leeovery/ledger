@@ -1,6 +1,6 @@
 # Commands: every `ledger` command, by job
 
-Ledger has 15 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+Ledger has 18 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
 
 ```sh
 # List the commands
@@ -36,6 +36,14 @@ You paste the setup prompt into Claude Code, and Claude follows `ledger setup`, 
 - [`ledger setup`: Claude sets your project up for Ledger](commands/setup.md)
 - [`ledger init`: set a repository up for Ledger](commands/init.md)
 - [`ledger migrate`: bring the record to this format](commands/migrate.md)
+
+## Encrypting
+
+- [`ledger key`: make the key that opens encrypted records](commands/key.md)
+- [`ledger encrypt`: keep the record encrypted in git](commands/encrypt.md)
+- [`ledger access`: choose who can read the record](commands/access.md)
+
+Git runs one more, `ledger filter`, to seal and open the lines of an encrypted record. You never run it yourself, so it has no doc, and `ledger --help` leaves it out.
 
 ## Claude's side
 

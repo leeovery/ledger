@@ -25,6 +25,13 @@ Ledger speaks in two ways:
 - [The record is at a newer format](troubleshooting/newer-format.md): `newer than this Ledger`.
 - [The record is at an older format](troubleshooting/older-format.md): `older than this Ledger`, `can be read but not written`.
 
+## An encrypted record
+
+- [The record is locked on this machine](troubleshooting/record-locked.md): `the record is locked on this machine`, at session start or from any command.
+- [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md): `stored plain in a record kept encrypted`.
+- [Lines are left sealed after a checkout](troubleshooting/lines-left-sealed.md): lines starting `L1:` on disk, or `were left sealed`.
+- [`ledger encrypt on` is refused after turning it off](troubleshooting/encrypt-on-refused.md): `turning encryption off isn't committed`.
+
 ## Branches and rebases
 
 - [Two entries with one id after a rebase](troubleshooting/duplicate-ids.md): `is already the id of line`.

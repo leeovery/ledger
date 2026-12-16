@@ -23,7 +23,7 @@ With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs
 | `pages` | Further pages to check, each a path or a pattern | None |
 | `frozen` | Files, or folders of them, that never change once committed | None |
 | `page_limits` | The lines a page may run to before Ledger reports it, by page | `now.md` 40, a live spec none, any other page 300 |
-| `encrypt` | Whether git keeps the record encrypted, each line on its own | `false` |
+| `encrypt` | Whether git keeps the record encrypted, each line on its own, from format 5 | `false` |
 
 `ledger init` writes `owner` from `--owner`. Without that flag, it takes the first word of your `user.name` in git. Paths in `.ledger.toml` start at the root of the repository. Paths inside the record start inside `.ledger/`, which [Entries: every field `ledger add` takes](entries.md) covers.
 
@@ -95,9 +95,11 @@ A frozen file is one you keep for its history, such as notes brought over from b
 With `encrypt = true`, git stores every line of the record encrypted, and any machine with a key keeps it plain on disk. You turn it on with `ledger encrypt on`, never by hand, because the command does more than set the line:
 
 - it makes the record's project key;
-- it locks that key for your own key, in `.ledger/access/`;
+- it encrypts that key for your own key, in `.ledger/access/`;
 - it writes `.ledger/.gitattributes`, which sends the record through Ledger's filter;
 - it stages the record again, encrypted, for you to commit.
+
+`encrypt` needs format 5. If the record is at an older format, run `ledger migrate` first. `ledger encrypt off` sets it back to `false`. [Encryption: a private record in a public repository](encryption.md) shows the whole path, from your first key to giving a teammate access.
 
 ## What's refused
 
