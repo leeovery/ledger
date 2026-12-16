@@ -156,7 +156,7 @@ func TestAddRefusesALineTheLogHoldsAlready(t *testing.T) {
 	if !ok || repeated.Num != 2 || err.Error() != want {
 		t.Fatalf("add() of the first retag again = %v; want %q", err, want)
 	}
-	wantFix := "tell this entry apart by a different why; where its type takes none, as an assign or an agree, say it under a new heading in today's session file"
+	wantFix := "tell this entry apart by different wording in its why"
 	if fix := repeated.Fix(); fix != wantFix {
 		t.Errorf("Fix() = %q, want %q", fix, wantFix)
 	}
@@ -165,6 +165,33 @@ func TestAddRefusesALineTheLogHoldsAlready(t *testing.T) {
 	}
 	if _, err := w.add(retag("ids", ids("D1"), "area", "b", "why", "back again")); err != nil {
 		t.Errorf("add() of the retag with a different why = %v, want it added", err)
+	}
+}
+
+// The fix for a repeated line names the wording the entry holds to change,
+// and, for an entry with none, a new heading to say it under.
+func TestAddSaysHowToTellARepeatedLineApartByWhatItsTypeHolds(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry obj
+		want  string
+	}{
+		{"a note, by its text", change("note", "id", "Q1", "text", "t"), "tell this entry apart by different wording in its text"},
+		{"a retag, by its why", retag("ids", ids("Q1"), "why", "w"), "tell this entry apart by different wording in its why"},
+		{"an assign, by a new heading", change("assign", "ids", ids("Q1"), "for", "Claude"), "say it under a new heading in today's session file, and name that heading in said"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.must(question(), tt.entry)
+
+			_, err := w.add(tt.entry)
+
+			repeated, ok := errors.AsType[*RepeatedLineError](err)
+			if !ok || repeated.Fix() != tt.want {
+				t.Errorf("add() of %v again = %v; want its fix %q", tt.entry, err, tt.want)
+			}
+		})
 	}
 }
 

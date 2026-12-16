@@ -4,7 +4,7 @@ Every command that writes, such as `ledger add`, refuses:
 
 ```console
 $ ledger add < entry.json
-ledger: .ledger.toml: the record is format 4, older than this Ledger, which writes format 5, so it can be read but not written until it's migrated
+ledger: .ledger.toml: the record is format 5, older than this Ledger, which writes format 6, so it can be read but not written until it's migrated
 fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
@@ -12,7 +12,7 @@ Every command that reads, such as `ledger show`, goes on. It prints what you ask
 
 ```console
 $ ledger show D1
-ledger: the record is format 4, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit, then run this command again
+ledger: the record is format 5, older than this Ledger, which writes format 6: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
 The git hooks print the line too, once a run, without "then run this command again", because the commit or push goes on. They pass or refuse it as before. The summary at each session start says the same, after where the record stands.
@@ -41,7 +41,15 @@ ledger migrate
 git add -A && git commit -m "Migrate the record"
 ```
 
-From formats 2 and 3, the migration changes only the `format` line. From format 1, it first renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
+What the migration does depends on the format it starts from:
+
+| If the record is at | The migration |
+|---|---|
+| Format 5 | Writes the union lines into `.ledger/.gitattributes`, and rewrites nothing else |
+| Format 2, 3 or 4 | Changes only the `format` line up to format 5, then goes on as from format 5 |
+| Format 1 | Renames `plan.md` to `now.md` and moves `page_limit` into `page_limits`, then goes on as from format 2 |
+
+Whatever the format, land your design branches first, as [Formats: the record keeps up with Ledger](../formats.md) says. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
 
 Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
 

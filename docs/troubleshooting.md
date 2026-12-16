@@ -30,15 +30,13 @@ Ledger speaks in two ways:
 - [Lines are left sealed after a checkout](troubleshooting/lines-left-sealed.md): lines starting `L1:` on disk, or `were left sealed`.
 - [`ledger encrypt on` is refused after turning it off](troubleshooting/encrypt-on-refused.md): `turning encryption off isn't committed`.
 
-## Branches and rebases
+## Branches and merges
 
-- [Two entries with one id after a rebase](troubleshooting/duplicate-ids.md): `is already the id of line`.
-- [Renumber says a rebase replayed an earlier renumbering](troubleshooting/renumber-replayed.md): `a rebase replayed an earlier renumbering`.
-- [Ledger can't find the default branch](troubleshooting/no-default-branch.md): `Ledger can't find the default branch`.
-- A design branch merged instead of rebased: `a design branch rebases onto origin/main, never merges`. Run `git merge --abort`, then rebase. See [Branches: design apart, land with no clashing ids](branches.md).
+- [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md): `is already the id of line`, or `is the id of line 4 too, which the default branch holds`.
+- [A session file repeats a section](troubleshooting/repeated-section.md): `is used again`, with `where union or a replayed commit repeated the section`.
 
 ## Related
 
 - [Checks: a broken record never reaches a commit](checks.md)
-- [Branches: design apart, land with no clashing ids](branches.md)
+- [Branches: design apart, then merge as usual](branches.md)
 - [Commands: every `ledger` command, by job](commands.md)

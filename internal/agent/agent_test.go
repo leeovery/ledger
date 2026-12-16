@@ -201,3 +201,12 @@ func TestPracticeKeepsAnEncryptedRecordAsUsualAndALockedOneNotAtAll(t *testing.T
 		}
 	}
 }
+
+func TestPracticeSendsAClashTheDefaultBranchHoldsPastTheHooks(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "A clash the default branch already holds, as one that reached it past the hooks, is refused with steps of its own. Follow them: the mend's commit and push need --no-verify"
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}

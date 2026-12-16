@@ -11,7 +11,7 @@ git commit -m "Encrypt the record"
 ```
 
 ```text
-made the project key e5a6b5f0, locked for your key sam
+made the project key f0023fbc, locked for your key sam
 wrote .ledger/access/sam, .ledger/.gitattributes, .ledger.toml
 staged what git tracks of .ledger/ again, encrypted, and .ledger.toml
 next: commit .ledger.toml and .ledger/, which git stores encrypted, and keeps plain on disk
@@ -20,7 +20,7 @@ next: commit .ledger.toml and .ledger/, which git stores encrypted, and keeps pl
 `ledger encrypt on` does four things:
 
 1. It makes the project key, and encrypts it for your key in an access file, `.ledger/access/sam`.
-2. It writes `.ledger/.gitattributes`, which sends every file in `.ledger/` through Ledger's filter.
+2. It adds lines to `.ledger/.gitattributes` that send every file in `.ledger/` through Ledger's filter, beside the lines already there.
 3. It sets `encrypt = true` in `.ledger.toml`.
 4. It stages `.ledger/` again, encrypted, with `.ledger.toml`.
 
@@ -36,7 +36,7 @@ ledger encrypt off
 | `--key NAME` | Encrypts the project key for the key `NAME` in your keys folder, if it holds more than one |
 | `--help` | Prints the help |
 
-`ledger encrypt on` needs the record at format 5. If it's older, run `ledger migrate` first.
+`ledger encrypt on` needs the record at the format this Ledger writes. If it's older, run `ledger migrate` first.
 
 ## Turning it off
 
@@ -46,18 +46,21 @@ ledger encrypt off
 ```
 
 ```text
-removed .ledger/.gitattributes, so git stores .ledger/ as it is on disk
+took Ledger's filter out of .ledger/.gitattributes, so git stores .ledger/ as it is on disk
 cut each access file to its public key, kept for when encryption is turned on again: dana, sam
 set encrypt = false in .ledger.toml
 staged .ledger/ again, plain, and .ledger.toml
 next: commit .ledger.toml and .ledger/; the record's history keeps its ciphertext
 ```
 
-Each access file keeps its public key. If you turn encryption on again, Ledger makes a new project key and encrypts it for every key kept:
+`ledger encrypt off` takes out only the filter lines `on` added. The union lines, and any lines of your own, stay. Each access file keeps its public key. If you turn encryption on again, Ledger makes a new project key and encrypts it for every key kept:
 
 ```text
-made the project key bb94aec2, locked for your key sam
+made the project key a3d7e4a4, locked for your key sam
 locked it too for each key kept since encryption was last on: dana
+wrote .ledger/access/dana, .ledger/access/sam, .ledger/.gitattributes, .ledger.toml
+staged what git tracks of .ledger/ again, encrypted, and .ledger.toml
+next: commit .ledger.toml and .ledger/, which git stores encrypted, and keeps plain on disk
 ```
 
 ## What it refuses
@@ -67,7 +70,6 @@ locked it too for each key kept since encryption was last on: dana
 - if encryption is on already;
 - if your keys folder holds no key, or several and `--key` names none;
 - if `--key` names a key the folder lacks;
-- if `.ledger/.gitattributes` is there already, holding attributes of its own;
 - if an access file kept from when encryption was last on has the name of your key, but holds another public key;
 - if turning encryption off isn't committed yet, or the last commit's `.ledger.toml` doesn't parse;
 - if a file git tracks under `.ledger/` is gone from disk.
@@ -76,7 +78,6 @@ locked it too for each key kept since encryption was last on: dana
 
 - if encryption is off already;
 - if a file in `.ledger/` still holds sealed lines, for example because the record is locked on this machine;
-- if `.ledger/.gitattributes` isn't as `ledger encrypt on` wrote it;
 - if a merge left a file of the record unmerged;
 - if another `ledger` command is checking out again what a checkout left sealed;
 - if a file git tracks under `.ledger/` is gone from disk.

@@ -44,3 +44,11 @@ func numbers(p string, n int) []string {
 	}
 	return out
 }
+
+func TestDrawnGivesEachKindItsOwnIdsInTurn(t *testing.T) {
+	source := recordtest.Drawn(t, "D7k2mx", "Q3vb8n", "D4hq9r")
+
+	if got := []record.ID{source("D"), source("Q"), source("D")}; got[0] != "D7k2mx" || got[1] != "Q3vb8n" || got[2] != "D4hq9r" {
+		t.Errorf("Drawn(D7k2mx, Q3vb8n, D4hq9r) gave D, Q and D %v; want them in turn", got)
+	}
+}

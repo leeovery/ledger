@@ -13,9 +13,9 @@ ledger overview
 billing: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 
 waiting on Sam:
-open questions for Sam: Q1
-Claude's calls not agreed: D3
-affected: E1
+open questions for Sam: Q3arcf
+Claude's calls not agreed: D89cwm
+affected: E8493a
 ```
 
 Each area line counts what's in force, open and running there, and the lists after it wait on the owner.

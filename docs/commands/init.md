@@ -13,6 +13,7 @@ ledger init --owner Sam
 set up Ledger, owned by Sam
 created .ledger.toml
 created .ledger/record.jsonl
+created .ledger/.gitattributes
 created .ledger/sessions/
 created .ledger/research/
 created .ledger/product.md
@@ -46,6 +47,7 @@ ledger init [--owner NAME]
 
 - `.ledger.toml`, with the format and the owner;
 - the `.ledger/` folder, with an empty log and the three pages: `product.md`, `now.md` and `glossary.md`;
+- `.ledger/.gitattributes`, whose union lines let git merge the log and the session files without a conflict;
 - the three git hooks, as config entries in the repository's git config;
 - the two Claude Code hooks, in `.claude/settings.json`;
 - a short section at the end of `CLAUDE.md`.

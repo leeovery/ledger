@@ -4,17 +4,18 @@ A design talked through over several sessions loses whatever nobody wrote down, 
 
 ## Try it
 
-In practice you talk, and Claude runs these. To run them yourself, carry on from [The record: every decision kept, with who and why](the-record.md), which recorded D1 and D2. Use today's date in place of 2026-12-12.
+In practice you talk, and Claude runs these. To run them yourself, carry on from [The record: every decision kept, with who and why](the-record.md), which recorded D7hdmh and D5qmcp. Use today's date in place of 2026-12-16.
 
 ```sh
 # Add a section to today's session file
 printf '\n## Refunds\n' \
-  >> .ledger/sessions/2026-12-12.md
+  >> .ledger/sessions/2026-12-16.md
 
-# Claude raises a question. Ledger prints Q1.
+# Claude raises a question.
+# Ledger prints its id, Q3arcf.
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
- "said": "sessions/2026-12-12.md#refunds",
+ "said": "sessions/2026-12-16.md#refunds",
  "area": "billing",
  "text": "Do refunds pro-rate?"}
 EOF
@@ -22,16 +23,16 @@ EOF
 # Cite a section not yet written: refused
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
- "said": "sessions/2026-12-12.md#tax",
+ "said": "sessions/2026-12-16.md#tax",
  "area": "billing",
  "text": "Do prices include VAT?"}
 EOF
 ```
 
-The first `ledger add` prints `Q1`, a question for Sam, the owner. The second is refused, and nothing is written:
+The first `ledger add` prints `Q3arcf`, a question for Sam, the owner. The second is refused, and nothing is written:
 
 ```text
-ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)
+ledger: new entry: said sessions/2026-12-16.md#tax, but sessions/2026-12-16.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)
 ```
 
 ## What happens

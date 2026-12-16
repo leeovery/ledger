@@ -9,17 +9,17 @@
 # Ledger prints its id.
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
- "said": "sessions/2026-12-12.md#billing",
+ "said": "sessions/2026-12-16.md#billing",
  "area": "billing",
  "text": "Do refunds pro-rate?"}
 EOF
 ```
 
 ```text
-Q1
+Q3arcf
 ```
 
-It prints the new id. For an entry that changes another, it prints the type and the ids named instead, such as `note Q1`.
+It prints the new id. For an entry that changes another, it prints the type and the ids named instead, such as `note Q3arcf`.
 
 ## Usage
 
@@ -36,7 +36,7 @@ ledger add [--json] < entry.json
 
 `ledger add` reads one JSON object on standard input. It then:
 
-1. gives the entry the date, and gives a decision, question, finding or experiment the next id;
+1. gives the entry the date, and gives a decision, question, finding or experiment a random id the log doesn't hold;
 2. checks the entry against every rule, with the whole log before it;
 3. checks that the section its `said` names exists;
 4. appends the entry as one line at the end of `.ledger/record.jsonl`.
@@ -46,6 +46,15 @@ If the entry breaks a rule, `ledger add` refuses it and writes nothing. The mess
 ```text
 ledger: new entry: id is given, but add gives it
 ```
+
+It also refuses an entry the log already holds word for word. Union can leave a line twice, so Ledger reads two identical lines as one entry. A note made twice on one day is such an entry:
+
+```text
+ledger: new entry: line 17 of the log is this line already, and a line written twice is read as one entry
+fix: tell this entry apart by different wording in its text
+```
+
+The fix names the wording the entry holds, its `text` or its `why`. An entry with neither, such as an assign or an agree, goes under a new heading of the session file instead.
 
 [Entries: every field `ledger add` takes](../entries.md) lists every field each type takes.
 

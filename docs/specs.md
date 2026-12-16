@@ -4,7 +4,7 @@ Claude writes a spec when work needs more than its decisions. You sign it off, r
 
 ## Try it
 
-This carries on from [Claude's calls: see what Claude decided without you](claudes-calls.md), after the steps in [Recording: what settles today is written down today](recording.md). D2 and D3 are in force, Sam has agreed D3, and Q1 is open. Sam says to Claude:
+This carries on from [Claude's calls: see what Claude decided without you](claudes-calls.md), after the steps in [Recording: what settles today is written down today](recording.md). D5qmcp and D89cwm are in force, Sam has agreed D89cwm, and Q3arcf is open. Sam says to Claude:
 
 ```text
 Let's build billing.
@@ -15,9 +15,9 @@ Claude says in a line that billing needs a spec, because it runs across two pull
 ```markdown
 # Billing
 
-One bill a year (D2), sent as a PDF (D3).
+One bill a year (D5qmcp), sent as a PDF (D89cwm).
 
-Open: do refunds pro-rate? (Q1)
+Open: do refunds pro-rate? (Q3arcf)
 ```
 
 Sam replies:
@@ -26,7 +26,7 @@ Sam replies:
 Go ahead, I won't read it.
 ```
 
-Claude commits the spec, then records the sign-off as D4. D4 is a decision by Sam that names `specs/billing.md` in `evidence` and gives the commit in its text. `ledger agent spec` holds the steps Claude follows.
+Claude commits the spec, then records the sign-off as D3yg8y. D3yg8y is a decision by Sam that names `specs/billing.md` in `evidence` and gives the commit in its text. `ledger agent spec` holds the steps Claude follows.
 
 ```sh
 # See the live specs, as Claude does at each start
@@ -35,27 +35,27 @@ ledger agent | grep -A1 '^live specs'
 
 ```text
 live specs: 1, all below
-- specs/billing.md: signed off by D4; cites open Q1
+- specs/billing.md: signed off by D3yg8y; cites open Q3arcf
 ```
 
-Before D4, the same line read `not signed off`.
+Before D3yg8y, the same line read `not signed off`.
 
 ```sh
-# See which specs cite D2
-ledger show D2
+# See which specs cite D5qmcp
+ledger show D5qmcp
 ```
 
 ```text
-D2 decision, 2026-12-12, by Sam, in billing
-said: sessions/2026-12-12.md#billing
+D5qmcp decision, 2026-12-16, by Sam, in billing
+said: sessions/2026-12-16.md#billing
 title: Bill yearly
 text: Each customer pays once a year.
 why: Customers asked for one bill a year.
-replaces: D1
+replaces: D7hdmh
 reason: changed-mind
 
 in force
-relied on by D3
+relied on by D89cwm
 cited by specs: specs/billing.md
 ```
 

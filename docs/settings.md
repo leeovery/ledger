@@ -3,7 +3,7 @@
 `.ledger.toml` sits at the root of your repository and holds seven settings. Only `format` and `owner` are required, and `ledger init` writes both. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them.
 
 ```toml
-format = 5
+format = 6
 owner = "Sam"
 people = ["Dana"]
 pages = ["CLAUDE.md", "docs/*.md"]
@@ -96,10 +96,10 @@ With `encrypt = true`, git stores every line of the record encrypted, and any ma
 
 - it makes the record's project key;
 - it encrypts that key for your own key, in `.ledger/access/`;
-- it writes `.ledger/.gitattributes`, which sends the record through Ledger's filter;
+- it adds lines to `.ledger/.gitattributes` that send the record through Ledger's filter;
 - it stages the record again, encrypted, for you to commit.
 
-`encrypt` needs format 5. If the record is at an older format, run `ledger migrate` first. `ledger encrypt off` sets it back to `false`. [Encryption: a private record in a public repository](encryption.md) shows the whole path, from your first key to giving a teammate access.
+`encrypt` needs the format this Ledger writes. If the record is at an older format, run `ledger migrate` first. `ledger encrypt off` sets it back to `false`. [Encryption: a private record in a public repository](encryption.md) shows the whole path, from your first key to giving a teammate access.
 
 ## What's refused
 

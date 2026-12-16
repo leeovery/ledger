@@ -52,6 +52,9 @@ type ledger struct {
 	migrator migrate.Migrator
 	keys     keys.Folder // the keys folder: one of the test's own
 	given    keys.Given  // the key LEDGER_KEY gives
+	// ids is the source of new ids, where a test fixes them; otherwise each
+	// is the number after the highest of its kind.
+	ids func(record.Prefix) record.ID
 }
 
 func newLedger(t *testing.T) *ledger {
@@ -104,11 +107,15 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 	l.t.Helper()
 	var out, errOut bytes.Buffer
 	repo := fakeRepo{checkout: git.Checkout{TopLevel: l.root, CommonDir: filepath.Join(l.root, ".git")}, held: l.held, inHEAD: l.inHEAD}
+	newID := l.ids
+	if newID == nil {
+		newID = recordtest.Numbered(l.t, filepath.Join(l.root, ".ledger", record.LogFile))
+	}
 	deps := cli.Deps{
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
 		Now:         func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
-		NewID:       recordtest.Numbered(l.t, filepath.Join(l.root, ".ledger", record.LogFile)),
+		NewID:       newID,
 		Out:         &out,
 		Err:         &errOut,
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },

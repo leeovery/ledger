@@ -4,11 +4,11 @@ Ledger checks the record before every commit, merge and push. It refuses a commi
 
 ## Try it
 
-Sam has replaced D1 with D2, but `product.md` still cites D1:
+Sam has replaced D7hdmh with D5qmcp, but `product.md` still cites D7hdmh:
 
 ```console
 $ git commit -m "Bill yearly"
-.ledger/product.md:3: cites D1, which is out of force: cite D2, which stands in its place
+.ledger/product.md:3: cites D7hdmh, which is out of force: cite D5qmcp, which stands in its place
 ```
 
 [A page cites an entry out of force](troubleshooting/page-cites-out-of-force.md) has the fix, and the other refusals of a page.
@@ -27,7 +27,8 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 
 ## What happens
 
-- The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger renumber` or `ledger migrate` made it.
+- The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger migrate` made it, or it mends a clash on a branch. A clash the default branch already holds is mended past the hooks, with `--no-verify`.
+- Two entries with one id, a clash, are refused, naming the line to rename. See [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md).
 - A heading used twice in one session file is refused.
 - Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, an answered question or a finished experiment is refused. A finished experiment leads to a finding of what it measured, and a page cites that, or the decision it led to.
 - A built spec, in `.ledger/specs/built/`, is frozen: once committed, a change to it is refused.
@@ -36,7 +37,7 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 - A push that rewrites the log, a session file or a frozen file on the default branch is refused, even with `--force`.
 - In an encrypted record, a file that git stored with a plain line is refused. This catches a machine without Ledger's filter committing plain text. A push checks every commit it sends, because history keeps a plain line that a later commit seals. The refusal names the commit and how to rewrite it, as [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md) shows.
 
-A renumbering passes because Ledger works out what `ledger renumber` makes of the log, and accepts that. Any other file on the default branch can still be force-pushed. So can your own design branch after a rebase.
+A merge commit passes if it keeps the lines of both sides. Any other file on the default branch can still be force-pushed. So can your own design branch after a rebase.
 
 ## Reported, never refused
 
@@ -110,5 +111,5 @@ The pre-commit and pre-merge-commit hooks run `--staged`. The pre-push hook runs
 ## Related
 
 - [The record: every decision kept, with who and why](the-record.md)
-- [Branches: design apart, land with no clashing ids](branches.md)
+- [Branches: design apart, then merge as usual](branches.md)
 - [Claude's calls: see what Claude decided without you](claudes-calls.md)

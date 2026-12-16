@@ -11,14 +11,14 @@ ledger agent | head -n 12
 
 ```text
 # Where the record stands
-read first: .ledger/now.md, then .ledger/sessions/2026-12-12.md, the latest session file
-today's session file: .ledger/sessions/2026-12-12.md, started
+read first: .ledger/now.md, then .ledger/sessions/2026-12-16.md, the latest session file
+today's session file: .ledger/sessions/2026-12-16.md, started
 in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 waiting on Sam:
 open questions for Sam: 1, all below
-- Q1: Do refunds pro-rate?
-Claude's calls not agreed: D3
-affected: E1
+- Q3arcf: Do refunds pro-rate?
+Claude's calls not agreed: D89cwm
+affected: E8493a
 live specs: none
 
 # How to keep the record

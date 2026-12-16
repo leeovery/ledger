@@ -36,7 +36,7 @@ ledger check [--staged | --commit REV] [--json]
 It refuses, among others:
 
 - a log line that isn't JSON, or an entry that breaks a rule;
-- two entries with one id, pointing to `ledger renumber`;
+- two entries with one id, a clash, naming the line to rename;
 - committed text in the log or a session file, changed or removed;
 - a page citing an id that doesn't exist, is replaced or is answered;
 - a page that cites a Claude's call without the marker right after the id;
