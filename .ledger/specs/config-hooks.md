@@ -87,7 +87,7 @@ This is done by hand once the release is installed, and is no part of the build 
 2. **Init:** section 4, with the integration tests.
 3. **What goes, and the docs:** sections 5 and 6.
 
-The encryption build is changing `ledger hook pre-push` and internal/check now. This build starts once that slice has landed.
+The build collects on a feature branch, `feat/config-hooks`, and lands in main whole. It doesn't wait on the encryption build, which is changing `ledger hook pre-push` and internal/check: conflicts are settled as main is merged into the branch, and at the end. It's released after encryption.
 
 ## Tests
 
