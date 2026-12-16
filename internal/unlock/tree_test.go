@@ -69,7 +69,7 @@ func TestOpenTreeOpensTheRecordsFilesWithTheRingThatOpensThem(t *testing.T) {
 func TestOpenTreeLeavesLinesNoKeyOpensAndSaysOneStayedSealed(t *testing.T) {
 	ours, theirs := ringMadeAt(t, made), ringMadeAt(t, made)
 	stored := string(sealed(t, ours, "ours\n")) + string(sealed(t, theirs, "theirs\n"))
-	fake := gittest.New().Tree(headTip, map[string]string{".ledger/now.md": stored}).Exit(verify(headTip), 1).Exit(verify("HEAD"), 1)
+	fake := withBranches(gittest.New().Tree(headTip, map[string]string{".ledger/now.md": stored}).Exit(verify(headTip), 1).Exit(verify("HEAD"), 1))
 	f := finder(t, fake, newIdentity(t))
 	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ours)); err != nil {
 		t.Fatal(err)

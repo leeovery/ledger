@@ -2,6 +2,7 @@ package unlock_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,6 +80,24 @@ func verify(rev string) string {
 // withCommit is fake holding files in the commit rev names, as id.
 func withCommit(fake *gittest.Runner, rev, id string, files map[string]string) *gittest.Runner {
 	return fake.Stdout(verify(rev), id+"\n").Stdout(verify(id), id+"\n").Tree(id, files)
+}
+
+// refs is git's listing of the branch tips, as TipsHolding asks it.
+const refs = "for-each-ref --format=%(objectname) %(refname) %(symref) refs/heads refs/remotes"
+
+// withBranches is fake whose branches are at tips, each holding a folder of
+// access files of its own, those files seeded apart.
+func withBranches(fake *gittest.Runner, tips ...string) *gittest.Runner {
+	var listed, held strings.Builder
+	for i, tip := range tips {
+		fmt.Fprintf(&listed, "%s refs/heads/b%d \n", tip, i)
+		fmt.Fprintf(&held, "%040d tree 60\n", i)
+	}
+	fake = fake.Stdout(refs, listed.String())
+	if len(tips) == 0 {
+		return fake
+	}
+	return fake.Stdout("cat-file --batch-check", held.String())
 }
 
 // onlyMain is a fake whose default branch is main, with no remote, its tip
@@ -166,10 +185,7 @@ func TestOpeningTheIndexTurnsToTheCommitAMergeCherryPickOrRebaseJoins(t *testing
 }
 
 func TestOpeningTheIndexWithNothingUnderWayFindsOnlyWhatHEADLocks(t *testing.T) {
-	fake := withCommit(gittest.New().Index(noAccess), "HEAD", headTip, noAccess)
-	for _, rev := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
-		fake = fake.Exit(verify(rev), 1)
-	}
+	fake := withBranches(nothingUnderWay(withCommit(gittest.New().Index(noAccess), "HEAD", headTip, noAccess)))
 	stored := sealed(t, ringMadeAt(t, made), "a line\n")
 
 	got, err := finder(t, fake, newIdentity(t)).Keyring().Opening(t.Context(), "", stored)
@@ -212,7 +228,7 @@ func TestOpeningAsksGitNothingWhereTheCacheHoldsEveryKey(t *testing.T) {
 func TestOpeningReadsEachCommitOnceAProcess(t *testing.T) {
 	lee := newIdentity(t)
 	fake := withCommit(gittest.New(), branchTip, branchTip, map[string]string{".ledger/access/lee": accessFile(t, ringMadeAt(t, made), lee)})
-	fake = withCommit(fake, "HEAD", branchTip, nil)
+	fake = withBranches(withCommit(fake, "HEAD", branchTip, nil), branchTip)
 	keyring := finder(t, fake, lee).Keyring()
 	stored := sealed(t, ringMadeAt(t, made), "under a key no access file locks\n")
 
@@ -350,6 +366,65 @@ func TestAKeyFoundWithNoCommitNamedOpensButNeverSeals(t *testing.T) {
 				t.Errorf("Sealing() after a key planted in %s was opened = %v, %v; want the default branch's %v, never the key made later", at, sealing, err, ours)
 			}
 		})
+	}
+}
+
+// nothingUnderWay is fake where no merge, cherry-pick or rebase is under way.
+func nothingUnderWay(fake *gittest.Runner) *gittest.Runner {
+	for _, rev := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
+		fake = fake.Exit(verify(rev), 1)
+	}
+	return fake
+}
+
+// TestAKeyFoundOnlyAtABranchTipOpensButNeverSeals is a cherry-pick of a
+// commit from a branch whose access files alone lock its key: git names no
+// commit, and neither the index, HEAD nor main locks it. The branch's tip
+// does: the key opens the picked lines, and never seals (D108).
+func TestAKeyFoundOnlyAtABranchTipOpensButNeverSeals(t *testing.T) {
+	lee := newIdentity(t)
+	ours := ringMadeAt(t, made)
+	onBranch, err := ours.Merge(ringMadeAt(t, made.AddDate(10, 0, 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	onMain := map[string]string{".ledger/access/lee": accessFile(t, ours, lee)}
+	fake := nothingUnderWay(withCommit(withCommit(onlyMain(), mainTip, mainTip, onMain).Index(onMain), "HEAD", mainTip, onMain))
+	fake = withBranches(withCommit(fake, branchTip, branchTip, map[string]string{".ledger/access/lee": accessFile(t, onBranch, lee)}), mainTip, branchTip)
+	keyring := finder(t, fake, lee).Keyring()
+	picked := sealed(t, onBranch, "a picked line\n")
+
+	opening, err := keyring.Opening(t.Context(), "", picked)
+	if err != nil || string(opening.Open(picked)) != "a picked line\n" {
+		t.Fatalf("Opening(the index) of a line only a branch's key opens = %v, %v; want it opened", opening, err)
+	}
+	sealing, err := keyring.Sealing(t.Context())
+
+	if err != nil || newestID(sealing) != newestID(ours) {
+		t.Errorf("Sealing() after a branch's key was found = %v, %v; want main's %v, never the branch's", sealing, err, ours)
+	}
+}
+
+func TestOpeningListsTheBranchTipsOnceAProcess(t *testing.T) {
+	fake := withBranches(nothingUnderWay(withCommit(gittest.New().Index(noAccess), "HEAD", headTip, noAccess)), branchTip)
+	fake = withCommit(fake, branchTip, branchTip, noAccess)
+	keyring := finder(t, fake, newIdentity(t)).Keyring()
+	stored := sealed(t, ringMadeAt(t, made), "under a key no access file locks\n")
+
+	for range 3 {
+		if _, err := keyring.Opening(t.Context(), "", stored); err != nil {
+			t.Fatalf("Opening() error = %v", err)
+		}
+	}
+
+	listed := 0
+	for _, cmd := range fake.Ran() {
+		if strings.Join(cmd.Args, " ") == refs {
+			listed++
+		}
+	}
+	if listed != 1 {
+		t.Errorf("Opening() three times listed the branch tips %d times, want once", listed)
 	}
 }
 
