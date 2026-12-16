@@ -76,8 +76,8 @@ func writeLedgersEntries(t *testing.T, root string) {
 	binary := passingLedger(t)
 	r := git.Repo{Runner: git.Exec{}, Dir: root}
 	for _, hook := range githooks.Names() {
-		for key, value := range map[string]string{".event": hook, ".command": githooks.Command(binary, hook)} {
-			if err := r.SetLocal(t.Context(), githooks.Entry(hook)+key, value); err != nil {
+		for _, s := range [][2]string{{".command", githooks.Command(binary, hook)}, {".event", hook}} {
+			if err := r.SetLocal(t.Context(), githooks.Entry(hook)+s[0], s[1]); err != nil {
 				t.Fatal(err)
 			}
 		}

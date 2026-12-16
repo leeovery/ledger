@@ -2,6 +2,8 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
+**Access file:** a file in `.ledger/access/` of an encrypted record, one for each key that can read it, such as `.ledger/access/dana`. It holds that public key, then the ring, encrypted so only that key opens it. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
+
 **Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced or withdrawn. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
 **Agreed:** a decision Claude made that the owner has agreed. The owner is named in `agreed` on the decision, or in a later agree entry. An agreed decision is no longer a Claude's call.
@@ -36,6 +38,10 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Keep entry:** an entry saying an entry in force or open still holds, naming in `relies_on` what it rests on now. Ledger reads the latest keep's `relies_on` in place of the entry's own, and nothing else about the entry changes.
 
+**Key:** your own key, the one `ledger key new` makes in your keys folder. You give out its public key, and someone who can read a record gives that public key access. It is not a project key, which seals the record itself.
+
+**Keys folder:** where your own keys live, one file a key, readable by you only. It is `~/.config/ledger/keys`, or `$XDG_CONFIG_HOME/ledger/keys` if that is set. `ledger key new` makes a key there. One key opens every encrypted record you're given access to.
+
 **Kind:** one of the four sorts of entry that make an id. Each has a prefix, and its ids run up from 1:
 
 | Kind | Ids |
@@ -46,6 +52,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 | Experiment | E1, E2, E3 and on |
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
+
+**Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says to ask someone who can read the record for access, and names your keys folder. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 
 **`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 
@@ -70,6 +78,8 @@ Ledger checks every id a page cites before each commit.
 
 **Pow:** short for piece of work. Either means the same, and Claude reads both.
 
+**Project key:** a key that seals the lines of one encrypted record. Each project has its own. `ledger encrypt on` makes the first, in a new ring, even when turning encryption on again after `off`. `ledger access remove` and `ledger access rotate` each add a new one to the ring.
+
 **Question:** an entry for something not yet settled, with who answers it. That's the owner, unless the question names someone else. Question ids start with Q.
 
 **Refusal:** Ledger stopping a command, a commit or a push, or blocking an edit Claude tries. Where there's a fix, the next line starts `fix:`.
@@ -82,7 +92,11 @@ Ledger checks every id a page cites before each commit.
 
 **Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
 
+**Ring:** every project key an encrypted record has had, newest last. New lines seal with the newest, and each older key still opens the lines sealed with it. The ring only grows, and each access file holds a copy while encryption is on.
+
 **`roadmap.md`:** the page of what you might build, `.ledger/roadmap.md`, which a project has only once it needs one. Next lists decided pieces of work in the order they're to be built. Later lists what's possible: open questions, and decisions not yet scheduled. Each line cites a decision or question, and leaves for `now.md` once work on it starts, or goes once it's dropped from Later. Nothing is on both pages.
+
+**Sealed line:** a line of an encrypted record as git stores it. It starts `L1:` and the id of its project key, and the encrypted text follows. On a machine with the key, Ledger's filter opens it, so the file on disk reads plain.
 
 **Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start`, which prints the summary and the practice when you start a new session, after a `/clear` and after a compaction. A resumed session gets nothing.
 

@@ -63,8 +63,8 @@ func entriesRepo(t *testing.T) (repo, ledger string) {
 	writeScript(t, ledger, "#!/bin/sh\necho \"ran: $*\" >&2\n")
 	r := git.Repo{Runner: git.Exec{}, Dir: repo}
 	for _, hook := range githooks.Names() {
-		for key, value := range map[string]string{".event": hook, ".command": githooks.Command(ledger, hook)} {
-			if err := r.SetLocal(t.Context(), githooks.Entry(hook)+key, value); err != nil {
+		for _, s := range [][2]string{{".command", githooks.Command(ledger, hook)}, {".event", hook}} {
+			if err := r.SetLocal(t.Context(), githooks.Entry(hook)+s[0], s[1]); err != nil {
 				t.Fatal(err)
 			}
 		}

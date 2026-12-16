@@ -15,11 +15,12 @@ Each doc covers one job. Start with setting up and the record, then read the fea
 - [Checks: a broken record never reaches a commit](checks.md): what Ledger refuses before a commit, merge or push, and what it only reports.
 - [Branches: design apart, land with no clashing ids](branches.md): how to rebase a design branch and renumber its entries.
 - [Specs: build from a document you signed off](specs.md): when Claude writes a spec, how you sign it off, and where it goes once built.
+- [Encryption: a private record in a public repository](encryption.md): how to keep the record encrypted in git, and give a teammate access.
 
 ## Reference
 
-- [Commands: every `ledger` command, by job](commands.md): the 15 commands, each with a doc of its own.
-- [Settings: what `.ledger.toml` holds](settings.md): the six settings, and the two that are required.
+- [Commands: every `ledger` command, by job](commands.md): the 18 commands, each with a doc of its own.
+- [Settings: what `.ledger.toml` holds](settings.md): the seven settings, and the two that are required.
 - [Entries: every field `ledger add` takes](entries.md): the fields of each entry type, and what `ledger add` refuses.
 - [Formats: the record keeps up with Ledger](formats.md): what the format number means, and when to run `ledger migrate`.
 

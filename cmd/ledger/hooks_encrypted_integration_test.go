@@ -18,12 +18,12 @@ func lockedNoticeFor(key string) string {
 
 // logKey is the id of the key that sealed the first line of the log as the
 // commit rev in the repository at dir holds it.
-func logKey(t *testing.T, dir, rev string) string {
-	t.Helper()
-	blob := gitAt(t, dir, "cat-file", "blob", rev+":"+logFile)
+func (m *machine) logKey(dir, rev string) string {
+	m.t.Helper()
+	blob := m.gitAt(dir, "cat-file", "blob", rev+":"+logFile)
 	id, _, ok := strings.Cut(strings.TrimPrefix(blob, "L1:"), ":")
 	if !ok || !strings.HasPrefix(blob, "L1:") {
-		t.Fatalf("the log at %s in %s reads %q, want it sealed", rev, dir, blob)
+		m.t.Fatalf("the log at %s in %s reads %q, want it sealed", rev, dir, blob)
 	}
 	return id
 }
@@ -35,16 +35,10 @@ func logKey(t *testing.T, dir, rev string) string {
 func newEncryptedFlow(t *testing.T) *flow {
 	t.Helper()
 	f := newFlow(t)
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("LEDGER_KEY", "")
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
-	for _, args := range [][]string{{"key", "new", "lee"}, {"encrypt", "on"}} {
-		if code, stdout, stderr := ledger(t, "", args...); code != 0 {
-			t.Fatalf("ledger %s = %d, stdout %q, stderr %q", strings.Join(args, " "), code, stdout, stderr)
-		}
-	}
+	f.mustLedger("key", "new", "lee")
+	f.mustLedger("encrypt", "on")
 	return f
 }
 
@@ -59,6 +53,7 @@ func encryptedAndPushed(t *testing.T) *flow {
 }
 
 func TestAnEncryptedRecordCommitsAndPushesThroughTheHooks(t *testing.T) {
+	t.Parallel()
 	f := newEncryptedFlow(t)
 	f.git("add", "-A")
 
@@ -74,7 +69,7 @@ func TestAnEncryptedRecordCommitsAndPushesThroughTheHooks(t *testing.T) {
 		t.Errorf("git commit of a line added to the encrypted log = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
 	}
 	for _, args := range [][]string{{"check"}, {"check", "--commit", "HEAD"}} {
-		if code, stdout, stderr := ledger(t, "", args...); code != 0 || stdout != "" || stderr != "" {
+		if code, stdout, stderr := f.ledger("", args...); code != 0 || stdout != "" || stderr != "" {
 			t.Errorf("ledger %s on the encrypted record = %d, stdout %q, stderr %q; want 0 and nothing", strings.Join(args, " "), code, stdout, stderr)
 		}
 	}
@@ -87,10 +82,11 @@ func TestAnEncryptedRecordCommitsAndPushesThroughTheHooks(t *testing.T) {
 // stages it, in the working folder.
 func (f *flow) turnEncryptionOff() string {
 	f.t.Helper()
-	return mustLedger(f.t, "encrypt", "off")
+	return f.mustLedger("encrypt", "off")
 }
 
 func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	stdout := f.turnEncryptionOff()
 
@@ -127,6 +123,7 @@ func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *te
 }
 
 func TestABranchWhoseDefaultBaseIsStillEncryptedKeepsItsRecordPlain(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	f.git("checkout", "-q", "-b", "plain")
 	f.turnEncryptionOff()
@@ -137,11 +134,11 @@ func TestABranchWhoseDefaultBaseIsStillEncryptedKeepsItsRecordPlain(t *testing.T
 	if out, err := f.gitMay("commit", "-q", "-m", "D2"); err != nil || out != "" {
 		t.Errorf("git commit of D2, main still encrypted = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
 	}
-	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
 	}
 	want := "nothing to renumber: each of the branch's own entries takes the next free id already\n"
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || stdout != want {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || stdout != want {
 		t.Errorf("ledger renumber against main's encrypted log = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "plain"); err != nil || out != "" {
@@ -150,6 +147,7 @@ func TestABranchWhoseDefaultBaseIsStillEncryptedKeepsItsRecordPlain(t *testing.T
 }
 
 func TestTheHooksRefuseAnEncryptedSessionFileChangedBeforeItsEnd(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	write(t, filepath.Join(f.root, sessionFile), strings.Replace(f.read(sessionFile), "Talk.", "Talk, rewritten.", 1))
 
@@ -162,6 +160,7 @@ func TestTheHooksRefuseAnEncryptedSessionFileChangedBeforeItsEnd(t *testing.T) {
 }
 
 func TestRenumberMovesABranchsEntriesOnAnEncryptedRecord(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	f.git("checkout", "-q", "-b", "feature")
 	f.decide("the branch's", "the-ipad-key", "")
@@ -177,7 +176,7 @@ func TestRenumberMovesABranchsEntriesOnAnEncryptedRecord(t *testing.T) {
 	f.git("add", logFile)
 	f.git("rebase", "--continue")
 
-	code, stdout, stderr := ledger(t, "", "renumber")
+	code, stdout, stderr := f.ledger("", "renumber")
 
 	if code != 0 || stdout != "D2 is now D3\n.ledger/record.jsonl:3: rewritten: D2 is now D3\n" {
 		t.Fatalf("ledger renumber on the encrypted record = %d, stdout %q, stderr %q; want the branch's D2 moved to D3", code, stdout, stderr)
@@ -194,19 +193,14 @@ func TestRenumberMovesABranchsEntriesOnAnEncryptedRecord(t *testing.T) {
 // only the access files the merge brings, which the index holds, lock the
 // key.
 func TestAMergeGitCommitsOfAnEncryptedBranchIsCheckedWithTheKeysItBrings(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("LEDGER_KEY", "")
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
 	f.git("branch", "side")
 	f.git("checkout", "-q", "-b", "secret")
-	for _, args := range [][]string{{"key", "new", "lee"}, {"encrypt", "on"}} {
-		if code, stdout, stderr := ledger(t, "", args...); code != 0 {
-			t.Fatalf("ledger %s = %d, stdout %q, stderr %q", strings.Join(args, " "), code, stdout, stderr)
-		}
-	}
+	f.mustLedger("key", "new", "lee")
+	f.mustLedger("encrypt", "on")
 	f.commit("encrypted")
 	f.decide("second", "the-ipad-key", "")
 	f.commit("D2")
@@ -222,7 +216,7 @@ func TestAMergeGitCommitsOfAnEncryptedBranchIsCheckedWithTheKeysItBrings(t *test
 	if err != nil || strings.Contains(out, "locked") {
 		t.Errorf("git merge of the encrypted branch = %v, %q; want the pre-merge-commit check to read it and pass", err, out)
 	}
-	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check --commit HEAD of the merge = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
 	}
 }
@@ -238,9 +232,9 @@ func mainLogAt(t *testing.T, f *flow) string {
 // record locked, with f's hooks: Ledger's.
 func keylessClone(t *testing.T, f *flow) string {
 	t.Helper()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	f.setenv("XDG_CONFIG_HOME", t.TempDir())
 	clone := filepath.Join(t.TempDir(), "clone")
-	gitAt(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	f.gitAt(f.root, "clone", "-q", "-b", "main", f.remote, clone)
 	f.setUp(clone)
 	return clone
 }
@@ -250,34 +244,35 @@ func keylessClone(t *testing.T, f *flow) string {
 func (f *flow) setUp(clone string) {
 	f.t.Helper()
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
-		gitAt(f.t, clone, "config", kv[0], kv[1])
+		f.gitAt(clone, "config", kv[0], kv[1])
 	}
-	setEntries(f.t, clone, f.ledger)
+	f.setEntries(clone, f.ledgerAt)
 }
 
 func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	clone := keylessClone(t, f)
-	t.Chdir(clone)
+	f.cd(clone)
 	write(t, filepath.Join(clone, "README.md"), "# Read me\n")
-	gitAt(t, clone, "add", "README.md")
-	lockedNotice := lockedNoticeFor(logKey(t, clone, "HEAD"))
+	f.gitAt(clone, "add", "README.md")
+	lockedNotice := lockedNoticeFor(f.logKey(clone, "HEAD"))
 
-	_, stderr, err := gitMay(t, clone, "commit", "-q", "-m", "a readme")
+	_, stderr, err := f.gitMayAt(clone, "commit", "-q", "-m", "a readme")
 
 	if err != nil || stderr != lockedNotice {
 		t.Errorf("git commit of a file beside the locked record = %v, stderr %q; want it through, saying %q", err, stderr, lockedNotice)
 	}
 	for _, args := range [][]string{{"check"}, {"check", "--commit", "HEAD"}} {
-		if code, stdout, stderr := ledger(t, "", args...); code != 0 || stdout != "" || stderr != lockedNotice {
+		if code, stdout, stderr := f.ledger("", args...); code != 0 || stdout != "" || stderr != lockedNotice {
 			t.Errorf("ledger %s of the locked record = %d, stdout %q, stderr %q; want 0, saying %q", strings.Join(args, " "), code, stdout, stderr, lockedNotice)
 		}
 	}
-	gitAt(t, clone, "branch", "side")
-	if _, stderr, err := gitMay(t, clone, "push", "-q", "origin", "main", "side"); err != nil || stderr != lockedNotice {
+	f.gitAt(clone, "branch", "side")
+	if _, stderr, err := f.gitMayAt(clone, "push", "-q", "origin", "main", "side"); err != nil || stderr != lockedNotice {
 		t.Errorf("git push of two tips beside the locked record = %v, stderr %q; want it through, saying once %q", err, stderr, lockedNotice)
 	}
-	if code, _, stderr := ledger(t, "", "renumber"); code != 1 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine, so renumber can't read what git holds of it: .ledger/record.jsonl:1 is sealed with key ") {
+	if code, _, stderr := f.ledger("", "renumber"); code != 1 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine, so renumber can't read what git holds of it: .ledger/record.jsonl:1 is sealed with key ") {
 		t.Errorf("ledger renumber of the locked record = %d, stderr %q; want it refused, as the record is locked", code, stderr)
 	}
 }
@@ -287,18 +282,19 @@ func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testin
 // encryption off: the commit's record, sealed here, is locked, not compared
 // as ciphertext with the plain record.
 func TestACloneWithNoKeyMergesTheTurnOffOfEncryptionSayingItsLocked(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	clone := keylessClone(t, f)
 	write(t, filepath.Join(clone, "README.md"), "# Read me\n")
-	gitAt(t, clone, "add", "README.md")
-	gitAt(t, clone, "commit", "-q", "-m", "a readme")
+	f.gitAt(clone, "add", "README.md")
+	f.gitAt(clone, "commit", "-q", "-m", "a readme")
 	f.turnEncryptionOff()
 	f.commit("encryption off")
 	f.git("push", "-q", "origin", "main")
-	gitAt(t, clone, "fetch", "-q", "origin")
-	lockedNotice := lockedNoticeFor(logKey(t, clone, "HEAD"))
+	f.gitAt(clone, "fetch", "-q", "origin")
+	lockedNotice := lockedNoticeFor(f.logKey(clone, "HEAD"))
 
-	_, stderr, err := gitMay(t, clone, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+	_, stderr, err := f.gitMayAt(clone, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
 
 	if err != nil || stderr != lockedNotice {
 		t.Errorf("git merge of encryption turned off, with no key = %v, stderr %q; want it through, saying %q", err, stderr, lockedNotice)
@@ -306,12 +302,13 @@ func TestACloneWithNoKeyMergesTheTurnOffOfEncryptionSayingItsLocked(t *testing.T
 }
 
 func TestACloneWithNoKeyStillCantCommitAPlainLineToTheRecord(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	clone := keylessClone(t, f)
 	session := filepath.Join(clone, sessionFile)
 	write(t, session, read(t, session)+"a plain line\n")
 
-	_, stderr, err := gitMay(t, clone, "commit", "-q", "-am", "a plain line")
+	_, stderr, err := f.gitMayAt(clone, "commit", "-q", "-am", "a plain line")
 
 	if err == nil || !strings.Contains(stderr, "the record is locked on this machine, so no plain line can be stored") {
 		t.Errorf("git commit of a plain line to the locked record = %v, stderr %q; want the filter to refuse it", err, stderr)
@@ -322,9 +319,9 @@ func TestACloneWithNoKeyStillCantCommitAPlainLineToTheRecord(t *testing.T) {
 // stored form in a plain record, which a check of an encrypted one would
 // open, and puts a file in the keys folder that reading it would name.
 func TestAPlainRecordsChecksReadNoKeysAndSayWhatTheyAlwaysSaid(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	write(t, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ledger", "keys", "broken"), "not a key\n")
+	write(t, filepath.Join(f.getenv("XDG_CONFIG_HOME"), "ledger", "keys", "broken"), "not a key\n")
 	f.append(sessionFile, "\nL1:7a7b2a85:qIwXanfbeLgLGyr23kxNW_23pLJu\n")
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -332,7 +329,7 @@ func TestAPlainRecordsChecksReadNoKeysAndSayWhatTheyAlwaysSaid(t *testing.T) {
 	write(t, filepath.Join(f.root, sessionFile), strings.Replace(f.read(sessionFile), "Talk.", "Talk, rewritten.", 1))
 	f.git("add", "-A")
 
-	code, stdout, stderr := ledger(t, "", "check", "--staged")
+	code, stdout, stderr := f.ledger("", "check", "--staged")
 
 	want := ".ledger/sessions/2026-12-01.md:5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
 	if code != 1 || stdout != want || stderr != "" {

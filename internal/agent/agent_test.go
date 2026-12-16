@@ -188,3 +188,16 @@ func TestPracticeRecordsOnAgreementOnly(t *testing.T) {
 		t.Errorf("Practice() still lets a hedge or an \"I think\" count as a position:\n%s", got)
 	}
 }
+
+func TestPracticeKeepsAnEncryptedRecordAsUsualAndALockedOneNotAtAll(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		"In a project whose record is encrypted, the record is plain on disk: keep it as usual.",
+		"When the summary above says the record is locked, tell Sam so, and record nothing until someone who can read it gives this machine's key access.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}

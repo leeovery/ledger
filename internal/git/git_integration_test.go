@@ -842,9 +842,9 @@ func TestLocalSettingsInARealGitAreTheRepositorysOwnInEveryWorktree(t *testing.T
 	command := `f() { printf '%s\n' "it's \"$1\"" >&2; }; f`
 	r := git.Repo{Runner: git.Exec{}, Dir: worktree}
 	ctx := t.Context()
-	for key, value := range map[string]string{"hook.ledger-pre-commit.command": command, "hook.ledger-pre-commit.event": "pre-commit"} {
-		if err := r.SetLocal(ctx, key, value); err != nil {
-			t.Fatalf("SetLocal(%s) error = %v", key, err)
+	for _, s := range [][2]string{{"hook.ledger-pre-commit.command", command}, {"hook.ledger-pre-commit.event", "pre-commit"}} {
+		if err := r.SetLocal(ctx, s[0], s[1]); err != nil {
+			t.Fatalf("SetLocal(%s) error = %v", s[0], err)
 		}
 	}
 	if err := r.SetGlobal(ctx, "hook.ledger-pre-push.event", "pre-push"); err != nil {

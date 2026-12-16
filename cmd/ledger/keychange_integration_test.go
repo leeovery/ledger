@@ -38,37 +38,37 @@ func encryptedWithNow(t *testing.T) *flow {
 // holds, as ledger access rotate does, rewriting lee's access file on the
 // branch checked out and committing it, and gives the key. Once on the
 // default branch, it seals new lines (D102, D108).
-func changeKey(t *testing.T, root string) crypt.Key {
-	t.Helper()
+func (m *machine) changeKey(root string) crypt.Key {
+	m.t.Helper()
 	key, err := crypt.NewKey(time.Now())
 	if err != nil {
-		t.Fatal(err)
+		m.t.Fatal(err)
 	}
-	addKey(t, root, key)
+	m.addKey(root, key)
 	return key
 }
 
 // addKey adds key to the ring the repository at root holds, rewriting
 // lee's access file on the branch checked out, and commits that alone.
-func addKey(t *testing.T, root string, key crypt.Key) {
-	t.Helper()
+func (m *machine) addKey(root string, key crypt.Key) {
+	m.t.Helper()
 	cached, err := unlock.CacheIn(filepath.Join(root, ".git")).Read()
 	if err != nil {
-		t.Fatal(err)
+		m.t.Fatal(err)
 	}
 	ring, err := cached.Opening().Add(key)
 	if err != nil {
-		t.Fatal(err)
+		m.t.Fatal(err)
 	}
-	write(t, filepath.Join(root, ".ledger", "access", "lee"), string(lockFor(t, ring, leesRecipient(t))))
-	gitAt(t, root, "add", ".ledger/access")
-	gitAt(t, root, "commit", "-q", "-m", "a new project key")
+	write(m.t, filepath.Join(root, ".ledger", "access", "lee"), string(lockFor(m.t, ring, m.leesRecipient())))
+	m.gitAt(root, "add", ".ledger/access")
+	m.gitAt(root, "commit", "-q", "-m", "a new project key")
 }
 
 // storedLines are the lines git stores of the file at path in rev.
-func storedLines(t *testing.T, root, rev, path string) []string {
-	t.Helper()
-	return strings.Split(strings.TrimSuffix(gitAt(t, root, "cat-file", "blob", rev+":"+path), "\n"), "\n")
+func (m *machine) storedLines(root, rev, path string) []string {
+	m.t.Helper()
+	return strings.Split(strings.TrimSuffix(m.gitAt(root, "cat-file", "blob", rev+":"+path), "\n"), "\n")
 }
 
 // touchRecord dates every file of the record at root an hour on, so git
@@ -98,11 +98,12 @@ func replaceLine(t *testing.T, path, from, to string) {
 }
 
 func TestAfterAKeyChangeTouchingTheRecordChangesNothingGitSees(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
-	changeKey(t, f.root)
+	f.changeKey(f.root)
 	touchRecord(t, f.root)
 
-	status := gitAt(t, f.root, "status", "--porcelain")
+	status := f.gitAt(f.root, "status", "--porcelain")
 
 	if status != "" {
 		t.Errorf("git status after a key change and every file touched = %q, want nothing changed", status)
@@ -110,25 +111,27 @@ func TestAfterAKeyChangeTouchingTheRecordChangesNothingGitSees(t *testing.T) {
 }
 
 func TestAfterAKeyChangeRenormalizingTheRecordStagesNothing(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
-	changeKey(t, f.root)
+	f.changeKey(f.root)
 
-	gitAt(t, f.root, "add", "--renormalize", ".ledger")
+	f.gitAt(f.root, "add", "--renormalize", ".ledger")
 
-	if staged := gitAt(t, f.root, "diff", "--cached", "--name-only"); staged != "" {
+	if staged := f.gitAt(f.root, "diff", "--cached", "--name-only"); staged != "" {
 		t.Errorf("git add --renormalize after a key change staged %q, want nothing", staged)
 	}
 }
 
 func TestAfterAKeyChangeAnEditedLineAloneIsSealedAgainUnderTheNewKey(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
-	key := changeKey(t, f.root)
-	before := storedLines(t, f.root, "HEAD", nowFile)
+	key := f.changeKey(f.root)
+	before := f.storedLines(f.root, "HEAD", nowFile)
 
 	replaceLine(t, filepath.Join(f.root, nowFile), "- two", "- two, edited")
 	f.commit("an edit")
 
-	after := storedLines(t, f.root, "HEAD", nowFile)
+	after := f.storedLines(f.root, "HEAD", nowFile)
 	if len(after) != len(before) || !strings.HasPrefix(after[3], "L1:"+string(key.ID())+":") {
 		t.Fatalf("git stores %s as %q after an edit of line 4, want line 4 sealed with the new key, %s", nowFile, after, key.ID())
 	}
@@ -143,6 +146,7 @@ func TestAfterAKeyChangeAnEditedLineAloneIsSealedAgainUnderTheNewKey(t *testing.
 // is now.md with a blank line sealed under each key: one added or taken out
 // above them changes that line alone of what git stores.
 func TestAfterAKeyChangeALineAddedOrTakenOutAboveRepeatedLinesLeavesTheirCiphertext(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		edit  func(text string) string
@@ -164,11 +168,12 @@ func TestAfterAKeyChangeALineAddedOrTakenOutAboveRepeatedLinesLeavesTheirCiphert
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f := encryptedWithNow(t)
-			changeKey(t, f.root)
+			f.changeKey(f.root)
 			f.append(nowFile, "\n- four\n")
 			f.commit("a point under the new key")
-			before := storedLines(t, f.root, "HEAD", nowFile)
+			before := f.storedLines(f.root, "HEAD", nowFile)
 			if before[1] == before[6] {
 				t.Fatalf("git stores the blank lines of %s as one ciphertext, %q, want one under each key", nowFile, before[1])
 			}
@@ -177,7 +182,7 @@ func TestAfterAKeyChangeALineAddedOrTakenOutAboveRepeatedLinesLeavesTheirCiphert
 
 			f.commit("an edit above them")
 
-			after, want := storedLines(t, f.root, "HEAD", nowFile), tt.want(before)
+			after, want := f.storedLines(f.root, "HEAD", nowFile), tt.want(before)
 			if len(after) != len(want) {
 				t.Fatalf("git stores %s as %q, want %d lines", nowFile, after, len(want))
 			}
@@ -191,12 +196,13 @@ func TestAfterAKeyChangeALineAddedOrTakenOutAboveRepeatedLinesLeavesTheirCiphert
 }
 
 func TestAPlainMvAfterAKeyChangeKeepsEachLinesCiphertextAndGitSeesARename(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
 	spec, built := ".ledger/specs/spec.md", ".ledger/specs/built/spec.md"
 	write(t, filepath.Join(f.root, spec), "# A spec\n\n- what it builds\n- and how\n- and why\n")
 	f.commit("a spec")
-	changeKey(t, f.root)
-	before := storedLines(t, f.root, "HEAD", spec)
+	f.changeKey(f.root)
+	before := f.storedLines(f.root, "HEAD", spec)
 	if err := os.MkdirAll(filepath.Join(f.root, filepath.Dir(built)), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -206,10 +212,10 @@ func TestAPlainMvAfterAKeyChangeKeepsEachLinesCiphertextAndGitSeesARename(t *tes
 
 	f.commit("the spec is built")
 
-	if after := storedLines(t, f.root, "HEAD", built); !slices.Equal(after, before) {
+	if after := f.storedLines(f.root, "HEAD", built); !slices.Equal(after, before) {
 		t.Errorf("git stores the moved spec as %q, want each line as it was, %q", after, before)
 	}
-	if got, want := gitAt(t, f.root, "show", "-M", "--name-status", "--format=", "HEAD"), "R100\t"+spec+"\t"+built+"\n"; got != want {
+	if got, want := f.gitAt(f.root, "show", "-M", "--name-status", "--format=", "HEAD"), "R100\t"+spec+"\t"+built+"\n"; got != want {
 		t.Errorf("git show -M of the move = %q, want %q", got, want)
 	}
 }
@@ -225,7 +231,7 @@ func branchAcrossAKeyChange(t *testing.T) *flow {
 	replaceLine(t, filepath.Join(f.root, nowFile), "- one", "- one, on feature")
 	f.commit("feature's edit")
 	f.git("checkout", "-q", "main")
-	changeKey(t, f.root)
+	f.changeKey(f.root)
 	replaceLine(t, filepath.Join(f.root, nowFile), "- three", "- three, on main")
 	f.commit("main's edit")
 	touchRecord(t, f.root)
@@ -234,9 +240,10 @@ func branchAcrossAKeyChange(t *testing.T) *flow {
 
 // fromEither checks that each line git stores of now.md at HEAD is one of
 // those main or feature stored: none was sealed again.
-func fromEither(t *testing.T, root string, main, feature []string) {
+func (m *machine) fromEither(root string, main, feature []string) {
+	t := m.t
 	t.Helper()
-	for i, line := range storedLines(t, root, "HEAD", nowFile) {
+	for i, line := range m.storedLines(root, "HEAD", nowFile) {
 		if !slices.Contains(main, line) && !slices.Contains(feature, line) {
 			t.Errorf("git stores line %d of %s as %q, want main's or feature's ciphertext, never one sealed again", i+1, nowFile, line)
 		}
@@ -244,33 +251,35 @@ func fromEither(t *testing.T, root string, main, feature []string) {
 	if got, want := read(t, filepath.Join(root, nowFile)), "# Now\n\n- one, on feature\n- two\n- three, on main\n"; got != want {
 		t.Errorf("%s reads %q, want %q", nowFile, got, want)
 	}
-	if status := gitAt(t, root, "status", "--porcelain"); status != "" {
+	if status := m.gitAt(root, "status", "--porcelain"); status != "" {
 		t.Errorf("git status = %q, want nothing changed", status)
 	}
 }
 
 func TestARebaseAcrossAKeyChangeKeepsEachLinesCiphertext(t *testing.T) {
+	t.Parallel()
 	f := branchAcrossAKeyChange(t)
-	main, feature := storedLines(t, f.root, "main", nowFile), storedLines(t, f.root, "feature", nowFile)
+	main, feature := f.storedLines(f.root, "main", nowFile), f.storedLines(f.root, "feature", nowFile)
 	f.git("checkout", "-q", "feature")
 	touchRecord(t, f.root)
 
 	f.git("rebase", "-q", "main")
 
-	fromEither(t, f.root, main, feature)
-	if changed := gitAt(t, f.root, "diff", "--name-only", "main", "HEAD"); changed != nowFile+"\n" {
+	f.fromEither(f.root, main, feature)
+	if changed := f.gitAt(f.root, "diff", "--name-only", "main", "HEAD"); changed != nowFile+"\n" {
 		t.Errorf("the rebased branch differs from main in %q, want in %s alone", changed, nowFile)
 	}
 }
 
 func TestACherryPickAcrossAKeyChangeKeepsEachLinesCiphertext(t *testing.T) {
+	t.Parallel()
 	f := branchAcrossAKeyChange(t)
-	main, feature := storedLines(t, f.root, "main", nowFile), storedLines(t, f.root, "feature", nowFile)
+	main, feature := f.storedLines(f.root, "main", nowFile), f.storedLines(f.root, "feature", nowFile)
 
 	f.git("cherry-pick", "feature")
 
-	fromEither(t, f.root, main, feature)
-	if changed := gitAt(t, f.root, "diff", "--name-only", "HEAD~", "HEAD"); changed != nowFile+"\n" {
+	f.fromEither(f.root, main, feature)
+	if changed := f.gitAt(f.root, "diff", "--name-only", "HEAD~", "HEAD"); changed != nowFile+"\n" {
 		t.Errorf("the picked commit changes %q, want %s alone", changed, nowFile)
 	}
 }
@@ -280,9 +289,10 @@ func TestACherryPickAcrossAKeyChangeKeepsEachLinesCiphertext(t *testing.T) {
 // keys cache gone. Git names no commit for the pick, and neither the index
 // nor HEAD locks the key; side's tip does.
 func TestACherryPickOfALineUnderAKeyOnlyAnotherBranchHoldsChecksOutPlain(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
 	f.git("checkout", "-q", "-b", "side")
-	key := changeKey(t, f.root)
+	key := f.changeKey(f.root)
 	sides, err := crypt.NewRing(key)
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +302,7 @@ func TestACherryPickOfALineUnderAKeyOnlyAnotherBranchHoldsChecksOutPlain(t *test
 	}
 	f.append(nowFile, "- four, on side\n")
 	f.commit("side's line")
-	if last := storedLines(t, f.root, "HEAD", nowFile)[5]; !strings.HasPrefix(last, "L1:"+string(key.ID())+":") {
+	if last := f.storedLines(f.root, "HEAD", nowFile)[5]; !strings.HasPrefix(last, "L1:"+string(key.ID())+":") {
 		t.Fatalf("side stores its line as %q, want it sealed with side's key, %s", last, key.ID())
 	}
 	f.git("checkout", "-q", "main")
@@ -305,7 +315,7 @@ func TestACherryPickOfALineUnderAKeyOnlyAnotherBranchHoldsChecksOutPlain(t *test
 	if got := read(t, filepath.Join(f.root, nowFile)); got != keyNow+"- four, on side\n" {
 		t.Errorf("%s after the pick reads %q, want it plain, the picked line opened", nowFile, got)
 	}
-	if status := gitAt(t, f.root, "status", "--porcelain"); status != "" {
+	if status := f.gitAt(f.root, "status", "--porcelain"); status != "" {
 		t.Errorf("git status after the pick = %q, want nothing changed", status)
 	}
 }
@@ -313,14 +323,15 @@ func TestACherryPickOfALineUnderAKeyOnlyAnotherBranchHoldsChecksOutPlain(t *test
 // TestAPastedStoredLineReadsBackAsTypedInAFreshClone pastes into now.md a
 // line as git stores it in the session file.
 func TestAPastedStoredLineReadsBackAsTypedInAFreshClone(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
-	pasted := storedLines(t, f.root, "HEAD", sessionFile)[0]
+	pasted := f.storedLines(f.root, "HEAD", sessionFile)[0]
 	f.append(nowFile, pasted+"\n")
 	f.commit("a pasted line")
 	f.git("push", "-q", "origin", "main")
 	clone := filepath.Join(t.TempDir(), "clone")
 
-	gitAt(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	f.gitAt(f.root, "clone", "-q", "-b", "main", f.remote, clone)
 
 	if got := read(t, filepath.Join(clone, nowFile)); got != keyNow+pasted+"\n" {
 		t.Errorf("the clone's %s reads %q, want the pasted line as it was typed, %q", nowFile, got, keyNow+pasted+"\n")
@@ -331,8 +342,9 @@ func TestAPastedStoredLineReadsBackAsTypedInAFreshClone(t *testing.T) {
 // reads back as a line in stored form, under a key the machine holds; it is
 // text, and the record isn't locked.
 func TestAPastedStoredLineLeavesTheRecordOpenToItsChecks(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
-	f.append(nowFile, storedLines(t, f.root, "HEAD", sessionFile)[0]+"\n")
+	f.append(nowFile, f.storedLines(f.root, "HEAD", sessionFile)[0]+"\n")
 	f.git("add", "-A")
 
 	out, err := f.gitMay("commit", "-q", "-m", "a pasted line")
@@ -340,7 +352,7 @@ func TestAPastedStoredLineLeavesTheRecordOpenToItsChecks(t *testing.T) {
 	if err != nil || out != "" {
 		t.Errorf("git commit of a pasted stored line = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
 	}
-	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0 and nothing, the record open", code, stdout, stderr)
 	}
 }
@@ -351,29 +363,30 @@ func TestAPastedStoredLineLeavesTheRecordOpenToItsChecks(t *testing.T) {
 // pasted line keeps the ciphertext it was stored with, and reads back as
 // it was pasted.
 func TestAPastedStoredLineAndTheLineItSealsTypedLaterEachReadBackAsTyped(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
 	f.append(sessionFile, "secret\n")
 	f.commit("a secret")
-	session := storedLines(t, f.root, "HEAD", sessionFile)
+	session := f.storedLines(f.root, "HEAD", sessionFile)
 	pasted := session[len(session)-1]
 	f.append(nowFile, pasted+"\n")
 	f.commit("a pasted line")
 	f.append(nowFile, "secret\n")
 	f.commit("the line it seals, typed")
-	stored := storedLines(t, f.root, "HEAD", nowFile)
+	stored := f.storedLines(f.root, "HEAD", nowFile)
 	if stored[len(stored)-1] != pasted {
 		t.Fatalf("git stores the typed line as %q, want it sealed to the pasted line, %q", stored[len(stored)-1], pasted)
 	}
 	touchRecord(t, f.root)
 
-	status := gitAt(t, f.root, "status", "--porcelain")
+	status := f.gitAt(f.root, "status", "--porcelain")
 
 	if status != "" {
 		t.Errorf("git status once every file is touched = %q, want nothing changed", status)
 	}
 	f.git("push", "-q", "origin", "main")
 	clone := filepath.Join(t.TempDir(), "clone")
-	gitAt(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	f.gitAt(f.root, "clone", "-q", "-b", "main", f.remote, clone)
 	if got, want := read(t, filepath.Join(clone, nowFile)), keyNow+pasted+"\nsecret\n"; got != want {
 		t.Errorf("the clone's %s reads %q, want %q, as it was pasted and typed", nowFile, got, want)
 	}
@@ -383,6 +396,7 @@ func TestAPastedStoredLineAndTheLineItSealsTypedLaterEachReadBackAsTyped(t *test
 // teammate's lines under a key lee's machine lacks, left sealed on disk;
 // lee types the same text above them, and then the key arrives.
 func TestLinesLeftSealedAtCheckoutStayThoughTheirTextIsTypedAboveThem(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
 	key, err := crypt.NewKey(time.Now())
 	if err != nil {
@@ -392,17 +406,17 @@ func TestLinesLeftSealedAtCheckoutStayThoughTheirTextIsTypedAboveThem(t *testing
 	f.append(nowFile, theirs)
 	f.commit("a teammate's lines")
 	write(t, filepath.Join(f.root, nowFile), keyNow+"\nfoo\n"+theirs)
-	addKey(t, f.root, key)
+	f.addKey(f.root, key)
 
 	f.commit("lee's lines, typed above them")
 
-	stored := storedLines(t, f.root, "HEAD", nowFile)
+	stored := f.storedLines(f.root, "HEAD", nowFile)
 	if got := strings.Join(stored[len(stored)-2:], "\n") + "\n"; got != theirs {
 		t.Errorf("git stores the teammate's lines as %q, want them as they were, %q", got, theirs)
 	}
 	f.git("push", "-q", "origin", "main")
 	clone := filepath.Join(t.TempDir(), "clone")
-	gitAt(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	f.gitAt(f.root, "clone", "-q", "-b", "main", f.remote, clone)
 	if got, want := read(t, filepath.Join(clone, nowFile)), keyNow+"\nfoo\n\nfoo\n"; got != want {
 		t.Errorf("the clone's %s reads %q, want %q", nowFile, got, want)
 	}
@@ -412,6 +426,7 @@ func TestLinesLeftSealedAtCheckoutStayThoughTheirTextIsTypedAboveThem(t *testing
 // now.md its own first line as git stores it: it stays as it is, whether
 // the index holds what HEAD does or more.
 func TestACopyOfTheFilesOwnStoredLineStaysAsItIsWhateverIsStaged(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		stage string // a line staged before the paste, "" for none
@@ -421,17 +436,18 @@ func TestACopyOfTheFilesOwnStoredLineStaysAsItIsWhateverIsStaged(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f := encryptedWithNow(t)
 			if tt.stage != "" {
 				f.append(nowFile, tt.stage)
 				f.git("add", nowFile)
 			}
-			own := storedLines(t, f.root, "HEAD", nowFile)[0]
+			own := f.storedLines(f.root, "HEAD", nowFile)[0]
 			f.append(nowFile, own+"\n")
 
 			f.git("add", nowFile)
 
-			staged := storedLines(t, f.root, "", nowFile)
+			staged := f.storedLines(f.root, "", nowFile)
 			if last := staged[len(staged)-1]; last != own {
 				t.Errorf("git stores the copy of %s's own first line as %q, want it as it is, %q", nowFile, last, own)
 			}
@@ -444,16 +460,17 @@ func TestACopyOfTheFilesOwnStoredLineStaysAsItIsWhateverIsStaged(t *testing.T) {
 // each git command looks for its key at every branch tip; and a branch
 // whose access file is garbage locked to lee's key.
 func TestABrokenAccessFileOnABranchStopsNoGitCommand(t *testing.T) {
+	t.Parallel()
 	f := encryptedWithNow(t)
 	quoted := sealedElsewhere(t, "from another project\n")
 	f.append(nowFile, quoted)
 	f.commit("a quoted line")
 	f.git("checkout", "-q", "-b", "broken")
-	write(t, filepath.Join(f.root, ".ledger", "access", "lee"), lockedGarbage(t, leesRecipient(t)))
+	write(t, filepath.Join(f.root, ".ledger", "access", "lee"), lockedGarbage(t, f.leesRecipient()))
 	f.git("add", ".ledger/access")
 	f.git("commit", "-q", "--no-verify", "-m", "a broken access file")
 	f.git("checkout", "-q", "main")
-	before := storedLines(t, f.root, "HEAD", nowFile)
+	before := f.storedLines(f.root, "HEAD", nowFile)
 	f.append(nowFile, "- four\n")
 
 	added, addErr := f.gitMay("add", "-A")
@@ -465,7 +482,7 @@ func TestABrokenAccessFileOnABranchStopsNoGitCommand(t *testing.T) {
 	if n := strings.Count(added, "a branch whose access files can't be opened"); n != 1 {
 		t.Errorf("git add past a broken branch said %q, want the branch warned of once", added)
 	}
-	after := storedLines(t, f.root, "HEAD", nowFile)
+	after := f.storedLines(f.root, "HEAD", nowFile)
 	if len(after) != len(before)+1 || !slices.Equal(after[:len(before)], before) {
 		t.Errorf("git stores %s as %q, want each line as it was, %q, and one more", nowFile, after, before)
 	}
@@ -520,6 +537,7 @@ func lockedGarbage(t *testing.T, recipient string) string {
 }
 
 func TestRenormalizing400FilesOf40LinesAfterAKeyChangeTakesUnderASecond(t *testing.T) {
+	t.Parallel()
 	shipped := shippedLedger(t)
 	e := newEncrypted(t)
 	e.git("config", "--global", "filter.ledger.process", "'"+shipped+"' filter")
@@ -532,15 +550,13 @@ func TestRenormalizing400FilesOf40LinesAfterAKeyChangeTakesUnderASecond(t *testi
 	}
 	e.git("add", "-A")
 	e.git("commit", "-q", "-m", "many")
-	changeKey(t, e.root)
+	e.changeKey(e.root)
 	touchRecord(t, e.root)
 
-	start := time.Now()
-	e.git("add", "--renormalize", ".ledger")
-	took := time.Since(start)
+	took := e.gitCPU(e.root, "add", "--renormalize", ".ledger")
 
 	if took >= time.Second {
-		t.Errorf("git add --renormalize of 400 files of 40 lines took %v, want under a second", took)
+		t.Errorf("git add --renormalize of 400 files of 40 lines took %v of CPU, git's and the filter's, want under a second", took)
 	}
 	if status := e.git("status", "--porcelain"); status != "" {
 		t.Errorf("git status after renormalizing = %q, want nothing changed", status)
