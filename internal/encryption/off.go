@@ -204,9 +204,9 @@ func ensureOpened(r Reopened) error {
 			fix: access.GetAccess,
 		}
 	}
-	if len(r.Unopened) > 0 {
+	if len(r.StillSealed) > 0 {
 		return &refusedError{
-			why: (&UnopenedError{Paths: r.Unopened}).Error() + ", and turning encryption off would store them sealed",
+			why: (&StillSealedError{Paths: r.StillSealed}).Error() + ", and turning encryption off would store them sealed",
 			fix: filterFindsKeys + "; then run ledger encrypt off again, which checks them out again first",
 		}
 	}

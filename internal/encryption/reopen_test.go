@@ -253,9 +253,9 @@ func TestReopenChecksOutAFileOpenedInPartOnceTheSecondKeyArrives(t *testing.T) {
 	}
 }
 
-// TestReopenNamesAFileTheFilterLeftSealedAsUnopened: the filter, a process
-// of its own, finds no key, so the file checked out again is sealed still.
-func TestReopenNamesAFileTheFilterLeftSealedAsUnopened(t *testing.T) {
+// TestReopenNamesAFileTheFilterLeftSealedAgain: the filter, a process of its
+// own, finds no key, so the file checked out again is sealed still.
+func TestReopenNamesAFileTheFilterLeftSealedAgain(t *testing.T) {
 	e := newEncryptedWorld(t)
 	e.leaveSealed(t, nowPath)
 	e.git.Stdout(checkOutNow, "")
@@ -263,8 +263,8 @@ func TestReopenNamesAFileTheFilterLeftSealedAsUnopened(t *testing.T) {
 
 	got, err := r.Reopen(t.Context(), e.project(t), keysOpening{ring: e.ring})
 
-	if err != nil || got.CheckedOut != nil || !slices.Equal(got.Unopened, []string{nowPath}) {
-		t.Errorf("Reopen() whose checkout left now.md sealed = %+v, %v; want it unopened, never said checked out", got, err)
+	if err != nil || got.CheckedOut != nil || !slices.Equal(got.StillSealed, []string{nowPath}) {
+		t.Errorf("Reopen() whose checkout left now.md sealed = %+v, %v; want it still sealed, never said checked out", got, err)
 	}
 }
 

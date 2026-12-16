@@ -47,10 +47,10 @@ type Reopened struct {
 	Edited []string
 	// Locked are those holding a line still that no key here opens.
 	Locked []string
-	// Unopened are those it checked out again that came back with a line
+	// StillSealed are those it checked out again that came back with a line
 	// a key here opens still sealed, as where the ledger git runs as the
 	// filter finds no key.
-	Unopened []string
+	StillSealed []string
 }
 
 // ErrBusy is returned, wrapped, by Reopen where another ledger command is
@@ -161,7 +161,7 @@ func reopen(ctx context.Context, root string, repo git.Repo, files []leftFile) (
 			return Reopened{}, err
 		}
 		if opened, _ := opens(f.ring, leftSealed(now, f.stored)); opened {
-			found.Unopened = append(found.Unopened, f.path)
+			found.StillSealed = append(found.StillSealed, f.path)
 		} else {
 			found.CheckedOut = append(found.CheckedOut, f.path)
 		}
@@ -305,20 +305,20 @@ func (e *EditedError) Error() string {
 // Fix is how to check the files out again by hand.
 func (e *EditedError) Fix() string { return byHand(e.Paths) }
 
-// UnopenedError is files checked out again that came back holding lines a
-// key here opens still sealed, as where the ledger git runs as the filter,
-// the one filter.ledger.process names in the global git config, finds no
-// key.
-type UnopenedError struct {
+// StillSealedError is files checked out again that came back holding lines
+// a key here opens still sealed, as where the ledger git runs as the
+// filter, the one filter.ledger.process names in the global git config,
+// finds no key.
+type StillSealedError struct {
 	Paths []string // from the repository's root
 }
 
-func (e *UnopenedError) Error() string {
+func (e *StillSealedError) Error() string {
 	return "checked out again, but the filter git runs left sealed lines a key here opens: " + strings.Join(e.Paths, ", ")
 }
 
 // Fix is how to have the filter open them.
-func (e *UnopenedError) Fix() string {
+func (e *StillSealedError) Fix() string {
 	return filterFindsKeys + "; then any ledger command checks them out again"
 }
 

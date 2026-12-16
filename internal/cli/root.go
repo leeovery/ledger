@@ -172,8 +172,8 @@ func openReopening(open func(ctx context.Context) (project.Project, error), deps
 			return p, nil
 		}
 		sayCheckedOut(deps.Err, done.CheckedOut)
-		if len(done.Unopened) > 0 {
-			showText(deps.Err, &encryption.UnopenedError{Paths: done.Unopened})
+		if len(done.StillSealed) > 0 {
+			showText(deps.Err, &encryption.StillSealedError{Paths: done.StillSealed})
 		}
 		if len(done.Edited) > 0 {
 			showText(deps.Err, &encryption.EditedError{Paths: done.Edited})
