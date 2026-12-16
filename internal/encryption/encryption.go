@@ -169,11 +169,6 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err != nil {
 		return plan{}, err
 	}
-	// Format 5 brought the setting, so a Ledger too old to know it says to
-	// upgrade rather than refuse a setting it doesn't know.
-	if err := project.FormatWritable(s.Format, p.Writes()); err != nil {
-		return plan{}, err
-	}
 	if s.Encrypt {
 		return plan{}, &refusedError{why: fmt.Sprintf("encryption is already on: %s sets encrypt = true", settings.File)}
 	}

@@ -13,13 +13,15 @@ import (
 	"github.com/leeovery/ledger/internal/project"
 )
 
-func newAccessCommand(deps Deps) *cobra.Command {
+// newAccessCommand is access: writes opens the project for the commands
+// that change access, reads for the one that lists it.
+func newAccessCommand(writes, reads Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "access",
 		Short: "Give, take and change the keys that open an encrypted record",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newAccessAddCommand(deps), newAccessRemoveCommand(deps), newAccessRotateCommand(deps), newAccessListCommand(deps))
+	cmd.AddCommand(newAccessAddCommand(writes), newAccessRemoveCommand(writes), newAccessRotateCommand(writes), newAccessListCommand(reads))
 	return cmd
 }
 

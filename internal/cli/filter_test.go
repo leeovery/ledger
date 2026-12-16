@@ -67,6 +67,13 @@ func encryptedLedger(t *testing.T) *ledger {
 	return l
 }
 
+// filterSetUp is the machine with Ledger's filter set up in the global git
+// config.
+func (l *ledger) filterSetUp() *gittest.Runner {
+	l.t.Helper()
+	return l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00")
+}
+
 func TestACommandInAnEncryptedProjectSetsUpAMissingFilterAndSaysSo(t *testing.T) {
 	l := encryptedLedger(t)
 	process := "'" + l.binary + "' filter"
@@ -127,7 +134,7 @@ func TestACommandInAnEncryptedProjectThatCantOpenWhatACheckoutLeftSealedSaysWhyA
 	l.given = "not a key"
 	sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), sealed)
-	l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00").
+	l.filterSetUp().
 		Index(map[string]string{".ledger/now.md": sealed})
 
 	code, stdout, stderr := l.run(t.Context(), "", "list")
@@ -144,7 +151,7 @@ func TestACommandWhileAnotherReopensTheRecordLeavesItToThatOne(t *testing.T) {
 	l.given = "not a key" // reopening would say it can't read the keys
 	sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), sealed)
-	l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00").
+	l.filterSetUp().
 		Index(map[string]string{".ledger/now.md": sealed})
 	unlock, err := filelock.Take(t.Context(), filepath.Join(l.root, ".git", "ledger.reopen.lock"), 0)
 	if err != nil {

@@ -51,8 +51,7 @@ func sealedLedger(t *testing.T, ours, theirs crypt.Ring) *ledger {
 	if _, err := unlock.CacheIn(filepath.Join(l.root, ".git")).Add(t.Context(), unlock.Opens(ours)); err != nil {
 		t.Fatal(err)
 	}
-	process := "'" + l.binary + "' filter"
-	l.git.Stdout(globalRead, "filter.ledger.process\n"+process+"\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00")
+	l.filterSetUp()
 	return l
 }
 

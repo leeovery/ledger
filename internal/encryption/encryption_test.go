@@ -556,13 +556,6 @@ func TestEnableRefusesAndWritesNothing(t *testing.T) {
 			wantFix: "ledger encrypt on --key NAME, naming one of them",
 		},
 		{
-			name:     "a record at an older format",
-			keys:     []string{"lee"},
-			settings: "format = 4\nowner = \"Lee\"\n",
-			want:     ".ledger.toml: the record is format 4, older than this Ledger, which writes format 5",
-			wantFix:  "run ledger migrate now, do the steps it prints, and commit, then run this command again",
-		},
-		{
 			name:     "a record already encrypted",
 			keys:     []string{"lee"},
 			settings: settingsText + "encrypt = true\n",

@@ -372,6 +372,11 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 			return l
 		}, "", []string{"renumber"}},
 		{"renumber, before git is read, with nothing committed", newLedger, "", []string{"renumber"}},
+		{"encrypt on", newLedger, "", []string{"encrypt", "on"}},
+		{"encrypt off", encryptedAndSetUp, "", []string{"encrypt", "off"}},
+		{"access add", encryptedAndSetUp, "", []string{"access", "add", "dalia", "age1pq1x"}},
+		{"access remove", encryptedAndSetUp, "", []string{"access", "remove", "lee"}},
+		{"access rotate", encryptedAndSetUp, "", []string{"access", "rotate"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -388,6 +393,28 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 				t.Errorf("ledger %q of an older record changed the files", tt.args)
 			}
 		})
+	}
+}
+
+// encryptedAndSetUp is an encrypted ledger on a machine with Ledger's
+// filter set up, whose index holds nothing of the record.
+func encryptedAndSetUp(t *testing.T) *ledger {
+	t.Helper()
+	l := encryptedLedger(t)
+	l.filterSetUp().Index(map[string]string{})
+	return l
+}
+
+func TestAccessListOfAnOlderRecordGoesOnWithANoticeOnStderrOnce(t *testing.T) {
+	l := encryptedAndSetUp(t)
+	wantCode, wantStdout, wantStderr := l.run(t.Context(), "", "access", "list")
+	l.writes = 6
+
+	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
+
+	if wantCode != 0 || code != wantCode || stdout != wantStdout || stderr != olderNotice+wantStderr {
+		t.Errorf("ledger access list of an older record = %d, stdout %q, stderr %q; want 0, %q and %q",
+			code, stdout, stderr, wantStdout, olderNotice+wantStderr)
 	}
 }
 
