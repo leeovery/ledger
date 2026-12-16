@@ -79,6 +79,32 @@ func TestPeopleReadAPersonByNameOrID(t *testing.T) {
 	}
 }
 
+func TestPeopleRefuseAWordThatIsntOneOfThemOrNamesTwo(t *testing.T) {
+	twoLees := NewPeople([]Named[Person]{{ID: lee, Name: "Lee"}, {ID: "p8nbdy", Name: "Lee"}}, nil)
+	tests := []struct {
+		name   string
+		people People
+		word   string
+		want   string
+	}{
+		{"someone unknown", people(), "Natasha", "for names Natasha, who isn't one of the people, nor Claude"},
+		{"a contact", people(), "counsel", "for names counsel, a contact: give one of the people, or Claude, and name the contact in ask or from"},
+		{"a name two share", twoLees, "Lee", "for names Lee, and " + string(lee) + " and p8nbdy share that name: give the id of the one meant"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.people.Person("for", tt.word)
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("Person(%q) = %q, %v; want %q", tt.word, got, err, tt.want)
+			}
+		})
+	}
+	if got, err := twoLees.Person("for", "p8nbdy"); err != nil || got != "p8nbdy" {
+		t.Errorf("Person(p8nbdy), of two named Lee = %q, %v; want p8nbdy, by id", got, err)
+	}
+}
+
 func TestPeopleNameEachByTheirCurrentName(t *testing.T) {
 	tests := []struct {
 		id, want string
