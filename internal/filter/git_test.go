@@ -27,3 +27,25 @@ func TestGitConfigRunsTheLedgerAtItsPathAndNeverCachesTextconv(t *testing.T) {
 		t.Errorf("GitConfig() = %q, want %q", got, want)
 	}
 }
+
+func TestSealsTheFilesTheAttributesSendThroughTheFilter(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{".ledger/record.jsonl", true},
+		{".ledger/sessions/2026-12-01.md", true},
+		{".ledger/.gitattributes", false},
+		{".ledger/access/lee", false},
+		{".ledger/accessible.md", true},
+		{"docs/notes.md", false},
+		{".ledger.toml", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := filter.Seals(tt.path); got != tt.want {
+				t.Errorf("Seals(%q) = %t, want %t", tt.path, got, tt.want)
+			}
+		})
+	}
+}

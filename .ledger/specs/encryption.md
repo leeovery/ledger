@@ -112,6 +112,7 @@ A migration to format 5 brings nothing else, so an older Ledger refuses an encry
 - The same edit on two branches either side of a key change conflicts, where plain text would merge.
 - Key changes on two branches at once conflict on the access files. Taking both rings and changing the key again settles it.
 - An access change checks its ring against the record at HEAD and in the index, so it can't see a key change on a branch not yet merged. A ring made stale that way, by a later merge, is mended by someone who holds the newer key changing the key again.
+- A copy of a file's own stored line, pasted whole into that file, reads as the text it seals: it can't be told from a line checked out before its key arrived. A stored line from anywhere else, or one with something before it on the line, reads as typed.
 - A diff writes plain text briefly to the system's temporary folder, as git's textconv does.
 - A machine without Ledger can still commit plain text to `.ledger/` (D104).
 

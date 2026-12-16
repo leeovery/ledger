@@ -65,6 +65,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),
 		Machine:     machine,
 		Enabler:     encryption.Enabler{Git: git.Exec{}, Keys: folder, Machine: machine, Now: time.Now},
+		Access:      encryption.Access{Git: git.Exec{}, Now: time.Now},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)

@@ -2,6 +2,7 @@ package filter
 
 import (
 	"path"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/githooks"
@@ -24,6 +25,13 @@ func Attributes() []byte {
 	return []byte("* filter=" + Driver + " diff=" + Driver + " -text\n" +
 		path.Base(AttributesFile) + " -filter -diff\n" +
 		path.Base(access.Dir) + "/** -filter -diff\n")
+}
+
+// Seals reports whether the filter seals the file at p, from the
+// repository's root, as Attributes send it through: a file under .ledger/,
+// but the attributes and the access files.
+func Seals(p string) bool {
+	return strings.HasPrefix(p, record.Dir+"/") && p != AttributesFile && !strings.HasPrefix(p, access.Dir+"/")
 }
 
 // ProcessKey is the setting in git's config naming the ledger git runs as
