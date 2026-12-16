@@ -32,12 +32,14 @@ const (
 	logFile     = ".ledger/record.jsonl"
 )
 
-// flow is a repository with its git hooks turned on, the ledger they run
-// this test binary, Ledger's Claude Code setup, and a remote it pushes to.
+// flow is a repository with its git hooks turned on, Ledger's entries in
+// its git config, the ledger they run this test binary, Ledger's Claude
+// Code setup, and a remote it pushes to.
 type flow struct {
 	t      *testing.T
 	root   string
 	remote string
+	ledger string // the ledger Ledger's entries call
 }
 
 func newFlow(t *testing.T) *flow {
@@ -49,25 +51,20 @@ func newFlow(t *testing.T) *flow {
 // name remote.
 func newFlowOn(t *testing.T, branch, remote string) *flow {
 	t.Helper()
-	call := githooks.Call{Binary: isolate(t)}
+	ledgerAt := isolate(t)
 	t.Setenv("GIT_EDITOR", "true")
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &flow{t: t, root: root, remote: filepath.Join(t.TempDir(), "origin.git")}
+	f := &flow{t: t, root: root, remote: filepath.Join(t.TempDir(), "origin.git"), ledger: ledgerAt}
 	f.git("init", "-q", "--bare", f.remote)
 	f.git("init", "-q", "-b", branch)
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
 		f.git("config", kv[0], kv[1])
 	}
 	f.git("remote", "add", remote, f.remote)
-	for _, name := range githooks.Names() {
-		write(t, filepath.Join(root, ".git", "hooks", name), call.Script(name))
-		if err := os.Chmod(filepath.Join(root, ".git", "hooks", name), githooks.Perm); err != nil {
-			t.Fatal(err)
-		}
-	}
+	setEntries(t, root, ledgerAt)
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")
 	settings, _, err := claudehooks.Merge(nil)
@@ -78,6 +75,16 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 	write(t, filepath.Join(root, claudesetup.File), claudesetup.Section)
 	t.Chdir(root)
 	return f
+}
+
+// setEntries writes Ledger's entries into the git config of the repository
+// at dir, as ledger init writes them, each calling the ledger at binary.
+func setEntries(t *testing.T, dir, binary string) {
+	t.Helper()
+	for _, hook := range githooks.Names() {
+		gitAt(t, dir, "config", "--local", githooks.Entry(hook)+".event", hook)
+		gitAt(t, dir, "config", "--local", githooks.Entry(hook)+".command", githooks.Command(binary, hook))
+	}
 }
 
 func (f *flow) git(args ...string) string {
@@ -288,9 +295,7 @@ func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
 	gone := filepath.Join(t.TempDir(), "uninstalled", "ledger")
-	for _, name := range githooks.Names() {
-		write(t, filepath.Join(f.root, ".git", "hooks", name), githooks.Call{Binary: gone}.Script(name))
-	}
+	setEntries(t, f.root, gone)
 	write(t, filepath.Join(f.root, logFile), strings.Replace(f.read(logFile), "first", "changed", 1))
 	f.git("add", "-A")
 	warning := "ledger: not installed at " + gone + ", so the record isn't checked\n"

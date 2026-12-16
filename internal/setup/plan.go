@@ -30,9 +30,9 @@ const dirPerm fs.FileMode = 0o755
 // plan is every write init makes, decided before the first.
 type plan struct {
 	root      string
-	hooksCall binary         // the ledger Ledger's git hooks call
-	place     githooks.Place // where git runs hooks from, found by gitHooks
-	dirs      []string       // folders to make, outermost first
+	hooksCall binary          // the ledger Ledger's git hooks call
+	config    []configSetting // Ledger's entries in git's config, set once the files are written
+	dirs      []string        // folders to make, outermost first
 	files     []atomicfile.File
 	// settings is .ledger.toml, where init writes it, put in place after
 	// every other file: a repository holding it is set up, so an init that
@@ -59,17 +59,15 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 }
 
 // ledgersOwn plans Ledger's own parts beside the record in a fresh init:
-// its git hooks, then its Claude Code files, as claudeParts lists them.
+// its Claude Code files, as claudeParts lists them, then its git hooks,
+// which are written after the files.
 func (p *plan) ledgersOwn(ctx context.Context, repo git.Repo) error {
-	if err := p.gitHooks(ctx, repo); err != nil {
-		return err
-	}
 	for _, part := range claudeParts() {
 		if err := part.plan(p); err != nil {
 			return err
 		}
 	}
-	return nil
+	return p.gitHooks(ctx, repo)
 }
 
 // claudePart is one of Ledger's Claude Code files: the file a failure to
@@ -90,10 +88,10 @@ func claudeParts() []claudePart {
 }
 
 // mendClaude plans and writes each of Ledger's Claude Code files in the
-// repository at root, already set up, each on its own, once git's hooks
-// are written. Whatever keeps one from being planned or written, it is
-// skipped, saying why and to mend it, and the rest go on: the steps say
-// what became of each.
+// repository at root, already set up, each on its own, once Ledger's
+// entries in git's config are written. Whatever keeps one from being
+// planned or written, it is skipped, saying why and to mend it, and the
+// rest go on: the steps say what became of each.
 func mendClaude(root string) []Step {
 	var steps []Step
 	for _, part := range claudeParts() {
@@ -181,99 +179,68 @@ func pageText(page string) string {
 	return "# " + strings.ToUpper(name[:1]) + name[1:] + "\n"
 }
 
-// gitHooks plans Ledger's git hooks in git's own hooks folder, as hookPlan
-// says, calling p.hooksCall, pre-push running Git LFS's where the
-// repository uses it and git-lfs is installed. Where core.hooksPath is set,
-// git runs the project's own hooks, so it plans none. Where a hook must be
-// written but p.hooksCall can't be called, it refuses.
+// gitHooks plans Ledger's entries in the repository's own git config,
+// calling p.hooksCall: each that entryCurrent doesn't find current.
+// It refuses on a git that runs no config hooks, and where an entry must be
+// written but p.hooksCall can't be called. It reads nothing else of git's
+// hooks: no hook file, and not core.hooksPath.
 func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
-	place, err := githooks.Locate(ctx, repo)
+	runs, err := repo.RunsConfigHooks(ctx)
 	if err != nil {
 		return err
 	}
-	p.place = place
-	if !place.Ledgers() {
-		return nil
-	}
-	for _, name := range githooks.Names() {
-		at := filepath.Join(place.Dir, name)
-		call, step, err := hookPlan(name, at, p.hooksCall.path, place.LFS && place.LFSInstalled)
-		if err != nil {
-			return err
+	if !runs {
+		return &refusedError{
+			why: "the git on the PATH runs no config hooks, so it wouldn't run Ledger's git hooks, and init wrote nothing",
+			fix: "upgrade git, then run ledger init",
 		}
-		if step.Action == ActionSkipped {
-			p.skip(place.Shown(at), step.Detail)
+	}
+	held, err := repo.LocalSettings(ctx, githooks.EntryPattern)
+	if err != nil {
+		return err
+	}
+	for _, hook := range githooks.Names() {
+		shown := "git config " + githooks.Entry(hook)
+		if entryCurrent(hook, held, p.hooksCall.path) {
+			p.skip(shown, "Ledger's entry is already there")
 			continue
 		}
-		if call.Binary == "" {
+		if p.hooksCall.path == "" {
 			return p.hooksCall.unusable
 		}
-		if err := p.ensureFolder(place.Dir); err != nil {
-			return err
-		}
-		p.change(place.Shown(at), atomicfile.File{Path: at, Data: []byte(call.Script(name)), Perm: githooks.Perm}, step)
+		key := githooks.Entry(hook)
+		p.config = append(p.config,
+			configSetting{key: key + ".event", value: hook},
+			configSetting{key: key + ".command", value: githooks.Command(p.hooksCall.path, hook)})
+		p.report.Steps = append(p.report.Steps, Step{Path: shown, Action: ActionWritten})
 	}
 	return nil
 }
 
-// lfsNote is what init adds where Ledger's pre-push takes in Git LFS's.
-const lfsNote = "; git lfs install will now say the pre-push hook already exists, which is expected"
-
-// hookPlan is what init does with the hook of the name at the path at,
-// for Ledger's hooks to call the ledger at binary, "" where none can be
-// called, and pre-push to run Git LFS's where lfs says it must: the call to
-// write, and the step. It writes Ledger's where none is
-// there; Ledger's again where it calls another ledger, or one that isn't
-// there, or pre-push must take in Git LFS's; and Ledger's in place of Git
-// LFS's stock pre-push, running it, so a push stops where git-lfs isn't
-// installed as LFS's own stops it. It skips any other, saying whether it is
-// Ledger's.
-// A hook that can't be read isn't Ledger's.
-func hookPlan(name, at, binary string, lfs bool) (githooks.Call, Step, error) {
-	lfs = lfs && name == githooks.PrePush
-	there, err := githooks.There(at)
-	if err != nil {
-		return githooks.Call{}, Step{}, err
-	}
-	if !there {
-		return githooks.Call{Binary: binary, LFS: lfs}, Step{Action: ActionCreated}, nil
-	}
-	script, _ := os.ReadFile(at) // a hook that can't be read reads as nothing, which isn't Ledger's
-	if call, ledgers := githooks.ParseHook(name, script); ledgers {
-		return rewritePlan(call, binary, lfs)
-	}
-	if name == githooks.PrePush && githooks.IsLFSStock(name, script) {
-		return githooks.Call{Binary: binary, LFS: true}, Step{Action: ActionReplaced, Detail: "Git LFS's, with Ledger's, which runs Git LFS's once its check passes" + lfsNote}, nil
-	}
-	return githooks.Call{}, Step{Action: ActionSkipped, Detail: "a hook of that name is already there, and isn't Ledger's"}, nil
+// entryCurrent reports whether held, the repository's git config by key,
+// holds Ledger's entry for the hook as init writes it now: Ledger's own and
+// current, calling a ledger that can run, and the one at binary, where
+// binary is known.
+func entryCurrent(hook string, held map[string]string, binary string) bool {
+	key := githooks.Entry(hook)
+	called, ok := githooks.ParseEntry(hook, held[key+".event"], held[key+".command"])
+	return ok && githooks.Runnable(called) && (binary == "" || called == binary)
 }
 
-// rewritePlan is what init does with Ledger's own hook making call: write
-// it again, calling binary, where it calls another ledger, or one that
-// isn't there, or, lfs being set, doesn't run Git LFS's, or an older Ledger
-// wrote it; else leave it.
-func rewritePlan(call githooks.Call, binary string, lfs bool) (githooks.Call, Step, error) {
-	moved := binary != "" && call.Binary != binary
-	lost := !githooks.Runnable(call.Binary)
-	lfsAdded := lfs && !call.LFS
-	if !moved && !lost && !lfsAdded && !call.Older {
-		return call, Step{Action: ActionSkipped, Detail: "Ledger's hook is already there"}, nil
+// configSetting is a setting init writes in the repository's own git config.
+type configSetting struct {
+	key, value string
+}
+
+// writeConfig sets each planned setting in the repository's own git config,
+// which every worktree shares.
+func (p *plan) writeConfig(ctx context.Context, repo git.Repo) error {
+	for _, s := range p.config {
+		if err := repo.SetLocal(ctx, s.key, s.value); err != nil {
+			return fmt.Errorf("write git config %s: %w", s.key, err)
+		}
 	}
-	var why []string
-	if moved || lost {
-		why = append(why, "to call "+binary)
-	}
-	if lfsAdded {
-		why = append(why, "to run Git LFS's too")
-	}
-	if call.Older {
-		why = append(why, "to pass with a warning where its ledger is gone")
-	}
-	detail := "Ledger's, " + strings.Join(why, " and ")
-	if lfsAdded {
-		detail += lfsNote
-	}
-	return githooks.Call{Binary: binary, LFS: call.LFS || lfsAdded}, Step{Action: ActionRewritten, Detail: detail}, nil
+	return nil
 }
 
 // binary is the ledger Ledger's git hooks call: path, the first on the
