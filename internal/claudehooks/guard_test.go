@@ -132,6 +132,9 @@ func TestGuardLetsTheLogBeMendedByHand(t *testing.T) {
 			fake.Stdout(unmerged, "100644 "+strings.TrimSuffix(aCommit, "\n")+" 2\t.ledger/record.jsonl\x00")
 		}},
 		{name: "a log that doesn't load", files: map[string]string{".ledger/record.jsonl": "<<<<<<< HEAD\n"}},
+		{name: "a log holding two entries with one id, as two branches merged can", files: map[string]string{
+			".ledger/record.jsonl": aDecision("D7k2mx") + strings.Replace(aDecision("D7k2mx"), `"title":"t"`, `"title":"the branch's"`, 1),
+		}},
 		{name: "settings that don't read", files: map[string]string{".ledger.toml": "format = 1\n"}},
 		{name: "a folder in no repository", git: func(fake *gittest.Runner) {
 			fake.Seed(locate, git.Result{Stderr: []byte("fatal: not a git repository (or any of the parent directories): .git\n")}, &gittest.ExitError{Code: 128})
@@ -155,12 +158,12 @@ func TestGuardLetsTheLogBeMendedByHand(t *testing.T) {
 	}
 }
 
-func TestGuardBlocksAnEditOfALogWhoseOnlyFailureIsTwoEntriesWithOneID(t *testing.T) {
+func TestGuardBlocksAnEditOfALogHoldingALineTwice(t *testing.T) {
 	g := newGuarded(t)
-	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), aDecision("D1")+aDecision("D1"))
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), aDecision("D7k2mx")+aDecision("D7k2mx"))
 
 	if !g.blocks(t) {
-		t.Errorf("Refusal(an edit of a log with D1 twice) = false, want true: ledger renumber mends that")
+		t.Errorf("Refusal(an edit of a log holding one line twice) = false, want true: the line is one entry, and the log loads")
 	}
 }
 
@@ -169,8 +172,8 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 		name     string
 		settings string
 	}{
-		{"its settings all ones this Ledger knows", "format = 6\nowner = \"Lee\"\n"},
-		{"a setting only a newer Ledger knows", "format = 6\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
+		{"its settings all ones this Ledger knows", "format = 7\nowner = \"Lee\"\n"},
+		{"a setting only a newer Ledger knows", "format = 7\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,10 +181,10 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 			write(t, filepath.Join(g.root, ".ledger.toml"), tt.settings)
 			write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), `{"type":"lens","id":"L1"}`+"\n")
 
-			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 6, newer than this Ledger, " +
+			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 7, newer than this Ledger, " +
 				"which can't add to it: upgrade Ledger, then use ledger add"
 			if err := g.refusal(t); err == nil || err.Error() != want {
-				t.Errorf("Refusal(an edit of a format 6 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
+				t.Errorf("Refusal(an edit of a format 7 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
 			}
 		})
 	}
@@ -189,11 +192,11 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 
 func TestGuardLetsANewerFormatsLogBeMendedDuringARebase(t *testing.T) {
 	g := newGuarded(t)
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 7\nowner = \"Lee\"\n")
 	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
 
 	if g.blocks(t) {
-		t.Errorf("Refusal(an edit of a format 6 log mid-rebase) = true, want it let through")
+		t.Errorf("Refusal(an edit of a format 7 log mid-rebase) = true, want it let through")
 	}
 }
 
@@ -242,7 +245,7 @@ func (m machine) OpenFile(_ context.Context, path string, stored []byte) ([]byte
 // does, of an edit of a log in an encrypted record.
 func (g guarded) refusalOn(t *testing.T, m machine) error {
 	t.Helper()
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\nencrypt = true\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\nencrypt = true\n")
 	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return m }}
 	return guard.Refusal(t.Context(), g.input)
 }

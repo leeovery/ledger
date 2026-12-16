@@ -64,14 +64,14 @@ func TestAddAppendsTheLineTheRecordHolds(t *testing.T) {
 }
 
 func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
-	const refused = ".ledger.toml: the record is format 6, newer than this Ledger, which knows format 5 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
+	const refused = ".ledger.toml: the record is format 7, newer than this Ledger, which knows format 6 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
 	tests := []struct {
 		args []string
 		says string // what the refusal names before the settings
 	}{
 		{args: []string{"add"}}, {args: []string{"show", "D1"}}, {args: []string{"overview"}}, {args: []string{"area", "ipad"}},
 		{args: []string{"list"}}, {args: []string{"affected"}}, {args: []string{"search", "key"}}, {args: []string{"refs"}},
-		{args: []string{"check"}}, {args: []string{"check", "--staged"}, says: "the index: "}, {args: []string{"renumber"}},
+		{args: []string{"check"}}, {args: []string{"check", "--staged"}, says: "the index: "},
 		{args: []string{"migrate"}}, {args: []string{"agent", "close"}},
 	}
 	for _, tt := range tests {
@@ -79,7 +79,7 @@ func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
 			l.add(dec())
-			newer := "format = 6\nowner = \"Lee\"\nlenses = [\"x\"]\n"
+			newer := "format = 7\nowner = \"Lee\"\nlenses = [\"x\"]\n"
 			write(t, filepath.Join(l.root, ".ledger.toml"), newer)
 			write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), line("D1")+`{"type":"lens","id":"L1"}`+"\n")
 			l.git.Index(map[string]string{".ledger.toml": newer, ".ledger/record.jsonl": line("D1")})

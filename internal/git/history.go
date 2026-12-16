@@ -230,31 +230,6 @@ func (r Repo) DefaultBases(ctx context.Context, d DefaultBranch, tip string) ([]
 	return bases, nil
 }
 
-// DefaultBase is the default branch's text as tip holds it, from bases as
-// DefaultBases gives them: the newest, and whether there is one. A merge
-// base doesn't move when a fetch moves its ref. Where the remote ref's and
-// the local one's are one commit, or have diverged, it is the remote's.
-func (r Repo) DefaultBase(ctx context.Context, bases []Branch) (Branch, bool, error) {
-	switch len(bases) {
-	case 0:
-		return Branch{}, false, nil
-	case 1:
-		return bases[0], true, nil
-	}
-	remote, local := bases[0], bases[1]
-	if remote.Commit == local.Commit {
-		return remote, true, nil
-	}
-	localNewer, err := r.IsAncestor(ctx, remote.Commit, local.Commit)
-	if err != nil {
-		return Branch{}, false, err
-	}
-	if localNewer {
-		return local, true, nil
-	}
-	return remote, true, nil
-}
-
 // IsAncestor reports whether the commit a is part of b's history.
 func (r Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	_, ok, err := r.query(ctx, "merge-base", "--is-ancestor", "--end-of-options", a, b)
@@ -378,95 +353,6 @@ func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
 		}
 	}
 	return tips, nil
-}
-
-// NoDefaultBranchError is a repository where git names no default branch,
-// though there are commits: no branch the remote's HEAD names, and no main
-// or master, on the remote or in this clone; or remotes, none of them the
-// one work is shared through. It says what Ledger looked for.
-type NoDefaultBranchError struct {
-	Remote  string   // the remote read; "" where none is
-	Head    string   // the branch Remote's HEAD names, where it names one neither holds
-	Remotes []string // the remotes, where there are many and none is origin, so none is read
-}
-
-func (e *NoDefaultBranchError) Error() string {
-	return "Ledger can't find the default branch: " + e.Why()
-}
-
-// Why is why git names no default branch: what Ledger looked for.
-func (e *NoDefaultBranchError) Why() string {
-	why := "there's no remote, and no main or master in this clone"
-	switch {
-	case e.Head != "":
-		why = e.Remote + "'s HEAD names " + e.Head + ", which neither " + e.Remote + " nor this clone holds"
-	case e.Remote != "":
-		why = "it looked for " + e.Remote + "'s HEAD, main and master, on " + e.Remote + " and in this clone, and found none"
-	case len(e.Remotes) > 0:
-		why = "it reads origin's HEAD, or the only remote's, and of " + strings.Join(e.Remotes, ", ") + " none is origin"
-	}
-	return why
-}
-
-// Fix is what names the default branch: the remote it's on, where none is
-// read, then the branch, fetched first where the clone lacks it.
-func (e *NoDefaultBranchError) Fix() string {
-	switch {
-	case e.Remote != "":
-		return nameBranch(e.Remote)
-	case len(e.Remotes) > 0:
-		return "name the remote the work is shared through origin, with git remote rename <remote> origin; then " + nameBranch("origin")
-	}
-	return "add the remote the work is shared through, with git remote add <remote> <url>; then " + nameBranch("<remote>")
-}
-
-// nameBranch is how the default branch on remote is named: fetched first
-// where this clone lacks it.
-func nameBranch(remote string) string {
-	return "where this clone lacks the branch, fetch it with git fetch " + remote + " <branch>:refs/remotes/" + remote + "/<branch>, " +
-		"then name it with git remote set-head " + remote + " <branch>"
-}
-
-// EnsureDefaultBranch refuses a repository where git names no default
-// branch, as NoDefaultBranchError says; where there's nothing committed
-// yet, there's nothing to need one.
-func (r Repo) EnsureDefaultBranch(ctx context.Context) error {
-	if _, ok, err := r.Commit(ctx, "HEAD"); err != nil || !ok {
-		return err
-	}
-	remotes, err := r.remotes(ctx)
-	if err != nil {
-		return err
-	}
-	remote := pickRemote(remotes)
-	if unpicked(remote, remotes) {
-		return &NoDefaultBranchError{Remotes: remotes}
-	}
-	name, err := r.defaultName(ctx, remote)
-	if err != nil {
-		return err
-	}
-	refs := []string{"refs/heads/" + name}
-	if remote != "" {
-		refs = append(refs, "refs/remotes/"+remote+"/"+name)
-	}
-	for _, ref := range refs {
-		if _, ok, err := r.Commit(ctx, ref); err != nil || ok {
-			return err
-		}
-	}
-	none := &NoDefaultBranchError{Remote: remote}
-	if remote == "" {
-		return none
-	}
-	_, set, err := r.query(ctx, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
-	if err != nil {
-		return err
-	}
-	if set {
-		none.Head = name
-	}
-	return none
 }
 
 // Unmerged are the paths the index holds unmerged, in a conflict, each once,

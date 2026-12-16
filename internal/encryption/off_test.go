@@ -3,7 +3,6 @@ package encryption_test
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/filelock"
@@ -21,12 +21,18 @@ import (
 // encryptedSettings are the settings of a record encrypted.
 const encryptedSettings = settingsText + "encrypt = true\n"
 
+// onAttributes are the record's attributes as ledger init and encrypt on
+// leave them: the union lines, then the filter's.
+func onAttributes() string {
+	return string(attributes.Union()) + string(filter.Attributes())
+}
+
 // newOnWorld is an encrypted world as ledger encrypt on and a commit leave
 // it, the record's attributes on disk and its record opened.
 func newOnWorld(t *testing.T) *encryptedWorld {
 	t.Helper()
 	e := newEncryptedWorld(t)
-	writeFile(t, filepath.Join(e.root, ".ledger", ".gitattributes"), string(filter.Attributes()))
+	writeFile(t, filepath.Join(e.root, ".ledger", ".gitattributes"), onAttributes())
 	return e
 }
 
@@ -36,7 +42,7 @@ func (e *encryptedWorld) disabler() encryption.Disabler {
 	return encryption.Disabler{Git: staging{e.world}, Reopener: e.reopener()}
 }
 
-func TestDisableRemovesTheAttributesCutsEachAccessFileAndTurnsTheSettingOff(t *testing.T) {
+func TestDisableTakesTheFiltersLinesOutCutsEachAccessFileAndTurnsTheSettingOff(t *testing.T) {
 	e := newOnWorld(t)
 	sam := newIdentity(t).Recipient().String()
 	e.lock(t, "sam", sam)
@@ -49,8 +55,8 @@ func TestDisableRemovesTheAttributesCutsEachAccessFileAndTurnsTheSettingOff(t *t
 	if !slices.Equal(got.Cut, []string{"lee", "sam"}) {
 		t.Errorf("Disable() cut %q, want lee and sam", got.Cut)
 	}
-	if _, err := os.Stat(filepath.Join(e.root, ".ledger", ".gitattributes")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf(".ledger/.gitattributes after Disable(): %v; want it gone", err)
+	if got, want := e.read(t, ".ledger/.gitattributes"), string(attributes.Union()); got != want {
+		t.Errorf(".ledger/.gitattributes after Disable() reads %q, want the union lines alone, %q", got, want)
 	}
 	for name, recipient := range map[string]string{"lee": e.lee.Recipient(), "sam": sam} {
 		if got, want := e.read(t, ".ledger/access/"+name), "recipient: "+recipient+"\n"; got != want {
@@ -62,7 +68,7 @@ func TestDisableRemovesTheAttributesCutsEachAccessFileAndTurnsTheSettingOff(t *t
 	}
 	staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
 	if want := []string{stageAttrs, renormalize, stageSettings}; !slices.Equal(staged, want) {
-		t.Errorf("Disable() staged with %q, want %q: the attributes gone first, then .ledger again, then the settings", staged, want)
+		t.Errorf("Disable() staged with %q, want %q: the attributes first, then .ledger again, then the settings", staged, want)
 	}
 }
 
@@ -116,28 +122,26 @@ func TestDisableRefusesARecordNotEncrypted(t *testing.T) {
 	refusesOff(t, e, keysOpening{ring: e.ring}, "encryption is already off: .ledger.toml doesn't set encrypt = true", "")
 }
 
-func TestDisableRefusesAttributesNotAsEncryptOnWroteThem(t *testing.T) {
+func TestDisableTakesOutTheFiltersLinesAloneLeavingEveryOther(t *testing.T) {
 	tests := []struct {
-		name       string
-		attributes string // on disk; "" for none there
+		name, attributes, want string
 	}{
-		{"attributes of the record's own beside them", string(filter.Attributes()) + "*.md diff=markdown\n"},
-		{"no attributes", ""},
+		{"a line of someone's own beside them", onAttributes() + "*.md diff=markdown\n", string(attributes.Union()) + "*.md diff=markdown\n"},
+		{"the filter's lines first", string(filter.Attributes()) + string(attributes.Union()), string(attributes.Union())},
+		{"the filter's lines alone, as a record from before the union lines", string(filter.Attributes()), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newOnWorld(t)
-			at := filepath.Join(e.root, ".ledger", ".gitattributes")
-			writeFile(t, at, tt.attributes)
-			if tt.attributes == "" {
-				if err := os.Remove(at); err != nil {
-					t.Fatal(err)
-				}
+			writeFile(t, filepath.Join(e.root, ".ledger", ".gitattributes"), tt.attributes)
+
+			if _, err := e.disabler().Disable(t.Context(), e.project(t), keysOpening{ring: e.ring}); err != nil {
+				t.Fatalf("Disable() = %v", err)
 			}
 
-			refusesOff(t, e, keysOpening{ring: e.ring},
-				".ledger/.gitattributes isn't there as ledger encrypt on wrote it, and encrypt off removes it whole",
-				"put it back with git restore .ledger/.gitattributes, keeping any attributes of your own elsewhere, then ledger encrypt off")
+			if got := e.read(t, ".ledger/.gitattributes"); got != tt.want {
+				t.Errorf(".ledger/.gitattributes after Disable() reads %q, want %q", got, tt.want)
+			}
 		})
 	}
 }
@@ -207,7 +211,7 @@ func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 		lockRoot   bool   // whether the repository's root can't be written, so the settings can't
 		staged     bool   // whether it staged anything before it failed, so the index is put back
 	}{
-		{name: "staging the attributes removed", fail: stageAttrs},
+		{name: "staging the attributes", fail: stageAttrs},
 		{name: "writing an access file", lockAccess: true, staged: true},
 		{name: "staging the record again", fail: renormalize, staged: true},
 		{name: "writing the settings", lockRoot: true, staged: true},
@@ -236,7 +240,7 @@ func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 			if !ok || !strings.Contains(err.Error(), "so encryption stays on") || !strings.HasSuffix(fixer.Fix(), "run ledger encrypt off again") {
 				t.Fatalf("Disable() failing at %s = %v; want encryption on, and the fix to run it again", tt.name, err)
 			}
-			if got := e.read(t, ".ledger/.gitattributes"); got != string(filter.Attributes()) {
+			if got := e.read(t, ".ledger/.gitattributes"); got != onAttributes() {
 				t.Errorf(".ledger/.gitattributes after Disable() failed at %s reads %q, want it put back", tt.name, got)
 			}
 			if got := e.read(t, ".ledger/access/lee"); got != accessBefore {
@@ -274,7 +278,7 @@ func TestDisableInterruptedStillPutsBackWhatItWrote(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "so encryption stays on") {
 		t.Fatalf("Disable() interrupted at the renormalize = %v; want it interrupted, encryption on", err)
 	}
-	if got := e.read(t, ".ledger/.gitattributes"); got != string(filter.Attributes()) {
+	if got := e.read(t, ".ledger/.gitattributes"); got != onAttributes() {
 		t.Errorf(".ledger/.gitattributes after Disable() was interrupted reads %q, want it put back", got)
 	}
 	if got, ok := putBackWith(e.git); !ok || !strings.HasSuffix(got, before) {

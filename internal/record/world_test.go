@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,11 @@ func numbered(log *memoryLog, ks Kinds) func(Prefix) ID {
 		}
 		return newID(p, highest+1)
 	}
+}
+
+// newID is the numbered id n of the kind with prefix p.
+func newID(p Prefix, n int) ID {
+	return ID(string(p) + strconv.Itoa(n))
 }
 
 // add adds an entry built as JSON, as add is given it.

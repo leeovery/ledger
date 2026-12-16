@@ -90,8 +90,9 @@ func OutsideDir(paths []string) []string {
 }
 
 // lockFile is the record's lock, in the git common directory, so sessions in
-// one checkout never take the same id. Each worktree has its own log, so a
-// worktree's new ids can still clash with another's; renumber resolves that.
+// one checkout never write the log at once. Each worktree has its own log,
+// and a new id is drawn at random (D120), so one clashes with another's
+// only by chance, which the check refuses and a person mends.
 const lockFile = "ledger.lock"
 
 // ErrNotSetUp is returned, wrapped, where the working folder is in no

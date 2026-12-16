@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/unlock"
 )
 
@@ -41,7 +43,8 @@ func newPlain(t *testing.T) *encrypted {
 	e.git("init", "-q", "-b", "main")
 	e.git("config", "user.name", "Lee")
 	e.git("config", "user.email", "lee@example.invalid")
-	write(t, filepath.Join(e.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
+	write(t, filepath.Join(e.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
+	write(t, filepath.Join(e.root, attributes.File), string(attributes.Union()))
 	write(t, filepath.Join(e.root, nowFile), nowText)
 	write(t, filepath.Join(e.root, sessionFile), sessionText)
 	write(t, filepath.Join(e.root, logFile), "")
@@ -93,10 +96,11 @@ func TestEncryptOnStoresTheRecordSealedAndKeepsItPlainOnDisk(t *testing.T) {
 	if status := e.git("status", "--porcelain"); status != "" {
 		t.Errorf("git status after the commit = %q, want nothing changed", status)
 	}
-	for _, f := range []string{".ledger/access/lee", ".ledger/.gitattributes"} {
-		if blob := e.git("cat-file", "blob", "HEAD:"+f); strings.Contains(blob, "L1:") || blob == "" {
-			t.Errorf("git stores %s as %q, want it as written", f, blob)
-		}
+	if blob := e.git("cat-file", "blob", "HEAD:.ledger/access/lee"); strings.Contains(blob, "L1:") || blob == "" {
+		t.Errorf("git stores .ledger/access/lee as %q, want it as written", blob)
+	}
+	if blob, want := e.git("cat-file", "blob", "HEAD:"+attributes.File), string(attributes.Union())+string(filter.Attributes()); blob != want {
+		t.Errorf("git stores %s as %q, want the union lines kept, the filter's beside them, %q", attributes.File, blob, want)
 	}
 	if blob := e.git("cat-file", "blob", "HEAD:.ledger.toml"); !strings.Contains(blob, "encrypt = true") {
 		t.Errorf("git stores .ledger.toml as %q, want encrypt = true", blob)
@@ -108,7 +112,7 @@ func TestEncryptOnSaysWhatItDidAndLeavesTheCommit(t *testing.T) {
 	m := newMachine(t)
 	root := resolvedTemp(t)
 	m.gitAt(root, "init", "-q", "-b", "main")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, nowFile), nowText)
 	m.cd(root)
 
@@ -455,16 +459,18 @@ func TestEncryptOnThatFailsWritingTheSettingsLeavesTheRecordPlain(t *testing.T) 
 }
 
 // offThenOnForAnotherKey checks encryption is off after a failed encrypt
-// on: neither its attributes nor its access file are left, the index is
-// the plain commit's, and nothing of the record stages encrypted. Then encrypt on for another key works,
-// leaving no access file from the run that failed.
+// on: its access file isn't left, the attributes hold the union lines
+// alone, the index is the plain commit's, and nothing of the record stages
+// encrypted. Then encrypt on for another key works, leaving no access file
+// from the run that failed.
 func (e *encrypted) offThenOnForAnotherKey() {
 	t := e.t
 	t.Helper()
-	for _, gone := range []string{".ledger/.gitattributes", ".ledger/access/lee"} {
-		if _, err := os.Stat(filepath.Join(e.root, gone)); !os.IsNotExist(err) {
-			t.Errorf("%s after the failed encrypt on: %v; want it gone", gone, err)
-		}
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger/access/lee")); !os.IsNotExist(err) {
+		t.Errorf(".ledger/access/lee after the failed encrypt on: %v; want it gone", err)
+	}
+	if got := read(t, filepath.Join(e.root, attributes.File)); got != string(attributes.Union()) {
+		t.Errorf("%s after the failed encrypt on reads %q, want the union lines alone", attributes.File, got)
 	}
 	if staged := e.git("diff", "--cached", "--name-only"); staged != "" {
 		t.Errorf("the index after the failed encrypt on differs from the plain commit in %q, want in nothing", staged)

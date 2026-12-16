@@ -26,7 +26,6 @@ import (
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/record/recordtest"
-	"github.com/leeovery/ledger/internal/renumber"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
@@ -58,7 +57,7 @@ type ledger struct {
 func newLedger(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
@@ -114,7 +113,6 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Err:         &errOut,
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
 		Checker:     check.Checker{Git: l.git},
-		Renumberer:  renumber.Renumberer{Git: l.git},
 		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary},
 		Guard:       claudehooks.Guard{Git: l.git, Format: l.writes},
 		Git:         l.git,
@@ -235,6 +233,36 @@ func write(t *testing.T, path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func read(t *testing.T, root, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// snapshot is every file under root but git's, by its path, with its text.
+func snapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := make(map[string]string)
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			if d != nil && d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return err
+		}
+		data, err := os.ReadFile(p)
+		files[p] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 // decodeJSON reads stdout as the one JSON document of type T, refusing a

@@ -20,7 +20,6 @@ import (
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
-	"github.com/leeovery/ledger/internal/renumber"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
@@ -47,7 +46,6 @@ type Deps struct {
 	// ReadFile reads a file a command line names, from the working folder.
 	ReadFile    func(name string) ([]byte, error)
 	Checker     check.Checker
-	Renumberer  renumber.Renumberer
 	Initialiser setup.Initialiser
 	Guard       claudehooks.Guard
 	// Git runs git, for a command that asks it something no operation owns.
@@ -108,7 +106,6 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newSearchCommand(reads))
 	root.AddCommand(newCheckCommand(noticing))
 	root.AddCommand(newRefsCommand(reads))
-	root.AddCommand(newRenumberCommand(deps))
 	root.AddCommand(newSetupCommand(deps))
 	root.AddCommand(newInitCommand(deps))
 	root.AddCommand(newMigrateCommand(deps))

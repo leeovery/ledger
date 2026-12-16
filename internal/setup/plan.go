@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/atomicfile"
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
@@ -128,6 +129,7 @@ func unwritten(name string, err error) Step {
 }
 
 // ledger plans the settings, at format, the record's folder, its empty log,
+// its attributes, merging the log and the session files by union (D121),
 // its folders and its three pages.
 func (p *plan) ledger(owner string, format int) error {
 	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner})
@@ -138,6 +140,7 @@ func (p *plan) ledger(owner string, format int) error {
 	p.report.Steps = append(p.report.Steps, Step{Path: settings.File, Action: ActionCreated})
 	p.dirs = append(p.dirs, p.at(project.Dir))
 	p.create(project.LogPath, []byte{}, filePerm)
+	p.create(attributes.File, attributes.Union(), filePerm)
 	for _, dir := range recordFolders() {
 		p.folder(dir)
 	}

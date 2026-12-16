@@ -123,26 +123,6 @@ func TestRanges(t *testing.T) {
 	}
 }
 
-func TestRewriteMovesEveryIDAtOnce(t *testing.T) {
-	to := map[ID]ID{"D4": "D6", "D6": "D8", "Q1": "Q2"}
-
-	got := DefaultKinds().Scanner().rewrite("D4 replaces D6; D4's Q1, not AD4 or D41.", moving(to))
-
-	if want := "D6 replaces D8; D6's Q2, not AD4 or D41."; got != want {
-		t.Errorf("rewrite() = %q, want %q", got, want)
-	}
-}
-
-// moving moves each id to maps, and leaves every other as it is.
-func moving(to map[ID]ID) func(ID) ID {
-	return func(id ID) ID {
-		if n, ok := to[id]; ok {
-			return n
-		}
-		return id
-	}
-}
-
 func FuzzMentions(f *testing.F) {
 	for _, seed := range []string{
 		"D1, Q2 (F3) and E4 rest on R6.",
@@ -155,27 +135,11 @@ func FuzzMentions(f *testing.F) {
 	}
 	sc := DefaultKinds().Scanner()
 	f.Fuzz(func(t *testing.T, text string) {
-		mentions := sc.Mentions(text)
 		lines := strings.Split(text, "\n")
-		to := make(map[ID]ID)
-		var want []ID
-		for _, m := range mentions {
+		for _, m := range sc.Mentions(text) {
 			if got := lines[m.Line-1][m.Start:m.End]; got != string(m.ID) {
 				t.Fatalf("Mentions(%q) found %s at line %d, bytes %d to %d, which hold %q", text, m.ID, m.Line, m.Start, m.End, got)
 			}
-			to[m.ID] = ID(m.ID.Prefix() + "1")
-			want = append(want, to[m.ID])
-		}
-		if got := sc.rewrite(text, moving(nil)); got != text {
-			t.Fatalf("rewrite(%q) moving nothing = %q", text, got)
-		}
-		moved := sc.rewrite(text, moving(to))
-		var got []ID
-		for _, m := range sc.Mentions(moved) {
-			got = append(got, m.ID)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("rewrite(%q) moving each id to its kind's 1 = %q, which names %v; want %v", text, moved, got, want)
 		}
 	})
 }

@@ -78,10 +78,6 @@ func (id ID) Number() int {
 	return n
 }
 
-func newID(p Prefix, n int) ID {
-	return ID(string(p) + strconv.Itoa(n))
-}
-
 // RandomID is a new id for an entry of the kind with prefix p, drawn from
 // the system's secure source of randomness: p, a digit from 2 to 9, then
 // four of randomChars, not all digits.

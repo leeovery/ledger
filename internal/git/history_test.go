@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -259,89 +258,6 @@ func TestBranchHolding(t *testing.T) {
 	}
 }
 
-func TestEnsureDefaultBranch(t *testing.T) {
-	// none is git holding no main or master, on the remote where there is
-	// one, and commits here.
-	none := func(remote string) *gittest.Runner {
-		fake := gittest.New().Exit(verify("refs/heads/main"), 1).Exit(verify("refs/heads/master"), 1).Stdout(verifyHEAD, headCommit+"\n")
-		if remote == "" {
-			return fake
-		}
-		return fake.Stdout(remotes, remote+"\n").Exit("symbolic-ref --quiet --short refs/remotes/"+remote+"/HEAD", 1).
-			Exit(verify("refs/remotes/"+remote+"/main"), 1).Exit(verify("refs/remotes/"+remote+"/master"), 1)
-	}
-	tests := []struct {
-		name string
-		fake *gittest.Runner
-		want error
-	}{
-		{"origin's HEAD unset, and no main or master", none("origin"), &git.NoDefaultBranchError{Remote: "origin"}},
-		{"a fork's one remote, its HEAD unset, and no main or master", none("fork"), &git.NoDefaultBranchError{Remote: "fork"}},
-		{
-			"origin's HEAD naming a branch neither holds",
-			none("origin").Stdout(originHEAD, "origin/develop\n").Exit(verify("refs/remotes/origin/develop"), 1).Exit(verify("refs/heads/develop"), 1),
-			&git.NoDefaultBranchError{Remote: "origin", Head: "develop"},
-		},
-		{"many remotes, none origin", none("").Stdout(remotes, "fork\nupstream\n"), &git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}}},
-		{
-			"many remotes, none origin, and main here",
-			none("").Stdout(remotes, "fork\nupstream\n").Stdout(verify("refs/heads/main"), localTip+"\n"),
-			&git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
-		},
-		{"no remote, and trunk alone here", none("").Stdout(remotes, ""), &git.NoDefaultBranchError{}},
-		{"no remote, and nothing committed yet", none("").Stdout(remotes, "").Exit(verifyHEAD, 1), nil},
-		{"no remote, and main here", none("").Stdout(remotes, "").Stdout(verify("refs/heads/main"), localTip+"\n"), nil},
-		{"origin's HEAD set", none("origin").Stdout(originHEAD, "origin/develop\n").Exit(verify("refs/heads/develop"), 1).
-			Stdout(verify("refs/remotes/origin/develop"), remoteTip+"\n"), nil},
-		{"origin's main", none("origin").Stdout(verify("refs/remotes/origin/main"), remoteTip+"\n"), nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := (git.Repo{Runner: tt.fake}).EnsureDefaultBranch(t.Context()); !reflect.DeepEqual(err, tt.want) {
-				t.Errorf("EnsureDefaultBranch() = %#v; want %#v", err, tt.want)
-			}
-		})
-	}
-}
-
-func TestNoDefaultBranchErrorSaysWhatLedgerLookedForAndHowToNameIt(t *testing.T) {
-	tests := []struct {
-		err       git.NoDefaultBranchError
-		want, fix string
-	}{
-		{
-			git.NoDefaultBranchError{Remote: "origin"},
-			"Ledger can't find the default branch: it looked for origin's HEAD, main and master, on origin and in this clone, and found none",
-			"where this clone lacks the branch, fetch it with git fetch origin <branch>:refs/remotes/origin/<branch>, then name it with git remote set-head origin <branch>",
-		},
-		{
-			git.NoDefaultBranchError{Remote: "origin", Head: "develop"},
-			"Ledger can't find the default branch: origin's HEAD names develop, which neither origin nor this clone holds",
-			"where this clone lacks the branch, fetch it with git fetch origin <branch>:refs/remotes/origin/<branch>, then name it with git remote set-head origin <branch>",
-		},
-		{
-			git.NoDefaultBranchError{Remotes: []string{"fork", "upstream"}},
-			"Ledger can't find the default branch: it reads origin's HEAD, or the only remote's, and of fork, upstream none is origin",
-			"name the remote the work is shared through origin, with git remote rename <remote> origin; then where this clone lacks the branch, " +
-				"fetch it with git fetch origin <branch>:refs/remotes/origin/<branch>, then name it with git remote set-head origin <branch>",
-		},
-		{
-			git.NoDefaultBranchError{},
-			"Ledger can't find the default branch: there's no remote, and no main or master in this clone",
-			"add the remote the work is shared through, with git remote add <remote> <url>; then where this clone lacks the branch, " +
-				"fetch it with git fetch <remote> <branch>:refs/remotes/<remote>/<branch>, then name it with git remote set-head <remote> <branch>",
-		},
-	}
-	for _, tt := range tests {
-		if tt.err.Error() != tt.want || tt.err.Fix() != tt.fix {
-			t.Errorf("%+v = %q, fix %q;\nwant %q, fix %q", tt.err, tt.err.Error(), tt.err.Fix(), tt.want, tt.fix)
-		}
-		if strings.Contains(tt.err.Fix(), "git branch") {
-			t.Errorf("%+v's fix %q renames a branch", tt.err, tt.err.Fix())
-		}
-	}
-}
-
 func TestDefaultNameOnReadsAURLFromThisCloneAlone(t *testing.T) {
 	fake := gittest.New().Stdout(remotes, "origin\n").Exit(verify("refs/heads/main"), 1).Stdout(verify("refs/heads/master"), localTip+"\n")
 
@@ -364,35 +280,6 @@ func TestDefaultBasesAreWhereTheTipMeetsEachRef(t *testing.T) {
 	want := []git.Branch{{Name: "origin/main", Commit: "4444444444444444444444444444444444444444"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("DefaultBases() = %+v, %v; want %+v, none where tip shares no history with main", got, err, want)
-	}
-}
-
-func TestDefaultBaseIsTheNewestMergeBase(t *testing.T) {
-	remote := git.Branch{Name: "origin/main", Commit: remoteTip}
-	local := git.Branch{Name: "main", Commit: localTip}
-	localHolds := "merge-base --is-ancestor --end-of-options " + remoteTip + " " + localTip
-	tests := []struct {
-		name  string
-		bases []git.Branch
-		fake  *gittest.Runner
-		want  git.Branch
-		ok    bool
-	}{
-		{"the local one's, where it holds the remote one's", []git.Branch{remote, local}, gittest.New().Stdout(localHolds, ""), local, true},
-		{"the remote one's, where the two have diverged, or the remote one's is newer", []git.Branch{remote, local},
-			gittest.New().Exit(localHolds, 1), remote, true},
-		{"the remote one's, where both are one commit", []git.Branch{remote, {Name: "main", Commit: remoteTip}}, gittest.New(), remote, true},
-		{"the one there is", []git.Branch{local}, gittest.New(), local, true},
-		{"none, where there is none", nil, gittest.New(), git.Branch{}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok, err := git.Repo{Runner: tt.fake}.DefaultBase(t.Context(), tt.bases)
-
-			if err != nil || ok != tt.ok || got != tt.want {
-				t.Errorf("DefaultBase() = %+v, %v, %v; want %+v, %v", got, ok, err, tt.want, tt.ok)
-			}
-		})
 	}
 }
 

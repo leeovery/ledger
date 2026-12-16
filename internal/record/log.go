@@ -38,16 +38,22 @@ func (l Line) refuse(err error) error {
 }
 
 // ParseLog reads the entries of the log's text, in order. A line of spaces
-// alone is skipped; any other line is one entry, or the error names it.
+// alone is skipped, as is a line exactly as one before it, which a commit
+// replayed onto a branch holding it brings in, and git's union rule keeps
+// (D121): it is one entry, the first. The text is read as opened, so in a
+// record kept encrypted a sealed line matches its plain twin. Any other line
+// is one entry, or the error names it.
 func ParseLog(text []byte, ks Kinds) ([]Line, error) {
 	var lines []Line
+	seen := make(map[string]bool)
 	n := 0
 	for raw := range bytes.Lines(text) {
 		n++
 		raw = bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
-		if len(bytes.TrimSpace(raw)) == 0 {
+		if len(bytes.TrimSpace(raw)) == 0 || seen[string(raw)] {
 			continue
 		}
+		seen[string(raw)] = true
 		l := Line{Num: n}
 		e, err := entryFromLine(raw, ks)
 		if err != nil {

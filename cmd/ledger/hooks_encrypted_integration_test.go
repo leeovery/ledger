@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/attributes"
 )
 
 // lockedNoticeFor is what a check says, on stderr, of a record locked on the
@@ -92,7 +94,7 @@ func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *te
 
 	out, err := f.gitMay("commit", "-q", "-m", "encryption off")
 
-	want := "removed .ledger/.gitattributes, so git stores .ledger/ as it is on disk\n" +
+	want := "took Ledger's filter out of .ledger/.gitattributes, so git stores .ledger/ as it is on disk\n" +
 		"cut each access file to its public key, kept for when encryption is turned on again: lee\n" +
 		"set encrypt = false in .ledger.toml\n" +
 		"staged .ledger/ again, plain, and .ledger.toml\n" +
@@ -111,8 +113,8 @@ func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *te
 	if blob := f.git("cat-file", "blob", "HEAD:.ledger/access/lee"); !strings.HasPrefix(blob, "recipient: age1pq1") || strings.Count(blob, "\n") != 1 {
 		t.Errorf("git stores access/lee as %q once encryption is off, want its recipient line alone", blob)
 	}
-	if tree := f.git("ls-tree", "-r", "--name-only", "HEAD", ".ledger"); strings.Contains(tree, ".gitattributes") {
-		t.Errorf("HEAD holds %q once encryption is off, want no .ledger/.gitattributes", tree)
+	if blob := f.git("cat-file", "blob", "HEAD:"+attributes.File); blob != string(attributes.Union()) {
+		t.Errorf("git stores %s as %q once encryption is off, want the union lines alone, %q", attributes.File, blob, attributes.Union())
 	}
 	if blob := f.git("cat-file", "blob", "HEAD:.ledger.toml"); !strings.Contains(blob, "encrypt = false\n") {
 		t.Errorf("git stores .ledger.toml as %q, want encrypt = false", blob)
@@ -137,10 +139,6 @@ func TestABranchWhoseDefaultBaseIsStillEncryptedKeepsItsRecordPlain(t *testing.T
 	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
 	}
-	want := "nothing to renumber: each of the branch's own entries takes the next free id already\n"
-	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || stdout != want {
-		t.Errorf("ledger renumber against main's encrypted log = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
-	}
 	if out, err := f.gitMay("push", "-q", "origin", "plain"); err != nil || out != "" {
 		t.Errorf("git push of the plain branch = %v, %q; want the pre-push check to pass, saying nothing", err, out)
 	}
@@ -156,34 +154,6 @@ func TestTheHooksRefuseAnEncryptedSessionFileChangedBeforeItsEnd(t *testing.T) {
 	want := ".ledger/sessions/2026-12-01.md:5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
 	if err == nil || !strings.Contains(out, want) || strings.Contains(out, "locked") {
 		t.Errorf("git commit of a session file rewritten before its end = %v, %q; want the pre-commit check to refuse it, %q", err, out, want)
-	}
-}
-
-func TestRenumberMovesABranchsEntriesOnAnEncryptedRecord(t *testing.T) {
-	t.Parallel()
-	f := encryptedAndPushed(t)
-	f.git("checkout", "-q", "-b", "feature")
-	f.decideAs("D2", "the branch's", "the-ipad-key", "")
-	branchLine := strings.TrimPrefix(f.read(logFile), mainLogAt(t, f))
-	f.commit("the branch's D2")
-	f.git("checkout", "-q", "main")
-	f.decideAs("D2", "main's", "the-ipad-key", "")
-	f.commit("main's D2")
-	f.git("push", "-q", "origin", "main")
-	f.git("checkout", "-q", "feature")
-	_, _ = f.gitMay("rebase", "-q", "origin/main") // stops on the log's conflict, as it means to
-	write(t, filepath.Join(f.root, logFile), mainLogAt(t, f)+branchLine)
-	f.git("add", logFile)
-	f.git("rebase", "--continue")
-
-	code, stdout, stderr := f.ledger("", "renumber")
-
-	if code != 0 || stdout != "D2 is now D3\n.ledger/record.jsonl:3: rewritten: D2 is now D3\n" {
-		t.Fatalf("ledger renumber on the encrypted record = %d, stdout %q, stderr %q; want the branch's D2 moved to D3", code, stdout, stderr)
-	}
-	f.git("add", "-A")
-	if out, err := f.gitMay("commit", "-q", "-m", "renumber"); err != nil || out != "" {
-		t.Errorf("git commit of the renumbering = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
 	}
 }
 
@@ -219,13 +189,6 @@ func TestAMergeGitCommitsOfAnEncryptedBranchIsCheckedWithTheKeysItBrings(t *test
 	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check --commit HEAD of the merge = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
 	}
-}
-
-// mainLogAt is the log as origin/main holds it, read plain through the
-// filter.
-func mainLogAt(t *testing.T, f *flow) string {
-	t.Helper()
-	return f.git("cat-file", "--filters", "origin/main:"+logFile)
 }
 
 // keylessClone is a clone of f's remote on a machine with no key, its
@@ -271,9 +234,6 @@ func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testin
 	f.gitAt(clone, "branch", "side")
 	if _, stderr, err := f.gitMayAt(clone, "push", "-q", "origin", "main", "side"); err != nil || stderr != lockedNotice {
 		t.Errorf("git push of two tips beside the locked record = %v, stderr %q; want it through, saying once %q", err, stderr, lockedNotice)
-	}
-	if code, _, stderr := f.ledger("", "renumber"); code != 1 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine, so renumber can't read what git holds of it: .ledger/record.jsonl:1 is sealed with key ") {
-		t.Errorf("ledger renumber of the locked record = %d, stderr %q; want it refused, as the record is locked", code, stderr)
 	}
 }
 

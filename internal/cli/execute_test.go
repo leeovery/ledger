@@ -35,7 +35,6 @@ func TestExecuteExitCodes(t *testing.T) {
 		{"refuses check with both its flags", "", []string{"check", "--staged", "--commit", "HEAD"}, 2},
 		{"says where ids stand, found or not", "D1 D9", []string{"refs"}, 0},
 		{"refuses refs given two files", "", []string{"refs", "a.md", "b.md"}, 2},
-		{"refuses renumber given an argument", "", []string{"renumber", "D1"}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,7 +59,6 @@ func TestEveryCommandSaysWhereTheProjectIsNotSetUp(t *testing.T) {
 		{"show", []string{"show", "D1"}},
 		{"check", []string{"check"}},
 		{"refs", []string{"refs"}},
-		{"renumber", []string{"renumber"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

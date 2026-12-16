@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"slices"
 
-	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -28,10 +27,7 @@ type judged struct {
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
 // report a page cites that the subject lacks; an entry of the settings'
-// pages that matches no file; a page past its limit; and, while a rebase is
-// under way, two entries with one id, which renumber gives ids of their own
-// once it has finished. Where it refuses two entries with one id, and git
-// names no default branch, it says renumber needs one, and how to name it.
+// pages that matches no file; and a page past its limit.
 func judge(ctx context.Context, v subjectView) (judged, error) {
 	files := project.NewFiles(v.tree, v.p.Settings, v.holdings)
 	pages, err := readPages(ctx, v.tree, v.holdings, v.p.Pages())
@@ -44,20 +40,11 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	if err != nil {
 		return judged{}, err
 	}
-	state, reports, l, err := judgeLog(ctx, v.tree, files, v.p.Rules(), v.newFrom)
+	state, reports, l, err := judgeLog(ctx, v.tree, files, v.p.Rules(), v.held)
 	if err != nil {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	if l.clash != nil && v.rebasing {
-		j.reports = append(j.reports, l.clash.waits)
-	} else if l.clash != nil {
-		refused, err := needingDefaultBranch(ctx, v.repo, l.clash.refused)
-		if err != nil {
-			return judged{}, err
-		}
-		l.problems = append(l.problems, refused)
-	}
 	j.problems = slices.Concat(l.problems, headings)
 	if state != nil {
 		cited := citations(pages.read, state, reports)
@@ -67,26 +54,17 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	return j, nil
 }
 
-// logJudged is what judging the log found: its problems; what it names
-// beside the log that the subject lacks; and apart from them, two entries
-// with one id, which a rebase under way makes.
+// logJudged is what judging the log found: its problems, and what it names
+// beside the log that the subject lacks.
 type logJudged struct {
 	problems []Finding
 	missing  []Finding
-	clash    *clash
 }
 
-// clash is two entries with one id: refused, or while a rebase is under
-// way, waiting for renumber once it has finished.
-type clash struct {
-	refused, waits Finding
-}
-
-// judgeLog judges the log and what its entries name, holding each line from
-// newFrom on, the subject's own, to the people the rules know now. It gives
-// the record replayed, or nil where it doesn't replay, and the research
-// reports.
-func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record.Rules, newFrom int) (*record.State, record.Reports, logJudged, error) {
+// judgeLog judges the log and what its entries name, holding each line held
+// lacks, the subject's own, to the people the rules know now. It gives the
+// record replayed, or nil where it doesn't replay, and the research reports.
+func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record.Rules, held map[int]bool) (*record.State, record.Reports, logJudged, error) {
 	log, err := read(tree, project.LogPath)
 	if err != nil {
 		return nil, record.Reports{}, logJudged{}, err
@@ -102,7 +80,7 @@ func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record
 	var j logJudged
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
-		if err := rules.EnsurePeople(l.Entry); err != nil && l.Num >= newFrom {
+		if err := rules.EnsurePeople(l.Entry); err != nil && !held[l.Num] {
 			j.problems = append(j.problems, logProblems(&record.LineError{Num: l.Num, Err: err})...)
 		}
 	}
@@ -117,7 +95,8 @@ func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record
 		j.missing = append(j.missing, logProblems(missing(ctx, l, files, reports)...)...)
 	}
 	if err != nil {
-		return nil, record.Reports{}, j.unreplayed(err), nil
+		j.problems = append(j.problems, unreplayed(err))
+		return nil, record.Reports{}, j, nil
 	}
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(state.References(l)...)...)
@@ -125,33 +104,14 @@ func judgeLog(ctx context.Context, tree fs.FS, files project.Files, rules record
 	return state, reports, j, nil
 }
 
-// needingDefaultBranch is the refusal of two entries with one id, which
-// renumber mends, saying, where git names no default branch, that renumber
-// needs one, what Ledger looked for, and how to name it.
-func needingDefaultBranch(ctx context.Context, repo git.Repo, refused Finding) (Finding, error) {
-	err := repo.EnsureDefaultBranch(ctx)
-	none, ok := errors.AsType[*git.NoDefaultBranchError](err)
-	if !ok {
-		return refused, err
+// unreplayed is why the log doesn't replay, on its line, with how to mend
+// two entries with one id where that's why.
+func unreplayed(err error) Finding {
+	found := logProblems(err)[0]
+	if dup, ok := errors.AsType[*record.DuplicateIDError](err); ok {
+		found.Text += "; " + dup.Fix()
 	}
-	refused.Text += "; Ledger can't find the default branch, which renumber needs: " + none.Why() + "; " + none.Fix()
-	return refused, nil
-}
-
-// unreplayed is j with why the log doesn't replay: two entries with one id
-// as its clash, anything else among its problems.
-func (j logJudged) unreplayed(err error) logJudged {
-	found := logProblems(err)
-	dup, ok := errors.AsType[*record.DuplicateIDError](err)
-	if !ok {
-		j.problems = append(j.problems, found...)
-		return j
-	}
-	waits := found[0]
-	waits.Text = fmt.Sprintf("%s is already the id of line %d: a rebase is under way, and once it has finished, "+
-		"ledger renumber gives the branch's own entries the next free ids", dup.ID, dup.First)
-	j.clash = &clash{refused: found[0], waits: waits}
-	return j
+	return found
 }
 
 // logProblems are the record's refusals as findings, each on its line of

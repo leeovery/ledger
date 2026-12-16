@@ -2,10 +2,12 @@ package record
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -97,6 +99,75 @@ func TestParseLogSkipsBlankLinesYetCountsThem(t *testing.T) {
 	}
 }
 
+func TestParseLogReadsALineExactlyAsOneBeforeItOnce(t *testing.T) {
+	first, second := dec("id", "D7k2mx", "date", "2026-12-01").line(), dec("id", "D8abcd", "date", "2026-12-01").line()
+	text := first + second + first + strings.TrimSuffix(second, "\n") + "\r\n"
+
+	lines, err := ParseLog([]byte(text), DefaultKinds())
+
+	var got []string
+	for _, l := range lines {
+		got = append(got, l.Where()+" "+string(l.Entry.ID))
+	}
+	if want := []string{".ledger/record.jsonl:1 D7k2mx", ".ledger/record.jsonl:2 D8abcd"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("ParseLog() of a log holding each line twice = %q, %v; want each once, where it first is: %q", got, err, want)
+	}
+}
+
+func TestParseLogReadsTwoEntriesTakingOneIDAsTwo(t *testing.T) {
+	text := dec("id", "D7k2mx", "date", "2026-12-01").line() + dec("id", "D7k2mx", "date", "2026-12-02").line()
+
+	lines, err := ParseLog([]byte(text), DefaultKinds())
+
+	if err != nil || len(lines) != 2 {
+		t.Errorf("ParseLog() of two entries taking D7k2mx = %d lines, %v; want both", len(lines), err)
+	}
+}
+
+func TestClashesReportsTwoEntriesMakingOneID(t *testing.T) {
+	tests := []struct {
+		name  string
+		lines []obj
+		want  bool
+	}{
+		{"each id made once", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D8abcd", "date", "2026-12-01")}, false},
+		{"one line twice, read once", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D7k2mx", "date", "2026-12-01")}, false},
+		{"a note on an id after it is made", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), change("note", "date", "2026-12-01", "id", "D7k2mx", "text", "x")}, false},
+		{"two entries making one id", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D7k2mx", "date", "2026-12-02")}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var text string
+			for _, o := range tt.lines {
+				text += o.line()
+			}
+			lines, err := ParseLog([]byte(text), DefaultKinds())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := Clashes(lines, DefaultKinds()); got != tt.want {
+				t.Errorf("Clashes(%q) = %v, want %v", text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAClashSaysHowToMendItByHand(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-01"))
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-02"))
+
+	_, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
+
+	dup, ok := errors.AsType[*DuplicateIDError](err)
+	want := "mend the log by hand: give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change each mention of it that its branch wrote to match"
+	if !ok || dup.Fix() != want {
+		t.Errorf("Replay() of a clash = %v; want a *DuplicateIDError whose fix is %q", err, want)
+	}
+}
+
 func TestReplayRefuses(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -104,9 +175,9 @@ func TestReplayRefuses(t *testing.T) {
 		want  string
 	}{
 		{
-			name:  "an id used twice, pointing to renumber",
-			lines: []obj{dec("id", "D1", "date", "2026-12-01"), dec("id", "D1", "date", "2026-12-02")},
-			want:  ".ledger/record.jsonl:2: D1 is already the id of line 1; after a rebase, ledger renumber gives the branch's own entries the next free ids",
+			name:  "an id two entries take, naming both lines",
+			lines: []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D7k2mx", "date", "2026-12-02")},
+			want:  ".ledger/record.jsonl:2: D7k2mx is already the id of line 1: two entries have one id",
 		},
 		{
 			name:  "an id of another kind's prefix",

@@ -7,7 +7,7 @@ import (
 	"github.com/leeovery/ledger/internal/filter"
 )
 
-func TestAttributesPinTheRecordsAttributes(t *testing.T) {
+func TestAttributesPinTheFiltersLinesInTheRecordsAttributes(t *testing.T) {
 	want := "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
 
 	if got := string(filter.Attributes()); got != want {

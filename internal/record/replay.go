@@ -113,14 +113,38 @@ func (s *State) ensureNewID(e Entry) error {
 	return nil
 }
 
-// DuplicateIDError is an entry making an id an entry before it made.
+// DuplicateIDError is an entry making an id an entry before it made: a
+// clash, as two branches each giving an entry one id make, once merged.
 type DuplicateIDError struct {
 	ID    ID
 	First int // the line that made it first
 }
 
 func (e *DuplicateIDError) Error() string {
-	return fmt.Sprintf("%s is already the id of line %d; after a rebase, ledger renumber gives the branch's own entries the next free ids", e.ID, e.First)
+	return fmt.Sprintf("%s is already the id of line %d: two entries have one id", e.ID, e.First)
+}
+
+// Fix is how a clash is mended, by hand (D121): one entry takes a new id,
+// and its branch's mentions of it go with it.
+func (*DuplicateIDError) Fix() string {
+	return "mend the log by hand: give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+		"then four of " + randomChars + ", and change each mention of it that its branch wrote to match"
+}
+
+// Clashes reports whether two of lines, as ParseLog reads them, make one
+// id: two entries, as an exact copy of a line is read once.
+func Clashes(lines []Line, ks Kinds) bool {
+	made := make(map[ID]bool)
+	for _, l := range lines {
+		if !l.Entry.makes(ks) {
+			continue
+		}
+		if made[l.Entry.ID] {
+			return true
+		}
+		made[l.Entry.ID] = true
+	}
+	return false
 }
 
 // ensureChanges refuses an entry of type t that changes id, where id was

@@ -219,6 +219,37 @@ func TestALoaderWithKeysReadsTheLogAsFarAsTheyOpenIt(t *testing.T) {
 	}
 }
 
+func TestALoaderReadsALineASealedCopyOfMatchesAsOneEntry(t *testing.T) {
+	ours, before := ringOf(t), ringOf(t)
+	both, err := ours.Merge(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"decision","id":"D7k2mx","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}` + "\n"
+	tests := []struct {
+		name string
+		log  string
+	}{
+		{"its plain twin", sealedBy(t, ours, line) + line},
+		{"a copy sealed alike, as git's union rule keeps", sealedBy(t, ours, line) + sealedBy(t, ours, line)},
+		{"a copy sealed under an earlier key", sealedBy(t, before, line) + sealedBy(t, ours, line)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := encryptedProject(t, map[string]string{LogPath: tt.log})
+
+			state, err := p.WithKeys(&fakeOpener{ring: both}).Loader().Load(t.Context())
+
+			if err != nil {
+				t.Fatalf("Load() of a sealed line and %s error = %v; want one entry", tt.name, err)
+			}
+			if got := len(state.Lines()); got != 1 {
+				t.Errorf("Load() of a sealed line and %s = %d entries, want 1", tt.name, got)
+			}
+		})
+	}
+}
+
 func TestALoaderWithoutKeysReadsTheLogAsItIsOnDisk(t *testing.T) {
 	ours := ringOf(t)
 	p := encryptedProject(t, map[string]string{LogPath: sealedBy(t, ours, "{}\n")})

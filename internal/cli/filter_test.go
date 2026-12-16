@@ -63,7 +63,7 @@ func TestFilterChecksOutWhatItCanWhereLEDGER_KEYIsntAKeyAndSaysHowToMendIt(t *te
 func encryptedLedger(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 5\nencrypt = true\nowner = \"Lee\"\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 6\nencrypt = true\nowner = \"Lee\"\n")
 	return l
 }
 

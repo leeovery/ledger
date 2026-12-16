@@ -301,6 +301,7 @@ func TestInitSetsUpAFreshRepository(t *testing.T) {
 		Steps: append([]setup.Step{
 			created(".ledger.toml"),
 			created(".ledger/record.jsonl"),
+			created(".ledger/.gitattributes"),
 			created(".ledger/sessions/"),
 			created(".ledger/research/"),
 			created(".ledger/product.md"),
@@ -324,8 +325,9 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		file string
 		want string
 	}{
-		{".ledger.toml", "format = 5\nowner = \"Lee\"\n"},
+		{".ledger.toml", "format = 6\nowner = \"Lee\"\n"},
 		{".ledger/record.jsonl", ""},
+		{".ledger/.gitattributes", "record.jsonl merge=union\nsessions/** merge=union\n"},
 		{".ledger/product.md", "# Product\n"},
 		{".ledger/now.md", "# Now\n"},
 		{".ledger/glossary.md", "# Glossary\n"},
@@ -679,7 +681,7 @@ func TestInitTakesTheOwnerGivenOverGits(t *testing.T) {
 
 	got, err := r.init(t, "Dalia")
 
-	if err != nil || got.Owner != "Dalia" || r.read(t, ".ledger.toml") != "format = 5\nowner = \"Dalia\"\n" {
+	if err != nil || got.Owner != "Dalia" || r.read(t, ".ledger.toml") != "format = 6\nowner = \"Dalia\"\n" {
 		t.Errorf("Init(Dalia) = %+v, %v, settings %q; want Dalia the owner", got, err, r.read(t, ".ledger.toml"))
 	}
 	if slices.Contains(r.ran(), userName) {
@@ -701,7 +703,7 @@ func TestInitLeavesWhatIsAlreadyThere(t *testing.T) {
 		{Path: ".claude/settings.json", Action: setup.ActionMerged, Detail: "added Ledger's SessionStart and PreToolUse hooks"},
 		{Path: "CLAUDE.md", Action: setup.ActionAppended, Detail: "Ledger's section on the design record"},
 	}
-	if steps := got.Steps[7:9]; !reflect.DeepEqual(steps, want) {
+	if steps := got.Steps[8:10]; !reflect.DeepEqual(steps, want) {
 		t.Errorf("Init() steps after the record's = %+v\nwant %+v", steps, want)
 	}
 	if claude := r.read(t, "CLAUDE.md"); !strings.HasPrefix(claude, "# Shop\n\nBuild with make.\n\n## The design record\n\n") {
@@ -777,7 +779,7 @@ func TestInitAddsItsSectionToTheCLAUDEmdTheProjectKeeps(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Init() error = %v", err)
 			}
-			if claude := got.Steps[8]; claude.Path != tt.written || claude.Action != tt.action {
+			if claude := got.Steps[9]; claude.Path != tt.written || claude.Action != tt.action {
 				t.Errorf("Init() CLAUDE.md's step = %+v, want %s %v", claude, tt.written, tt.action)
 			}
 			if text := r.read(t, tt.written); !strings.HasPrefix(text, tt.there[tt.written]) || !strings.Contains(text, section) {
@@ -839,7 +841,7 @@ func TestInitWritesNoSectionOrEntriesTwice(t *testing.T) {
 		{Path: "CLAUDE.md", Action: setup.ActionSkipped, Detail: "its section on the design record is already there"},
 		kept(githooks.PreCommit), kept(githooks.PreMergeCommit), kept(githooks.PrePush),
 	}
-	if !reflect.DeepEqual(got.Steps[7:], want) {
+	if !reflect.DeepEqual(got.Steps[8:], want) {
 		t.Errorf("Init() again = %+v\nwant it to end %+v", got.Steps, want)
 	}
 	if r.read(t, "CLAUDE.md") != claude || r.read(t, ".claude/settings.json") != settings || !maps.Equal(r.config(t), config) {

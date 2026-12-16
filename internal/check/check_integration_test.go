@@ -28,9 +28,10 @@ import (
 
 const (
 	headBroke = "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"
-	mainBroke = "changes what origin/main holds: the log is only ever added to, at its end; put origin/main's text back"
-	// rebase is what a check says of a merge that doesn't keep both sides.
-	rebase = "a design branch rebases onto origin/main, never merges: git merge --abort, then rebase"
+	// logKept is what a check says the log keeps of what a ref other than
+	// HEAD with no merge under way holds.
+	logKept   = "the log is only ever added to: a line committed never changes or goes"
+	mainBroke = "changes what origin/main holds: " + logKept + "; put origin/main's text back"
 )
 
 // repo is a repository set up for Ledger, owned by Lee, with a session
@@ -263,28 +264,49 @@ func TestACommitThatSkippedTheHookIsCaughtAgainstTheDefaultBranch(t *testing.T) 
 	}
 }
 
-func TestOnMainAfterAPullTheLogMustOpenWithWhatWasPushed(t *testing.T) {
-	r := newRepo(t, leeOwns)
-	r.write(logPath, dec("D1"))
+// pulled is main with D1 and then D7k2mx pushed, by someone else, and this
+// clone's own D8abcd put together with them, as a pull does, the log's lines
+// in the order given, and committed.
+func pulled(r *repo, order func(d1, pushed, mine string) string) {
+	r.t.Helper()
+	d1, pushed, mine := dec("D1"), dec("D7k2mx", "title", q("pushed")), dec("D8abcd", "title", q("mine"))
+	r.write(logPath, d1)
+	r.commit()
+	r.write(logPath, d1+pushed)
 	r.commit()
 	r.shareAsMain()
-	pushed := r.read(logPath) + dec("D2", "title", q("pushed"))
-	r.write(logPath, pushed)
-	r.commit()
-	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
-	r.git("reset", "-q", "--hard", "HEAD~1")
-	r.write(logPath, r.read(logPath)+dec("D2", "title", q("mine")))
-	r.commit()
-	mine := strings.SplitAfter(r.read(logPath), "\n")[1]
+	r.write(logPath, order(d1, pushed, mine))
+	r.git("commit", "-qam", "pulled", "--no-verify")
+}
 
-	r.git("reset", "-q", "--soft", "origin/main")
-	r.write(logPath, dec("D1")+mine+strings.SplitAfter(pushed, "\n")[1])
-	r.git("commit", "-qam", "rebased, its own line first", "--no-verify")
+func TestOnMainAfterAPullTheLogKeepsWhatWasPushedInEitherOrder(t *testing.T) {
+	tests := []struct {
+		name  string
+		order func(d1, pushed, mine string) string
+	}{
+		{"what was pushed first, as a rebase leaves it", func(d1, pushed, mine string) string { return d1 + pushed + mine }},
+		{"its own line first, as a merge's union rule may leave it", func(d1, pushed, mine string) string { return d1 + mine + pushed }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			pulled(r, tt.order)
+
+			if got := r.problems(WorkingTree()); len(got) != 0 {
+				t.Errorf("Check() on main after a pull = %+v, want no problems", got)
+			}
+		})
+	}
+}
+
+func TestOnMainAfterAPullALineThatWasPushedCantGo(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	pulled(r, func(d1, _, mine string) string { return d1 + mine })
 
 	got := r.problems(WorkingTree())
 
-	if len(got) == 0 || got[0] != (Finding{File: logPath, Line: 2, Text: mainBroke}) {
-		t.Errorf("Check() on main with its own line before the pushed one = %+v, want it to change what origin/main holds first", got)
+	if want := []Finding{{File: logPath, Line: 2, Text: mainBroke}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check() on main having dropped the line pushed = %+v, want %+v", got, want)
 	}
 }
 
@@ -301,7 +323,7 @@ func TestOnABranchTheLocalMainAheadOfWhatWasPushedIsHeldToo(t *testing.T) {
 
 	got := r.problems(WorkingTree())
 
-	want := []Finding{{File: logPath, Line: 2, Text: "changes what main holds: the log is only ever added to, at its end; put main's text back"}}
+	want := []Finding{{File: logPath, Line: 2, Text: "changes what main holds: " + logKept + "; put main's text back"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Check() = %+v, want %+v", got, want)
 	}
@@ -462,7 +484,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *tes
 	r.write(logPath, dec("D1", "by", q("Dalia"))+question("Q1", "for", q("Dalia")))
 	r.commit()
 	r.branchOff()
-	r.write(".ledger.toml", "format = 5\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 6\nowner = \"Lee\"\n")
 	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
 	r.git("add", "-A")
 
@@ -502,7 +524,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testi
 			}
 			r.write(logPath, dec("D1", "by", q("Dalia")))
 			r.commit()
-			r.write(".ledger.toml", "format = 5\nowner = \"Lee\"\n")
+			r.write(".ledger.toml", "format = 6\nowner = \"Lee\"\n")
 			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
 			r.commit()
 
@@ -553,18 +575,25 @@ func TestUncommittedSessionTextCanChange(t *testing.T) {
 }
 
 // diverge has main and a branch, feature, each add an entry after a shared
-// one, origin/main pointing at main, and feature checked out. It gives the
-// log as each holds it.
+// one, feature D7k2mx and main D8abcd, origin/main pointing at main, and
+// feature checked out. It gives the log as each holds it.
 func diverge(r *repo) (main, feature string) {
+	r.t.Helper()
+	return divergeAs(r, "D7k2mx", "D8abcd")
+}
+
+// divergeAs is diverge, feature's entry taking the id ours, and main's the
+// id theirs.
+func divergeAs(r *repo, ours, theirs string) (main, feature string) {
 	r.t.Helper()
 	r.write(logPath, dec("D1", "title", q("shared")))
 	r.commit()
 	r.git("checkout", "-q", "-b", "feature")
-	r.write(logPath, r.read(logPath)+dec("D2", "title", q("feature")))
+	r.write(logPath, r.read(logPath)+dec(ours, "title", q("feature")))
 	r.commit()
 	feature = r.read(logPath)
 	r.git("checkout", "-q", "main")
-	r.write(logPath, r.read(logPath)+dec("D2", "title", q("main")))
+	r.write(logPath, r.read(logPath)+dec(theirs, "title", q("main")))
 	r.commit()
 	main = r.read(logPath)
 	r.shareAsMain()
@@ -597,8 +626,7 @@ func TestARebaseWithTheDefaultBranchsTextFirstPasses(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	main, feature := diverge(r)
 	r.git("reset", "-q", "--hard", "main")
-	own := strings.SplitAfter(feature, "\n")[1]
-	r.write(logPath, main+strings.Replace(own, `"D2"`, `"D3"`, 1))
+	r.write(logPath, main+strings.SplitAfter(feature, "\n")[1])
 	r.commit()
 
 	if got := r.problems(WorkingTree()); len(got) != 0 {
@@ -606,51 +634,124 @@ func TestARebaseWithTheDefaultBranchsTextFirstPasses(t *testing.T) {
 	}
 }
 
-// twoD2s is the problem with the second of two entries taking D2.
-var twoD2s = Finding{File: logPath, Line: 3, Text: "D2 is already the id of line 2; after a rebase, ledger renumber gives the branch's own entries the next free ids"}
-
-func TestAMergeThatPutsTheDefaultBranchFirstIsRefusedAgainstHEAD(t *testing.T) {
-	r := newRepo(t, leeOwns)
-	main, feature := diverge(r)
+// mergeTo has feature, checked out, merge main, its log written as log
+// and staged, the merge not yet committed.
+func (r *repo) mergeTo(log string) {
+	r.t.Helper()
 	r.git("merge", "-q", "-s", "ours", "--no-commit", "main")
-	r.stage(logPath, main+strings.SplitAfter(feature, "\n")[1])
+	r.stage(logPath, log)
+}
 
-	got := r.problems(Index())
+func TestAMergeKeepingEachSidesLinesInEitherOrderPasses(t *testing.T) {
+	tests := []struct {
+		name string
+		log  func(main, feature string) string
+	}{
+		{"HEAD's lines first, as git's union rule puts them", func(main, feature string) string { return feature + strings.SplitAfter(main, "\n")[1] }},
+		{"the merged branch's lines first", func(main, feature string) string { return main + strings.SplitAfter(feature, "\n")[1] }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			main, feature := diverge(r)
+			r.mergeTo(tt.log(main, feature))
 
-	want := []Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: the log is only ever added to, at its end; " + rebase}, twoD2s}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(index) = %+v, want %+v", got, want)
+			if got := r.problems(Index()); len(got) != 0 {
+				t.Errorf("Check(index) = %+v, want no problems", got)
+			}
+			r.git("commit", "-q", "--no-verify", "-m", "merge")
+			if got := r.problems(Commit("HEAD")); len(got) != 0 {
+				t.Errorf("Check(commit HEAD) of the merge = %+v, want no problems", got)
+			}
+		})
 	}
 }
 
-func TestAMergeThatDropsTheMergedBranchsLinesIsRefused(t *testing.T) {
-	r := newRepo(t, leeOwns)
-	diverge(r)
-	r.gitMay("merge", "-q", "main")
-	r.git("checkout", "--ours", logPath)
-	r.git("add", logPath)
+func TestAMergeThatDropsASidesLinesIsRefused(t *testing.T) {
+	tests := []struct {
+		name string
+		log  func(main, feature string) string
+		want Finding
+	}{
+		{"the merged branch's", func(_, feature string) string { return feature }, Finding{File: logPath, Line: 2,
+			Text: "changes what the branch being merged holds: " + logKept + "; put the merged branch's text back"}},
+		{"HEAD's", func(main, _ string) string { return main }, Finding{File: logPath, Line: 2,
+			Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			main, feature := diverge(r)
+			r.mergeTo(tt.log(main, feature))
 
-	got := r.problems(Index())
-
-	want := []Finding{{File: logPath, Line: 2, Text: "changes what the branch being merged holds: the log is only ever added to, at its end; " + rebase}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(index) with the merged branch's lines dropped = %+v, want %+v", got, want)
+			if got := r.problems(Index()); !reflect.DeepEqual(got, []Finding{tt.want}) {
+				t.Errorf("Check(index) with %s lines dropped = %+v, want %+v", tt.name, got, tt.want)
+			}
+		})
 	}
 }
 
-func TestAMergeThatOnlyAddsTheMergedBranchsLinesPasses(t *testing.T) {
+// TestTheIndexOfAMergeGitMadeKeepsHEADsLinesWhereverTheMergePutThem stages
+// the merge as git does before its pre-merge-commit hook, with no
+// MERGE_HEAD yet.
+func TestTheIndexOfAMergeGitMadeKeepsHEADsLinesWhereverTheMergePutThem(t *testing.T) {
+	tests := []struct {
+		name    string
+		subject Subject
+		log     func(main, feature string) string
+		want    []Finding
+	}{
+		{"a merge, the merged branch's lines first", Merge(), func(main, feature string) string { return main + strings.SplitAfter(feature, "\n")[1] }, nil},
+		{"a merge dropping HEAD's lines", Merge(), func(main, _ string) string { return main },
+			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}},
+		{"a commit, the default branch's lines first", Index(), func(main, feature string) string { return main + strings.SplitAfter(feature, "\n")[1] },
+			[]Finding{{File: logPath, Line: 2, Text: headBroke}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			main, feature := diverge(r)
+			r.stage(logPath, tt.log(main, feature))
+
+			if got := r.problems(tt.subject); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Check(%+v) = %+v, want %+v", tt.subject, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand(t *testing.T) {
 	r := newRepo(t, leeOwns)
-	r.write(logPath, dec("D1"))
-	r.commit()
-	r.shareAsMain()
-	r.git("checkout", "-q", "-b", "feature")
-	r.write(logPath, r.read(logPath)+dec("D2"))
-	r.commit()
-	r.git("checkout", "-q", "main")
-	r.git("merge", "-q", "--no-ff", "--no-commit", "feature")
+	main, feature := divergeAs(r, "D7k2mx", "D7k2mx")
+	r.mergeTo(feature + strings.SplitAfter(main, "\n")[1])
+
+	got := r.problems(Index())
+
+	if len(got) != 1 || got[0].Line != 3 || !strings.HasPrefix(got[0].Text, "D7k2mx is already the id of line 2: two entries have one id; mend the log by hand") {
+		t.Errorf("Check(index) of a merge whose sides each made D7k2mx = %+v, want line 3 refused, naming line 2", got)
+	}
+	r.stage(logPath, strings.Replace(r.read(logPath), `"id":"D7k2mx","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`,
+		`"id":"D9mnpq","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`, 1))
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) once the branch's entry takes a new id = %+v, want no problems", got)
+	}
+	r.stage(logPath, strings.Replace(r.read(logPath), `"title":"shared"`, `"title":"rewritten"`, 1))
+	if got := r.problems(Index()); !reflect.DeepEqual(got, []Finding{{File: logPath, Line: 1, Text: mainBroke}}) {
+		t.Errorf("Check(index) of a mend that rewrites the default branch's line too = %+v, want it refused against origin/main", got)
+	}
+}
+
+func TestACommitMendingAClashARebaseBroughtInPasses(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	main, feature := divergeAs(r, "D7k2mx", "D7k2mx")
+	r.git("reset", "-q", "--hard", "main")
+	r.write(logPath, main+strings.SplitAfter(feature, "\n")[1])
+	r.git("commit", "-qam", "rebased", "--no-verify")
+
+	r.stage(logPath, main+strings.Replace(strings.SplitAfter(feature, "\n")[1], "D7k2mx", "D9mnpq", 1))
 
 	if got := r.problems(Index()); len(got) != 0 {
-		t.Errorf("Check(index) of a merge the branch is ahead in = %+v, want no problems", got)
+		t.Errorf("Check(index) mending HEAD's clash = %+v, want no problems", got)
 	}
 }
 
@@ -669,23 +770,9 @@ func TestAPushedCommitIsHeldToOriginMainWithNoOriginHEAD(t *testing.T) {
 
 	got := r.problems(Commit("HEAD"))
 
-	want := []Finding{{File: logPath, Line: 1, Text: "changes what origin/main holds: the log is only ever added to, at its end; put origin/main's text back"}}
+	want := []Finding{{File: logPath, Line: 1, Text: mainBroke}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(commit HEAD) pushed with no origin/HEAD = %+v, want %+v", got, want)
-	}
-}
-
-func TestAMergeThatPutsTheBranchFirstIsRefusedAgainstTheDefaultBranchOnceMade(t *testing.T) {
-	r := newRepo(t, leeOwns)
-	main, feature := diverge(r)
-	r.git("merge", "-q", "-s", "ours", "--no-commit", "main")
-	r.stage(logPath, feature+strings.SplitAfter(main, "\n")[1])
-	r.git("commit", "-q", "--no-verify", "-m", "merge")
-
-	got := r.problems(Commit("HEAD"))
-
-	if want := []Finding{{File: logPath, Line: 2, Text: mainBroke}, twoD2s}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(commit HEAD) = %+v, want %+v", got, want)
 	}
 }
 
@@ -1066,7 +1153,7 @@ func TestAPageThatIsALinkIsCheckedThroughItInEachSubject(t *testing.T) {
 	r.link("CLAUDE.md", "AGENTS.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 5})
+	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 6})
 }
 
 func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
@@ -1076,7 +1163,7 @@ func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
 	r.link("CLAUDE.md", "AGENTS.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past its limit of 2"}}, Format: 5})
+	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past its limit of 2"}}, Format: 6})
 }
 
 func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
@@ -1087,7 +1174,7 @@ func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
 	r.link("GEMINI.md", "CLAUDE.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 5})
+	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 6})
 }
 
 func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarget(t *testing.T) {
@@ -1103,7 +1190,7 @@ func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarg
 		{File: "OUT.md", Text: "links to ../outside.md, outside the repository, so it isn't checked"},
 		{File: "DIR.md", Text: "links to .ledger, a folder, so it isn't checked"},
 		{File: "GONE.md", Text: "links to nowhere.md, which isn't there, so it isn't checked"},
-	}, Format: 5})
+	}, Format: 6})
 }
 
 func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testing.T) {
@@ -1124,10 +1211,10 @@ func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testin
 
 	through := Finding{File: "LINKED.md", Text: "links to docs/notes.md, through a linked folder, so it isn't checked"}
 	inside := Finding{File: "SHARED.md", Text: "links to shared/AGENTS.md, inside a submodule, so it isn't checked"}
-	if got := r.check(WorkingTree()); !reflect.DeepEqual(got, Result{Reports: []Finding{inside, through}, Format: 5}) {
+	if got := r.check(WorkingTree()); !reflect.DeepEqual(got, Result{Reports: []Finding{inside, through}, Format: 6}) {
 		t.Errorf("Check(the working tree) = %+v, want AGENTS.md read through the link, and the others reported", got)
 	}
-	want := Result{Reports: []Finding{{File: "CLAUDE.md", Text: "links to AGENTS.md, which isn't in the index, so it isn't checked"}, inside, through}, Format: 5}
+	want := Result{Reports: []Finding{{File: "CLAUDE.md", Text: "links to AGENTS.md, which isn't in the index, so it isn't checked"}, inside, through}, Format: 6}
 	if got := r.check(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(the index) = %+v,\nwant %+v", got, want)
 	}
@@ -1175,7 +1262,7 @@ func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
 }
 
 // leeEncrypts are settings keeping the record encrypted.
-const leeEncrypts = "format = 5\nowner = \"Lee\"\nencrypt = true\n"
+const leeEncrypts = "format = 6\nowner = \"Lee\"\nencrypt = true\n"
 
 // newEncryptedRepo is a repository whose record is kept encrypted under the
 // ring it gives, its session file in stored form, as Ledger's filter stores

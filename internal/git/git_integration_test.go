@@ -4,7 +4,6 @@ package git_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -150,15 +149,8 @@ func TestHistoryInARealRepository(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(d, want) {
 		t.Errorf("DefaultBranch() on a feature branch = %+v, %v; want %+v", d, err, want)
 	}
-	if got, ok, err := defaultBase(ctx, r, d, tip); err != nil || !ok || got != (git.Branch{Name: "main", Commit: tip}) {
-		t.Errorf("DefaultBase() with main ahead of origin/main = %+v, %v, %v; want main", got, ok, err)
-	}
-	runGit(t, repo, "update-ref", "refs/remotes/origin/main", tip)
-	if d, err = r.DefaultBranch(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok, err := defaultBase(ctx, r, d, tip); err != nil || !ok || got != (git.Branch{Name: "origin/main", Commit: tip}) {
-		t.Errorf("DefaultBase() with main at origin/main = %+v, %v, %v; want origin/main", got, ok, err)
+	if got, err := r.DefaultBases(ctx, d, tip); err != nil || !reflect.DeepEqual(got, []git.Branch{{Name: "origin/main", Commit: head}, {Name: "main", Commit: tip}}) {
+		t.Errorf("DefaultBases() with main ahead of origin/main = %+v, %v; want where tip meets each", got, err)
 	}
 	runGit(t, repo, "checkout", "-q", "main")
 	if got, err := r.DefaultBranch(ctx); err != nil || len(got.Refs) != 1 || got.Refs[0].Name != "origin/main" {
@@ -379,15 +371,6 @@ func writeFile(t *testing.T, path, text string) {
 	}
 }
 
-// defaultBase is the default branch's text tip holds, as renumber reads it.
-func defaultBase(ctx context.Context, r git.Repo, d git.DefaultBranch, tip string) (git.Branch, bool, error) {
-	bases, err := r.DefaultBases(ctx, d, tip)
-	if err != nil {
-		return git.Branch{}, false, err
-	}
-	return r.DefaultBase(ctx, bases)
-}
-
 func TestTheDefaultBranchIsMasterOrTheOnlyRemotesInARealRepository(t *testing.T) {
 	repo := realRepo(t)
 	r := git.Repo{Runner: git.Exec{}, Dir: repo}
@@ -432,13 +415,7 @@ func TestBranchHoldingInARealRepository(t *testing.T) {
 	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "develop" {
 		t.Errorf("BranchHolding() on a branch from before = %q, %v, %v; want develop", got, ok, err)
 	}
-	if err := r.EnsureDefaultBranch(ctx); err == nil || err.Error() != (&git.NoDefaultBranchError{Remote: "origin"}).Error() {
-		t.Errorf("EnsureDefaultBranch() with origin holding develop alone, its HEAD unset = %v; want origin's HEAD unset", err)
-	}
 	runGit(t, repo, "remote", "set-head", "origin", "--auto")
-	if err := r.EnsureDefaultBranch(ctx); err != nil {
-		t.Errorf("EnsureDefaultBranch() once origin's HEAD is set = %v; want it found", err)
-	}
 	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "origin/develop" {
 		t.Errorf("BranchHolding() once origin's HEAD names develop = %q, %v, %v; want origin/develop", got, ok, err)
 	}

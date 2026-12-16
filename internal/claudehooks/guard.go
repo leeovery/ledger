@@ -14,7 +14,6 @@ import (
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
-	"github.com/leeovery/ledger/internal/record"
 )
 
 // toolUse is what Claude Code gives a PreToolUse hook on stdin, as far as
@@ -114,14 +113,13 @@ type verdict struct {
 // judge is the guard's verdict on a write to the log of the repository at
 // root. It lets it through where the log is being mended by hand: a rebase,
 // a merge, a cherry-pick or a revert is under way, the index holds the log
-// unmerged, or the log doesn't load. A log locked on the machine, holding a
-// line no key here opens, isn't: it can't be read to be mended, nor written
-// but by ledger add, once the machine has access. Nor is one that fails on
-// two entries with one id, as ledger renumber mends that; replaying stops
-// at a log's first failure, so that's the one judged. A record of a newer
-// format, which only a newer Ledger reads, is taken as one that loads. It
-// lets it through, too, where it can't look into the repository, so the
-// guard's own trouble never blocks a tool.
+// unmerged, or the log doesn't load, two entries with one id among the
+// reasons, as a clash is mended by hand (D121). A log locked on the
+// machine, holding a line no key here opens, isn't: it can't be read to be
+// mended, nor written but by ledger add, once the machine has access. A
+// record of a newer format, which only a newer Ledger reads, is taken as
+// one that loads. It lets it through, too, where it can't look into the
+// repository, so the guard's own trouble never blocks a tool.
 func (g Guard) judge(ctx context.Context, root string) verdict {
 	at := git.Repo{Runner: g.Git, Dir: root}
 	p, err := project.Open(ctx, at, g.Format)
@@ -205,11 +203,10 @@ func unmerged(ctx context.Context, repo git.Repo) (bool, error) {
 	return slices.Contains(paths, project.LogPath), err
 }
 
-// broken reports whether the log doesn't load, for any reason but two
-// entries with one id: read with the keys p holds, where it holds them, so
-// a log left sealed under a key the machine holds loads.
+// broken reports whether the log doesn't load: read with the keys p holds,
+// where it holds them, so a log left sealed under a key the machine holds
+// loads.
 func broken(ctx context.Context, p project.Project) bool {
 	_, err := p.Loader().Load(ctx)
-	_, duplicate := errors.AsType[*record.DuplicateIDError](err)
-	return err != nil && !duplicate
+	return err != nil
 }

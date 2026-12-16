@@ -7,7 +7,6 @@
 package encryption
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git"
@@ -76,17 +76,17 @@ func (e *refusedError) Fix() string { return e.fix }
 // machine up for the filter. It keeps the ring in the repository's cache as
 // a key made here, which seals while an access file in the index locks it
 // (D108). It writes and stages the access files, then the record's
-// attributes, then stages .ledger/ again, so what git tracks of it is
-// staged encrypted. Last, it sets encrypt in the settings and stages them.
-// Where any step of those fails, it puts back what it wrote, and the index
-// under .ledger/ and the settings, even where it was interrupted, and
-// takes the key it made out of the cache, so encryption stays off and
-// Enable can be run again. It commits nothing. It refuses a record already
-// encrypted, one whose turning off isn't committed, HEAD's settings that
-// don't parse, a keys folder with no key, or several and none named,
-// attributes of another's, a file git tracks gone from disk, a file in
-// .ledger/access that isn't an access file, and one named as the person's
-// key is for another key, and then writes nothing.
+// attributes, the filter's lines added beside those there, then stages
+// .ledger/ again, so what git tracks of it is staged encrypted. Last, it
+// sets encrypt in the settings and stages them. Where any step of those
+// fails, it puts back what it wrote, and the index under .ledger/ and the
+// settings, even where it was interrupted, and takes the key it made out of
+// the cache, so encryption stays off and Enable can be run again. It
+// commits nothing. It refuses a record already encrypted, one whose turning
+// off isn't committed, HEAD's settings that don't parse, a keys folder with
+// no key, or several and none named, a file git tracks gone from disk, a
+// file in .ledger/access that isn't an access file, and one named as the
+// person's key is for another key, and then writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
 	pl, err := e.plan(ctx, p, on)
 	if err != nil {
@@ -180,9 +180,6 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err != nil {
 		return plan{}, err
 	}
-	if err := ensureAttributesFree(p.Root); err != nil {
-		return plan{}, err
-	}
 	if err := ensureNoneDeleted(ctx, repo, encryptOn); err != nil {
 		return plan{}, err
 	}
@@ -202,7 +199,11 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err != nil {
 		return plan{}, err
 	}
-	files := append(l.files, file{filter.AttributesFile, filter.Attributes()})
+	attrs, err := withFilter(p.Root)
+	if err != nil {
+		return plan{}, err
+	}
+	files := append(l.files, attrs)
 	return plan{key: chosen, ring: ring, kept: l.others, files: files, settings: file{settings.File, turnedOn}}, nil
 }
 
@@ -286,20 +287,14 @@ func (e Enabler) pick(held []keys.Key, name string) (keys.Key, error) {
 	}
 }
 
-// ensureAttributesFree refuses a record whose attributes are already there,
-// unless they are the filter's own.
-func ensureAttributesFree(root string) error {
-	there, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(filter.AttributesFile)))
-	switch {
-	case errors.Is(err, fs.ErrNotExist), err == nil && bytes.Equal(there, filter.Attributes()):
-		return nil
-	case err != nil:
-		return err
+// withFilter is the record's attributes, at root, with the filter's lines
+// added beside those there, as the union lines (D121).
+func withFilter(root string) (file, error) {
+	there, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(attributes.File)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return file{}, err
 	}
-	return &refusedError{
-		why: fmt.Sprintf("%s is already there, holding attributes of its own, and encrypt on writes the record's", filter.AttributesFile),
-		fix: fmt.Sprintf("move %s aside, then ledger encrypt on", filter.AttributesFile),
-	}
+	return file{attributes.File, attributes.With(there, filter.Attributes())}, nil
 }
 
 // ensureOffCommitted refuses turning encryption on while HEAD's settings
@@ -336,7 +331,7 @@ func ensureOffCommitted(ctx context.Context, repo git.Repo) error {
 	return &refusedError{
 		why: fmt.Sprintf("turning encryption off isn't committed: HEAD's %s sets encrypt = true", settings.File),
 		fix: fmt.Sprintf("commit what ledger encrypt off staged, then ledger encrypt on; or put encryption back as it was: "+
-			"git restore --source=HEAD --staged --worktree %s %s %s && git add --renormalize %s", filter.AttributesFile, access.Dir, settings.File, record.Dir),
+			"git restore --source=HEAD --staged --worktree %s %s %s && git add --renormalize %s", attributes.File, access.Dir, settings.File, record.Dir),
 	}
 }
 

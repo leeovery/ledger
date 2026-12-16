@@ -12,7 +12,6 @@ import (
 	"testing/fstest"
 
 	"github.com/leeovery/ledger/internal/git"
-	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -34,7 +33,7 @@ func newProject(t *testing.T, toml string) project.Project {
 	return p
 }
 
-const leeOwns = "format = 5\nowner = \"Lee\"\npeople = [\"Dalia\"]\n"
+const leeOwns = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n"
 
 // locator is git finding the checkout at root.
 type locator struct{ root string }
@@ -64,16 +63,7 @@ func (mapTree) Target(p string) string { return p }
 // inCommit is what judge reads of tree, held as a commit of the project p
 // holds it.
 func inCommit(p project.Project, tree fstest.MapFS) subjectView {
-	mainHere := gittest.New().Stdout("remote", "").
-		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", "2222222222222222222222222222222222222222\n").
-		Stdout("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", "1111111111111111111111111111111111111111\n")
-	return subjectView{repo: git.Repo{Runner: mainHere}, tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p}
-}
-
-// midRebase is v with a rebase under way.
-func midRebase(v subjectView) subjectView {
-	v.rebasing = true
-	return v
+	return subjectView{tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p}
 }
 
 // ledgerTree is a tree holding the log of these lines, the session file and
