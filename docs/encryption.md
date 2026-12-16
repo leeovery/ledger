@@ -53,7 +53,7 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 ## Good to know
 
 - Removing someone works forward. They can still open every line sealed before, until that line changes. A machine that hasn't fetched the change keeps sealing with the old key.
-- A diff writes plain text to the system's temporary folder for a moment, as every git textconv does.
+- A diff writes plain text to a temporary folder for a moment, as git's textconv does for every diff.
 - A machine without Ledger runs no hooks and no filter, so it can commit plain lines to `.ledger/` and push them. The next commit on a machine with Ledger is refused until those lines are sealed, but history keeps them plain.
 - Ledger can't rewrite history after a key leaks. `ledger access remove` stops the key opening new lines, but what was pushed before stays readable to it.
 
