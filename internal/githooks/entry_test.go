@@ -148,6 +148,35 @@ func TestParseEntry(t *testing.T) {
 	}
 }
 
+func TestReadEntry(t *testing.T) {
+	key := githooks.Entry(githooks.PreCommit)
+	ledger := installed(t)
+	gone := filepath.Join(t.TempDir(), "ledger")
+	tests := []struct {
+		name       string
+		held       map[string]string
+		want       githooks.EntryState
+		wantBinary string
+	}{
+		{"nothing under Ledger's name", map[string]string{githooks.Entry(githooks.PrePush) + ".event": "pre-push"}, githooks.EntryMissing, ""},
+		{"Ledger's, calling a ledger that can run", map[string]string{key + ".event": "pre-commit", key + ".command": githooks.Command(ledger, "pre-commit")}, githooks.EntryCurrent, ledger},
+		{"Ledger's, disabled", map[string]string{key + ".event": "pre-commit", key + ".command": githooks.Command(ledger, "pre-commit"), key + ".enabled": "false"}, githooks.EntryCurrent, ledger},
+		{"Ledger's, calling a ledger that's gone", map[string]string{key + ".event": "pre-commit", key + ".command": githooks.Command(gone, "pre-commit")}, githooks.EntryLost, gone},
+		{"a command with no event, as a write cut off between them leaves it", map[string]string{key + ".command": githooks.Command(ledger, "pre-commit")}, githooks.EntryStale, ""},
+		{"an event with no command", map[string]string{key + ".event": "pre-commit"}, githooks.EntryStale, ""},
+		{"someone else's command", map[string]string{key + ".event": "pre-commit", key + ".command": "npx lint-staged"}, githooks.EntryStale, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, binary := githooks.ReadEntry(githooks.PreCommit, tt.held)
+
+			if got != tt.want || binary != tt.wantBinary {
+				t.Errorf("ReadEntry(pre-commit, %q) = %v, %q; want %v, %q", tt.held, got, binary, tt.want, tt.wantBinary)
+			}
+		})
+	}
+}
+
 func FuzzParseEntry(f *testing.F) {
 	f.Add("pre-push", githooks.Command("/opt/homebrew/bin/ledger", "pre-push"))
 	f.Add("pre-commit", githooks.Command("/Users/sam/it's here/ledger", "pre-commit"))

@@ -82,8 +82,8 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 func setEntries(t *testing.T, dir, binary string) {
 	t.Helper()
 	for _, hook := range githooks.Names() {
-		gitAt(t, dir, "config", "--local", githooks.Entry(hook)+".event", hook)
 		gitAt(t, dir, "config", "--local", githooks.Entry(hook)+".command", githooks.Command(binary, hook))
+		gitAt(t, dir, "config", "--local", githooks.Entry(hook)+".event", hook)
 	}
 }
 

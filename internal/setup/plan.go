@@ -209,22 +209,24 @@ func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
 			return p.hooksCall.unusable
 		}
 		key := githooks.Entry(hook)
+		// The command goes before the event: git refuses every commit while an
+		// entry has an event and no command, and ignores a command alone, so
+		// a write cut off between them leaves an entry init writes again.
 		p.config = append(p.config,
-			configSetting{key: key + ".event", value: hook},
-			configSetting{key: key + ".command", value: githooks.Command(p.hooksCall.path, hook)})
+			configSetting{key: key + ".command", value: githooks.Command(p.hooksCall.path, hook)},
+			configSetting{key: key + ".event", value: hook})
 		p.report.Steps = append(p.report.Steps, Step{Path: shown, Action: ActionWritten})
 	}
 	return nil
 }
 
 // entryCurrent reports whether held, the repository's git config by key,
-// holds Ledger's entry for the hook as init writes it now: Ledger's own and
-// current, calling a ledger that can run, and the one at binary, where
-// binary is known.
+// holds Ledger's entry for the hook as init writes it now: current, as
+// githooks.ReadEntry says, and calling the ledger at binary, where binary
+// is known.
 func entryCurrent(hook string, held map[string]string, binary string) bool {
-	key := githooks.Entry(hook)
-	called, ok := githooks.ParseEntry(hook, held[key+".event"], held[key+".command"])
-	return ok && githooks.Runnable(called) && (binary == "" || called == binary)
+	state, called := githooks.ReadEntry(hook, held)
+	return state == githooks.EntryCurrent && (binary == "" || called == binary)
 }
 
 // configSetting is a setting init writes in the repository's own git config.

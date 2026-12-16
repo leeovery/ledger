@@ -217,14 +217,10 @@ func fakeLedger(t *testing.T) string {
 }
 
 // removeHooks takes Ledger's git hooks away, as in a fresh clone: its
-// entries in git's config, and its hook files, which init reads until it
-// writes the entries.
+// entries in git's config.
 func (l *ledger) removeHooks() {
 	l.t.Helper()
 	l.git.Exit(githookstest.Entries, 1)
-	if err := os.RemoveAll(filepath.Join(l.root, ".git", "hooks")); err != nil {
-		l.t.Fatal(err)
-	}
 }
 
 // writeClaudeSetup writes Ledger's Claude Code setup at root, as init

@@ -48,3 +48,35 @@ func ParseEntry(hook, event, command string) (string, bool) {
 	}
 	return binary, true
 }
+
+// EntryState is what Ledger's entry for a hook in git's config is, as
+// ReadEntry finds it.
+type EntryState int
+
+// What Ledger's entry for a hook can be.
+const (
+	EntryMissing EntryState = iota // nothing under Ledger's name
+	EntryStale                     // something under Ledger's name, but not as Ledger writes it now
+	EntryLost                      // Ledger's, current, calling a ledger that isn't there or can't run
+	EntryCurrent                   // Ledger's, current, calling a ledger that can run
+)
+
+// ReadEntry is Ledger's entry for the hook in held, the settings of git's
+// config by key: what it is, as ParseEntry and Runnable find it, and the
+// ledger it calls, where it is Ledger's and current. Whether it is enabled
+// is beside the point: git keeps that apart from the entry.
+func ReadEntry(hook string, held map[string]string) (EntryState, string) {
+	key := Entry(hook)
+	event, hasEvent := held[key+".event"]
+	command, hasCommand := held[key+".command"]
+	binary, ledgers := ParseEntry(hook, event, command)
+	switch {
+	case !hasEvent && !hasCommand:
+		return EntryMissing, ""
+	case !ledgers:
+		return EntryStale, ""
+	case !Runnable(binary):
+		return EntryLost, binary
+	}
+	return EntryCurrent, binary
+}

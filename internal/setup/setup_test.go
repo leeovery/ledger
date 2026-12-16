@@ -56,11 +56,18 @@ type repo struct {
 func newRepo(t *testing.T) repo {
 	t.Helper()
 	root := t.TempDir()
-	gitDir := filepath.Join(root, ".git")
-	if err := os.Mkdir(gitDir, 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fake := gittest.New().
+	binary := fakeLedger(t)
+	return repo{root: root, git: gitFor(root), binary: binary, self: binary}
+}
+
+// gitFor is the fake git of a repository whose main checkout is at root,
+// as repo says.
+func gitFor(root string) *gittest.Runner {
+	gitDir := filepath.Join(root, ".git")
+	return gittest.New().
 		Stdout(locate, root+"\n"+gitDir+"\n").
 		Stdout(gitDirs, gitDir+"\n"+gitDir+"\n").
 		Stdout(userName, "Lee Overy\n").
@@ -68,8 +75,6 @@ func newRepo(t *testing.T) repo {
 		Local(nil).
 		Exit(folderIgnored, 1).Exit(filesIgnored, 1).Stdout(ignoredUnder, "").
 		Exit(headHolds, 1).Stdout(branchTips, "")
-	binary := fakeLedger(t)
-	return repo{root: root, git: fake, binary: binary, self: binary}
 }
 
 // fakeLedger is a ledger, executable, in a folder of its own.
@@ -380,10 +385,10 @@ func TestInitWritesLedgersEntriesInTheRepositorysOwnGitConfig(t *testing.T) {
 	}
 	var want []string
 	for _, hook := range githooks.Names() {
-		want = append(want, setEntry(githooks.Entry(hook)+".event", hook), setEntry(githooks.Entry(hook)+".command", githooks.Command(r.binary, hook)))
+		want = append(want, setEntry(githooks.Entry(hook)+".command", githooks.Command(r.binary, hook)), setEntry(githooks.Entry(hook)+".event", hook))
 	}
 	if !slices.Equal(sets, want) {
-		t.Errorf("Init() set %q\nwant %q, each in the repository's own config", sets, want)
+		t.Errorf("Init() set %q\nwant %q, each in the repository's own config, each command before its event", sets, want)
 	}
 }
 
@@ -411,14 +416,17 @@ func TestInitLeavesHookFilesAndCoreHooksPathAlone(t *testing.T) {
 	}
 }
 
+// lockedConfig is what git says where it can't write its config.
+var lockedConfig = git.Result{Stderr: []byte("error: could not lock config file .git/config: File exists\n")}
+
 func TestInitWritesTheEntriesAfterTheFiles(t *testing.T) {
 	r := newRepo(t)
-	key := githooks.Entry(githooks.PreCommit) + ".event"
-	r.git.Seed(setEntry(key, githooks.PreCommit), git.Result{Stderr: []byte("error: could not lock config file .git/config: File exists\n")}, &gittest.ExitError{Code: 255})
+	key := githooks.Entry(githooks.PreCommit) + ".command"
+	r.git.Seed(setEntry(key, githooks.Command(r.binary, githooks.PreCommit)), lockedConfig, &gittest.ExitError{Code: 255})
 
 	_, err := r.init(t, "")
 
-	const start = "the record is set up, but Ledger's git hooks aren't: write git config hook.ledger-pre-commit.event: "
+	const start = "the record is set up, but Ledger's git hooks aren't: write git config hook.ledger-pre-commit.command: "
 	if err == nil || !strings.HasPrefix(err.Error(), start) || fixOf(err) != "run ledger init again" {
 		t.Errorf("Init() error = %v, fix %q; want it to start %q, fix %q", err, fixOf(err), start, "run ledger init again")
 	}
@@ -426,6 +434,33 @@ func TestInitWritesTheEntriesAfterTheFiles(t *testing.T) {
 		if _, there := r.readIfThere(t, name); !there {
 			t.Errorf("Init() failed writing git's config, and %s isn't there; want every file written first", name)
 		}
+	}
+}
+
+// A write cut off between an entry's command and its event leaves the
+// command alone, which git ignores: an event alone would stop every commit,
+// and the next init with it.
+func TestInitCutOffBetweenAnEntrysCommandAndItsEventLeavesOneTheNextInitWrites(t *testing.T) {
+	r := newRepo(t)
+	key := githooks.Entry(githooks.PreCommit)
+	r.git.Seed(setEntry(key+".event", githooks.PreCommit), lockedConfig, &gittest.ExitError{Code: 255})
+	if _, err := r.init(t, ""); err == nil {
+		t.Fatal("Init() error = nil, want the failed write of hook.ledger-pre-commit.event")
+	}
+	held := r.config(t)
+	if want := map[string]string{key + ".command": githooks.Command(r.binary, githooks.PreCommit)}; !maps.Equal(held, want) {
+		t.Fatalf("git's config after the cut-off write = %q, want the command alone, %q", held, want)
+	}
+	r.git = gitFor(r.root).Local(held)
+
+	got, err := r.init(t, "")
+
+	want := append([]setup.Step{wrote(githooks.PreCommit), wrote(githooks.PreMergeCommit), wrote(githooks.PrePush)}, claudeThere...)
+	if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
+		t.Errorf("Init() again = %+v, %v; want %+v, and the hooks on", got.Steps, err, want)
+	}
+	if config := r.config(t); !maps.Equal(config, entries(r.binary, githooks.Names()...)) {
+		t.Errorf("git's config after init again = %q, want Ledger's three entries", config)
 	}
 }
 
@@ -862,7 +897,7 @@ func TestInitInARepositoryAlreadySetUpWritesTheEntriesBeforeTheClaudeCodeFiles(t
 	r := newRepo(t)
 	r.recordSetUp(t)
 	key := githooks.Entry(githooks.PrePush) + ".command"
-	r.git.Seed(setEntry(key, githooks.Command(r.binary, githooks.PrePush)), git.Result{Stderr: []byte("error: could not lock config file .git/config: File exists\n")}, &gittest.ExitError{Code: 255})
+	r.git.Seed(setEntry(key, githooks.Command(r.binary, githooks.PrePush)), lockedConfig, &gittest.ExitError{Code: 255})
 
 	_, err := r.init(t, "")
 

@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,39 @@ func withAppleGit(t *testing.T) bool {
 	return true
 }
 
+// workingTree is every file and folder under root but .git, each with its
+// mode and text.
+func workingTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	tree := make(map[string]string)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && d.Name() == ".git":
+			return fs.SkipDir
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		text := ""
+		if !d.IsDir() {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text = string(data)
+		}
+		tree[path] = info.Mode().String() + " " + text
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
 func resolvedPath(path string) string {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		return real
@@ -93,8 +127,8 @@ func TestInitWritesLedgersEntriesAndGitRunsThem(t *testing.T) {
 
 			var want strings.Builder
 			for _, hook := range githooks.Names() {
-				want.WriteString(githooks.Entry(hook) + ".event " + hook + "\n")
 				want.WriteString(githooks.Entry(hook) + ".command " + githooks.Command(f.ledger, hook) + "\n")
+				want.WriteString(githooks.Entry(hook) + ".event " + hook + "\n")
 			}
 			if held := f.entriesHeld(); held != want.String() {
 				t.Errorf("git's config after init holds\n%s\nwant\n%s", held, want.String())
@@ -119,16 +153,20 @@ func TestInitWritesLedgersEntriesAndGitRunsThem(t *testing.T) {
 				t.Errorf("git push of a rewritten pushed line = %v, %q; want hook.ledger-pre-push, given git's arguments and stdin, to refuse it", err, out)
 			}
 
-			before := f.entriesHeld()
+			before, tree := f.entriesHeld(), workingTree(t, f.root)
 			code, stdout, stderr := ledger(t, "", "init")
-			kept := "skipped git config hook.ledger-pre-commit: Ledger's entry is already there\n" +
+			again := alreadySetUp +
+				"skipped git config hook.ledger-pre-commit: Ledger's entry is already there\n" +
 				"skipped git config hook.ledger-pre-merge-commit: Ledger's entry is already there\n" +
-				"skipped git config hook.ledger-pre-push: Ledger's entry is already there\n"
-			if code != 0 || !strings.Contains(stdout, kept) || strings.Contains(stdout, "wrote ") || stderr != "" {
-				t.Errorf("ledger init again = %d, stdout %q, stderr %q; want each entry skipped, and nothing written", code, stdout, stderr)
+				"skipped git config hook.ledger-pre-push: Ledger's entry is already there\n" + claudeThere + hooksOn
+			if code != 0 || stdout != again || stderr != "" {
+				t.Errorf("ledger init again = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, again)
 			}
 			if after := f.entriesHeld(); after != before {
 				t.Errorf("git's config after init again holds\n%s\nwant it as it was\n%s", after, before)
+			}
+			if after := workingTree(t, f.root); !maps.Equal(after, tree) {
+				t.Errorf("the working tree after init again = %q, want it as it was, %q", after, tree)
 			}
 		})
 	}
@@ -236,5 +274,34 @@ func TestACommitPassesWithAWarningOnceTheLedgerInitFoundIsGone(t *testing.T) {
 
 	if want := "ledger: not installed at " + f.ledger + ", so the record isn't checked\n"; err != nil || out != want {
 		t.Errorf("git commit with the ledger gone = %v, %q; want it through, with %q", err, out, want)
+	}
+}
+
+// TestAnEntryWithACommandAndNoEventCommitsAndInitWritesItAgain is the
+// state a write of init cut off between an entry's command and its event
+// leaves: git ignores the command, so commits and init still run.
+func TestAnEntryWithACommandAndNoEventCommitsAndInitWritesItAgain(t *testing.T) {
+	f := initFlow(t)
+	f.git("config", "--local", "--unset", "hook.ledger-pre-commit.event")
+	write(t, filepath.Join(f.root, "README.md"), "# Shop\n")
+	f.git("add", "-A")
+	if out, err := f.gitMay("commit", "-q", "-m", "a readme"); err != nil || out != "" {
+		t.Fatalf("git commit with hook.ledger-pre-commit's event unset = %v, %q; want it through", err, out)
+	}
+	stale := "report: git hooks are off, so nothing checks the record before a commit: hook.ledger-pre-commit isn't as Ledger writes it now; run ledger init\n"
+	if code, stdout, stderr := ledger(t, "", "check"); code != 0 || stdout != stale || stderr != "" {
+		t.Errorf("ledger check with hook.ledger-pre-commit's event unset = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, stale)
+	}
+
+	code, stdout, stderr := ledger(t, "", "init")
+
+	if code != 0 || !strings.Contains(stdout, "wrote git config hook.ledger-pre-commit\n") || !strings.HasSuffix(stdout, hooksOn) {
+		t.Errorf("ledger init = %d, stdout %q, stderr %q; want hook.ledger-pre-commit written again, and the hooks on", code, stdout, stderr)
+	}
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.rewriteD1()
+	if out, err := f.gitMay("commit", "-q", "-m", "rewrite D1"); err == nil || !strings.Contains(out, "changes what HEAD holds") {
+		t.Errorf("git commit of a rewritten log line once init wrote the entry again = %v, %q; want hook.ledger-pre-commit to refuse it", err, out)
 	}
 }

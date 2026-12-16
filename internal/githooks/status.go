@@ -14,7 +14,7 @@ import (
 // aren't, why and what to do. Its zero value is hooks that are on.
 //
 // Read gives it from Ledger's entries in git's config; Place.Status gives
-// it from hook files, for init alone until init writes the entries.
+// it from hook files, which nothing calls now but the code phase 2 removes.
 type Status struct {
 	noConfigHooks bool         // the git on the PATH runs no hooks set in its config
 	entries       []entryFault // what keeps Ledger's entries in git's config from checking the record
@@ -103,16 +103,14 @@ func examineEntry(hook string, held map[string]string) []entryFault {
 	if disabled(held[key+".enabled"]) {
 		faults = append(faults, entryFault{hook: hook, kind: entryDisabled})
 	}
-	event, hasEvent := held[key+".event"]
-	command, hasCommand := held[key+".command"]
-	binary, ledgers := ParseEntry(hook, event, command)
-	switch {
-	case !hasEvent && !hasCommand:
+	switch state, binary := ReadEntry(hook, held); state {
+	case EntryMissing:
 		faults = append(faults, entryFault{hook: hook, kind: entryMissing})
-	case !ledgers:
+	case EntryStale:
 		faults = append(faults, entryFault{hook: hook, kind: entryStale})
-	case !Runnable(binary):
+	case EntryLost:
 		faults = append(faults, entryFault{hook: hook, kind: entryLost, binary: binary})
+	case EntryCurrent:
 	}
 	return faults
 }
