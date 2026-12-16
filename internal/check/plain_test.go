@@ -55,13 +55,14 @@ func TestPlainLinesPassesARecordStoredWhollySealed(t *testing.T) {
 
 func TestPlainLinesPassesWhatTheFilterNeverSeals(t *testing.T) {
 	tree := committed(t, map[string]string{
-		".ledger/.gitattributes": "* filter=ledger diff=ledger -text\n",
-		".ledger/access/lee":     "recipient: age1pq1x\n",
-		".ledger.toml":           "format = 5\nowner = \"Lee\"\nencrypt = true\n",
-		"README.md":              "# Read me\n",
+		".ledger/.gitattributes":          "* filter=ledger diff=ledger -text\n",
+		".ledger/research/.gitattributes": "*.pdf binary\n",
+		".ledger/access/lee":              "recipient: age1pq1x\n",
+		".ledger.toml":                    "format = 5\nowner = \"Lee\"\nencrypt = true\n",
+		"README.md":                       "# Read me\n",
 	})
 
 	if got, err := plainLines(tree); err != nil || len(got) != 0 {
-		t.Errorf("plainLines() of the attributes, an access file and files beyond .ledger/ = %+v, %v; want nothing", got, err)
+		t.Errorf("plainLines() of the attributes at any depth, an access file and files beyond .ledger/ = %+v, %v; want nothing", got, err)
 	}
 }

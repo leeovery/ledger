@@ -11,7 +11,8 @@ import (
 
 // reader reads what one check judges out of git, through repo, each tree
 // opened with keys as the project it is read by says, and notes the first
-// line of one that stayed sealed: the record is locked on this machine.
+// line, in path order, of one that stayed sealed: the record is locked on
+// this machine.
 type reader struct {
 	repo git.Repo
 	keys project.Opener
@@ -37,9 +38,14 @@ func (r *reader) textAt(ctx context.Context, p project.Project, commit string) (
 	return t, err == nil, err
 }
 
-// noteLock notes lock, where it is the first the check met.
+// noteLock notes lock, where it comes before any noted, by path and then
+// line, so a check names the first line locked in path order, as every
+// other command does, whatever order it read its trees in.
 func (r *reader) noteLock(lock project.Lock) {
-	if !r.lock.Locked() {
+	if !lock.Locked() {
+		return
+	}
+	if !r.lock.Locked() || lock.File < r.lock.File || lock.File == r.lock.File && lock.Line < r.lock.Line {
 		r.lock = lock
 	}
 }

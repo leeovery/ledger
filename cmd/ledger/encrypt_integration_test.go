@@ -624,7 +624,7 @@ func TestALockedCleanAfterAFailedEncryptOnAsksForAccess(t *testing.T) {
 	write(t, filepath.Join(x, nowFile), read(t, filepath.Join(x, nowFile))+"a plain line\n")
 	_, stderr, err := gitMay(t, x, "-c", "user.name=Lee", "-c", "user.email=lee@example.invalid", "commit", "-q", "-am", "a line")
 
-	if err == nil || !strings.Contains(stderr, "\nfix: ask someone who can read the record to give your key access; ledger key list prints its public key\n") {
+	if err == nil || !strings.Contains(stderr, "\nfix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n") {
 		t.Errorf("git commit of a plain line, with no access = %v, stderr %q; want it refused, with the fix to ask for access", err, stderr)
 	}
 }

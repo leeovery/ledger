@@ -170,7 +170,7 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 		p.asSam(func() { code, stdout, stderr = ledger(t, "", args...) })
 
 		want := "ledger: the record is locked on this machine: no key here opens an access file in .ledger/access\n" +
-			"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
+			"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
 		if code != 1 || stdout != "" || stderr != want {
 			t.Errorf("ledger %s with Sam's key alone = %d, stdout %q, stderr %q; want 1 and %q", strings.Join(args, " "), code, stdout, stderr, want)
 		}

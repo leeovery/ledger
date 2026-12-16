@@ -24,9 +24,12 @@ func specsFS() fstest.MapFS {
 	}
 }
 
+// asOnDisk reads each spec as it is.
+func asOnDisk(_ string, text []byte) ([]byte, error) { return text, nil }
+
 func readSpecs(t *testing.T) Specs {
 	t.Helper()
-	specs, err := ReadSpecs(specsFS(), record.DefaultKinds().Scanner())
+	specs, err := ReadSpecs(specsFS(), record.DefaultKinds().Scanner(), asOnDisk)
 	if err != nil {
 		t.Fatalf("ReadSpecs() error = %v", err)
 	}
@@ -48,7 +51,7 @@ func TestReadSpecsReadsWhatEachCitesAsAPageDoes(t *testing.T) {
 }
 
 func TestReadSpecsOfARepositoryWithNoSpecsIsNone(t *testing.T) {
-	got, err := ReadSpecs(fstest.MapFS{".ledger/product.md": {Data: []byte("# Product\n")}}, record.DefaultKinds().Scanner())
+	got, err := ReadSpecs(fstest.MapFS{".ledger/product.md": {Data: []byte("# Product\n")}}, record.DefaultKinds().Scanner(), asOnDisk)
 
 	if err != nil || len(got) != 0 {
 		t.Errorf("ReadSpecs() with no specs folder = %+v, %v, want none", got, err)
@@ -104,5 +107,30 @@ func TestFreezesTheBuiltSpecsBesideTheSettings(t *testing.T) {
 				t.Errorf("Freezes(%q) = %v, want %v", tt.path, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestASpecLineStillInStoredFormCitesNothing(t *testing.T) {
+	p := encryptedProject(t, map[string]string{
+		".ledger/specs/keys.md": "# Keys\n\nL1:0badc0de:AAAA-Q4-AAAAAAAAAAAAAAAAAA\nBuilds D1.\n",
+	})
+
+	specs, err := p.WithKeys(&fakeOpener{}).Specs(t.Context())
+
+	if err != nil || len(specs) != 1 || !slices.Equal(specs[0].Cites, []record.ID{"D1"}) {
+		t.Errorf("Specs() of a spec holding a line no key opens = %+v, %v; want it citing D1 alone", specs, err)
+	}
+}
+
+func TestASpecIsReadForCitationsAsTheKeysOpenIt(t *testing.T) {
+	ours := ringOf(t)
+	p := encryptedProject(t, map[string]string{
+		".ledger/specs/keys.md": sealedBy(t, ours, "# Keys\n\nBuilds D1 and Q2.\n"),
+	})
+
+	specs, err := p.WithKeys(&fakeOpener{ring: ours}).Specs(t.Context())
+
+	if err != nil || len(specs) != 1 || !slices.Equal(specs[0].Cites, []record.ID{"D1", "Q2"}) {
+		t.Errorf("Specs() of a spec left sealed under a key the machine holds = %+v, %v; want it citing D1 and Q2", specs, err)
 	}
 }

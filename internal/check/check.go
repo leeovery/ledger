@@ -36,6 +36,8 @@ type Result struct {
 	// Format is the record's format, as the subject's settings name it; 0
 	// where it was judged without them.
 	Format int
+	// Encrypted is whether the subject's settings keep the record encrypted.
+	Encrypted bool
 	// Lock is, where the record is kept encrypted, the first line of it read
 	// out of git that no key on this machine opens: the record is locked
 	// here, and what reads its content wasn't checked.
@@ -118,13 +120,16 @@ type Checker struct {
 // git names no default branch, it says so only in refusing two entries with
 // one id, which renumber needs one to mend. While a rebase is under way, it
 // reports two entries with one id rather than refusing them. Where the
-// index or the commit keeps the record encrypted, by its own settings, it
-// refuses a file of it that git stored with a line left plain (D104), read
-// as git stores it. What it reads out of git of a record kept encrypted is
-// opened with c.Keys first; where a line of it stays sealed, the record is
+// index keeps the record encrypted, by its own settings, it refuses a file
+// of it that git stored with a line left plain (D104), read as git stores
+// it; a commit's plain lines are StoredPlainSent's to find, in each commit
+// a push sends, as history keeps them. What it reads out of git of a record
+// kept encrypted is opened with c.Keys first, as is the working tree where
+// the subject is it; where a line of either stays sealed, the record is
 // locked on this machine, and it checks none of its content, finding only
-// plain lines, what git ignores and the hooks, and names the first such line
-// in Lock. Its error is a failure to look, never a problem found.
+// plain lines, what git ignores and the hooks, and names the first such
+// line, in path order, in Lock. Its error is a failure to look, never a
+// problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -145,6 +150,13 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	if !s.FromGit() {
+		disk, err := p.LockOnDisk(ctx, c.Keys)
+		if err != nil {
+			return Result{}, err
+		}
+		rd.noteLock(disk)
+	}
 	if !ok {
 		return unset(v, held)
 	}
@@ -163,10 +175,11 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		return Result{}, err
 	}
 	return Result{
-		Problems: slices.Concat(v.plain, found.problems),
-		Reports:  slices.Concat(found.reports, ignored, hooks),
-		Format:   v.p.Settings.Format,
-		Lock:     rd.lock,
+		Problems:  slices.Concat(v.plain, found.problems),
+		Reports:   slices.Concat(found.reports, ignored, hooks),
+		Format:    v.p.Settings.Format,
+		Encrypted: v.p.Settings.Encrypt,
+		Lock:      rd.lock,
 	}, nil
 }
 
@@ -235,7 +248,7 @@ type subjectView struct {
 	what     string // the subject, as a finding names it
 	rebasing bool
 	newFrom  int       // the first line of the log that is the subject's own, as newFrom gives it
-	plain    []Finding // the files git stored with a line left plain, in a record the subject keeps encrypted
+	plain    []Finding // the files git stored with a line left plain, in a record the index keeps encrypted
 }
 
 // view is the subject's view, and whether it holds settings. The index and
@@ -281,7 +294,7 @@ func filesOf(ctx context.Context, rd *reader, p project.Project, s Subject) (sub
 		return subjectView{tree: ledger, tip: src.tip, what: src.what}, false, err
 	}
 	var plain []Finding
-	if sp.Settings.Encrypt {
+	if s.index && sp.Settings.Encrypt {
 		if plain, err = plainLines(ledger); err != nil {
 			return subjectView{}, false, err
 		}

@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
@@ -45,15 +47,33 @@ type Spec struct {
 type Specs []Spec
 
 // Specs are the specs the working tree holds, what each cites read by the
-// project's kinds of entry.
-func (p Project) Specs() (Specs, error) {
-	return ReadSpecs(p.WorkingTree(), p.Rules().Kinds.Scanner())
+// project's kinds of entry, in the text the machine can read.
+func (p Project) Specs(ctx context.Context) (Specs, error) {
+	return ReadSpecs(p.WorkingTree(), p.Rules().Kinds.Scanner(), func(f string, text []byte) ([]byte, error) {
+		return p.readable(ctx, f, text)
+	})
+}
+
+// readable is text, the file at f as it is on disk, as the machine can read
+// it: in a project that keeps its record encrypted, each line the keys
+// WithKeys gave open, opened; and each line still in stored form emptied,
+// as a line no key opens says nothing, and cites nothing.
+func (p Project) readable(ctx context.Context, f string, text []byte) ([]byte, error) {
+	if p.keys != nil && p.Settings.Encrypt {
+		opened, _, err := p.keys.OpenFile(ctx, f, text)
+		if err != nil {
+			return nil, err
+		}
+		text = opened
+	}
+	return crypt.BlankStored(text), nil
 }
 
 // ReadSpecs are the specs tree, rooted at the repository's root, holds:
 // each .md file in the specs' folder, then each anywhere under the built
-// specs' folder, reading what each cites as sc reads a page's citations.
-func ReadSpecs(tree fs.FS, sc record.Scanner) (Specs, error) {
+// specs' folder, reading what each cites as sc reads a page's citations, in
+// the text readable makes of the file's.
+func ReadSpecs(tree fs.FS, sc record.Scanner, readable func(f string, text []byte) ([]byte, error)) (Specs, error) {
 	live, err := liveSpecFiles(tree)
 	if err != nil {
 		return nil, err
@@ -65,6 +85,9 @@ func ReadSpecs(tree fs.FS, sc record.Scanner) (Specs, error) {
 	var specs Specs
 	for _, f := range slices.Concat(live, built) {
 		text, err := fs.ReadFile(tree, f)
+		if err == nil {
+			text, err = readable(f, text)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read the spec %s: %w", f, err)
 		}

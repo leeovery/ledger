@@ -127,6 +127,12 @@ func (f *flow) commit(message string) {
 	f.git("commit", "-q", "-m", message)
 }
 
+// commitID is the id of the commit rev names.
+func (f *flow) commitID(rev string) string {
+	f.t.Helper()
+	return strings.TrimSpace(f.git("rev-parse", rev))
+}
+
 // rebasing reports whether a rebase is under way.
 func (f *flow) rebasing() bool {
 	f.t.Helper()

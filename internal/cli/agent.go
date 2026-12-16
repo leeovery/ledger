@@ -148,17 +148,17 @@ type standingView struct {
 }
 
 // readStanding finds where the project's record is locked on this machine,
-// whose keys open as opener does, if it is, replays the record as far as
-// they open it,
-// and finds the days with a session file, the live specs and the pages past
-// their limits; reports are what's wrong with git's hooks, Ledger's Claude
-// Code setup or the default branch.
+// whose keys open as opener does, if it is; then, as far as those keys open
+// the record, replays it and reads the live specs; and finds the days with a
+// session file and the pages past their limits. Reports are what's wrong
+// with git's hooks, Ledger's Claude Code setup or the default branch.
 func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener project.Opener, reports []string) (standingView, error) {
 	lock, err := p.LockOnDisk(ctx, opener)
 	if err != nil {
 		return standingView{}, err
 	}
-	state, err := p.WithKeys(opener).Loader().Load(ctx)
+	p = p.WithKeys(opener)
+	state, err := p.Loader().Load(ctx)
 	if err != nil {
 		return standingView{}, err
 	}
@@ -166,7 +166,7 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener 
 	if err != nil {
 		return standingView{}, err
 	}
-	specs, err := p.Specs()
+	specs, err := p.Specs(ctx)
 	if err != nil {
 		return standingView{}, err
 	}

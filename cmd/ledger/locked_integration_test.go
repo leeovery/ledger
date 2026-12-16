@@ -4,15 +4,24 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// storedPlain is what a check says of a file git stored with a plain line
-// in a record kept encrypted.
-const storedPlain = "stored plain in a record kept encrypted, as git ran without Ledger's filter: " +
-	"run any ledger command, which sets the filter up, then git add --renormalize .ledger, and commit"
+// keptEncrypted is why a file of a record kept encrypted holds a plain
+// line, and the first step of its fix.
+const keptEncrypted = "in a record kept encrypted, as git ran without Ledger's filter: " +
+	"run any ledger command, which sets the filter up, then "
+
+// storedPlain is what a check of the index says of a file git stored with a
+// plain line in a record kept encrypted.
+const storedPlain = "stored plain " + keptEncrypted + "git add --renormalize .ledger, and commit"
+
+// renormalize stores each file of the record again, through the filter,
+// into the commit being rewritten.
+const renormalize = "git add --renormalize .ledger && git commit --amend --no-edit"
 
 // withoutTheFilter is the machine with its global git config emptied, as one
 // Ledger never set the filter up on, or one where filter.ledger was unset.
@@ -41,18 +50,68 @@ func TestAMachineWithoutTheFilterCantPushAPlainLineToAnEncryptedRecord(t *testin
 	f := encryptedAndPushed(t)
 	withoutTheFilter(t)
 	f.append(sessionFile, "A plain line.\n")
-	f.git("add", "-A")
+	f.git("add", sessionFile)
 	f.git("commit", "-q", "--no-verify", "-m", "a plain line")
 
-	out, err := f.gitMay("push", "-q", "origin", "main")
+	out, err := f.gitMay("push", "-q", "origin", "main", "main:refs/heads/copy")
 
-	want := sessionFile + ":1: " + storedPlain + "\n" // git stores the whole file plain
-	if err == nil || !strings.Contains(out, want) || !strings.Contains(out, "pre-push: pushing refs/heads/main") {
-		t.Errorf("git push of a plain line with no filter = %v, %q; want the pre-push check to refuse it, %q", err, out, want)
+	// git stores the whole file plain
+	want := sessionFile + ":1: stored plain by commit " + f.commitID("HEAD") + ", " + keptEncrypted + "rewrite it: " + renormalize + "\n"
+	if err == nil || strings.Count(out, want) != 1 || !strings.Contains(out, "to refs/heads/main fails") || !strings.Contains(out, "to refs/heads/copy fails") {
+		t.Errorf("git push of a plain line with no filter, to two refs = %v, %q; want the pre-push check to refuse both, naming the line once: %q", err, out, want)
 	}
 	if blob := f.git("cat-file", "blob", "origin/main:"+sessionFile); strings.Contains(blob, "A plain line.") {
 		t.Errorf("the remote holds %s as %q, want the plain line never pushed", sessionFile, blob)
 	}
+}
+
+func TestAPushRefusesAPlainLineASealedCommitCoversAndItsFixRewritesIt(t *testing.T) {
+	f := encryptedAndPushed(t)
+	pushed := f.commitID("origin/main")
+	held := os.Getenv("GIT_CONFIG_GLOBAL")
+	withoutTheFilter(t)
+	f.append(sessionFile, "A plain line.\n")
+	f.git("add", sessionFile)
+	f.git("commit", "-q", "--no-verify", "-m", "a plain line")
+	plain := f.commitID("HEAD")
+	t.Setenv("GIT_CONFIG_GLOBAL", held)
+	f.append(sessionFile, "A sealed line.\n")
+	f.git("add", sessionFile)
+	f.git("commit", "-q", "-m", "a sealed line")
+
+	out, err := f.gitMay("push", "-q", "origin", "main")
+
+	rewrite := "git rebase -X renormalize --exec '" + renormalize + "' " + plain + "^"
+	want := sessionFile + ":1: stored plain by commit " + plain + ", " + keptEncrypted + "rewrite it and the commits after it: " + rewrite + "\n"
+	if err == nil || !strings.Contains(out, want) {
+		t.Fatalf("git push of a plain line under a sealed one = %v, %q; want the pre-push check to refuse it, %q", err, out, want)
+	}
+	ledger(t, "", "list")
+	if out, err := exec.CommandContext(t.Context(), "sh", "-c", rewrite).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", rewrite, err, out)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Fatalf("git push once the fix rewrote the plain line = %v, %q; want it to pass", err, out)
+	}
+	sent := strings.Fields(f.git("rev-list", "origin/main", "^"+pushed))
+	if len(sent) != 2 {
+		t.Errorf("the push sent %d commits, want the plain one, rewritten, and the sealed one", len(sent))
+	}
+	for _, c := range sent {
+		if blob := f.git("cat-file", "blob", c+":"+sessionFile); !everyLineStored(blob) {
+			t.Errorf("the remote holds %s at %s as %q, want every line sealed", sessionFile, c, blob)
+		}
+	}
+}
+
+// everyLineStored reports whether each line of text is in stored form.
+func everyLineStored(text string) bool {
+	for line := range strings.Lines(text) {
+		if !strings.HasPrefix(line, "L1:") {
+			return false
+		}
+	}
+	return true
 }
 
 func TestAKeylessCloneSaysTheRecordIsLockedReadsOnAndRefusesToAdd(t *testing.T) {

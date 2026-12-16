@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/crypt"
@@ -224,25 +225,33 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-// keyless is a machine with no key: it opens nothing.
-type keyless struct{}
+// machine opens what its ring opens: with no ring, nothing, as a machine
+// with no key.
+type machine struct{ ring crypt.Ring }
 
-func (keyless) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, project.Lock, error) {
+func (machine) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, project.Lock, error) {
 	return t, project.Lock{}, errors.New("a tree out of git was opened")
 }
 
-func (keyless) OpenFile(_ context.Context, path string, stored []byte) ([]byte, project.Lock, error) {
-	_, left, _ := crypt.Ring{}.Opened(stored)
-	return stored, project.Lock{File: path, Left: left}, nil
+func (m machine) OpenFile(_ context.Context, path string, stored []byte) ([]byte, project.Lock, error) {
+	opened, left, _ := m.ring.Opened(stored)
+	return opened, project.Lock{File: path, Left: left}, nil
+}
+
+// refusalOn is the guard's refusal, on a machine whose keys open as m
+// does, of an edit of a log in an encrypted record.
+func (g guarded) refusalOn(t *testing.T, m machine) error {
+	t.Helper()
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\nencrypt = true\n")
+	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return m }}
+	return guard.Refusal(t.Context(), g.input)
 }
 
 // lockedRefusal is the guard's refusal, on a machine with no key, of an
 // edit of a log in an encrypted record.
 func (g guarded) lockedRefusal(t *testing.T) error {
 	t.Helper()
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\nencrypt = true\n")
-	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return keyless{} }}
-	return guard.Refusal(t.Context(), g.input)
+	return g.refusalOn(t, machine{})
 }
 
 // stored is a line in stored form under key 0badc0de.
@@ -257,7 +266,7 @@ func TestGuardBlocksAnEditOfALogLockedOnThisMachineSayingHowToGetAccess(t *testi
 	want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and the record is locked on this machine: " +
 		".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens"
 	locked, ok := errors.AsType[*claudehooks.LockedError](err)
-	if !ok || err.Error() != want || locked.Fix() != "ask someone who can read the record to give your key access; ledger key list prints its public key" {
+	if !ok || err.Error() != want || locked.Fix() != "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key" {
 		t.Errorf("Refusal(an edit of a locked log) = %v; want a *LockedError, %q, saying how to get access", err, want)
 	}
 }
@@ -278,5 +287,26 @@ func TestGuardLetsALockedLogBeMendedDuringARebase(t *testing.T) {
 
 	if err := g.lockedRefusal(t); err != nil {
 		t.Errorf("Refusal(an edit of a locked log mid-rebase) = %v, want the edit let through", err)
+	}
+}
+
+func TestGuardBlocksAnEditOfALogLeftSealedUnderAKeyTheMachineHolds(t *testing.T) {
+	k, err := crypt.NewKey(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := crypt.NewRing(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := ring.Seal(crypt.File{Plain: []byte(aDecision("D1"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), string(sealed))
+
+	if err := g.refusalOn(t, machine{ring: ring}); !errors.Is(err, claudehooks.ErrAddOnly) {
+		t.Errorf("Refusal(an edit of a log the machine's keys open) = %v, want %v: it loads, so nothing is mended by hand", err, claudehooks.ErrAddOnly)
 	}
 }

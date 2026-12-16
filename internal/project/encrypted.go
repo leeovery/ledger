@@ -53,15 +53,15 @@ func (l Lock) Where() string {
 // sealed, it gives the first: the record is locked on this machine.
 // Elsewhere it is t as git holds it, never locked, and keys are never asked.
 func (p Project) Opened(ctx context.Context, keys Opener, commit string, t git.Tree) (git.Tree, Lock, error) {
-	if !p.Settings.Encrypt && !encryptedIn(t) {
+	if !p.Settings.Encrypt && !EncryptedIn(t) {
 		return t, Lock{}, nil
 	}
 	return keys.OpenTree(ctx, commit, t)
 }
 
-// encryptedIn reports whether the settings tree holds, where it holds and
+// EncryptedIn reports whether the settings tree holds, where it holds and
 // read them, keep the record encrypted.
-func encryptedIn(tree fs.FS) bool {
+func EncryptedIn(tree fs.FS) bool {
 	text, err := fs.ReadFile(tree, settings.File)
 	if err != nil {
 		return false

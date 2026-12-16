@@ -30,7 +30,7 @@ func TestFilterKeepsGitsStdoutToTheProtocolAndSaysWhyItRefusesOnStderr(t *testin
 
 	wantOut := packets("git-filter-server", "version=2") + packets("capability=clean", "capability=smudge") + packets("status=error")
 	wantErr := "ledger: can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored\n" +
-		"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
+		"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
 	if code != 0 || stdout != wantOut || stderr != wantErr {
 		t.Errorf("ledger filter with no key, cleaning a plain line = %d, stdout %q, stderr %q; want 0, %q and %q", code, stdout, stderr, wantOut, wantErr)
 	}

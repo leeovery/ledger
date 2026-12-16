@@ -30,8 +30,8 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			".ledger/.gitattributes, which sends every file in .ledger/ through Ledger's filter, and set encrypt = true in " +
 			".ledger.toml. It puts Ledger's filter in the global git config where it isn't there, then stages what git tracks " +
 			"of .ledger/ again, encrypted. It commits nothing. It locks the project key for the key --key names in your keys " +
-			"folder, or the only one there. It refuses where the record is at an older format, until ledger migrate moves it on, where encryption is on already, where the keys folder holds no key, " +
-			"or several and --key names none.",
+			"folder, or the only one there. It refuses where the record is at an older format, until ledger migrate moves " +
+			"it on, where encryption is on already, where the keys folder holds no key, or several and --key names none.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())

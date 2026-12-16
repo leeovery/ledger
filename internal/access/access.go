@@ -21,8 +21,9 @@ import (
 const Dir = record.Dir + "/access"
 
 // GetAccess is what a person does whose machine can't read a record: has
-// their key given access by someone who can.
-const GetAccess = "ask someone who can read the record to give your key access; ledger key list prints its public key"
+// their key given access by someone who can, making one first where the
+// machine has none.
+const GetAccess = "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key"
 
 // ErrNotOpened is returned, wrapped, when no key given opens an access file.
 var ErrNotOpened = errors.New("no key here opens it")

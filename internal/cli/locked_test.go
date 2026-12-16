@@ -114,7 +114,7 @@ func TestAWriterRefusesALockedRecordAndWritesNothing(t *testing.T) {
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.command)
 
 			want := "ledger: the record is locked on this machine, so ledger " + tt.command + " can't write it: " + lockedAt(key) + "\n" +
-				"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
+				"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
 			if code != 1 || stdout != "" || stderr != want {
 				t.Errorf("ledger %s of a locked record = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.command, code, stdout, stderr, want)
 			}

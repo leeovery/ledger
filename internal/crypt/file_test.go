@@ -636,3 +636,15 @@ func TestFirstPlainFindsALineGitStoredWithoutSealingIt(t *testing.T) {
 		})
 	}
 }
+
+func TestBlankStoredEmptiesEachLineInStoredFormKeepingItsPlace(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	stored := seal(t, ringOf(t, newer), "cites Q4\n")
+	text := "# Spec\n" + stored + "cites D1\n" + strings.TrimSuffix(stored, "\n")
+
+	got := string(crypt.BlankStored([]byte(text)))
+
+	if want := "# Spec\n\ncites D1\n"; got != want {
+		t.Errorf("BlankStored(%q) = %q, want %q", text, got, want)
+	}
+}

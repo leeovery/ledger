@@ -4,7 +4,6 @@ package check
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -1171,6 +1170,14 @@ const leeEncrypts = "format = 5\nowner = \"Lee\"\nencrypt = true\n"
 func newEncryptedRepo(t *testing.T) (*repo, crypt.Ring) {
 	t.Helper()
 	r := newRepo(t, leeEncrypts)
+	ring := ringOf(t)
+	r.write(sessionPath, sealedWith(t, ring, session))
+	return r, ring
+}
+
+// ringOf is a ring of one new key.
+func ringOf(t *testing.T) crypt.Ring {
+	t.Helper()
 	k, err := crypt.NewKey(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -1179,8 +1186,7 @@ func newEncryptedRepo(t *testing.T) (*repo, crypt.Ring) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.write(sessionPath, sealedWith(t, ring, session))
-	return r, ring
+	return ring
 }
 
 // sealedWith is text in stored form under ring.
@@ -1223,8 +1229,9 @@ func (k *keys) OpenTree(_ context.Context, commit string, t git.Tree) (git.Tree,
 	return opened, first, err
 }
 
-func (*keys) OpenFile(context.Context, string, []byte) ([]byte, project.Lock, error) {
-	return nil, project.Lock{}, errors.New("a file on disk was opened")
+func (k *keys) OpenFile(_ context.Context, path string, stored []byte) ([]byte, project.Lock, error) {
+	opened, left, _ := k.ring.Opened(stored)
+	return opened, project.Lock{File: path, Left: left}, nil
 }
 
 // checkWith checks s with keys.
@@ -1291,20 +1298,40 @@ func TestALockedRecordsContentIsNotCheckedAndTheCheckNamesTheFirstLineLeftSealed
 	}
 }
 
-func TestACheckRefusesAFileOfAnEncryptedRecordGitStoredWithAPlainLine(t *testing.T) {
+func TestACheckOfTheWorkingTreeNamesTheFirstLockedLineInPathOrder(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.write(logPath, sealedWith(t, ring, dec("D1", "title", q("first"))))
+	r.commit()
+	r.write(".ledger/now.md", sealedWith(t, ring, "# Now\n"))
+
+	got := r.checkWith(&keys{}, WorkingTree())
+
+	key, _ := ring.Newest()
+	if want := (project.Lock{File: ".ledger/now.md", Line: 1, Key: key.ID()}); got.Lock != want {
+		t.Errorf("Check(working tree) locked at %+v, want %+v: now.md on disk comes before HEAD's log", got.Lock, want)
+	}
+}
+
+func TestACheckOfTheIndexRefusesAFileOfAnEncryptedRecordGitStoredWithAPlainLine(t *testing.T) {
 	r, ring := newEncryptedRepo(t)
 	r.commit()
 	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
-	want := []Finding{{File: sessionPath, Line: 6, Text: storedPlain}}
 
-	staged := r.checkWith(&keys{ring: ring}, Index())
+	got := r.checkWith(&keys{ring: ring}, Index())
+
+	if want := []Finding{{File: sessionPath, Line: 6, Text: storedPlain}}; !reflect.DeepEqual(got.Problems, want) {
+		t.Errorf("Check(index) of a session file holding a plain line = %+v; want %+v", got.Problems, want)
+	}
+}
+
+func TestACheckOfACommitLeavesItsPlainLinesToThePushThatSendsIt(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
 	r.commit()
-	committed := r.checkWith(&keys{ring: ring}, Commit("HEAD"))
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
 
-	for name, got := range map[string]Result{"the index": staged, "HEAD": committed} {
-		if !reflect.DeepEqual(got.Problems, want) {
-			t.Errorf("Check(%s) of a session file holding a plain line = %+v; want %+v", name, got.Problems, want)
-		}
+	if got := r.checkWith(&keys{ring: ring}, Commit("HEAD")); len(got.Problems) != 0 {
+		t.Errorf("Check(HEAD) of a session file holding a plain line = %+v; want no problem: StoredPlainSent finds it", got.Problems)
 	}
 }
 
@@ -1321,21 +1348,112 @@ func TestACheckRefusesAPlainLineThoughTheRecordIsLockedOnThisMachine(t *testing.
 	}
 }
 
-func TestACheckJudgesPlainLinesByTheSubjectsOwnSettings(t *testing.T) {
+func TestACheckJudgesPlainLinesByTheIndexsOwnSettings(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	r.commit()
 	r.stage(".ledger.toml", leeEncrypts)
 	r.write(".ledger.toml", leeOwns)
 
 	encrypted := r.checkWith(&keys{}, Index())
-	r.git("reset", "-q")
-	plain := r.checkWith(&keys{}, Commit("HEAD"))
+	r.stage(".ledger.toml", leeOwns)
+	r.write(".ledger.toml", leeEncrypts)
+	plain := r.checkWith(&keys{}, Index())
 
 	if want := []Finding{{File: sessionPath, Line: 1, Text: storedPlain}}; !reflect.DeepEqual(encrypted.Problems, want) {
 		t.Errorf("Check(index) of a plain record, its staged settings encrypting it = %+v; want %+v", encrypted.Problems, want)
 	}
 	if len(plain.Problems) != 0 {
-		t.Errorf("Check(HEAD) of a plain record, the working tree's settings encrypting it = %+v; want no problem", plain.Problems)
+		t.Errorf("Check(index) of a plain record, the working tree's settings encrypting it = %+v; want no problem", plain.Problems)
+	}
+}
+
+// storedPlainSent is what StoredPlainSent finds pushing HEAD to a ref the
+// remote lacks.
+func (r *repo) storedPlainSent() (Finding, bool) {
+	r.t.Helper()
+	const zeros = "0000000000000000000000000000000000000000"
+	f, ok, err := StoredPlainSent(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, r.commitID("HEAD"), zeros, "origin")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return f, ok
+}
+
+// plainBy is the finding naming line 6 of the session file as stored plain
+// by commit, fixed by fix.
+func plainBy(commit, fix string) Finding {
+	return Finding{File: sessionPath, Line: 6, Text: "stored plain by commit " + commit + ", " + keptEncrypted + fix}
+}
+
+func TestStoredPlainSentNamesTheFirstCommitThatStoredAPlainLineThoughALaterOneSealsIt(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	r.shareAsMain()
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
+	plain := r.commitID("HEAD")
+	r.stage(sessionPath, sealedWith(t, ring, session+"a plain line\n"))
+	r.commit()
+
+	got, ok := r.storedPlainSent()
+
+	want := plainBy(plain, "rewrite it and the commits after it: git rebase -X renormalize --exec '"+renormalize+"' "+plain+"^")
+	if !ok || got != want {
+		t.Errorf("StoredPlainSent() of a plain line covered by a sealed one = %+v, %t; want %+v", got, ok, want)
+	}
+}
+
+func TestStoredPlainSentRewritesTheTipByAmendingIt(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
+
+	got, ok := r.storedPlainSent()
+
+	if want := plainBy(r.commitID("HEAD"), "rewrite it: "+renormalize); !ok || got != want {
+		t.Errorf("StoredPlainSent() of a plain line in the tip = %+v, %t; want %+v", got, ok, want)
+	}
+}
+
+func TestStoredPlainSentRebasesFromTheRootWhereTheCommitHasNoParent(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
+	root := r.commitID("HEAD")
+	r.stage(sessionPath, sealedWith(t, ring, session))
+	r.commit()
+
+	got, ok := r.storedPlainSent()
+
+	if want := plainBy(root, "rewrite it and the commits after it: git rebase -X renormalize --exec '"+renormalize+"' --root"); !ok || got != want {
+		t.Errorf("StoredPlainSent() of a plain line in the root commit = %+v, %t; want %+v", got, ok, want)
+	}
+}
+
+func TestStoredPlainSentReadsNoCommitTheRemoteHolds(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
+	r.shareAsMain()
+	r.stage(sessionPath, sealedWith(t, ring, session))
+	r.commit()
+
+	if got, ok := r.storedPlainSent(); ok {
+		t.Errorf("StoredPlainSent() of a plain line the remote holds already = %+v; want none", got)
+	}
+}
+
+func TestStoredPlainSentJudgesEachCommitByItsOwnSettings(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.commit()
+	ring := ringOf(t)
+	r.write(".ledger.toml", leeEncrypts)
+	r.stage(sessionPath, sealedWith(t, ring, session))
+	r.commit()
+
+	if got, ok := r.storedPlainSent(); ok {
+		t.Errorf("StoredPlainSent() of a record kept plain until its last commit = %+v; want none", got)
 	}
 }
 

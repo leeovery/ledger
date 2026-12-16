@@ -139,12 +139,16 @@ func (g Guard) judge(ctx context.Context, root string) verdict {
 	if newer > 0 {
 		return verdict{newer: newer}
 	}
-	lock, err := g.logLock(ctx, p)
+	keys := g.keysFor(p)
+	lock, err := logLock(ctx, p, keys)
 	switch {
 	case err != nil:
 		return verdict{through: true}
 	case lock.Locked():
 		return verdict{lock: lock}
+	}
+	if keys != nil {
+		p = p.WithKeys(keys)
 	}
 	return verdict{through: broken(ctx, p)}
 }
@@ -165,13 +169,22 @@ func mendingByHand(ctx context.Context, repo git.Repo) (bool, error) {
 	return false, nil
 }
 
-// logLock is where p's log is locked on the machine, where g knows its
-// keys.
-func (g Guard) logLock(ctx context.Context, p project.Project) (project.Lock, error) {
+// keysFor is the machine's keys for p, where g knows them; nil where it
+// doesn't.
+func (g Guard) keysFor(p project.Project) project.Opener {
 	if g.Keys == nil {
+		return nil
+	}
+	return g.Keys(p)
+}
+
+// logLock is where p's log is locked on the machine whose keys are keys;
+// none where they aren't known.
+func logLock(ctx context.Context, p project.Project, keys project.Opener) (project.Lock, error) {
+	if keys == nil {
 		return project.Lock{}, nil
 	}
-	return p.LogLock(ctx, g.Keys(p))
+	return p.LogLock(ctx, keys)
 }
 
 // anyOf reports whether any of these refs resolves to a commit: each is one
@@ -193,7 +206,8 @@ func unmerged(ctx context.Context, repo git.Repo) (bool, error) {
 }
 
 // broken reports whether the log doesn't load, for any reason but two
-// entries with one id.
+// entries with one id: read with the keys p holds, where it holds them, so
+// a log left sealed under a key the machine holds loads.
 func broken(ctx context.Context, p project.Project) bool {
 	_, err := p.Loader().Load(ctx)
 	_, duplicate := errors.AsType[*record.DuplicateIDError](err)

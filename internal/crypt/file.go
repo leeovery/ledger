@@ -162,6 +162,21 @@ func FirstPlain(stored []byte) (int, bool) {
 	return 0, false
 }
 
+// BlankStored is text with each line in stored form emptied, its line end
+// kept, so whatever reads text finds nothing in a line still sealed, and
+// every other line where it was.
+func BlankStored(text []byte) []byte {
+	out := make([]byte, 0, len(text))
+	for line := range bytes.Lines(text) {
+		body, end := cutNewline(line)
+		if isStored(body) {
+			body = nil
+		}
+		out = append(append(out, body...), end...)
+	}
+	return out
+}
+
 // cutNewline is line without its newline, and the newline: empty for a last
 // line that has none.
 func cutNewline(line []byte) (text, end []byte) {
