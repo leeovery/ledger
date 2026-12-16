@@ -46,7 +46,7 @@ ledger init [--owner NAME]
 
 - `.ledger.toml`, with the format and the owner;
 - the `.ledger/` folder, with an empty log and the three pages: `product.md`, `now.md` and `glossary.md`;
-- the three git hooks, as entries in the git config of the repository;
+- the three git hooks, as config entries in the repository's git config;
 - the two Claude Code hooks, in `.claude/settings.json`;
 - a short section at the end of `CLAUDE.md`.
 
@@ -54,10 +54,10 @@ It never overwrites a file: it merges into `.claude/settings.json` and adds to t
 
 ## Where the git hooks live
 
-Each git hook is an entry in the git config of the repository, which every worktree shares. Each entry has an event and a command:
+Each git hook is a config entry in the repository's git config, which every worktree shares. Each config entry has an event and a command:
 
 ```sh
-# List the event of each entry
+# List the event of each config entry
 git config --get-regexp \
   '^hook\.ledger-.*\.event$'
 ```
@@ -68,12 +68,12 @@ hook.ledger-pre-merge-commit.event pre-merge-commit
 hook.ledger-pre-push.event pre-push
 ```
 
-- Git runs the entries beside any hook manager's hooks, and beside any git hooks of your own.
+- Git runs the config entries beside any hook manager's hooks, and beside any git hooks of your own.
 - Each calls `ledger` by the full path `ledger init` finds on your `PATH`, so a Git app started from the Dock still runs it.
 - The checks live in Ledger itself, so an upgrade reaches every project.
 - If that `ledger` is gone, as after `brew uninstall ledger`, each hook prints a warning and lets the commit or push through.
 
-Git 2.54 and later run these entries, and Apple's git 2.54 does too. On an older git, `ledger init` refuses and writes nothing:
+Git 2.54 and later run these config entries, and Apple's git 2.54 does too. On an older git, `ledger init` refuses and writes nothing:
 
 ```text
 ledger: the git on the PATH runs no config hooks, so it wouldn't run Ledger's git hooks, and init wrote nothing
@@ -96,11 +96,11 @@ It writes nothing else. If `.claude/settings.json` won't parse, or a Claude Code
 | If | Then |
 |---|---|
 | The git on your `PATH` runs no config hooks | Upgrade git, then run `ledger init` |
-| No `ledger` is on your `PATH` | Put it on your `PATH`, then run `ledger init` |
-| The first `ledger` on your `PATH` is a different program from the one you ran | Run `ledger init` as the `ledger` on your `PATH` |
+| No `ledger` is on your `PATH`, and a config entry needs writing | Put it on your `PATH`, then run `ledger init` |
+| The first `ledger` on your `PATH` is a different program from the one you ran, and a config entry needs writing | Run `ledger init` as the `ledger` on your `PATH` |
 | Git would ignore `.ledger/`, `.ledger.toml` or a file init writes | See [Git ignores a file of the record](../troubleshooting/record-ignored.md) |
 
-If you set `enabled = false` on one of the entries, `ledger init` leaves the setting alone. `ledger check` reports it, with the command that unsets it.
+If you set `enabled = false` on one of the config entries, `ledger init` leaves the setting alone. `ledger check` reports it, with the command that unsets it.
 
 ## Exit codes
 

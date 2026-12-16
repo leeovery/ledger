@@ -48,12 +48,9 @@ go install \
 
 Homebrew core has an unrelated accounting tool also called `ledger`, and Homebrew won't install both. If you have that one, uninstall it first, or install Ledger with `go install`.
 
-To remove Ledger from a project, first delete these:
+To remove Ledger from a project, first delete the `ledger hook` lines in `.claude/settings.json`. Then run `brew uninstall ledger`. The Claude Code hooks call `ledger`, so each fails once Ledger is gone.
 
-- the `ledger hook` entries in `.claude/settings.json`;
-- Ledger's three git hooks, the `hook.ledger-` entries in the git config, each removed with `git config --remove-section`.
-
-Then run `brew uninstall ledger`. The Claude Code hooks call `ledger`, so each fails once Ledger is gone. The git hooks pass with a warning instead.
+Ledger's git hooks can stay. Each one then prints a one-line warning on every commit and push, and lets it through. To be rid of the warning, remove their config entries, as [Ledger isn't on the PATH, or another ledger is first](docs/troubleshooting/ledger-not-on-path.md) shows.
 
 ## Quick start
 
@@ -89,7 +86,7 @@ From then on, the session-start hook tells Claude where the record stands and ho
 - **Can I keep the design private in a public repository?** From then on, yes. `ledger encrypt on` keeps the record encrypted in git from that commit, while Claude and everyone you give access still read it as plain text. Commits from before it stay plain, and file names and commit messages still show. [Encryption](docs/encryption.md)
 - **What's in `.ledger/`?** The log of entries, and one session file for each day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `now.md`, a glossary, a roadmap once you have one, and a spec for each larger piece of work you build. All of it is plain text you commit. [The record](docs/the-record.md)
 - **Can I design on a branch?** Yes. Rebase once, right before the branch lands, and `ledger renumber` sorts out any ids that clash. [Branches](docs/branches.md)
-- **My project has its own git hooks. Is that a problem?** No. Ledger's git hooks are entries in the git config, so git runs them beside your own hooks and any hook manager's. [`ledger init`: set a repository up for Ledger](docs/commands/init.md)
+- **My project has its own git hooks. Is that a problem?** No. Ledger's git hooks are config entries in the repository's git config, so git runs them beside your own hooks and any hook manager's. [`ledger init`: set a repository up for Ledger](docs/commands/init.md)
 
 ## Where next
 

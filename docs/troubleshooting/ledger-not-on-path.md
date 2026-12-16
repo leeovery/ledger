@@ -16,7 +16,7 @@ fix: run ledger init as the ledger on the PATH, or put this one first on it
 
 ## Cause: each hook names one ledger
 
-Each git hook is an entry in the git config of the repository, and calls ledger by its whole path, such as `/opt/homebrew/bin/ledger`. So a Git client started from the Dock, with no Homebrew on its PATH, still finds it. `ledger init` takes that path from the ledger first on the PATH, so that must be the ledger you ran.
+Each git hook is a config entry in the repository's git config, and calls ledger by its whole path, such as `/opt/homebrew/bin/ledger`. So a Git client started from the Dock, with no Homebrew on its PATH, still finds it. `ledger init` takes that path from the ledger first on the PATH, so that must be the ledger you ran.
 
 ## Fix: run the ledger on the PATH
 
@@ -40,7 +40,7 @@ If ledger moved, `ledger check` and the summary at each session start report it 
 report: hook.ledger-pre-commit, hook.ledger-pre-merge-commit and hook.ledger-pre-push call /usr/local/bin/ledger, which isn't there or can't run, so every commit and push goes unchecked; run ledger init as the ledger on the PATH
 ```
 
-Run `ledger init` again with the new ledger on the PATH. It writes each entry again, to call the new path:
+Run `ledger init` again with the new ledger on the PATH. It writes each config entry again, to call the new path:
 
 ```console
 $ ledger init
@@ -53,10 +53,10 @@ skipped CLAUDE.md: its section on the design record is already there
 git hooks: on, so ledger hook checks the record before each commit, merge and push
 ```
 
-If you uninstalled Ledger for good, the entries can stay. To be rid of the warning, remove each entry from the git config:
+If you uninstalled Ledger for good, the config entries can stay. To be rid of the warning, remove each config entry:
 
 ```sh
-# Remove Ledger's three entries
+# Remove Ledger's three config entries
 git config --remove-section \
   hook.ledger-pre-commit
 git config --remove-section \

@@ -55,7 +55,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
 - an entry in `pages` that matches no file;
 - a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
-- git hooks that are off: an entry missing, out of date or disabled, a `ledger` they call that's gone, or a git that runs no config hooks;
+- git hooks that are off, naming why, such as a config entry missing or disabled, or the `ledger` they call gone;
 - Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix;
 - a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds.
 
@@ -75,9 +75,9 @@ Each page has a limit in lines, so no page grows too long for Claude to read who
 
 ## The hooks in git's config
 
-`ledger init` writes the three git hooks as entries in the git config of the repository, such as `hook.ledger-pre-commit`. Git runs them in every worktree, beside any hook manager's hooks. [`ledger init`: set a repository up for Ledger](commands/init.md) shows the entries.
+`ledger init` writes the three git hooks as config entries in the repository's git config, such as `hook.ledger-pre-commit`. Git runs them in every worktree, beside any hook manager's hooks. [`ledger init`: set a repository up for Ledger](commands/init.md) shows the config entries.
 
-If an entry is missing or disabled, `ledger check` reports it, with the fix:
+If a config entry is missing or disabled, `ledger check` reports it, with the fix:
 
 ```text
 report: git hooks are off, so nothing checks the record before a commit: hook.ledger-pre-commit.enabled is false; unset it with git config --unset hook.ledger-pre-commit.enabled
@@ -89,7 +89,7 @@ report: git hooks are off, so nothing checks the record before a commit: hook.le
 
 - After a fresh clone, run `ledger init` again. It writes only the missing parts: git hooks, Claude Code hooks, the `CLAUDE.md` section and the record folders git dropped as empty.
 - Deleting `.ledger.toml` is refused once a commit holds one, so a force push can't drop the record.
-- A git older than 2.54 runs no config hooks, so it skips the checks. `ledger check` reports it for the git on your `PATH`. A Git app that bundles an older git skips them without a word.
+- A git older than 2.54 runs no config hooks, so it skips the checks. `ledger check` reports such a git if it is the one on your `PATH`. A Git app that bundles an older git skips them without a word.
 
 ## Reference
 

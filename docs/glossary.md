@@ -18,6 +18,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other refuses any edit Claude makes to the log through its edit tools.
 
+**Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
+
 **Decision:** an entry for a choice, with who made it and why. Decision ids start with D, such as D4.
 
 **Default branch:** the branch every design branch rebases onto. Ledger reads it as this clone last fetched it: origin's HEAD (or the only remote's), else `main`, else `master`.
@@ -110,7 +112,7 @@ Ledger checks every id a page cites before each commit.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 
-**The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each is an entry in the git config of the repository, such as `hook.ledger-pre-commit`. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
+**The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each is a config entry, such as `hook.ledger-pre-commit`. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
 
 **The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger renumber` and `ledger migrate` change a line already there.
 

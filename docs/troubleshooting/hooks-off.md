@@ -10,12 +10,12 @@ Until you mend it, a commit that breaks the record goes through.
 
 ## Cause: git never clones its config
 
-`ledger init` writes the three git hooks as entries in the git config of the repository. Git never copies that config in a clone. So a fresh clone starts with no hooks, even though `.ledger.toml` is there. The same goes for the repository on another machine.
+`ledger init` writes the three git hooks as config entries in the repository's git config. Git never copies that config in a clone. So a fresh clone starts with no hooks, even though `.ledger.toml` is there. The same goes for the repository on another machine.
 
 ## Fix: run ledger init
 
 ```sh
-# Write the entries this clone is missing
+# Write the config entries this clone is missing
 ledger init
 ```
 
@@ -45,7 +45,7 @@ The report names the reason after the colon. If it names another, the fix differ
 | `enabled is false` | The `git config --unset` command the report gives |
 | `runs no config hooks` | Upgrade git to 2.54 or later, then `ledger init` |
 
-`ledger init` never changes an `enabled` setting, because someone set it on purpose. The report may say the hooks call a ledger `which isn't there or can't run`. Then see [Ledger isn't on the PATH, or another ledger is first](ledger-not-on-path.md).
+`ledger init` never changes an `enabled` setting, because someone set it on purpose. If the report says `which isn't there or can't run`, see [Ledger isn't on the PATH, or another ledger is first](ledger-not-on-path.md).
 
 ## Related
 

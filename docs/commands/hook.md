@@ -34,7 +34,7 @@ ledger hook guard
 
 ## The git hooks
 
-Each git hook is an entry in the git config of the repository, such as `hook.ledger-pre-push`, which `ledger init` writes. Git runs each entry beside any other hook for that event. If the `ledger` an entry calls is gone, the entry prints a one-line warning and lets git go on.
+`ledger init` writes each git hook as a config entry in the repository's git config, such as `hook.ledger-pre-push`. Git runs each config entry beside any other hook for that event. If the `ledger` a config entry calls is gone, the hook prints a one-line warning and lets git go on.
 
 | Subcommand | Run by git | What it does |
 |---|---|---|
