@@ -84,10 +84,10 @@ func (a Access) Add(ctx context.Context, p project.Project, held []age.Identity,
 	if err != nil {
 		return Changed{}, err
 	}
-	if taken, ok := cur.taken(name); ok {
+	if other, ok := taken(cur.files, name); ok {
 		return Changed{}, &refusedError{
-			why: fmt.Sprintf("there's an access file named %s already", taken),
-			fix: "give the key another name, or take " + taken + "'s away first with ledger access remove " + taken,
+			why: fmt.Sprintf("there's an access file named %s already", other),
+			fix: "give the key another name, or take " + other + "'s away first with ledger access remove " + other,
 		}
 	}
 	locked, err := access.Lock(cur.ring, recipient)
@@ -279,14 +279,15 @@ func (c current) holds(name string) bool {
 	return slices.ContainsFunc(c.files, func(f named) bool { return f.name == name })
 }
 
-// taken is the name of c's access file that name differs from in case
-// alone, if any, as on a filesystem that ignores case the two are one file.
-func (c current) taken(name string) (string, bool) {
-	i := slices.IndexFunc(c.files, func(f named) bool { return strings.EqualFold(f.name, name) })
+// taken is the name of the access file among files that name differs
+// from in case alone, if any, as on a filesystem that ignores case the two
+// are one file.
+func taken(files []named, name string) (string, bool) {
+	i := slices.IndexFunc(files, func(f named) bool { return strings.EqualFold(f.name, name) })
 	if i < 0 {
 		return "", false
 	}
-	return c.files[i].name, true
+	return files[i].name, true
 }
 
 func (c current) names() []string {
