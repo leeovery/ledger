@@ -60,13 +60,19 @@ func newEncryptedWorld(t *testing.T) *encryptedWorld {
 	e.keys = []age.Identity{e.lee.Identity()}
 	e.lock(t, "lee", e.lee.Recipient())
 	committed := map[string]string{".ledger/now.md": sealed(t, ring, "# Now\n"), ".ledger/access/lee": e.read(t, ".ledger/access/lee")}
-	w.git.Stdout(headCommit, "head\n").Tree("head", committed)
+	// HEAD and main, the default branch, are one commit, and there's no remote.
+	w.git.Stdout(headCommit, "head\n").Stdout(mainCommit, "head\n").Stdout(commitHead, "head\n").Stdout("remote", "").Tree("head", committed)
 	w.setIndex(committed)
 	return e
 }
 
-// headCommit asks git for the commit HEAD names.
-const headCommit = "rev-parse --verify --quiet --end-of-options HEAD^{commit}"
+// headCommit, mainCommit and commitHead ask git for the commit HEAD, main
+// and the commit head name.
+const (
+	headCommit = "rev-parse --verify --quiet --end-of-options HEAD^{commit}"
+	mainCommit = "rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}"
+	commitHead = "rev-parse --verify --quiet --end-of-options head^{commit}"
+)
 
 // sealed is text sealed under ring, as git stores it.
 func sealed(t *testing.T, ring crypt.Ring, text string) string {
@@ -132,6 +138,20 @@ func keyIDs(r crypt.Ring) []crypt.KeyID {
 	return out
 }
 
+// keysAdded are the keys e's repository's keys cache marks made here, or
+// holds beyond the ring the access files lock, which it may find there.
+func (e *encryptedWorld) keysAdded(t *testing.T) []crypt.KeyID {
+	t.Helper()
+	cached := e.cached(t)
+	added := keyIDs(cached.Made())
+	for _, id := range keyIDs(cached.Opening()) {
+		if !slices.Contains(keyIDs(e.ring), id) && !slices.Contains(added, id) {
+			added = append(added, id)
+		}
+	}
+	return added
+}
+
 // cached is what e's repository's keys cache holds.
 func (e *encryptedWorld) cached(t *testing.T) unlock.Rings {
 	t.Helper()
@@ -166,8 +186,8 @@ func TestAddLocksTheRingForTheKeyGivenAndStagesItAlone(t *testing.T) {
 	if !slices.Equal(staged, []string{stageSam}) {
 		t.Errorf("Add(sam) staged with %q, want %q alone", staged, stageSam)
 	}
-	if cached := e.cached(t); len(cached.Opening().Keys()) != 0 {
-		t.Errorf("the cache after Add(sam) holds %v, want no key added", cached.Opening())
+	if added := e.keysAdded(t); len(added) != 0 {
+		t.Errorf("the cache after Add(sam) holds %v more, want no key added", added)
 	}
 }
 
@@ -264,6 +284,54 @@ func TestRemoveSealsWithTheNewKeyWhereTheRingHoldsAKeyDatedAhead(t *testing.T) {
 	}
 }
 
+func TestRemoveDatesTheNewKeyPastEveryKeyTheMachineKnows(t *testing.T) {
+	for _, knownBy := range []string{"the default branch", "the cache"} {
+		t.Run(knownBy, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.lock(t, "sam", newIdentity(t).Recipient().String())
+			ahead, err := crypt.NewKey(made.AddDate(10, 0, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			aheadOnly, err := crypt.NewRing(ahead)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if knownBy == "the cache" {
+				if _, err := unlock.CacheIn(filepath.Join(e.root, ".git")).Add(t.Context(), unlock.Opens(aheadOnly)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				both, err := e.ring.Merge(aheadOnly)
+				if err != nil {
+					t.Fatal(err)
+				}
+				e.git.Tree("head", map[string]string{".ledger/now.md": sealed(t, e.ring, "# Now\n"), ".ledger/access/lee": string(lockFor(t, both, e.lee.Recipient()))})
+			}
+
+			got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "sam")
+			if err != nil {
+				t.Fatalf("Remove(sam) error = %v", err)
+			}
+
+			newest, _ := e.opens(t, "lee", e.lee.Identity()).Newest()
+			if newest.ID() != got.Key || !newest.Made().After(ahead.Made()) {
+				t.Errorf("the new key %s, after Remove(sam), was made %v; want it after %s, which %s holds, made %v, so it seals", got.Key, newest.Made(), ahead.ID(), knownBy, ahead.Made())
+			}
+		})
+	}
+}
+
+// lockFor is an access file locking ring for recipient, as it is stored.
+func lockFor(t *testing.T, ring crypt.Ring, recipient string) []byte {
+	t.Helper()
+	f, err := access.Lock(ring, recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.Encode()
+}
+
 func TestAddWritesNothingWhereAFileIsAtItsPathWhenItWrites(t *testing.T) {
 	e := newEncryptedWorld(t)
 	a := e.access()
@@ -303,12 +371,17 @@ func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testin
 	tests := []struct {
 		name  string
 		where string // "HEAD" or "the index"
-		act   act
+		// knownBy is where the machine knows the key from: "the cache", "the
+		// default branch", or "" for nowhere.
+		knownBy string
+		act     act
 	}{
-		{"adding, a key the index seals with", "the index", add("sam", newIdentity(t).Recipient().String())},
-		{"removing, a key HEAD seals with", "HEAD", remove("lee")},
-		{"rotating, a key HEAD seals with", "HEAD", rotate},
-		{"rotating, a key the index seals with", "the index", rotate},
+		{"adding, a key the index seals with", "the index", "", add("sam", newIdentity(t).Recipient().String())},
+		{"removing, a key HEAD seals with", "HEAD", "", remove("lee")},
+		{"rotating, a key HEAD seals with", "HEAD", "", rotate},
+		{"rotating, a key the index seals with", "the index", "", rotate},
+		{"rotating, a key the index seals with, in the cache", "the index", "the cache", rotate},
+		{"removing, a key HEAD seals with, on the default branch", "HEAD", "the default branch", remove("lee")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,6 +396,18 @@ func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testin
 				t.Fatal(err)
 			}
 			files := map[string]string{".ledger/now.md": sealed(t, e.ring, "# Now\n"), ".ledger/later.md": sealed(t, laterOnly, "written after a key change\n")}
+			switch tt.knownBy {
+			case "the cache":
+				if _, err := unlock.CacheIn(filepath.Join(e.root, ".git")).Add(t.Context(), unlock.Opens(laterOnly)); err != nil {
+					t.Fatal(err)
+				}
+			case "the default branch":
+				both, err := e.ring.Merge(laterOnly)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[".ledger/access/lee"] = string(lockFor(t, both, e.lee.Recipient()))
+			}
 			if tt.where == "HEAD" {
 				e.git.Tree("head", files)
 			} else {
@@ -337,8 +422,12 @@ func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testin
 				error
 				Fix() string
 			}](err)
-			if !ok || err.Error() != want || fixer.Fix() != "ask someone whose access file holds "+string(later.ID())+" to make this change" {
-				t.Errorf("%s = %v; want %q, and to ask someone holding it", tt.name, err, want)
+			wantFix := "ask someone whose access file holds " + string(later.ID()) + " to make this change"
+			if tt.knownBy != "" {
+				wantFix = "merge the default branch into this one, so its access files hold " + string(later.ID()) + ", then run this again"
+			}
+			if !ok || err.Error() != want || fixer.Fix() != wantFix {
+				t.Errorf("%s = %v; want %q, and the fix %q", tt.name, err, want, wantFix)
 			}
 			if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {
 				t.Errorf("%s, refused, changed .ledger/access or staged, ran %q", tt.name, ran(e.git))
@@ -472,8 +561,8 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			if adds(e.git) {
 				t.Errorf("%s, refused, ran %q; want nothing staged", tt.name, ran(e.git))
 			}
-			if cached := e.cached(t); len(cached.Opening().Keys()) != 0 {
-				t.Errorf("%s, refused, left %v in the cache", tt.name, cached.Opening())
+			if added := e.keysAdded(t); len(added) != 0 {
+				t.Errorf("%s, refused, left %v in the cache", tt.name, added)
 			}
 		})
 	}
@@ -560,8 +649,8 @@ func TestAChangeOfAccessThatFailsPutsBackWhatItWrote(t *testing.T) {
 			if got, ok := putBackWith(e.git); ok != (tt.fail != "") || ok && !strings.HasSuffix(got, indexed) {
 				t.Errorf("%s failing put the index back with %q, %t; want %t, ending in what it held before, %q", tt.name, got, ok, tt.fail != "", indexed)
 			}
-			if cached := e.cached(t); len(cached.Opening().Keys()) != 0 {
-				t.Errorf("%s failing left %v in the cache, want the key it made taken out", tt.name, cached.Opening())
+			if added := e.keysAdded(t); len(added) != 0 {
+				t.Errorf("%s failing left %v in the cache, want the key it made taken out", tt.name, added)
 			}
 		})
 	}
@@ -615,8 +704,8 @@ func TestAChangeOfAccessInterruptedStillPutsBackWhatItWrote(t *testing.T) {
 	if got := e.accessFiles(t); !maps.Equal(got, before) {
 		t.Errorf("Remove(sam) interrupted left .ledger/access holding %d files, want the %d before, each as it was", len(got), len(before))
 	}
-	if cached := e.cached(t); len(cached.Opening().Keys()) != 0 {
-		t.Errorf("Remove(sam) interrupted left %v in the cache, want the key it made taken out", cached.Opening())
+	if added := e.keysAdded(t); len(added) != 0 {
+		t.Errorf("Remove(sam) interrupted left %v in the cache, want the key it made taken out", added)
 	}
 }
 

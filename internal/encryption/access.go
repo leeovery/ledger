@@ -15,6 +15,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
@@ -138,7 +139,7 @@ func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identi
 // of cur's access files but the one named without, which it removes, where
 // it names one. The ring only grows.
 func (a Access) relock(ctx context.Context, p project.Project, cur current, without string) (Changed, error) {
-	key, err := crypt.NewKey(newestFrom(a.Now(), cur.ring))
+	key, err := crypt.NewKey(newestFrom(a.Now(), append(cur.ring.Keys(), cur.known...)))
 	if err != nil {
 		return Changed{}, err
 	}
@@ -172,15 +173,18 @@ func (a Access) relock(ctx context.Context, p project.Project, cur current, with
 	return done, nil
 }
 
-// newestFrom is when a key made now joins ring, so it is the ring's newest
-// and seals: now, or just after the newest key's time where that is later,
-// as a key made on a machine whose clock ran ahead, or dated ahead on
-// purpose, is.
-func newestFrom(now time.Time, ring crypt.Ring) time.Time {
-	if newest, ok := ring.Newest(); ok && !now.After(newest.Made()) {
-		return newest.Made().Add(time.Nanosecond)
+// newestFrom is when a key made now is made, so it is newer than every key
+// in known, and seals: now, or just after the newest of known where that is
+// later, as a key made on a machine whose clock ran ahead, or dated ahead
+// on purpose, is.
+func newestFrom(now time.Time, known []crypt.Key) time.Time {
+	made := now
+	for _, k := range known {
+		if !made.After(k.Made()) {
+			made = k.Made().Add(time.Nanosecond)
+		}
 	}
-	return now
+	return made
 }
 
 // change is what a change of access writes: its access files, one new
@@ -260,6 +264,9 @@ func accessCommand(name string) command {
 type current struct {
 	files []named
 	ring  crypt.Ring
+	// known are the other keys the machine knows: those that seal on it, and
+	// those its cache holds.
+	known []crypt.Key
 }
 
 // named is an access file and its name.
@@ -290,36 +297,76 @@ func (c current) names() []string {
 	return out
 }
 
-// open is p's access as opened reads it. It refuses too a ring lacking a key
-// that seals a line of the record at HEAD or in the index, as an access file
-// written before a key change on another branch merged in lacks it: locked
-// again for everyone, that ring would leave those lines sealed to all.
+// open is p's access as opened reads it, with the other keys the machine
+// knows. It refuses too a ring lacking a key that seals a line of the record
+// at HEAD or in the index, as an access file written before a key change
+// merged in lacks it: locked again for everyone, that ring would leave those
+// lines sealed to all.
 func (a Access) open(ctx context.Context, p project.Project, held []age.Identity) (current, error) {
 	cur, err := opened(p, held)
 	if err != nil {
 		return current{}, err
 	}
-	lacks, err := lacking(ctx, p.Git(a.Git), cur.ring)
-	if err != nil {
+	if cur.known, err = known(ctx, p.Git(a.Git), unlock.CacheIn(p.GitDir()), held); err != nil {
 		return current{}, err
 	}
-	if len(lacks) > 0 {
-		ids := make([]string, len(lacks))
-		for i, id := range lacks {
-			ids[i] = string(id)
-		}
-		return current{}, &refusedError{
-			why: fmt.Sprintf("the ring your key opens lacks the project keys %s, which lines of the record are sealed with, so locking it again would lock everyone out of those lines", strings.Join(ids, ", ")),
-			fix: fmt.Sprintf("ask someone whose access file holds %s to make this change", strings.Join(ids, ", ")),
+	lacks, err := lacking(ctx, p.Git(a.Git), cur.ring)
+	if err != nil || len(lacks) == 0 {
+		return cur, err
+	}
+	return current{}, staleRing(lacks, cur.known)
+}
+
+// known are the keys the machine knows for the repository beyond what its
+// access files on disk lock: those that seal on it (D108), as the
+// default branch's tips and the index lock them for held, and those its
+// cache holds.
+func known(ctx context.Context, repo git.Repo, cache unlock.Cache, held []age.Identity) ([]crypt.Key, error) {
+	finder := unlock.Finder{Repo: repo, Cache: cache, Keys: func() ([]age.Identity, error) { return held, nil }}
+	sealing, err := finder.Keyring().Sealing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cached, err := cache.Read()
+	if err != nil {
+		return nil, err
+	}
+	return append(sealing.Keys(), cached.Opening().Keys()...), nil
+}
+
+// staleRing refuses a ring lacking the keys lacks names. Where the machine
+// knows them all, the ring is older than the default branch's, and merging
+// it brings them; otherwise someone else must make the change.
+func staleRing(lacks []crypt.KeyID, known []crypt.Key) error {
+	ids := make([]string, len(lacks))
+	for i, id := range lacks {
+		ids[i] = string(id)
+	}
+	fix := fmt.Sprintf("ask someone whose access file holds %s to make this change", strings.Join(ids, ", "))
+	if knowsAll(known, lacks) {
+		fix = fmt.Sprintf("merge the default branch into this one, so its access files hold %s, then run this again", strings.Join(ids, ", "))
+	}
+	return &refusedError{
+		why: fmt.Sprintf("the ring your key opens lacks the project keys %s, which lines of the record are sealed with, so locking it again would lock everyone out of those lines", strings.Join(ids, ", ")),
+		fix: fix,
+	}
+}
+
+// knowsAll reports whether known holds a key for each of ids.
+func knowsAll(known []crypt.Key, ids []crypt.KeyID) bool {
+	for _, id := range ids {
+		if !slices.ContainsFunc(known, func(k crypt.Key) bool { return k.ID() == id }) {
+			return false
 		}
 	}
-	return cur, nil
+	return true
 }
 
 // lacking are the ids of the keys that seal lines of the record at HEAD or
-// in the index that ring doesn't hold, each once.
+// in the index, in the files the filter seals, that ring doesn't hold, each
+// once.
 func lacking(ctx context.Context, repo git.Repo, ring crypt.Ring) ([]crypt.KeyID, error) {
-	index, err := repo.IndexTree(ctx, []string{record.Dir}, everything)
+	index, err := repo.IndexTree(ctx, []string{record.Dir}, filter.Seals)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +376,7 @@ func lacking(ctx context.Context, repo git.Repo, ring crypt.Ring) ([]crypt.KeyID
 		return nil, err
 	}
 	if ok {
-		committed, err := repo.CommitTree(ctx, head, []string{record.Dir}, everything)
+		committed, err := repo.CommitTree(ctx, head, []string{record.Dir}, filter.Seals)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +384,7 @@ func lacking(ctx context.Context, repo git.Repo, ring crypt.Ring) ([]crypt.KeyID
 	}
 	var lacks []crypt.KeyID
 	for _, t := range trees {
-		for _, path := range t.Files() {
+		for _, path := range slices.DeleteFunc(t.Files(), unsealed) {
 			data, err := t.ReadFile(path)
 			if err != nil {
 				return nil, err
@@ -352,7 +399,8 @@ func lacking(ctx context.Context, repo git.Repo, ring crypt.Ring) ([]crypt.KeyID
 	return lacks, nil
 }
 
-func everything(string) bool { return true }
+// unsealed reports whether the filter leaves the file at p as it is.
+func unsealed(p string) bool { return !filter.Seals(p) }
 
 // opened is p's access as it stands, its ring opened with held, the
 // machine's keys. It refuses a project whose record isn't encrypted, a file
