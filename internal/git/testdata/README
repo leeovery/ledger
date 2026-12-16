@@ -38,4 +38,4 @@ config-local-hooks.stdout  config --local --null --get-regexp ^hook\.ledger-, Le
 Captured from git 2.56.1 on macOS, 16 Dec 2026, with LC_ALL=C, in a repository
 whose .git/config ends in a broken line 8; exit 128:
 
-config-bad.stderr  config --get user.name
+config-bad.stderr  -c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit

@@ -9,8 +9,8 @@ import (
 )
 
 // hooksReport reports, in githooks' words, what keeps Ledger's git hooks
-// from checking the record, then, in claudesetup's, what is missing of Ledger's Claude Code setup
-// in the working tree: why, and what to do.
+// from checking the record, then, in claudesetup's, what is missing of
+// Ledger's Claude Code setup in the working tree: why, and what to do.
 func hooksReport(ctx context.Context, repo git.Repo) ([]Finding, error) {
 	status, err := githooks.Read(ctx, repo)
 	if err != nil {

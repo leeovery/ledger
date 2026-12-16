@@ -1,6 +1,6 @@
-// Package githooks holds the git hooks Ledger installs, so the record is
-// checked before every commit, merge and push, and says whether the hooks
-// git runs are those, and what to do where they aren't.
+// Package githooks holds Ledger's git hooks, entries in the repository's
+// git config that check the record before every commit, merge and push,
+// and their status: whether they're on, and what to do where they aren't.
 package githooks
 
 import (
@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-// The hooks Ledger installs, by name.
+// The hooks Ledger's entries run on, by name.
 const (
 	PreCommit      = "pre-commit"
 	PreMergeCommit = "pre-merge-commit"
 	PrePush        = "pre-push"
 )
 
-// Names are the hooks Ledger installs, in the order git runs them.
+// Names are the hooks Ledger's entries run on, in the order git runs them.
 func Names() []string {
 	return []string{PreCommit, PreMergeCommit, PrePush}
 }
