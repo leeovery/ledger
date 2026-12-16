@@ -38,6 +38,7 @@ ledger agent spec
 
 The summary says:
 
+- whether the record is locked on this machine, with the fix: ask someone who can read the record for access;
 - what to read first;
 - whether today's session file is started;
 - whether the git hooks are off, and what to do;
@@ -54,6 +55,7 @@ The practice follows. It covers:
 - when to record, and bringing in an area's past when work first touches that area;
 - when to write a spec;
 - how to keep each file and page;
+- keeping an encrypted record as usual, and recording nothing while it is locked;
 - what to do when a page runs past its limit;
 - whose decision it is;
 - how to read the record, and the note for a decision built but cited by no spec;

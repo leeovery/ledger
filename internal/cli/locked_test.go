@@ -152,8 +152,11 @@ func TestAnEncryptedRecordTheKeysOpenSaysNothingOfALock(t *testing.T) {
 	l := sealedLedger(t, ours, ours)
 
 	for _, args := range [][]string{{"list"}, {"agent"}} {
-		if code, stdout, stderr := l.run(t.Context(), "", args...); code != 0 || stderr != "" || strings.Contains(stdout, "locked") {
-			t.Errorf("ledger %q of an encrypted record the keys open = %d, stdout %q, stderr %q; want 0, and no lock said", args, code, stdout, stderr)
+		code, stdout, stderr := l.run(t.Context(), "", args...)
+		// The practice, after what is said, always names a locked record.
+		said, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+		if code != 0 || stderr != "" || strings.Contains(said, "locked") {
+			t.Errorf("ledger %q of an encrypted record the keys open = %d, stdout %q, stderr %q; want 0, and no lock said before the practice", args, code, stdout, stderr)
 		}
 	}
 }
