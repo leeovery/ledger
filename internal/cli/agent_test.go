@@ -9,6 +9,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
+	"github.com/leeovery/ledger/internal/record/recordtest"
 )
 
 func TestAgentOnAnEmptyRecord(t *testing.T) {
@@ -141,10 +142,12 @@ func TestAgentWordsThePracticeForTheProjectsOwner(t *testing.T) {
 // copy any of them.
 func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
+	// The ids the practice names, then those its examples draw.
+	l.ids = recordtest.Drawn(t, "D7k2mx", "D4hq9r", "Q3vb8n", "Q9fz2c", "F5tw7p", "E8mj3d", "D9pq5s", "Q7hk4w", "F3xc6v", "E2gd8z")
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
 	l.add(
-		dec(), // D1, Lee's
-		dec("by", q("Claude"), "title", q("Hold")), // D2, Claude's call
+		dec(), // D7k2mx, Lee's
+		dec("by", q("Claude"), "title", q("Hold")), // D4hq9r, Claude's call
 		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
 		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal?")),
 		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
@@ -229,9 +232,12 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n")
+	// The ids the spec practice names, the sign-off its first example draws
+	// among them, then the scrapping's.
+	l.ids = recordtest.Drawn(t, "D7k2mx", "D4hq9r", "Q3vb8n", "D6wn3t", "D9pq5s")
 	l.add(
-		dec(), // D1
-		dec(), // D2
+		dec(), // D7k2mx
+		dec(), // D4hq9r
 		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")

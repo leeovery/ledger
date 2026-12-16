@@ -33,6 +33,6 @@ If you'd rather merge, run `git merge origin/main` in place of the rebase. Eithe
 
 ## Related
 
-- [Branches: design apart, land with no clashing ids](../branches.md)
+- [Branches: design apart, then merge as usual](../branches.md)
 - [Checks: a broken record never reaches a commit](../checks.md)
 - [Troubleshooting: what a refusal or report means](../troubleshooting.md)

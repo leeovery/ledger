@@ -6,19 +6,20 @@ An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists 
 # Sam changes their mind on billing
 ledger add <<'EOF'
 {"type": "decision", "by": "Sam",
- "said": "sessions/2026-12-12.md#billing",
+ "said": "sessions/2026-12-16.md#billing",
  "area": "billing",
  "title": "Bill yearly",
  "text": "Each customer pays once a year.",
  "why": "Customers asked for one bill a year.",
- "replaces": ["D1"], "reason": "changed-mind"}
+ "replaces": ["D47ybn"],
+ "reason": "changed-mind"}
 EOF
 ```
 
-`ledger add` prints `D2`, and the log gains this line:
+`ledger add` prints the new id, `D4fxk6`, and the log gains this line:
 
 ```text
-{"type":"decision","id":"D2","date":"2026-12-12","by":"Sam","said":"sessions/2026-12-12.md#billing","area":"billing","title":"Bill yearly","text":"Each customer pays once a year.","why":"Customers asked for one bill a year.","replaces":["D1"],"reason":"changed-mind"}
+{"type":"decision","id":"D4fxk6","date":"2026-12-16","by":"Sam","said":"sessions/2026-12-16.md#billing","area":"billing","title":"Bill yearly","text":"Each customer pays once a year.","why":"Customers asked for one bill a year.","replaces":["D47ybn"],"reason":"changed-mind"}
 ```
 
 For a decision, question, finding or experiment, never give `id`. Never give `date`. `ledger add` gives both. A field the type doesn't take is refused, such as `unknown field colour on a decision`.
@@ -47,7 +48,7 @@ Four types make an id. The other eight change an entry already made, and name it
 | F | Finding | `finding` | `retag`, `keep`, `withdraw`, and a later finding that replaces it |
 | E | Experiment | `experiment` | `progress`, `retag`, `keep`, `withdraw` |
 
-The ids of each kind count up from 1, such as D1, D2 and D3. A number is never used twice, and a gap is allowed. R ids are research reports, numbered by file name: `research/01-survey.md` is R1. An entry draws on a report by naming it in `sources`.
+A new id is the prefix, a digit from 2 to 9, then four characters, such as D7k2mx. Each character is a digit from 2 to 9, or a lower-case letter other than i, l and o, so none is mistaken for another. `ledger add` picks one at random that the log doesn't hold, and an id never changes once given. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid. R ids are research reports, numbered by file name: `research/01-survey.md` is R1. An entry draws on a report by naming it in `sources`.
 
 ## The entry types
 

@@ -9,7 +9,7 @@ ledger: the record is written only by ledger add: pipe the entry to it as one JS
 If the message goes on to say `newer than this Ledger`, the record is at a newer format. Upgrade Ledger first, as [The record is at a newer format](newer-format.md) says:
 
 ```text
-ledger: the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 6, newer than this Ledger, which can't add to it: upgrade Ledger, then use ledger add
+ledger: the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 7, newer than this Ledger, which can't add to it: upgrade Ledger, then use ledger add
 ```
 
 ## Cause: only ledger add writes the log
@@ -37,9 +37,9 @@ The guard steps aside while the log is being mended:
 
 - a rebase, merge, cherry-pick or revert is under way;
 - the log is unmerged in the index;
-- the log doesn't load, for a reason other than two entries with one id.
+- the log doesn't load, as when two entries hold one id.
 
-Two entries with one id are mended by `ledger renumber`, not by hand. See [Two entries with one id after a rebase](duplicate-ids.md).
+Two entries with one id are a clash, which you mend by hand. See [Two entries with one id after a merge or rebase](duplicate-ids.md).
 
 ## Related
 

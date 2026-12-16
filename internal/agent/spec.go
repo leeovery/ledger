@@ -10,9 +10,9 @@ func Spec(owner string) string {
 
 // spec is written for Claude, who reads it once it judges a piece of work
 // needs a spec, and whenever one is live. Its examples are entries ledger add
-// accepts, in order, on a record holding the owner's D1 and D2 of the billing
-// work, open question Q1, and the file specs/billing.md: the sign-off is D3,
-// which the scrapping replaces.
+// accepts, in order, on a record holding the owner's D7k2mx and D4hq9r of
+// the billing work, open question Q3vb8n, and the file specs/billing.md: the
+// sign-off is D6wn3t, which the scrapping replaces.
 const spec = `# Specs
 
 This is for a piece of work that needs a spec, as "When to write a spec" in ` + "`ledger agent`" + ` judges. Work built from its decisions alone needs none of it.
@@ -73,7 +73,7 @@ Confirm each one in the code before you report it: open the file and read the li
 - ` + "`ledger check`" + ` then names each page line still citing a replaced decision. Take each one out.
 - Answer each of the work's open questions dropped, saying why.
 - Delete the work's line in now.md. The session files and the log keep its history.
-- Here D1 and D2 are the billing work's decisions, and D3 the sign-off above:
-{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D1","D2","D3"],"reason":"changed-mind"}
-{"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q1","dropped":"Billing is scrapped."}
+- Here D7k2mx and D4hq9r are the billing work's decisions, and D6wn3t the sign-off above:
+{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D7k2mx","D4hq9r","D6wn3t"],"reason":"changed-mind"}
+{"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q3vb8n","dropped":"Billing is scrapped."}
 `

@@ -10,10 +10,10 @@ ledger migrate
 ```
 
 ```text
-format 5: nothing to rewrite
-migrated the record from format 4 to format 5
-format 5 brings the encrypt setting: a project may keep its record encrypted in git, each line on its own, and plain on disk on every machine with a key
-next: stage and commit .ledger.toml
+format 6: wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead
+migrated the record from format 5 to format 6
+format 6 brings random ids, such as D7k2mx, which never clash between branches, and the log and session files merged by git's union rule, so a branch merges or rebases as the project does, with nothing renumbered
+next: stage and commit .ledger/.gitattributes and .ledger.toml
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
@@ -28,7 +28,7 @@ The output comes in six parts:
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 5, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 6, the format this Ledger writes`.
 
 ## Usage
 
@@ -41,9 +41,15 @@ ledger migrate [--json]
 | `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 6
+
+The migration to format 6 writes two union lines into `.ledger/.gitattributes`, beside any lines there, and rewrites nothing else. Numbered ids stay valid. Format 6 brings random ids, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
+
+Land or rebase your design branches first. Git reads the union lines from the branch checked out, so a branch made earlier conflicts once when it merges the default branch. Keep both sides' lines, or rebase it instead.
+
 ## The move to format 5
 
-The migration to format 5 changes only the `format` line. Format 5 adds the `encrypt` setting, which a Ledger from before it doesn't know. So that Ledger now asks you to upgrade, instead of refusing a setting it doesn't know.
+A record at format 4 moves to format 5 first. The migration to format 5 changes only the `format` line. Format 5 adds the `encrypt` setting, which a Ledger from before it doesn't know. So that Ledger now asks you to upgrade, instead of refusing a setting it doesn't know.
 
 ## The move to format 4
 

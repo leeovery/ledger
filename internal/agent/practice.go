@@ -44,8 +44,8 @@ func words[W ~string](members []W) []string {
 
 // practice is written for Claude, who reads it at every session's start.
 // Its examples are entries ledger add accepts, in order, on a record holding
-// D1 and Q1 of the owner's, Claude's call D2, open question Q2, finding F1
-// and experiment E1 designed but not run.
+// D7k2mx and Q3vb8n of the owner's, Claude's call D4hq9r, open question
+// Q9fz2c, finding F5tw7p and experiment E8mj3d designed but not run.
 const practice = `# How to keep the record
 
 The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<date>.md, a file for each day of talk; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {owner} is the owner: your calls wait on {owner}'s agreement, and questions go to {owner} unless they say otherwise.
@@ -110,7 +110,7 @@ Each page has one job.
 ## Reading
 - Before deciding, read the area with ` + "`ledger area NAME`" + ` and each entry you rely on with ` + "`ledger show ID`" + `. ` + "`ledger search WORDS`" + ` finds an entry by its words; ` + "`ledger refs FILE`" + ` says where each id a file cites stands.
 - ` + "`ledger show`" + ` and ` + "`ledger area`" + ` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
-{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D1","text":"Built in internal/billing/bill.go; no spec cites it."}
+{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D7k2mx","text":"Built in internal/billing/bill.go; no spec cites it."}
 - The git hooks are entries in the repository's git config. They run ` + "`ledger hook`" + `, which checks the record as ` + "`ledger check`" + ` does before each commit and push. ` + "`ledger agent close`" + ` prints the brief for a fresh agent's closing read of the record against the session files.
 
 ## Branches
@@ -132,29 +132,29 @@ Pipe one JSON object to ` + "`ledger add`" + `. It gives the id and the date, an
 - An entry the summary names as affected rests on something since replaced or withdrawn. If it no longer holds, replace it. If it still holds, keep it: a keep entry names what it rests on now, and the summary stops naming it. You keep your own call yourself. A keep of {owner}'s decision, or of one {owner} agreed, needs {owner}'s word, and is by {owner}.
 
 decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_out, alternatives, sources, evidence, related, cites
-{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"{owner}: \"one bill a month keeps support simple.\"","relies_on":["F1"]}
+{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"{owner}: \"one bill a month keeps support simple.\"","relies_on":["F5tw7p"]}
 question: text; for, who answers it, {owner} unless given; part_of, the question it belongs to
 {"type":"question","by":"Claude","said":"sessions/2026-12-11.md#billing","area":"billing","text":"Do refunds pro-rate?"}
 note: id, text, such as your lean on an open question, or where a decision was built
-{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"Q1","text":"Leaning yes, by the day."}
+{"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"Q3vb8n","text":"Leaning yes, by the day."}
 answer: id; decision, decisions, or dropped saying why
-{"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q1","decision":"D1"}
+{"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q3vb8n","decision":"D7k2mx"}
 assign: ids, for
-{"type":"assign","by":"{owner}","said":"sessions/2026-12-11.md#billing","ids":["Q2"],"for":"Claude"}
+{"type":"assign","by":"{owner}","said":"sessions/2026-12-11.md#billing","ids":["Q9fz2c"],"for":"Claude"}
 agree: ids, your decisions {owner} agrees, by {owner} alone
-{"type":"agree","by":"{owner}","said":"sessions/2026-12-11.md#billing","ids":["D2"]}
+{"type":"agree","by":"{owner}","said":"sessions/2026-12-11.md#billing","ids":["D4hq9r"]}
 finding: text, known ({knowns}); how, command, result, sources, evidence
 {"type":"finding","by":"Claude","said":"sessions/2026-12-11.md#billing","area":"billing","text":"The gateway settles in two days.","known":"documented","how":"Its API docs, under settlement."}
 experiment: title, question, method, status {planned}; prediction and rule before it runs
 {"type":"experiment","by":"Claude","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Retry timing","question":"Does a retry on day 3 recover more?","method":"Split failed payments by retry day.","status":"planned","prediction":"Day 3 recovers a third more.","rule":"Retry on day 3 if it recovers a fifth more."}
 progress: id; status {running}, {done} with results, or {dropped} with why; no status is a note, with why
-{"type":"progress","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"E1","status":"running"}
+{"type":"progress","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"E8mj3d","status":"running"}
 retag: ids, area, why; no said
-{"type":"retag","by":"Claude","ids":["D1","Q2"],"area":"payments","why":"Billing became payments."}
+{"type":"retag","by":"Claude","ids":["D7k2mx","Q9fz2c"],"area":"payments","why":"Billing became payments."}
 keep: id, relies_on, what it rests on now
-{"type":"keep","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"D1","relies_on":["F1"]}
+{"type":"keep","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"D7k2mx","relies_on":["F5tw7p"]}
 withdraw: id, why
-{"type":"withdraw","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"D1","why":"Recorded before it was settled."}
+{"type":"withdraw","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"D7k2mx","why":"Recorded before it was settled."}
 
 ## When Ledger lacks something
 Open an issue or a pull request on leeovery/ledger, without asking {owner}, rather than work around it.

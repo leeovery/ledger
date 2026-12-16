@@ -39,3 +39,20 @@ func next(text []byte, p record.Prefix) record.ID {
 	}
 	return record.ID(string(p) + strconv.Itoa(highest+1))
 }
+
+// Drawn is a source of new ids that gives each of ids in turn, to the kind
+// whose prefix it carries: a test that names its entries' ids fixes them.
+// Drawing a kind none of ids is left for fails the test.
+func Drawn(tb testing.TB, ids ...record.ID) func(record.Prefix) record.ID {
+	tb.Helper()
+	return func(p record.Prefix) record.ID {
+		for i, id := range ids {
+			if id.Prefix() == p {
+				ids = append(ids[:i:i], ids[i+1:]...)
+				return id
+			}
+		}
+		tb.Errorf("no id left to draw of the kind %s", p)
+		return ""
+	}
+}

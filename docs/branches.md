@@ -1,89 +1,78 @@
-# Branches: design apart, land with no clashing ids
+# Branches: design apart, then merge as usual
 
-You can shape one part of the design on a branch while other work lands on the default branch. Both sides number new entries from the same point, so their ids clash. Rebase once, right before the branch lands. `ledger renumber` then gives the branch's entries the next free ids, and asks about each line that cites one.
+You can shape one part of the design on a branch while other work lands on the default branch. Each new entry takes a random id, such as `D7k2mx`, so two branches almost never take the same one. Git keeps both sides' lines of the log and the session files. So the branch merges or rebases as the rest of your project does.
 
 ## Try it
 
-Sam designs refunds in a worktree of its own, made with `git worktree add -b refunds ../refunds`, and adds D4 there. Meanwhile, a different D4 lands on `main`. Right before landing, Sam rebases:
+Sam designs refunds in a worktree of its own, made with `git worktree add -b refunds ../refunds`, and adds a decision there. Meanwhile, another decision lands on `main`. From the main checkout, Sam merges:
 
 ```sh
-# Bring the branch up to date with main
-git fetch
-git rebase origin/main
-```
-
-The rebase stops at each commit of yours that conflicts. At each stop:
-
-1. In the log, keep the lines from `main` first and yours after them. Then delete the conflict markers.
-2. In a session file both sides started, do the same. Leave out your copy of any heading `main` already has, such as the day's title.
-3. In a page both sides changed, such as `product.md`, merge the two texts by hand. Keep the points of both sides, and cite each id as it stands before renumbering. Here both sections cite D4. `ledger renumber` asks about those lines after.
-4. Run `git add .ledger`, then `git rebase --continue`.
-
-A page conflict is likely, because Claude updates `product.md` with every decision.
-
-Once the rebase has finished, renumber:
-
-```sh
-# Give the branch's entries the next free ids
-ledger renumber
+# Bring the refunds branch into main
+git merge refunds
 ```
 
 ```text
-D4 is now D5
-.ledger/record.jsonl:5: rewritten: D4 is now D5
-.ledger/product.md:13: does D4 here mean the branch's entry, now D5? if so, fix the line by hand
+Auto-merging .ledger/record.jsonl
+Auto-merging .ledger/sessions/2026-12-16.md
+Merge made by the 'ort' strategy.
+ .ledger/record.jsonl           | 1 +
+ .ledger/sessions/2026-12-16.md | 3 +++
+ 2 files changed, 4 insertions(+)
 ```
+
+A rebase works the same way: run `git rebase main` on the branch, then fast-forward `main` to it.
 
 ## What happens
 
-- The guard steps aside while a rebase is under way, so Claude can edit the log to resolve the conflict. See [The guard refuses an edit of the log](troubleshooting/guard-refuses-edit.md).
-- Mid-rebase, `ledger check` refuses a log still in conflict. Once it's resolved, `ledger check` reports duplicate ids rather than refusing them.
-- Once the rebase has finished, `ledger check` refuses the duplicate ids and points to `ledger renumber`.
-- `ledger renumber` rewrites only the log. Each entry your branch added takes the next free id. Mentions of the old id in your branch's log lines change with it.
-- Pages and session files are never rewritten. `ledger renumber` asks about each line your branch added that mentions a moved id.
+- The log and the session files never conflict. `.ledger/.gitattributes` sets git's union rule for them, which keeps the lines of both sides.
+- A page both sides changed, such as `product.md`, can conflict. Merge the two texts by hand, keeping the points of both sides.
+- The git hooks check the merge commit, as they check any commit.
+- An id never changes once given. Numbered ids from before format 6, such as D4, stay valid beside the new ones.
+- `ledger add` refuses a line the log already holds, because git reads a line written twice as one entry.
 
-## Committing the renumbering
+## Mending a clash
 
-If a page line means your entry, fix the id by hand. A line in a session file stays as it is, because a session file is only added to. Note the move at the end of today's session file instead. Then commit the log, the pages and the note together.
-
-The commit changes committed log lines, yet passes. Ledger works out what `ledger renumber` makes of the log, and accepts that. Until you commit, `ledger check` reports the moves, and running `ledger renumber` again repeats them. Once you commit, `ledger renumber` changes nothing:
+Two entries with one id are a clash. A clash is rare: about 1 in 300 for five people who each add 50 entries on branches before merging. The merge commit is refused, naming the line to rename:
 
 ```text
-nothing to renumber: each of the branch's own entries takes the next free id already
+.ledger/record.jsonl:5: D69mqc is already the id of line 4: two entries have one id; mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, leaving each session file's lines as they are
 ```
 
-## Landing the branch
+The merge waits, uncommitted. Line 5 is the branch's entry. To mend it:
 
-From your main checkout, on `main`:
+1. Pick a new id the log doesn't hold, such as `D7rt4k`.
+2. In the log, change the id on line 5, and on each later line of the branch that names it.
+3. In the pages, change each mention of the branch's entry.
+4. Leave the session files as they are.
+5. Run `ledger check`, then `git add .ledger` and `git commit`.
+
+The guard lets Claude edit the log while the clash stands. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) covers a rebase, and a clash already on the default branch.
+
+## Landing through a pull request
+
+GitHub runs no hooks, and its merge button may not apply the union rule. A pull request whose branch and default branch both added to the log can then show a conflict on GitHub. Bring the branch up to date on your machine, because union applies there:
 
 ```sh
-# Move main up to the branch, then share it
-git merge --ff-only refunds
+# Merge the default branch into yours, then push
+git fetch
+git merge origin/main
 git push
 ```
 
-A merge commit passes too, if the merged log opens with the log on each side. That holds for a branch rebased onto the current `main`. A merge of a branch that wasn't rebased is refused:
-
-```text
-.ledger/record.jsonl:4: changes what the branch being merged holds: the log is only ever added to, at its end; a design branch rebases onto origin/main, never merges: git merge --abort, then rebase
-```
-
-GitHub runs no hooks. Merge a pull request only once the branch is rebased onto the current default branch and renumbered. Any merge method then keeps the log whole.
-
 ## Good to know
 
-- If you rebase a second time after renumbering, `ledger renumber` can refuse, because git replayed the renumbering. See [Renumber says a rebase replayed an earlier renumbering](troubleshooting/renumber-replayed.md).
-- In a fork with no `origin`, or a single-branch clone, `ledger renumber` can refuse because it finds no default branch. See [Ledger can't find the default branch](troubleshooting/no-default-branch.md).
-- Two Claude Code sessions in one checkout never take the same id. Only separate branches can clash.
+- Land or rebase your design branches before you migrate to format 6. A branch made earlier conflicts once, in the log and the session files, when it merges the default branch. Keep both sides' lines, or rebase it instead.
+- A squash merge on GitHub, then a rebase of a branch stacked on it, can repeat a section of a session file. See [A session file repeats a section](troubleshooting/repeated-section.md).
+- Two Claude Code sessions in one checkout never take one id. `ledger add` picks an id the log doesn't hold.
 
 ## Reference
 
-- [`ledger renumber`: free ids after a rebase](commands/renumber.md)
 - [`ledger check`: hold the record to its rules](commands/check.md)
+- [`ledger migrate`: bring the record to this format](commands/migrate.md)
 - [Troubleshooting: what a refusal or report means](troubleshooting.md)
 
 ## Related
 
 - [The record: every decision kept, with who and why](the-record.md)
 - [Checks: a broken record never reaches a commit](checks.md)
-- [Two entries with one id after a rebase](troubleshooting/duplicate-ids.md)
+- [Formats: the record keeps up with Ledger](formats.md)

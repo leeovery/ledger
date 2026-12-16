@@ -14,17 +14,19 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. A built spec is frozen, so Ledger no longer checks what it cites. Later decisions replace the decisions it draws on without touching the built spec.
 
+**Clash:** two different entries with one id, one from each side of a merge or rebase. `ledger check` and the git hooks refuse it, naming the line to rename, and you mend it by hand. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) has the steps.
+
 **Claude's call:** a decision Claude made that the owner hasn't agreed. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other refuses any edit Claude makes to the log through its edit tools.
 
 **Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
 
-**Decision:** an entry for a choice, with who made it and why. Decision ids start with D, such as D4.
+**Decision:** an entry for a choice, with who made it and why. Decision ids start with D, such as D7k2mx.
 
-**Default branch:** the branch every design branch rebases onto. Ledger reads it as this clone last fetched it: origin's HEAD (or the only remote's), else `main`, else `master`.
+**Default branch:** the branch work lands on, such as `main`. Ledger reads it as this clone last fetched it: origin's HEAD (or the only remote's), else `main`, else `master`.
 
-**Design branch:** a branch you shape part of the design on, apart from the default branch. It rebases onto the default branch right before it lands, and never merges. `ledger renumber` then gives its new entries the next free ids.
+**Design branch:** a branch you shape part of the design on, apart from the default branch. It merges or rebases as the rest of your project does, because git merges the log and the session files by union.
 
 **Entry:** one line of the log. Entries of the four kinds make an id. The other entries change one, such as an answer to a question.
 
@@ -36,6 +38,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Format:** the version of the layout the record is written in, set by `format` in `.ledger.toml`. If a newer Ledger moves the format on, `ledger migrate` brings the record up to it.
 
+**Id:** the name `ledger add` gives a decision, question, finding or experiment, such as D7k2mx: the kind's prefix, a digit from 2 to 9, then four letters or digits, picked at random. An id never changes once given. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
+
 **In force:** a decision or finding that no later entry has replaced or withdrawn. A decision that's been updated is still in force.
 
 **Keep entry:** an entry saying an entry in force or open still holds, naming in `relies_on` what it rests on now. Ledger reads the latest keep's `relies_on` in place of the entry's own, and nothing else about the entry changes.
@@ -44,14 +48,14 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Keys folder:** where your own keys live, one file a key, readable by you only. It is `~/.config/ledger/keys`, or `$XDG_CONFIG_HOME/ledger/keys` if that is set. `ledger key new` makes a key there. One key opens every encrypted record you're given access to.
 
-**Kind:** one of the four sorts of entry that make an id. Each has a prefix, and its ids run up from 1:
+**Kind:** one of the four sorts of entry that make an id. Each has a prefix:
 
-| Kind | Ids |
-|---|---|
-| Decision | D1, D2, D3 and on |
-| Question | Q1, Q2, Q3 and on |
-| Finding | F1, F2, F3 and on |
-| Experiment | E1, E2, E3 and on |
+| Kind | Prefix | Example |
+|---|---|---|
+| Decision | D | D7k2mx |
+| Question | Q | Q3vb8n |
+| Finding | F | F5tw7p |
+| Experiment | E | E8mj3d |
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
@@ -86,8 +90,6 @@ Ledger checks every id a page cites before each commit.
 
 **Refusal:** Ledger stopping a command, a commit or a push, or blocking an edit Claude tries. Where there's a fix, the next line starts `fix:`.
 
-**Renumber:** `ledger renumber`, run once a branch has been rebased. It gives the entries the branch added the next free ids, so they don't clash with ids added on the default branch in the meantime.
-
 **Replaced:** out of force, because a later entry of the same kind names it in `replaces`, with a reason. The replaced entry stays in the log, and `ledger show` says what replaced it.
 
 **Report:** a message that stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`, and the summary gives the same words without the prefix.
@@ -114,7 +116,7 @@ Ledger checks every id a page cites before each commit.
 
 **The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each is a config entry, such as `hook.ledger-pre-commit`. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
 
-**The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger renumber` and `ledger migrate` change a line already there.
+**The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger migrate` changes a line already there, besides a clash mended by hand.
 
 **The owner:** the person `owner` names in `.ledger.toml`, such as Sam. Claude's calls wait on the owner to agree them, and questions go to the owner unless they name someone else.
 
@@ -125,6 +127,8 @@ Ledger checks every id a page cites before each commit.
 **The summary:** the first part of what `ledger agent` prints, before the practice. It says what to read first, how much is in force and running, and what waits on the owner. It then lists the live specs, and any page past its limit.
 
 **Type:** what an entry is, named in its `type` field. There are twelve. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made.
+
+**Union:** the rule git merges the log and the session files by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so they never conflict.
 
 **Updated:** a decision that a later decision names in `updates`, adding to it. Both stay in force.
 
