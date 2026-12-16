@@ -15,7 +15,7 @@ import (
 func toFormat6() Migration {
 	return Migration{
 		To: 6,
-		Brings: "random ids, such as D7k2mx, which never clash between branches, and the log and session files merged by git's union rule, " +
+		Brings: "random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
 			"so a branch merges or rebases as the project does, with nothing renumbered",
 		Files: []string{attributes.File},
 		Apply: applyFormat6,

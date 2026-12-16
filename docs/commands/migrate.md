@@ -12,7 +12,7 @@ ledger migrate
 ```text
 format 6: wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead
 migrated the record from format 5 to format 6
-format 6 brings random ids, such as D7k2mx, which never clash between branches, and the log and session files merged by git's union rule, so a branch merges or rebases as the project does, with nothing renumbered
+format 6 brings random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, so a branch merges or rebases as the project does, with nothing renumbered
 next: stage and commit .ledger/.gitattributes and .ledger.toml
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```

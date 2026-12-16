@@ -12,7 +12,7 @@ import (
 )
 
 // brings6 is what format 6 brings, as migrate says it.
-const brings6 = "random ids, such as D7k2mx, which never clash between branches, and the log and session files merged by git's union rule, " +
+const brings6 = "random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
 	"so a branch merges or rebases as the project does, with nothing renumbered"
 
 func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
