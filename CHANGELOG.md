@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-16
+
+Design branches now merge or rebase like any other branch, with no renumbering step.
+
+💥 Breaking
+- `ledger renumber` is removed, and the record moves to format 6 — run `ledger migrate` and commit `.ledger/.gitattributes` and `.ledger.toml`; an older Ledger will ask you to upgrade rather than read the record.
+- A branch made before the format 6 migration conflicts once in the log and session files when it merges the default branch — keep both sides' lines, or rebase the branch instead.
+
+✨ Added
+- New decisions, questions, findings and experiments get random ids such as `D7k2mx` — branches almost never take the same id, and numbered ids from before stay valid.
+- `.ledger/.gitattributes` makes git merge the log and session files by union — branches merge or rebase with no conflict in them; `ledger init` writes it and `ledger migrate` adds it to existing records.
+- Two entries with one id are refused, naming the line to rename — the refusal explains how to mend it, and the guard lets the edit through while the clash stands.
+- A repeated session-file section is refused with steps to delete the later copy — this covers repeats left by union merges or replayed commits.
+- `ledger key list --json` and `ledger access list --json` — print names and public keys (and `locks_ring` for access files) as JSON.
+
+🔧 Changed
+- `ledger add` refuses an entry whose line the log already holds, saying how to tell it apart — an identical repeated line reads as one entry.
+- Merge commits, merging pulls and local squashes pass the checks when they keep each side's lines.
+- `ledger encrypt on` and `off` add and remove only their own lines in `.ledger/.gitattributes` — the union lines and any lines of your own are kept, where `on` used to refuse an existing file.
+- `ledger migrate` prints a `next:` line naming the files to stage and commit.
+- The practice Claude reads at session start describes random ids, merging by union and mending a clash.
+
+🗑️ Removed
+- The "can't find the default branch" and "rebase replayed an earlier renumbering" refusals are gone along with `ledger renumber`.
+
 ## [0.6.1] - 2026-12-16
 
 🔧 Changed
