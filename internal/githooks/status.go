@@ -132,14 +132,24 @@ func (s Status) checks() bool {
 }
 
 // Reports word what's wrong with git's hooks, a line for each kind of
-// trouble, as check and the summary say it at every commit and session
-// start: for hooks of the project's own, one short line, pointing to init
+// trouble, as the summary says it at each session start, and check run by
+// hand: for hooks of the project's own, one short line, pointing to init
 // for what each must run. There are none where the hooks are on.
 func (s Status) Reports() []string {
 	if s.On() {
 		return nil
 	}
-	return s.reports(s.shortOwn())
+	return s.reports(s.lapsingLine(), s.shortOwn())
+}
+
+// HookReports are Reports as a check run by one of git's hooks says them:
+// without the lines saying Ledger can't confirm git's hooks check the
+// record, since that hook running is proof they call Ledger.
+func (s Status) HookReports() []string {
+	if s.On() {
+		return nil
+	}
+	return s.reports()
 }
 
 // InitReports are Reports as init words them, once: for hooks of the
@@ -149,7 +159,7 @@ func (s Status) InitReports(binary string) []string {
 	if s.On() {
 		return nil
 	}
-	return s.reports(s.fullOwn(binary))
+	return s.reports(s.lapsingLine(), s.fullOwn(binary))
 }
 
 // InitLines are what init says of git's hooks once it's done, a line
@@ -170,16 +180,18 @@ func (s Status) InitLines(binary string) []string {
 	return lines
 }
 
-// reports are the lines saying what's wrong, own being the line for the
-// project's own hooks, where there are any.
-func (s Status) reports(own string) []string {
+// reports are the lines saying what's wrong, unconfirmed last: the lines
+// saying Ledger can't confirm git's hooks check the record, where the
+// caller gives them.
+func (s Status) reports(unconfirmed ...string) []string {
 	if s.none {
 		return []string{"git hooks are off, so nothing checks the record before a commit or a push: core.hooksPath is empty, so git runs no hooks; " +
 			"unset it with git config --unset core.hooksPath, then run ledger init"}
 	}
 	lines := []string{s.offLine()}
 	lines = append(lines, s.lostLines()...)
-	lines = append(lines, s.outdatedLine(), s.lfsLine(), s.lapsingLine(), own)
+	lines = append(lines, s.outdatedLine(), s.lfsLine())
+	lines = append(lines, unconfirmed...)
 	return slices.DeleteFunc(lines, func(line string) bool { return line == "" })
 }
 

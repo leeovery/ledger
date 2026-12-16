@@ -341,6 +341,10 @@ func TestStatus(t *testing.T) {
 			if lines := got.InitReports(filepath.Join(ledgerDir, "ledger")); !slices.Equal(lines, wantInit) {
 				t.Errorf("InitReports() = %q\nwant %q", lines, wantInit)
 			}
+			wantHook := slices.DeleteFunc(slices.Clone(want), func(line string) bool { return strings.HasPrefix(line, cant) })
+			if lines := got.HookReports(); !slices.Equal(lines, wantHook) {
+				t.Errorf("HookReports() = %q\nwant %q", lines, wantHook)
+			}
 		})
 	}
 }

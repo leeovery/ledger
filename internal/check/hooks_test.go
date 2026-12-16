@@ -16,32 +16,42 @@ import (
 const (
 	hooksPath = "config --get core.hooksPath"
 	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
+	locate    = "rev-parse --path-format=absolute --show-toplevel --git-common-dir"
 )
 
 func TestHooksAreReportedInGithooksWords(t *testing.T) {
+	const (
+		off      = "git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init"
+		cantSure = "Ledger can't confirm git's hooks check the record: core.hooksPath is .husky; ledger init says what each must run"
+	)
 	tests := []struct {
-		name  string
-		hooks []string // Ledger's hooks in git's own hooks folder, .git/hooks
-		want  []Finding
+		name      string
+		hooksPath string   // core.hooksPath; "" for unset
+		hooks     []string // Ledger's hooks in git's own hooks folder, .git/hooks
+		byHook    bool     // the check is run by one of git's hooks
+		want      []Finding
 	}{
 		{name: "turned on", hooks: []string{"pre-commit", "pre-merge-commit", "pre-push"}},
-		{
-			name:  "pre-push missing",
-			hooks: []string{"pre-commit", "pre-merge-commit"},
-			want:  []Finding{{Text: "git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init"}},
-		},
+		{name: "pre-push missing", hooks: []string{"pre-commit", "pre-merge-commit"}, want: []Finding{{Text: off}}},
+		{name: "pre-push missing, by a hook", hooks: []string{"pre-commit", "pre-merge-commit"}, byHook: true, want: []Finding{{Text: off}}},
+		{name: "the project's own", hooksPath: ".husky", want: []Finding{{Text: cantSure}}},
+		{name: "the project's own, by a hook", hooksPath: ".husky", byHook: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
+			if tt.hooksPath != "" {
+				fake.Stdout(hooksPath, tt.hooksPath+"\n").Stdout(hooksDir, filepath.Join(root, tt.hooksPath)+"\n").
+					Stdout(locate, root+"\n"+filepath.Join(root, ".git")+"\n")
+			}
 			writeLedgersHooks(t, root, tt.hooks...)
 			writeClaudeSetup(t, root)
 
-			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
+			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root}, Checker{ByHook: tt.byHook}.hooksReports())
 
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("hooksReport() = %+v, %v; want %+v", got, err, tt.want)
+				t.Errorf("hooksReport(byHook %v) = %+v, %v; want %+v", tt.byHook, got, err, tt.want)
 			}
 		})
 	}
@@ -52,7 +62,7 @@ func TestWhatIsMissingOfLedgersClaudeCodeSetupIsReportedInClaudesetupsWords(t *t
 	fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
 	writeLedgersHooks(t, root, githooks.Names()...)
 
-	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
+	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root}, githooks.Status.Reports)
 
 	var want []Finding
 	for _, text := range claudesetup.Read(root).Reports() {

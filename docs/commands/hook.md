@@ -41,7 +41,7 @@ ledger hook guard
 | `pre-merge-commit` | Before a merge commit | The same check |
 | `pre-push` | Before a push | Checks each pushed tip, read from standard input, as `ledger check --commit` does |
 
-The pre-push check also guards the default branch. It refuses a push there that changes text the remote already holds in the log, a session file or a frozen file. So a forced push can't rewrite the record. [Checks: a broken record never reaches a commit](../checks.md) covers the git hooks in full.
+The pre-push check also guards the default branch. It refuses a push there that changes text the remote already holds in the log, a session file or a frozen file. So a forced push can't rewrite the record. A git hook leaves out the line saying Ledger can't confirm git's hooks, because a hook that runs has proved it calls Ledger. [Checks: a broken record never reaches a commit](../checks.md) covers the git hooks in full.
 
 ## The Claude Code hooks
 
