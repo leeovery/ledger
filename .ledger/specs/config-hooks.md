@@ -1,6 +1,6 @@
 # Ledger's git hooks in git's config
 
-Ledger's git hooks become entries in the repository's own git config, never files in git's hooks folder (D114). Git runs them beside any hook manager's hooks, in every worktree, whatever `core.hooksPath` says (F17). Everything Ledger does today to share the hooks folder with other tools goes.
+Ledger's git hooks become entries in the repository's own git config, never files in git's hooks folder (D117). Git runs them beside any hook manager's hooks, in every worktree, whatever `core.hooksPath` says (F17). Everything Ledger does today to share the hooks folder with other tools goes, and Ledger carries nothing for its own old hook files (D116).
 
 ## What changes
 
@@ -9,9 +9,9 @@ Today Ledger writes three files, `pre-commit`, `pre-merge-commit` and `pre-push`
 - lefthook and simple-git-hooks write into the same folder, where they and Ledger overwrite each other;
 - Git LFS has its own `pre-push`, which Ledger replaces with one that runs it.
 
-So Ledger carries workarounds: the Git LFS variant of its `pre-push`, advice for husky and lefthook users on what their hooks must run, lines saying it can't confirm a project's own hooks, and the handling of `core.hooksPath`.
+So Ledger carries workarounds: the Git LFS variant of its `pre-push`, advice for husky and lefthook users on what their hooks must run, lines saying it can't confirm a project's own hooks, the handling of `core.hooksPath`, and rewriting hooks an older Ledger wrote.
 
-After this build, `ledger init` writes three entries into the repository's git config and removes Ledger's old files. Git runs the entries, and any tool's own hooks beside them. None of the workarounds is needed.
+After this build, `ledger init` writes three entries into the repository's git config. Git runs them, and any tool's own hooks beside them. All of the workarounds go.
 
 ## 1. The entries
 
@@ -34,7 +34,7 @@ ledger_hook() { if [ -x '/opt/homebrew/bin/ledger' ]; then exec '/opt/homebrew/b
 - Ledger asks the git on the PATH whether it runs config hooks: inside the repository, `git -c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit` lists `ledger-probe` on a git that does (F18).
 - On a git that doesn't, init refuses and writes nothing, saying the git on the PATH runs no config hooks, with the fix: upgrade git, then run `ledger init`.
 - `ledger check`, the git hooks and the summary report it, in the same words.
-- There's no fallback to hook files (D114).
+- There's no fallback to hook files.
 
 ## 3. Whether the hooks are on
 
@@ -46,50 +46,46 @@ The hooks are on where:
 
 Otherwise one report says what's wrong and what to do:
 - **An entry missing or out of date:** run `ledger init`.
-- **An entry disabled:** name the setting, `hook.ledger-pre-commit.enabled`, and to unset it. Init never changes it, since someone set it on purpose.
+- **An entry disabled:** name the setting, such as `hook.ledger-pre-commit.enabled`, and say to unset it. Init never changes it, since someone set it on purpose.
 - **The ledger gone, or another first on the PATH:** run `ledger init` as the ledger on the PATH, as now.
-- **Ledger's old hook files still in git's hooks folder:** they'd run the checks twice; run `ledger init`. The next hook run moves them across anyway (section 5).
 
-githooks stays the one owner of these words, and init, `ledger check`, the git hooks and the summary use them (D109 keeps the Claude Code setup's reports beside them). Ledger no longer reads `core.hooksPath`, a project's own hooks, or any hook manager's files.
+githooks stays the one owner of these words, and init, `ledger check`, the git hooks and the summary use them, with the Claude Code setup's reports beside them (D109). Ledger reads only its own three entries: never `core.hooksPath`, a hook file, or any hook manager's files.
 
 ## 4. Init
 
 - It asks git as section 2 says, and refuses on a git without config hooks.
 - It refuses where no ledger is on the PATH, or another one comes first, as now.
-- It writes each entry that is missing or not current, then removes Ledger's own hook files from git's own hooks folder, in that order, so there's never a moment with neither. Where a config write fails, it refuses and removes nothing.
-- It recognises Ledger's files as it does now: any form a Ledger wrote, older or current, plain or running Git LFS's. Any other file there is a tool's own, and init leaves it.
-- Where the `pre-push` it removes ran Git LFS's, it puts Git LFS's own back with `git lfs update`, which writes LFS's missing hooks and leaves the rest. Where git-lfs isn't installed, it says LFS's `pre-push` is gone until `git lfs install` runs. The build checks `git lfs update` does this on the git-lfs in use; F18 confirmed only `--force`, which also overwrites hooks that aren't LFS's, so the build never uses it.
-- It never sets, unsets or reads `core.hooksPath`.
+- It writes each entry that is missing or not current, and nothing else for the git hooks. It never writes, reads or removes a hook file, and never sets, unsets or reads `core.hooksPath`.
 - In a repository already set up, this is the first stage of init's two (D109): the git hooks, then the Claude Code setup.
-- It says what it did a line each, such as "wrote git config hook.ledger-pre-commit" and "removed .git/hooks/pre-commit: Ledger's old hook".
+- It says what it did a line each, such as "wrote git config hook.ledger-pre-commit".
 
-## 5. Moving across
+## 5. What goes
 
-- Each run of `ledger hook` looks for Ledger's old hook files, as Ledger's older hooks are rewritten now (D92). Finding any, it writes the entries, removes the files, puts Git LFS's `pre-push` back where the old one ran it, and says so in one line. Then it checks as before.
-- Where it can't write, the commit or push goes on, and the report of old files stays, as now.
-- A hook can change git's hooks folder partway through a commit, even removing the file running it (F15). Git reads the list of hooks when the event starts, so the new entries first run at the next commit or push.
-- An old Git LFS variant calls `ledger hook pre-push --lfs`. The flag stays, hidden from help, so a file not yet moved across still runs Git LFS's pre-push.
-
-## 6. What goes
-
-- Writing hook files, and the scripts for them. Reading the old forms stays, to recognise and remove them.
-- Putting Ledger's `pre-push` in place of Git LFS's, and running Git LFS's from it, but for the hidden flag.
-- Locating git's hooks folder to write into, and everything about `core.hooksPath`.
+- Writing hook files, and the scripts for them, in every form.
+- Reading hook files: recognising Ledger's own, older forms and Git LFS's stock hook.
+- Rewriting older hooks at each hook run, and its notice.
+- All Git LFS code: the variant `pre-push`, `ledger hook pre-push --lfs`, running Git LFS's `pre-push`, and telling whether a repository uses Git LFS.
+- Locating git's hooks folder, and everything about `core.hooksPath`.
 - The advice to husky and lefthook users on what their hooks must run, including the setup guide's step 6.
 - Every line saying Ledger can't confirm git's hooks, the line about Ledger's hooks in a folder in the working tree, and the line about an empty `core.hooksPath`.
-- The hook runs leaving out the can't-confirm line, which has nothing left to leave out.
+- The hook runs leaving out the can't-confirm line, merged this morning and not released, which has nothing left to leave out.
 
-## 7. The practice and the docs
+## 6. The practice and the docs
 
 - The practice's line that the git hooks run `ledger hook` stays true. It says they're entries in the repository's git config.
-- `docs/commands/init.md`, `docs/commands/hook.md`, `docs/checks.md` and the troubleshooting docs on hooks that are off, Ledger not on the PATH and Git LFS are rewritten for the entries. The troubleshooting doc on hooks Ledger can't confirm goes, with any link to it.
+- `docs/commands/init.md`, `docs/commands/hook.md`, `docs/checks.md` and the troubleshooting docs on hooks that are off and on Ledger not on the PATH are rewritten for the entries.
+- The troubleshooting docs on hooks Ledger can't confirm and on Git LFS go, with every link to them.
 - `ledger init`'s and `ledger hook`'s help say the same.
+
+## Bringing this Mac's projects across
+
+This is done by hand once the release is installed, and is no part of the build (D116). All 17 projects set up for Ledger on this Mac have Ledger's current hook files, none uses Git LFS, and none sets `core.hooksPath`. A one-off pass runs `ledger init` in each, which writes the entries, and deletes Ledger's three old hook files from each one's git hooks folder. Folio's own config hook stays.
 
 ## Order
 
-1. **The entries and the status:** section 1, section 2's question to git, and section 3, in githooks, with their tests.
-2. **Init and moving across:** sections 4 and 5, with the integration tests.
-3. **What goes, and the docs:** sections 6 and 7.
+1. **The entries and the status:** sections 1 to 3, in githooks, with their tests.
+2. **Init:** section 4, with the integration tests.
+3. **What goes, and the docs:** sections 5 and 6.
 
 The encryption build is changing `ledger hook pre-push` and internal/check now. This build starts once that slice has landed.
 
@@ -104,8 +100,7 @@ The encryption build is changing `ledger hook pre-push` and internal/check now. 
   - `pre-push` gets git's arguments and stdin;
   - a linked worktree runs the entries;
   - with `core.hooksPath` naming husky's folder, or a folder that isn't there, Ledger's checks still run;
-  - in a repository using Git LFS, after moving across, Git LFS's own `pre-push` is back, and both run on a push;
-  - each old form of Ledger's files moves itself across at the next commit;
+  - with a project's own `pre-push` file beside the entry, both run on a push;
   - with the ledger gone, a commit passes with the warning;
   - init run twice changes nothing the second time.
 - Where Apple's git is on the machine, the integration tests run with it as well as the git on the PATH.
@@ -114,7 +109,7 @@ The encryption build is changing `ledger hook pre-push` and internal/check now. 
 
 - A git without config hooks skips Ledger's checks without a word: a desktop Git app bundling an older git, or a CI image. Ledger can only ask the git on the PATH.
 - Someone can disable an entry with `enabled = false`. Ledger reports it and never overrides it.
-- An older Ledger running `ledger init` on the same clone writes hook files again. The checks then run twice, harmlessly, until the next hook run of this Ledger moves them across.
+- A repository still holding Ledger's old hook files runs the checks twice, harmlessly, until the files are deleted. Ledger doesn't notice them.
 
 ## Not in this build
 
