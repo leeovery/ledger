@@ -4,8 +4,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -56,9 +58,13 @@ type Deps struct {
 	// gives one to a cloud session.
 	LedgerKey keys.Given
 	// Machine puts Ledger's filter in the global git config.
-	Machine setup.Machine
-	Enabler encryption.Enabler
-	Access  encryption.Access
+	Machine  setup.Machine
+	Enabler  encryption.Enabler
+	Disabler encryption.Disabler
+	Access   encryption.Access
+	// Reopener checks out again what a checkout left sealed, once a key
+	// here opens it.
+	Reopener encryption.Reopener
 }
 
 // GitLFS runs Git LFS's commands: a run of git attached to the person's
@@ -79,7 +85,12 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
-	deps.Open = openMendingFilter(deps.Open, deps.Machine, deps.Err)
+	mended := openMendingFilter(deps.Open, deps.Machine, deps.Err)
+	deps.Open = openReopening(mended, deps)
+	// encrypt off checks out again what a checkout left sealed itself, and
+	// refuses what it can't, so it opens with the filter mended alone.
+	encrypting := deps
+	encrypting.Open = mended
 	// A writer refuses a record at an older format, and the summary and
 	// migrate say the format themselves: only readers give the notice.
 	reads := deps
@@ -98,7 +109,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
-	root.AddCommand(newKeyCommand(deps), newEncryptCommand(deps), newAccessCommand(deps), newFilterCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(deps), newFilterCommand(deps))
 	return root
 }
 
@@ -136,6 +147,46 @@ func openMendingFilter(open func(ctx context.Context) (project.Project, error), 
 			sayNotice(w, machineSetUp)
 		}
 		return p, nil
+	}
+}
+
+// openReopening is open, which, in a project whose record is encrypted,
+// checks out again each file of the record a checkout left sealed that a
+// key here now opens, saying so on deps.Err, a line, and names there each
+// it left as it is, as it holds edits of the person's own, and each the
+// filter left sealed (D100). Where another command is doing so, it leaves
+// it to that one; where it can't, it says why on deps.Err and goes on: the
+// command reads what it can.
+func openReopening(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
+	return func(ctx context.Context) (project.Project, error) {
+		p, err := open(ctx)
+		if err != nil || !p.Settings.Encrypt {
+			return p, err
+		}
+		done, err := deps.Reopener.Reopen(ctx, p, keyring(deps, p))
+		switch {
+		case errors.Is(err, encryption.ErrBusy):
+			return p, nil
+		case err != nil:
+			showText(deps.Err, fmt.Errorf("lines a checkout left sealed stay sealed: %w", err))
+			return p, nil
+		}
+		sayCheckedOut(deps.Err, done.CheckedOut)
+		if len(done.StillSealed) > 0 {
+			showText(deps.Err, &encryption.StillSealedError{Paths: done.StillSealed})
+		}
+		if len(done.Edited) > 0 {
+			showText(deps.Err, &encryption.EditedError{Paths: done.Edited})
+		}
+		return p, nil
+	}
+}
+
+// sayCheckedOut says on w, a line, which files of the record were checked
+// out again, plain, where any were.
+func sayCheckedOut(w io.Writer, paths []string) {
+	if len(paths) > 0 {
+		sayNotice(w, "checked out again, plain, as a key here now opens what a checkout left sealed: "+strings.Join(paths, ", "))
 	}
 }
 

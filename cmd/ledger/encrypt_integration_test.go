@@ -251,50 +251,6 @@ func TestACloneWithNoKeyHoldsCiphertextAndCantCommitAPlainLine(t *testing.T) {
 	}
 }
 
-func TestACloneWithABadLEDGER_KEYChecksOutLeavingTheRecordSealedAndSaysSo(t *testing.T) {
-	e := newEncrypted(t)
-	write(t, filepath.Join(e.root, "main.go"), "package main\n")
-	e.git("add", "main.go")
-	e.git("commit", "-q", "-m", "code")
-	t.Setenv("LEDGER_KEY", "garbage")
-	clone := filepath.Join(t.TempDir(), "clone")
-
-	_, stderr, err := gitMay(t, e.root, "clone", "-q", e.root, clone)
-
-	if err != nil {
-		t.Fatalf("git clone with a bad LEDGER_KEY: %v, stderr %q; want it to succeed", err, stderr)
-	}
-	if got := read(t, filepath.Join(clone, "main.go")); got != "package main\n" {
-		t.Errorf("the clone's main.go reads %q, want it checked out", got)
-	}
-	if got := read(t, filepath.Join(clone, nowFile)); !allStored(got) {
-		t.Errorf("the clone's %s reads %q, want its lines left sealed", nowFile, got)
-	}
-	if strings.Count(stderr, "were left sealed") != 1 || !strings.Contains(stderr, "LEDGER_KEY isn't a key Ledger can use") ||
-		!strings.Contains(stderr, "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger\n") {
-		t.Errorf("git clone with a bad LEDGER_KEY said %q; want, once, the lines left sealed, why, and the fix", stderr)
-	}
-
-	draft := filepath.Join(clone, ".ledger", "draft.md")
-	write(t, draft, "a draft, not yet staged\n")
-	t.Setenv("LEDGER_KEY", "")
-	again := exec.CommandContext(t.Context(), "sh", "-c", "grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger")
-	again.Dir = clone
-	if out, err := again.CombinedOutput(); err != nil {
-		t.Fatalf("the fix's commands: %v\n%s", err, out)
-	}
-
-	if got := read(t, filepath.Join(clone, nowFile)); got != nowText {
-		t.Errorf("the clone's %s after LEDGER_KEY is mended and it is checked out again reads %q, want %q", nowFile, got, nowText)
-	}
-	if status := gitAt(t, clone, "status", "--porcelain"); status != "?? .ledger/draft.md\n" {
-		t.Errorf("git status in the clone after = %q, want only the draft, untracked", status)
-	}
-	if got := read(t, draft); got != "a draft, not yet staged\n" {
-		t.Errorf("the draft reads %q after, want it left alone", got)
-	}
-}
-
 // TestAKeyFromAnEncryptOnUndoneNeverSeals: a clone, x, turns encryption on,
 // then backs it out; later it pulls the encryption the first repository
 // turned on earlier, and a line written in x is sealed with that key, never

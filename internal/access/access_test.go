@@ -257,6 +257,24 @@ func TestParseReadsAFileThatKeepsOnlyItsRecipient(t *testing.T) {
 	}
 }
 
+func TestCutKeepsTheRecipientLineAlone(t *testing.T) {
+	id := newIdentity(t)
+	recipient := id.Recipient().String()
+	f := lock(t, newRing(t), recipient)
+
+	cut := f.Cut()
+
+	if got, want := string(cut.Encode()), "recipient: "+recipient+"\n"; got != want {
+		t.Errorf("Cut().Encode() = %q, want %q", got, want)
+	}
+	if cut.HasRing() {
+		t.Error("Cut().HasRing() = true, want false")
+	}
+	if !f.HasRing() {
+		t.Error("the file Cut was called on has no ring after, want it left as it was")
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	recipient := newIdentity(t).Recipient().String()
 	locked := string(lock(t, newRing(t), recipient).Encode())
