@@ -101,6 +101,9 @@ type Checker struct {
 	// it is read out of git: one keyring for the process, given once the
 	// project is located. A record kept plain never asks it.
 	Keys project.Opener
+	// ByHook is the check run by one of git's hooks, which leaves out the
+	// reports that Ledger can't confirm git's hooks check the record.
+	ByHook bool
 }
 
 // Check judges what s names in the project p, by the settings s holds: for
@@ -153,7 +156,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	hooks, err := hooksReport(ctx, repo)
+	hooks, err := hooksReport(ctx, repo, c.hooksReports())
 	if err != nil {
 		return Result{}, err
 	}

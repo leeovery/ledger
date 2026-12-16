@@ -204,7 +204,9 @@ type hookCheck struct {
 }
 
 func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
-	return &hookCheck{cmd: cmd, checker: checker(deps, p), p: p}
+	c := checker(deps, p)
+	c.ByHook = true
+	return &hookCheck{cmd: cmd, checker: c, p: p}
 }
 
 // check checks s, the index or a commit, prints what it found as ledger

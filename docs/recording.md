@@ -41,6 +41,7 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
   - the section of today's session file it settled in.
+- Claude commits and pushes each change at once, naming its files.
 - Claude writes one session file a day, `.ledger/sessions/<date>.md`, with a section named for each topic.
 - A heading is never used twice in one file. Once the file is committed, Claude adds only at its end.
 - `ledger add` gives each entry its id and today's date.
@@ -56,8 +57,7 @@ You steer the record:
 
 - talk the design through;
 - answer the questions Claude raises;
-- agree the calls Claude made without you, or replace them;
-- commit the record.
+- agree the calls Claude made without you, or replace them.
 
 ## Whose decision it is
 
