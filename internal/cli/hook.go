@@ -61,9 +61,9 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 			"check --commit does, skipping refs deleted and tags of a tree or a blob, holding a tip of the default branch to " +
 			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused. Only tips are " +
 			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every " +
-			"commit the push sends that the remote doesn't hold is checked for a file of the record git stored with a plain " +
-			"line, as history keeps it: the first is named, with how to rewrite it rather than cover it. It names each push " +
-			"that fails, on stderr, and exits " +
+			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
+			"plain line, as history keeps it, each by the files it changed, a merge by those it resolved: the first is " +
+			"named, with how to rewrite it rather than cover it. It names each push that fails, on stderr, and exits " +
 			"1 if one does. With --lfs, once every tip passes, it runs git lfs pre-push REMOTE URL with the same lines on " +
 			"stdin, and exits as it does.",
 		Args: cobra.ExactArgs(2),
@@ -168,7 +168,8 @@ func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 // sendsPlain reports whether a commit the tip sends stored a line of the
 // record plain, naming the first on stderr, once a push.
 func (c *pushCheck) sendsPlain(tip githooks.RefUpdate) (bool, error) {
-	f, ok, err := check.StoredPlainSent(c.hook.cmd.Context(), c.repo, tip.LocalSHA, tip.RemoteSHA, c.remote)
+	sent := check.Sent{Ref: tip.LocalRef, Tip: tip.LocalSHA, Held: tip.RemoteSHA, Remote: c.remote}
+	f, ok, err := check.StoredPlainSent(c.hook.cmd.Context(), c.repo, sent)
 	if err != nil || !ok {
 		return false, err
 	}

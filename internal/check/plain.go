@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/filter"
@@ -46,23 +47,34 @@ func plainLines(t git.Tree) ([]Finding, error) {
 	return found, nil
 }
 
-// StoredPlainSent is the first of the commits a push of local sends that
-// stored a file of the record with a line left plain, as git.ChangesSent
-// finds them from held, what the remote holds at the ref, on remote: a
-// finding naming the file's first such line, the commit, and how to rewrite
-// the commit, as history keeps a plain line however many commits cover it
-// (D104). It is for a tip whose settings keep the record encrypted; each
-// commit is judged by its own settings, and by the files it changed. It is
-// false where none stored a plain line.
-func StoredPlainSent(ctx context.Context, repo git.Repo, local, held, remote string) (Finding, bool, error) {
-	changes, err := repo.ChangesSent(ctx, local, held, remote, []string{project.Dir})
+// Sent is what a push sends of one ref: the local ref, such as
+// refs/heads/main, and its commit, and the commit the remote, by its name,
+// holds at the ref it updates, zeros where it holds none.
+type Sent struct {
+	Ref, Tip, Held, Remote string
+}
+
+// StoredPlainSent is the first of the commits a push sends that stored a
+// file of the record with a line left plain, as git.ChangesSent finds them:
+// those no ref of the remote holds, each judged by the files it changed, a
+// merge by those that differ from every parent, as it resolved them. Each
+// is judged by its own settings, for a tip whose settings keep the record
+// encrypted. It gives a finding naming the file's first such line, the
+// commit, and how to rewrite the commit, as history keeps a plain line
+// however many commits cover it (D104); false where none stored one.
+func StoredPlainSent(ctx context.Context, repo git.Repo, s Sent) (Finding, bool, error) {
+	changes, err := repo.ChangesSent(ctx, s.Tip, s.Held, s.Remote, []string{project.Dir})
 	if err != nil {
 		return Finding{}, false, err
 	}
 	for _, c := range changes {
 		found, err := storedPlainBy(ctx, repo, c)
-		if err != nil || len(found) > 0 {
-			return firstOf(ctx, repo, c.Commit, found, err)
+		if err != nil {
+			return Finding{}, false, err
+		}
+		if len(found) > 0 {
+			f, err := rewritten(ctx, repo, c.Commit, s, found[0])
+			return f, err == nil, err
 		}
 	}
 	return Finding{}, false, nil
@@ -83,43 +95,47 @@ func storedPlainBy(ctx context.Context, repo git.Repo, c git.Change) ([]Finding,
 	return plainLines(t)
 }
 
-// firstOf is the first of found, in commit, worded with how to rewrite it.
-func firstOf(ctx context.Context, repo git.Repo, commit string, found []Finding, err error) (Finding, bool, error) {
-	if err != nil {
-		return Finding{}, false, err
-	}
-	fix, err := rewriting(ctx, repo, commit)
-	if err != nil {
-		return Finding{}, false, err
-	}
-	f := found[0]
+// rewritten is f, found in commit, which s sends, worded with how to
+// rewrite the commit.
+func rewritten(ctx context.Context, repo git.Repo, commit string, s Sent, f Finding) (Finding, error) {
+	fix, err := rewriting(ctx, repo, commit, s)
 	f.Text = fmt.Sprintf("stored plain by commit %s, %s%s", commit, keptEncrypted, fix)
-	return f, true, nil
+	return f, err
 }
 
-// rewriting is how to rewrite commit with the record stored again through
-// the filter, rather than cover it with another: amend it where it is
-// HEAD, else rebase from it, amending each commit in turn. The rebase
-// merges with git's renormalize option: a later commit's change is taken
-// against its old parent, whose lines were plain where the rewritten
-// parent's are sealed, and without it every such line conflicts.
-func rewriting(ctx context.Context, repo git.Repo, commit string) (string, error) {
-	head, _, err := repo.Commit(ctx, "HEAD")
-	if err != nil {
-		return "", err
+// rewriting is how to rewrite commit, which s sends, with the record stored
+// again through the filter, rather than cover it with another. A command is
+// given only where s's ref is the branch checked out and no merge lies from
+// the commit to its tip, as a rebase flattens merges: amend the tip, else
+// rebase the branch from the commit, amending each commit in turn.
+// Elsewhere it says to rewrite the branch from the commit.
+func rewriting(ctx context.Context, repo git.Repo, commit string, s Sent) (string, error) {
+	branch := strings.TrimPrefix(s.Ref, "refs/heads/")
+	by := "rewrite " + branch + " from that commit, storing " + project.Dir + "/ again through the filter, before pushing it"
+	checkedOut, err := repo.CheckedOut(ctx)
+	if err != nil || checkedOut != s.Ref {
+		return by, err
 	}
-	if commit == head {
+	if commit == s.Tip {
 		return "rewrite it: " + renormalize, nil
 	}
-	from := commit + "^"
-	_, hasParent, err := repo.Commit(ctx, from)
+	from, hasParent, err := repo.Commit(ctx, commit+"^")
 	if err != nil {
 		return "", err
 	}
+	rebase := commit + "^"
 	if !hasParent {
-		from = "--root"
+		from, rebase = commit, "--root" // a root commit is never a merge
 	}
-	return fmt.Sprintf("rewrite it and the commits after it: git rebase -X renormalize --exec '%s' %s", renormalize, from), nil
+	merges, err := repo.MergesBetween(ctx, from, s.Tip)
+	if err != nil || merges {
+		return by, err
+	}
+	// The rebase merges with git's renormalize option: a later commit's
+	// change is taken against its old parent, whose lines were plain where
+	// the rewritten parent's are sealed, and without it every such line
+	// conflicts.
+	return fmt.Sprintf("rewrite it and the commits after it: git rebase -X renormalize --exec '%s' %s %s", renormalize, rebase, branch), nil
 }
 
 func everything(string) bool { return true }

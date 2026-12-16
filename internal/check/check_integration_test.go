@@ -1324,14 +1324,21 @@ func TestACheckOfTheIndexRefusesAFileOfAnEncryptedRecordGitStoredWithAPlainLine(
 	}
 }
 
-func TestACheckOfACommitLeavesItsPlainLinesToThePushThatSendsIt(t *testing.T) {
+func TestACheckOfACommitRefusesItsPlainLinesButByAHookLeavesThemToThePush(t *testing.T) {
 	r, ring := newEncryptedRepo(t)
 	r.commit()
 	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
 	r.commit()
+	k := &keys{ring: ring}
 
-	if got := r.checkWith(&keys{ring: ring}, Commit("HEAD")); len(got.Problems) != 0 {
-		t.Errorf("Check(HEAD) of a session file holding a plain line = %+v; want no problem: StoredPlainSent finds it", got.Problems)
+	byHand := r.checkWith(k, Commit("HEAD"))
+	byHook, err := Checker{Git: git.Exec{}, Keys: k, ByHook: true}.Check(t.Context(), r.project(), Commit("HEAD"))
+
+	if want := []Finding{{File: sessionPath, Line: 6, Text: storedPlain}}; !reflect.DeepEqual(byHand.Problems, want) {
+		t.Errorf("Check(HEAD) by hand of a session file holding a plain line = %+v; want %+v", byHand.Problems, want)
+	}
+	if err != nil || len(byHook.Problems) != 0 {
+		t.Errorf("Check(HEAD) by pre-push of a session file holding a plain line = %+v, %v; want no problem: StoredPlainSent names it", byHook.Problems, err)
 	}
 }
 
@@ -1367,12 +1374,18 @@ func TestACheckJudgesPlainLinesByTheIndexsOwnSettings(t *testing.T) {
 	}
 }
 
-// storedPlainSent is what StoredPlainSent finds pushing HEAD to a ref the
-// remote lacks.
+// storedPlainSent is what StoredPlainSent finds pushing main, at HEAD, to a
+// ref the remote lacks.
 func (r *repo) storedPlainSent() (Finding, bool) {
 	r.t.Helper()
 	const zeros = "0000000000000000000000000000000000000000"
-	f, ok, err := StoredPlainSent(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, r.commitID("HEAD"), zeros, "origin")
+	return r.storedPlainSending(Sent{Ref: "refs/heads/main", Tip: r.commitID("HEAD"), Held: zeros, Remote: "origin"})
+}
+
+// storedPlainSending is what StoredPlainSent finds pushing s.
+func (r *repo) storedPlainSending(s Sent) (Finding, bool) {
+	r.t.Helper()
+	f, ok, err := StoredPlainSent(r.t.Context(), git.Repo{Runner: git.Exec{}, Dir: r.root}, s)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -1397,7 +1410,7 @@ func TestStoredPlainSentNamesTheFirstCommitThatStoredAPlainLineThoughALaterOneSe
 
 	got, ok := r.storedPlainSent()
 
-	want := plainBy(plain, "rewrite it and the commits after it: git rebase -X renormalize --exec '"+renormalize+"' "+plain+"^")
+	want := plainBy(plain, "rewrite it and the commits after it: git rebase -X renormalize --exec '"+renormalize+"' "+plain+"^ main")
 	if !ok || got != want {
 		t.Errorf("StoredPlainSent() of a plain line covered by a sealed one = %+v, %t; want %+v", got, ok, want)
 	}
@@ -1426,7 +1439,7 @@ func TestStoredPlainSentRebasesFromTheRootWhereTheCommitHasNoParent(t *testing.T
 
 	got, ok := r.storedPlainSent()
 
-	if want := plainBy(root, "rewrite it and the commits after it: git rebase -X renormalize --exec '"+renormalize+"' --root"); !ok || got != want {
+	if want := plainBy(root, "rewrite it and the commits after it: git rebase -X renormalize --exec '"+renormalize+"' --root main"); !ok || got != want {
 		t.Errorf("StoredPlainSent() of a plain line in the root commit = %+v, %t; want %+v", got, ok, want)
 	}
 }
@@ -1441,6 +1454,87 @@ func TestStoredPlainSentReadsNoCommitTheRemoteHolds(t *testing.T) {
 
 	if got, ok := r.storedPlainSent(); ok {
 		t.Errorf("StoredPlainSent() of a plain line the remote holds already = %+v; want none", got)
+	}
+}
+
+// rewriteBranch is the fix that names the branch to rewrite and gives no
+// command.
+func rewriteBranch(branch string) string {
+	return "rewrite " + branch + " from that commit, storing .ledger/ again through the filter, before pushing it"
+}
+
+func TestStoredPlainSentGivesNoCommandForABranchNotCheckedOut(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	r.git("checkout", "-q", "-b", "feature")
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
+	plain := r.commitID("HEAD")
+	r.git("checkout", "-q", "main")
+	const zeros = "0000000000000000000000000000000000000000"
+
+	got, ok := r.storedPlainSending(Sent{Ref: "refs/heads/feature", Tip: plain, Held: zeros, Remote: "origin"})
+
+	if want := plainBy(plain, rewriteBranch("feature")); !ok || got != want {
+		t.Errorf("StoredPlainSent() of a branch not checked out = %+v, %t; want %+v", got, ok, want)
+	}
+}
+
+func TestStoredPlainSentGivesNoCommandWhereAMergeLiesBetweenTheCommitAndTheTip(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	r.git("checkout", "-q", "-b", "side")
+	r.stage(".ledger/now.md", sealedWith(t, ring, "# Now\n"))
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.stage(sessionPath, sealedWith(t, ring, session)+"a plain line\n")
+	r.commit()
+	plain := r.commitID("HEAD")
+	r.git("merge", "-q", "--no-edit", "side")
+
+	got, ok := r.storedPlainSent()
+
+	if want := plainBy(plain, rewriteBranch("main")); !ok || got != want {
+		t.Errorf("StoredPlainSent() of a plain commit under a merge = %+v, %t; want %+v", got, ok, want)
+	}
+}
+
+// teammatesPlainCommit is an encrypted repository whose feature branch was
+// pushed, at the commit it gives, before a teammate's commit storing now.md
+// plain reached origin's main.
+func teammatesPlainCommit(t *testing.T) (*repo, string) {
+	t.Helper()
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	r.shareAsMain()
+	r.git("checkout", "-q", "-b", "feature")
+	r.stage(sessionPath, sealedWith(t, ring, session+"## More\n"))
+	r.commit()
+	pushed := r.commitID("HEAD")
+	r.git("update-ref", "refs/remotes/origin/feature", pushed)
+	r.git("checkout", "-q", "main")
+	r.stage(".ledger/now.md", "# Now\n")
+	r.commit()
+	r.shareAsMain()
+	r.git("checkout", "-q", "feature")
+	return r, pushed
+}
+
+func TestStoredPlainSentLeavesAPlainCommitTheRemoteHoldsToWhoeverPushedIt(t *testing.T) {
+	for name, bringIn := range map[string][]string{
+		"merging main":      {"merge", "-q", "--no-edit", "main"},
+		"rebased onto main": {"rebase", "-q", "main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, pushed := teammatesPlainCommit(t)
+			r.git(bringIn...)
+
+			got, ok := r.storedPlainSending(Sent{Ref: "refs/heads/feature", Tip: r.commitID("HEAD"), Held: pushed, Remote: "origin"})
+
+			if ok {
+				t.Errorf("StoredPlainSent() of feature, %s, which holds a teammate's plain commit already on origin = %+v; want none", name, got)
+			}
+		})
 	}
 }
 

@@ -17,24 +17,22 @@ const commitMark = "\x01"
 
 // ChangesSent are the commits a push of local, a commit, sends to a remote,
 // oldest first, each with the files under paths, from the repository's
-// root, that it adds or changes against its first parent; a commit that
-// changes none of them is left out. Where held, the commit the remote holds
-// at the ref, is one this repository holds, those are the commits local
-// holds that held doesn't. Where it is zeros, as for a ref the remote
-// lacks, or one this repository hasn't fetched, they are those no ref of
-// remote, by its name, holds as fetched. Every commit is read, a side
-// branch's included, as each is sent whole.
+// root, that it adds or changes; a commit that changes none of them is left
+// out. They are the commits local holds that no ref of remote, by its name,
+// holds as fetched, nor held, the commit the remote holds at the ref, where
+// this repository holds it. A commit's files are those it changes against
+// its parent; a merge's, those that differ from every parent, as a
+// resolution does, so a file a merge carries whole from a parent is judged
+// in the commit that made it, or not at all where the remote holds that.
 func (r Repo) ChangesSent(ctx context.Context, local, held, remote string, paths []string) ([]Change, error) {
-	args := []string{"log", "--reverse", "--full-history", "--diff-merges=first-parent", "--diff-filter=d",
-		"-z", "--name-only", "--format=%x01%H", local}
+	args := []string{"log", "--reverse", "--full-history", "--diff-merges=combined", "--diff-filter=d",
+		"-z", "--name-only", "--format=%x01%H", local, "--not", "--remotes=" + remote}
 	known, err := r.holdsCommit(ctx, held)
 	if err != nil {
 		return nil, err
 	}
 	if known {
-		args = append(args, "^"+held)
-	} else {
-		args = append(args, "--not", "--remotes="+remote)
+		args = append(args, held)
 	}
 	out, err := r.git(ctx, append(append(args, "--"), pathspecs(paths)...)...)
 	if err != nil {
@@ -68,4 +66,16 @@ func changes(out string) []Change {
 		}
 	}
 	return all
+}
+
+// CheckedOut is the branch the checkout is on, as a full ref such as
+// refs/heads/main; "" where HEAD names a commit alone, as during a rebase.
+func (r Repo) CheckedOut(ctx context.Context) (string, error) {
+	return r.checkedOut(ctx)
+}
+
+// MergesBetween reports whether to holds a merge that from doesn't.
+func (r Repo) MergesBetween(ctx context.Context, from, to string) (bool, error) {
+	out, err := r.git(ctx, "rev-list", "--min-parents=2", "--max-count=1", to, "^"+from)
+	return len(strings.TrimSpace(string(out))) > 0, err
 }

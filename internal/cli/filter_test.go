@@ -129,6 +129,11 @@ func TestACommandInAProjectNotEncryptedAsksNothingOfTheGlobalConfig(t *testing.T
 	}
 }
 
+// nowLocked is what a reader says of now.md left sealed under 0badc0de, a
+// key no machine here holds.
+const nowLocked = "ledger: the record is locked on this machine, so only what it can read is shown: " +
+	".ledger/now.md:1 is sealed with key 0badc0de, which no key here opens\n"
+
 func TestACommandInAnEncryptedProjectThatCantOpenWhatACheckoutLeftSealedSaysWhyAndGoesOn(t *testing.T) {
 	l := encryptedLedger(t)
 	l.given = "not a key"
@@ -140,7 +145,7 @@ func TestACommandInAnEncryptedProjectThatCantOpenWhatACheckoutLeftSealedSaysWhyA
 	code, stdout, stderr := l.run(t.Context(), "", "list")
 
 	want := "ledger: lines a checkout left sealed stay sealed: open .ledger/now.md: LEDGER_KEY isn't a key Ledger can use: "
-	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it\n"
+	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it\n" + nowLocked
 	if code != 0 || stdout != "no entries match\n" || !strings.HasPrefix(stderr, want) || !strings.HasSuffix(stderr, wantFix) || strings.Count(stderr, "LEDGER_KEY isn't") != 1 {
 		t.Errorf("ledger list, now.md left sealed and LEDGER_KEY not a key = %d, stdout %q, stderr %q; want 0, the list, and %q…%q, once", code, stdout, stderr, want, wantFix)
 	}
@@ -161,7 +166,37 @@ func TestACommandWhileAnotherReopensTheRecordLeavesItToThatOne(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "list")
 
-	if code != 0 || stdout != "no entries match\n" || stderr != "" {
-		t.Errorf("ledger list while another command reopens the record = %d, stdout %q, stderr %q; want 0, the list, and nothing said", code, stdout, stderr)
+	if code != 0 || stdout != "no entries match\n" || stderr != nowLocked {
+		t.Errorf("ledger list while another command reopens the record = %d, stdout %q, stderr %q; want 0, the list, and only %q", code, stdout, stderr, nowLocked)
+	}
+}
+
+func TestAReaderWhoseKeysCantBeReadReadsTheLogUpToItsFirstStoredLine(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		for _, args := range [][]string{{"list"}, {"search", "globe"}, {"overview"}} {
+			t.Run(fmt.Sprintf("%s, reopening busy %t", strings.Join(args, " "), busy), func(t *testing.T) {
+				_, wantStdout, _ := newLedger(t).run(t.Context(), "", args...)
+				l := encryptedLedger(t)
+				l.given = "not a key"
+				sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+				write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), sealed)
+				l.filterSetUp().Index(map[string]string{".ledger/record.jsonl": sealed})
+				if busy {
+					unlock, err := filelock.Take(t.Context(), filepath.Join(l.root, ".git", "ledger.reopen.lock"), 0)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = unlock() }()
+				}
+
+				code, stdout, stderr := l.run(t.Context(), "", args...)
+
+				want := "ledger: the record is locked on this machine, so only what it can read is shown: " +
+					".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens\n"
+				if code != 0 || stdout != wantStdout || !strings.HasSuffix(stderr, want) || strings.Contains(stderr, "JSON") {
+					t.Errorf("ledger %q, the log sealed and LEDGER_KEY not a key = %d, stdout %q, stderr %q; want 0, %q, and the lock named, %q", args, code, stdout, stderr, wantStdout, want)
+				}
+			})
+		}
 	}
 }

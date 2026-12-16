@@ -81,7 +81,7 @@ func TestAPushRefusesAPlainLineASealedCommitCoversAndItsFixRewritesIt(t *testing
 
 	out, err := f.gitMay("push", "-q", "origin", "main")
 
-	rewrite := "git rebase -X renormalize --exec '" + renormalize + "' " + plain + "^"
+	rewrite := "git rebase -X renormalize --exec '" + renormalize + "' " + plain + "^ main"
 	want := sessionFile + ":1: stored plain by commit " + plain + ", " + keptEncrypted + "rewrite it and the commits after it: " + rewrite + "\n"
 	if err == nil || !strings.Contains(out, want) {
 		t.Fatalf("git push of a plain line under a sealed one = %v, %q; want the pre-push check to refuse it, %q", err, out, want)
@@ -92,6 +92,9 @@ func TestAPushRefusesAPlainLineASealedCommitCoversAndItsFixRewritesIt(t *testing
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
 		t.Fatalf("git push once the fix rewrote the plain line = %v, %q; want it to pass", err, out)
+	}
+	if got := f.read(sessionFile); !strings.HasSuffix(got, "A plain line.\nA sealed line.\n") {
+		t.Errorf("%s once rewritten reads %q, want both lines plain on disk still", sessionFile, got)
 	}
 	sent := strings.Fields(f.git("rev-list", "origin/main", "^"+pushed))
 	if len(sent) != 2 {

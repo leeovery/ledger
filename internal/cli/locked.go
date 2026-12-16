@@ -12,19 +12,22 @@ import (
 // openReading is open for a command that reads the record: where the record
 // is locked on this machine, it says so on deps.Err, a line naming where,
 // and goes on with what the machine can read, the log read as far as its
-// keys open it (D104). Where the machine's keys can't be read, it goes on
-// with the record as it is on disk, saying nothing: reopening the record
-// said why, or the command reopening it does.
+// keys open it (D104). Where the machine's keys can't be read, it reads as
+// a machine with none, as reopening the record said why, or the command
+// reopening it does.
 func openReading(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
 		p, err := open(ctx)
 		if err != nil || !p.Settings.Encrypt {
 			return p, err
 		}
-		opener := keyring(deps, p)
+		var opener project.Opener = keyring(deps, p)
 		lock, err := p.LockOnDisk(ctx, opener)
 		if err != nil {
-			return p, nil //nolint:nilerr // reopening says why the keys can't be read
+			opener = project.NoKeys
+			if lock, err = p.LockOnDisk(ctx, opener); err != nil {
+				return project.Project{}, err
+			}
 		}
 		if lock.Locked() {
 			sayNotice(deps.Err, project.LockedHere+", so only what it can read is shown: "+lock.Where())

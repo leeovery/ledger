@@ -26,6 +26,36 @@ type Opener interface {
 	OpenFile(ctx context.Context, path string, stored []byte) ([]byte, Lock, error)
 }
 
+// NoKeys is a machine whose keys open nothing, as where they can't be read:
+// it reads every line as it is, and names the first in stored form.
+var NoKeys Opener = noKeys{}
+
+type noKeys struct{}
+
+func (noKeys) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, Lock, error) {
+	for _, f := range t.Files() {
+		data, err := t.ReadFile(f)
+		if err != nil {
+			return git.Tree{}, Lock{}, err
+		}
+		if lock := firstStored(f, data); lock.Locked() {
+			return t, lock, nil
+		}
+	}
+	return t, Lock{}, nil
+}
+
+func (noKeys) OpenFile(_ context.Context, path string, stored []byte) ([]byte, Lock, error) {
+	return stored, firstStored(path, stored), nil
+}
+
+// firstStored is the first line in stored form of the file at path, whose
+// text is stored; none where it holds none.
+func firstStored(path string, stored []byte) Lock {
+	_, left, _ := crypt.Ring{}.Opened(stored)
+	return Lock{File: path, Left: left}
+}
+
 // LockedHere is how every message of a record locked on the machine begins.
 const LockedHere = "the record is locked on this machine"
 
