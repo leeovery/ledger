@@ -85,12 +85,12 @@ func TestCheckReportsWithoutFailing(t *testing.T) {
 		{
 			name: "as text",
 			args: []string{"check"},
-			want: "report: git hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init\n",
+			want: "report: git hooks are off, so nothing checks the record before a commit or a push: hook.ledger-pre-commit isn't in git's config, hook.ledger-pre-merge-commit isn't in git's config and hook.ledger-pre-push isn't in git's config; run ledger init\n",
 		},
 		{
 			name: "as JSON",
 			args: []string{"check", "--json"},
-			want: `{"problems":[],"reports":[{"message":"git hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init"}]}` + "\n",
+			want: `{"problems":[],"reports":[{"message":"git hooks are off, so nothing checks the record before a commit or a push: hook.ledger-pre-commit isn't in git's config, hook.ledger-pre-merge-commit isn't in git's config and hook.ledger-pre-push isn't in git's config; run ledger init"}]}` + "\n",
 		},
 	}
 	for _, tt := range tests {

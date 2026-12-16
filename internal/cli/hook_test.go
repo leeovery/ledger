@@ -371,10 +371,6 @@ const (
 	// git hooks an older Ledger wrote.
 	rewroteOlderHooks = "ledger: rewrote .git/hooks/pre-commit, .git/hooks/pre-merge-commit and .git/hooks/pre-push in the current form, " +
 		"which passes with a warning once ledger is uninstalled\n"
-	// olderHooksReport is the check's report of Ledger's git hooks an older
-	// Ledger wrote.
-	olderHooksReport = "report: Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; " +
-		"ledger init rewrites them\n"
 )
 
 // committing is a project whose next commit cites D8, which doesn't exist,
@@ -476,9 +472,11 @@ func TestGitHooksGoOnWhereTheyCantRewriteHooksAnOlderLedgerWrote(t *testing.T) {
 
 			code, stdout, stderr := l.run(t.Context(), stdin, args...)
 
-			if code != 0 || stdout != "" || stderr != olderHooksReport {
-				t.Errorf("ledger %q, unable to rewrite an older Ledger's hooks = %d, stdout %q, stderr %q; want 0, nothing and %q",
-					args, code, stdout, stderr, olderHooksReport)
+			// The check reads Ledger's entries in git's config, which are
+			// current, so says nothing of the hook files.
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger %q, unable to rewrite an older Ledger's hooks = %d, stdout %q, stderr %q; want 0 and nothing",
+					args, code, stdout, stderr)
 			}
 			for _, name := range githooks.Names() {
 				if got, want := read(t, l.root, ".git/hooks/"+name), older.Script(name); got != want {

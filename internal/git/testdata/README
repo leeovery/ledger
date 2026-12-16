@@ -35,3 +35,9 @@ Captured from git 2.56.1 on macOS, 12 Dec 2026, with LC_ALL=C, exit 0, paths
 replaced with /work/shop:
 
 git-path-hooks.stdout  rev-parse --path-format=absolute --git-path hooks, core.hooksPath set to .husky
+
+Captured from git 2.56.1 on macOS, 16 Dec 2026, with LC_ALL=C and no config
+but the repository's own, each exit 0:
+
+hook-list-probe.stdout     -c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit
+config-local-hooks.stdout  config --local --null --get-regexp ^hook\.ledger-, Ledger's pre-commit entry set, calling /work/bin/ledger, with enabled false
