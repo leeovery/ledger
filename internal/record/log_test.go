@@ -68,7 +68,7 @@ func TestParseLogRefuses(t *testing.T) {
 		{
 			name: "an id that isn't one",
 			text: dec("id", "d1", "date", "2026-12-01").line(),
-			want: `.ledger/record.jsonl:1: id: "d1" is not an id, such as D12`,
+			want: `.ledger/record.jsonl:1: id: "d1" is not an id, such as D7k2mx or D12`,
 		},
 	}
 	for _, tt := range tests {

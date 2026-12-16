@@ -20,15 +20,18 @@ type Adder struct {
 	Files Files
 	Rules Rules
 	Now   func() time.Time
+	// NewID draws an id for a new entry of the kind with a prefix:
+	// RandomID, or a source a test fixes.
+	NewID func(Prefix) ID
 }
 
 // Add reads one entry from input, a JSON object without an id or a date. It
-// gives the entry today's date and, if it makes one, the next id of its kind,
-// replays the record with it, and appends it. It refuses the entry, and
-// writes nothing, if it breaks a rule, names an id that doesn't exist, or
-// names a heading, an evidence path or a research report that isn't there,
-// as Places and Missing find them, or names someone who isn't the owner,
-// Claude or one of the people now.
+// gives the entry today's date and, if it makes one, an id NewID draws that
+// the log doesn't hold, replays the record with it, and appends it. It
+// refuses the entry, and writes nothing, if it breaks a rule, names an id
+// that doesn't exist, or names a heading, an evidence path or a research
+// report that isn't there, as Places and Missing find them, or names someone
+// who isn't the owner, Claude or one of the people now.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 	e, err := entryFromInput(input, a.Rules.Kinds)
 	if err == nil {
@@ -48,7 +51,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 			return nil, fmt.Errorf("the record doesn't replay, so nothing can be added until it's mended: %w", err)
 		}
 		if kind, ok := a.Rules.Kinds.MadeBy(e.Type); ok {
-			if e.ID, err = state.NextID(kind); err != nil {
+			if e.ID, err = state.freshID(kind, a.NewID); err != nil {
 				return nil, Line{}.refuse(err)
 			}
 		}

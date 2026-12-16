@@ -107,6 +107,27 @@ func TestList(t *testing.T) {
 	}
 }
 
+// No order of the ids' numbers or text would give the log's own.
+func TestReadsOrderEntriesByTheirPlaceInTheLog(t *testing.T) {
+	w := newWorld(t)
+	for _, id := range []string{"D7k2mx", "D12", "D3abcd", "D2", "D23456"} {
+		w.raw(dec("id", id, "date", "2026-12-01"))
+	}
+	s := w.state()
+	want := ids2("D7k2mx", "D12", "D3abcd", "D2", "D23456")
+
+	listed, err := s.List(Filter{})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if !slices.Equal(IDsOf(listed), want) {
+		t.Errorf("List() = %v, want %v, as the log holds them", IDsOf(listed), want)
+	}
+	if got := summaries(s.Overview().Areas); !sameSummaries(got, []summary{{"ipad", [][]ID{want, nil, nil, nil}}}) {
+		t.Errorf("Overview() areas = %v, want the decisions %v, as the log holds them", got, want)
+	}
+}
+
 func TestListRefuses(t *testing.T) {
 	tests := []struct {
 		name   string

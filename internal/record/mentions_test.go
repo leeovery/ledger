@@ -23,6 +23,14 @@ func TestMentionsFindEachIDStandingAsAWord(t *testing.T) {
 		{"not a number with a leading zero", "D01 and D0", nil},
 		{"not a prefix no kind has", "X1, B2 and C3", nil},
 		{"not an id past nine digits", "D1234567890", nil},
+		{"each kind's random id", "D7k2mx, Q2abcd (F9zzzz) and E3hjkm.", []ID{"D7k2mx", "Q2abcd", "F9zzzz", "E3hjkm"}},
+		{"a random id beside a numbered one", "D7k2mx replaces D12, which R6 found.", []ID{"D7k2mx", "D12", "R6"}},
+		{"a long number, not a random id cut short", "D23456789", []ID{"D23456789"}},
+		{"not a word that starts as a kind's prefix does", "Draft, Every, Event and Queue; Fix and Exit", nil},
+		{"not a random id inside a word", "AD7k2mx, D7k2mxq, D7k2mx_, D7k2mxé", nil},
+		{"not a random id with a character the set leaves out", "D2abci, D2abcl, D2abco, D2abc0, D2abc1 and D2ABCD", nil},
+		{"not a random id starting with no digit from 2 to 9", "D1abcd and D0abcd", nil},
+		{"not a random research report", "R2abcd", nil},
 	}
 	sc := DefaultKinds().Scanner()
 	for _, tt := range tests {
@@ -52,11 +60,11 @@ func TestMentionsReadAKindOfAProjectsOwnByItsPrefix(t *testing.T) {
 	ks := Kinds{table: append(DefaultKinds().table, Kind{Prefix: "DX", Name: "design", MadeBy: "design"})}
 
 	var got []ID
-	for _, m := range ks.Scanner().Mentions("DX3 beside D3") {
+	for _, m := range ks.Scanner().Mentions("DX3 beside D3, DX7k2mx and D7k2mx") {
 		got = append(got, m.ID)
 	}
 
-	if want := []ID{"DX3", "D3"}; !slices.Equal(got, want) {
+	if want := []ID{"DX3", "D3", "DX7k2mx", "D7k2mx"}; !slices.Equal(got, want) {
 		t.Errorf("Mentions() with a kind DX = %v, want %v", got, want)
 	}
 }
@@ -93,6 +101,12 @@ func TestRanges(t *testing.T) {
 		{"Q1 … 3", nil},
 		{"D1 - 3", nil},
 		{"D1....3", nil},
+		{"D7k2mx to D3abcd", nil},
+		{"D7k2mx-D3abcd", nil},
+		{"D1 to D3abcd", nil},
+		{"D3abcd to D5", nil},
+		{"D7k2mx-3", nil},
+		{"D7k2mx…3", nil},
 	}
 	sc := DefaultKinds().Scanner()
 	for _, tt := range tests {
@@ -135,6 +149,7 @@ func FuzzMentions(f *testing.F) {
 		"`ledger show D12` and \"Q3\"\r\nD1 (Claude's call), D2's",
 		"éD1 AD1, D1x, D01, D1234567890 and D123456789, ДD2, D2٣",
 		"D1 to D3 to D5; D149–151, Q1—3 and D1...D3",
+		"D7k2mx replaces D12; Draft, Event, D2abci and R2abcd, D7k2mx-3 and D23456789",
 	} {
 		f.Add(seed)
 	}

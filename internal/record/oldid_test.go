@@ -67,6 +67,17 @@ func TestWithOldIDIsEachEntryCarryingIt(t *testing.T) {
 	}
 }
 
+// Once a record's numbered ids are moved to random ones, each keeps its old
+// id in origin.was, and is found by it.
+func TestWithOldIDFindsARandomIDByTheNumberedOneItWas(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-01", "origin", obj{"was": "D12"}))
+
+	if got := IDsOf(w.state().WithOldID("D12")); !slices.Equal(got, ids2("D7k2mx")) {
+		t.Errorf("WithOldID(D12) = %v, want D7k2mx, which was D12", got)
+	}
+}
+
 func TestSearchMatchesAWordEqualToAnOldID(t *testing.T) {
 	s := oldIDs(t)
 	tests := []struct {

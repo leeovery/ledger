@@ -12,7 +12,6 @@ type State struct {
 	rules      Rules
 	lines      []Line
 	made       map[ID]int // each id's making entry, by its index in lines
-	highest    map[Prefix]int
 	replacedBy map[ID]int // the entry that replaced each, by index
 	updatedBy  map[ID][]ID
 	agreements map[ID][]int // the agree entries naming each, by index
@@ -40,7 +39,6 @@ func newState(rules Rules) *State {
 	return &State{
 		rules:      rules,
 		made:       make(map[ID]int),
-		highest:    make(map[Prefix]int),
 		replacedBy: make(map[ID]int),
 		updatedBy:  make(map[ID][]ID),
 		agreements: make(map[ID][]int),
@@ -86,16 +84,26 @@ func (s *State) entry(id ID) (Entry, bool) {
 	return s.lines[i].Entry, true
 }
 
-// NextID is the id the next entry of kind k takes: one past the highest
-// its kind has used, so no id is ever used twice. Past the highest an id may
-// be, there is none.
-func (s *State) NextID(k Kind) (ID, error) {
-	highest := s.highest[k.Prefix]
-	next := newID(k.Prefix, highest+1)
-	if _, err := ParseID(string(next)); err != nil {
-		return "", fmt.Errorf("no %s id is left: %s is the highest an id may be", k.Name, newID(k.Prefix, highest))
+// drawsForAnID is how many ids add draws for a new entry before it gives
+// up: with millions of ids a kind, a source that keeps giving ids the log
+// holds is broken, and drawing on would never end.
+const drawsForAnID = 100
+
+// freshID is an id for a new entry of kind k that the record doesn't hold,
+// drawn from source, again while it gives one the record holds.
+func (s *State) freshID(k Kind, source func(Prefix) ID) (ID, error) {
+	for range drawsForAnID {
+		if id := source(k.Prefix); !s.holds(id) {
+			return id, nil
+		}
 	}
-	return next, nil
+	return "", fmt.Errorf("no %s id is free after %d draws: each was one the record holds", k.Name, drawsForAnID)
+}
+
+// holds reports whether an entry made id.
+func (s *State) holds(id ID) bool {
+	_, ok := s.made[id]
+	return ok
 }
 
 // InForce reports whether id was made and nothing has replaced or

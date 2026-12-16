@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestAddGivesEachKindItsNextIDAndTodaysDate(t *testing.T) {
+func TestAddGivesEachEntryAnIDOfItsKindAndTodaysDate(t *testing.T) {
 	w := newWorld(t)
 	var got []string
 	for _, o := range []obj{dec(), dec(), question(), exp(), exp(), finding(), change("note", "id", "Q1", "text", "t")} {
@@ -27,44 +27,64 @@ func TestAddGivesEachKindItsNextIDAndTodaysDate(t *testing.T) {
 	}
 }
 
-func TestAddNeverReusesAnID(t *testing.T) {
+func TestAddPassesOverAnIDTheLogHolds(t *testing.T) {
 	w := newWorld(t)
-	w.raw(dec("id", "D5", "date", "2026-12-01"))
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-01"))
+	a := w.adder()
+	a.NewID = drawing("D7k2mx", "D3abcd")
 
-	e, err := w.add(dec())
+	e, err := a.Add(t.Context(), dec().json(t))
 
-	if err != nil || e.ID != "D6" {
-		t.Errorf("add() after D5 = %s, %v; want D6, one past the highest", e.ID, err)
-	}
-}
-
-func TestAddTakesTheLastIDAnIDMayBe(t *testing.T) {
-	w := newWorld(t)
-	w.raw(dec("id", "D999999998", "date", "2026-12-01"))
-
-	e, err := w.add(dec())
-
-	if err != nil || e.ID != "D999999999" {
-		t.Errorf("add() after D999999998 = %s, %v; want D999999999", e.ID, err)
+	if err != nil || e.ID != "D3abcd" {
+		t.Errorf("Add() drawing D7k2mx, which the log holds, then D3abcd = %s, %v; want D3abcd", e.ID, err)
 	}
 }
 
 // add never writes a line the log would then refuse.
-func TestAddRefusesAnIDPastTheHighestAnIDMayBe(t *testing.T) {
+func TestAddRefusesWhereEveryIDDrawnIsHeld(t *testing.T) {
 	w := newWorld(t)
-	w.raw(dec("id", "D999999999", "date", "2026-12-01"))
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-01"))
 	before := bytes.Clone(w.log.text)
+	a := w.adder()
+	a.NewID = func(p Prefix) ID { return ID(string(p) + "7k2mx") }
 
-	_, err := w.add(dec())
+	_, err := a.Add(t.Context(), dec().json(t))
 
-	if want := "new entry: no decision id is left: D999999999 is the highest an id may be"; err == nil || err.Error() != want {
-		t.Errorf("add() after D999999999 error = %v, want %s", err, want)
+	if want := "new entry: no decision id is free after 100 draws: each was one the record holds"; err == nil || err.Error() != want {
+		t.Errorf("Add() drawing only D7k2mx, which the log holds, error = %v, want %s", err, want)
 	}
 	if !bytes.Equal(w.log.text, before) {
-		t.Errorf("add() wrote %q, want the log unchanged", w.log.text[len(before):])
+		t.Errorf("Add() wrote %q, want the log unchanged", w.log.text[len(before):])
 	}
-	if _, err := w.add(question()); err != nil {
-		t.Errorf("add(question) error = %v, want other kinds to go on", err)
+	if e, err := a.Add(t.Context(), question().json(t)); err != nil || e.ID != "Q7k2mx" {
+		t.Errorf("Add(question) = %s, %v; want Q7k2mx, as other kinds go on", e.ID, err)
+	}
+}
+
+func TestAddGivesARandomIDTheRecordReadsBack(t *testing.T) {
+	w := newWorld(t)
+	a := w.adder()
+	a.NewID = RandomID
+
+	e, err := a.Add(t.Context(), question().json(t))
+
+	if err != nil || e.ID.Prefix() != "Q" || !randomPattern.MatchString(string(e.ID)) {
+		t.Fatalf("Add(question) with RandomID = %s, %v; want a random id starting Q", e.ID, err)
+	}
+	if !w.state().Open(e.ID) {
+		t.Errorf("after Add(question) = %s, the record replayed holds no open question %s", e.ID, e.ID)
+	}
+}
+
+// drawing is a source of new ids that gives these in order, then the last
+// again.
+func drawing(list ...ID) func(Prefix) ID {
+	return func(Prefix) ID {
+		id := list[0]
+		if len(list) > 1 {
+			list = list[1:]
+		}
+		return id
 	}
 }
 

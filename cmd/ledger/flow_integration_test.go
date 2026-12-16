@@ -120,6 +120,19 @@ func (f *flow) decide(title, slug, more string) {
 	}
 }
 
+// decideAs writes a decision with a numbered id into the log by hand, as a
+// record made before ids were random holds one: ledger add gives only
+// random ids, which renumber never moves.
+func (f *flow) decideAs(id, title, slug, more string) {
+	f.t.Helper()
+	log := filepath.Join(f.root, logFile)
+	held, err := os.ReadFile(log)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		f.t.Fatal(err)
+	}
+	write(f.t, log, string(held)+`{"type":"decision","id":"`+id+`","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#`+slug+`","area":"a","title":"`+title+`","text":"x"`+more+`}`+"\n")
+}
+
 // commit commits everything, with the hooks turned on.
 func (f *flow) commit(message string) {
 	f.t.Helper()
@@ -243,7 +256,7 @@ func (f *flow) keepBothSidesBranchFirst() {
 func branchOfCommits(t *testing.T, n int) *flow {
 	t.Helper()
 	f := newFlow(t)
-	f.decide("first", "the-ipad-key", "")
+	f.decideAs("D1", "first", "the-ipad-key", "")
 	f.commit("D1")
 	f.git("push", "-q", "origin", "main")
 	f.git("checkout", "-q", "-b", "feature")
@@ -251,9 +264,9 @@ func branchOfCommits(t *testing.T, n int) *flow {
 	for i := 1; i <= n; i++ {
 		id := "D" + strconv.Itoa(i+1)
 		if i == 1 {
-			f.decide("the branch's", "why-d2-won", "")
+			f.decideAs(id, "the branch's", "why-d2-won", "")
 		} else {
-			f.decide("step "+strconv.Itoa(i), "why-d2-won", `,"relies_on":["D`+strconv.Itoa(i)+`"]`)
+			f.decideAs(id, "step "+strconv.Itoa(i), "why-d2-won", `,"relies_on":["D`+strconv.Itoa(i)+`"]`)
 		}
 		if i == n {
 			write(t, filepath.Join(f.root, ".ledger", "product.md"), "- The branch's point (D2, "+id+").\n")
@@ -262,7 +275,7 @@ func branchOfCommits(t *testing.T, n int) *flow {
 	}
 	f.git("checkout", "-q", "main")
 	f.append(sessionFile, "\n## Main's choice\n\nMain chose D2.\n")
-	f.decide("main's", "mains-choice", "")
+	f.decideAs("D2", "main's", "mains-choice", "")
 	f.commit("main's D2")
 	f.git("push", "-q", "origin", "main")
 	f.git("checkout", "-q", "feature")
@@ -425,11 +438,11 @@ func TestARebaseThatReplaysARenumberingIsRefusedUntilTheBranchIsSquashed(t *test
 func onMainBehindWhatWasPushed(t *testing.T) *flow {
 	t.Helper()
 	f := newFlow(t)
-	f.decide("first", "the-ipad-key", "")
+	f.decideAs("D1", "first", "the-ipad-key", "")
 	f.commit("D1")
 	f.git("push", "-q", "origin", "main")
 	f.otherPushes("D2", "pushed")
-	f.decide("mine", "the-ipad-key", "")
+	f.decideAs("D2", "mine", "the-ipad-key", "")
 	f.commit("my D2")
 	return f
 }
@@ -502,14 +515,14 @@ func TestAPushedLineEditedOnMainWithNoHooksIsRefusedByThePush(t *testing.T) {
 func TestABranchRebasedOntoALocalMainAheadCommitsThroughAFetch(t *testing.T) {
 	t.Parallel()
 	f := newFlow(t)
-	f.decide("first", "the-ipad-key", "")
+	f.decideAs("D1", "first", "the-ipad-key", "")
 	f.commit("D1")
 	f.git("push", "-q", "origin", "main")
 	f.git("checkout", "-q", "-b", "feature")
-	f.decide("the branch's", "the-ipad-key", "")
+	f.decideAs("D2", "the branch's", "the-ipad-key", "")
 	f.commit("the branch's D2")
 	f.git("checkout", "-q", "main")
-	f.decide("main's, not yet pushed", "the-ipad-key", "")
+	f.decideAs("D2", "main's, not yet pushed", "the-ipad-key", "")
 	f.commit("main's D2")
 	f.git("checkout", "-q", "feature")
 	f.rebaseKeepingBothSides("main")
@@ -578,7 +591,7 @@ func TestOnMainAFetchBetweenRenumberingAndCommittingChangesNothing(t *testing.T)
 func TestAWorktreeBranchRenumbersAfterAFetchWithAStaleLocalMain(t *testing.T) {
 	t.Parallel()
 	f := newFlow(t)
-	f.decide("first", "the-ipad-key", "")
+	f.decideAs("D1", "first", "the-ipad-key", "")
 	f.commit("D1")
 	f.git("push", "-q", "origin", "main")
 	wt := filepath.Join(t.TempDir(), "feature")
@@ -586,7 +599,7 @@ func TestAWorktreeBranchRenumbersAfterAFetchWithAStaleLocalMain(t *testing.T) {
 	f.otherPushes("D2", "someone's")
 	f.cd(wt)
 	w := &flow{machine: f.machine, root: wt, remote: f.remote}
-	w.decide("mine", "the-ipad-key", "")
+	w.decideAs("D2", "mine", "the-ipad-key", "")
 	w.commit("my D2")
 	w.rebaseKeepingBothSides("origin/main")
 

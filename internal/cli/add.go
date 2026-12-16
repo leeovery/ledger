@@ -21,7 +21,7 @@ func newAddCommand(deps Deps) *cobra.Command {
 		Use:   "add",
 		Short: "Append one entry, read as a JSON object on stdin",
 		Long: "Append one entry to the record, read as a JSON object on stdin. Ledger gives it today's date " +
-			"and, where it makes one, the next id of its kind, checks it against the record, and prints the new id.",
+			"and, where it makes one, a new id of its kind, checks it against the record, and prints the new id.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -38,7 +38,7 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if len(bytes.TrimSpace(input)) == 0 {
 				return usageError{errNoInput}
 			}
-			e, err := p.Adder(deps.Git, deps.Now).Add(cmd.Context(), input)
+			e, err := p.Adder(deps.Git, deps.Now, deps.NewID).Add(cmd.Context(), input)
 			if errors.Is(err, record.ErrNotAnObject) {
 				return usageError{err}
 			}

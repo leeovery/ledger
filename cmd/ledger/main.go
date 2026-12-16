@@ -52,6 +52,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, writes) },
 		Now:         time.Now,
+		NewID:       record.RandomID,
 		Out:         stdout,
 		Err:         stderr,
 		ReadFile:    os.ReadFile,

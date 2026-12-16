@@ -42,7 +42,18 @@ func newWorld(t *testing.T) *world {
 }
 
 func (w *world) adder() Adder {
-	return Adder{Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today }}
+	return Adder{Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today }, NewID: numbered()}
+}
+
+// numbered is a source of new ids that counts up from 1 for each prefix, so
+// add gives the lowest id the log doesn't hold and a test's record stays
+// numbered; recordtest.Numbered is the same for other packages' tests.
+func numbered() func(Prefix) ID {
+	counts := make(map[Prefix]int)
+	return func(p Prefix) ID {
+		counts[p]++
+		return newID(p, counts[p])
+	}
 }
 
 // add adds an entry built as JSON, as add is given it.

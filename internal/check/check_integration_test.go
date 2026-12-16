@@ -873,7 +873,7 @@ func TestEvidenceInsideASubmoduleIsHeldWhereTheSubmoduleIs(t *testing.T) {
 	r.commit()
 	r.shareAsMain()
 
-	added, err := r.project().Adder(git.Exec{}, time.Now).Add(t.Context(),
+	added, err := r.project().Adder(git.Exec{}, time.Now, record.RandomID).Add(t.Context(),
 		[]byte(`{"type":"decision","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x","evidence":`+inside+`}`))
 	if err != nil {
 		t.Fatalf("Add(evidence inside a submodule) = %v, want it taken", err)
