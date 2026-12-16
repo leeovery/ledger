@@ -41,7 +41,14 @@ It refuses, among others:
 - a page citing an id that doesn't exist, is replaced or is answered;
 - a page that cites a Claude's call without the marker right after the id.
 
-Some things it only reports, on lines starting `report:`, and still exits 0. A page past its limit is one. Git hooks not turned on is another. A file of the record that git ignores is a third, as [Git ignores a file of the record](../troubleshooting/record-ignored.md) explains. [Checks: a broken record never reaches a commit](../checks.md) has the whole list.
+Some things it only reports, on lines starting `report:`, and still exits 0. These include:
+
+- a page past its limit;
+- git hooks not turned on;
+- Claude Code hooks or the `CLAUDE.md` section from Ledger gone missing;
+- a file of the record that git ignores, as [Git ignores a file of the record](../troubleshooting/record-ignored.md) explains.
+
+[Checks: a broken record never reaches a commit](../checks.md) has the whole list.
 
 ## Exit codes
 

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
@@ -31,7 +33,8 @@ const (
 )
 
 // repo is a repository set up for Ledger, owned by Lee, with a session
-// file, its git hooks turned on.
+// file, its git hooks turned on, and Ledger's Claude Code setup, its section
+// in .claude/CLAUDE.md, so a test may write CLAUDE.md as a page of its own.
 type repo struct {
 	t    *testing.T
 	root string
@@ -55,6 +58,10 @@ func newRepo(t *testing.T, toml string) *repo {
 	// The hooks' ledger passes everything: these tests judge each commit by
 	// calling Check themselves.
 	writeLedgersHooks(t, root, githooks.PreCommit, githooks.PreMergeCommit, githooks.PrePush)
+	writeClaudeSetup(t, root)
+	if err := os.Rename(filepath.Join(root, claudesetup.File), filepath.Join(root, filepath.FromSlash(claudesetup.DirFile))); err != nil {
+		t.Fatal(err)
+	}
 	r.write(".ledger.toml", toml)
 	r.write(sessionPath, session)
 	r.write(logPath, "")
@@ -986,6 +993,28 @@ func TestCheckReportsHooksNotTurnedOn(t *testing.T) {
 	want := []Finding{{Text: "git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init"}}
 	if len(got.Problems) != 0 || !reflect.DeepEqual(got.Reports, want) {
 		t.Errorf("Check() = %+v, want only the report %+v", got, want)
+	}
+}
+
+func TestCheckReportsLedgersClaudeCodeSetupMissingWhateverItJudges(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.commit()
+	for _, name := range []string{claudehooks.SettingsFile, claudesetup.DirFile} {
+		if err := os.Remove(filepath.Join(r.root, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want []Finding
+	for _, text := range claudesetup.Read(r.root).Reports() {
+		want = append(want, Finding{Text: text})
+	}
+
+	for _, s := range []Subject{WorkingTree(), Index(), Commit("HEAD")} {
+		got := r.check(s)
+
+		if len(want) != 2 || got.Refused() || !reflect.DeepEqual(got.Reports, want) {
+			t.Errorf("Check(%+v) = %+v, want only the reports %+v, never refused", s, got, want)
+		}
 	}
 }
 

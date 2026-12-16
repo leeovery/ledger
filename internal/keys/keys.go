@@ -147,15 +147,24 @@ func parse(text string) (*age.HybridIdentity, error) {
 	return identity, nil
 }
 
-// names are those a key can take: each becomes a file's name.
+// names are those a key can take: each becomes a file's name, in a keys
+// folder and among a project's access files.
 var names = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// New makes a key named name in the folder, readable by its owner alone, and
-// makes the folder where there is none. It refuses a name a key in the folder
-// already has.
-func (f Folder) New(name string) (Key, error) {
+// CheckName refuses a name a key can't take.
+func CheckName(name string) error {
 	if !names.MatchString(name) {
-		return Key{}, fmt.Errorf("a key can't be named %q: a name is letters, digits, dots, hyphens and underscores, starting with a letter or digit", name)
+		return fmt.Errorf("a key can't be named %q: a name is letters, digits, dots, hyphens and underscores, starting with a letter or digit", name)
+	}
+	return nil
+}
+
+// New makes a key named name in the folder, readable by its owner alone, and
+// makes the folder where there is none. It refuses a name CheckName refuses,
+// or one a key in the folder already has.
+func (f Folder) New(name string) (Key, error) {
+	if err := CheckName(name); err != nil {
+		return Key{}, err
 	}
 	identity, err := age.GenerateHybridIdentity()
 	if err != nil {

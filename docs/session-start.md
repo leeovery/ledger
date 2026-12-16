@@ -56,6 +56,8 @@ In the summary above, `affected: E1` means E1 relies on F1, which F2 has since r
 git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init
 ```
 
+The summary says the same of the Claude Code setup: a hook missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section. Each line names `ledger init` as the fix, and Claude runs it without asking you. Without the session-start hook, no summary appears at all, so run `ledger init` in a project you copied the record into.
+
 ## Good to know
 
 - The session-start hook runs `ledger hook session-start`, which prints the same text as `ledger agent`.
