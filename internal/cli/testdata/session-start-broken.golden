@@ -79,6 +79,7 @@ Each page has one job.
 ## Entries
 Pipe one JSON object to `ledger add`. It gives the id and the date, and refuses a bad entry, saying why.
 - Every entry has "by": Lee, Claude, or one of the people in .ledger.toml. Every entry but a retag has "said": the session file's heading where it settled, "sessions/<date>.md#<slug>", the heading lower-cased, its punctuation dropped, spaces turned to hyphens.
+- When an experiment finishes, record what it measured as a finding, where one is worth stating, with the experiment in its relies_on. Record the decision its rule gives only where it decides one, relying on the finding. A page cites the finding or the decision, never a finished experiment.
 - An entry that makes an id has "area", a free label. Ids are D decisions, Q questions, F findings, E experiments; R<n> is the research report numbered n in research/, which an entry draws on by naming it in "sources".
 - "evidence" names files, each a path from .ledger/, as every path in the record is: a file at the repository's root is "../main.go".
 - A change of mind is a new entry: "replaces" with a "reason" (new-fact, another-decision, changed-mind or was-wrong) takes the old one out of force; a decision's "updates" leaves it in force.

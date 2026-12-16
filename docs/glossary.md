@@ -28,7 +28,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Entry:** one line of the log. Entries of the four kinds make an id. The other entries change one, such as an answer to a question.
 
-**Experiment:** an entry for a test designed before it runs. It needs a prediction and a rule for what to decide before it runs. It moves forward only: from planned to running to done, or straight from planned to done, or to dropped. Experiment ids start with E.
+**Experiment:** an entry for a test designed before it runs. It needs a prediction and a rule for what to decide before it runs. It moves forward only: from planned to running to done, or straight from planned to done, or to dropped. Once done, what it measured is recorded as a finding. Experiment ids start with E.
 
 **Finding:** an entry for a fact the design rests on, not a choice. It says how the fact is known: read, documented, measured, or seen in a spike. Finding ids start with F.
 

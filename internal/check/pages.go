@@ -297,7 +297,10 @@ func (c citing) standing(id record.ID) string {
 		return fmt.Sprintf("cites %s, which was dropped", id)
 	}
 	if t := h.Trial; t != nil && !c.state.Live(id) {
-		return fmt.Sprintf("cites %s, which is %s: cite an experiment only while it is planned or running", id, t.Status)
+		if t.Status == record.StatusDropped {
+			return fmt.Sprintf("cites %s, which was dropped: a dropped experiment leads to nothing a page cites", id)
+		}
+		return fmt.Sprintf("cites %s, which is done: cite the finding of what it measured, or the decision it led to", id)
 	}
 	return ""
 }

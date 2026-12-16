@@ -29,7 +29,7 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 
 - The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger renumber` or `ledger migrate` made it.
 - A heading used twice in one session file is refused.
-- Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, an answered question or a finished experiment is refused.
+- Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, an answered question or a finished experiment is refused. A finished experiment leads to a finding of what it measured, and a page cites that, or the decision it led to.
 - A built spec, in `.ledger/specs/built/`, is frozen: once committed, a change to it is refused.
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
 - A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
