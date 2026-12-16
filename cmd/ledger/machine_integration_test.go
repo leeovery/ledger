@@ -5,11 +5,13 @@ package main
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // machine is a person's machine, the test's own: a home, the config folder
@@ -25,7 +27,8 @@ type machine struct {
 }
 
 // newMachine is a machine of the test's own, its working folder its home.
-// The person's git settings, keys and ledger stay out of it.
+// The person's git settings, keys and ledger stay out of it. A data race
+// in any process it starts fails the test.
 func newMachine(t *testing.T) *machine {
 	t.Helper()
 	self, err := os.Executable()
@@ -37,7 +40,8 @@ func newMachine(t *testing.T) *machine {
 	if err := os.Symlink(self, link); err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
+	home, races := t.TempDir(), t.TempDir()
+	t.Cleanup(func() { failOnRaces(t, races) })
 	return &machine{t: t, ledgerAt: link, dir: home, vars: map[string]string{
 		"HOME":                home,
 		"XDG_CONFIG_HOME":     filepath.Join(home, ".config"),
@@ -45,19 +49,33 @@ func newMachine(t *testing.T) *machine {
 		"GIT_CONFIG_NOSYSTEM": "1",
 		"GIT_EDITOR":          "true",
 		"PATH":                bin + string(os.PathListSeparator) + os.Getenv("PATH"),
-		// The race runtime sleeps a second as each process it built exits,
-		// to catch races at exit; every hook and filter git starts here is
-		// this test binary, built with it.
-		"GORACE": "atexit_sleep_ms=0",
+		// Each ledger here, the test's or a hook or filter git runs, is
+		// this test binary, built with the race detector. Its runtime
+		// would sleep a second at each exit, and print a race to a stderr
+		// no test may read; failOnRaces reads races instead.
+		"GORACE": "atexit_sleep_ms=0 log_path=" + filepath.Join(races, "race"),
 	}}
 }
 
-// on is the machine, its commands run for t, a subtest of the one that
-// made it.
+// failOnRaces fails t with each race report a process wrote in dir.
+func failOnRaces(t *testing.T, dir string) {
+	t.Helper()
+	reports, err := filepath.Glob(filepath.Join(dir, "race.*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, report := range reports {
+		t.Errorf("a ledger this test started found a data race:\n%s", read(t, report))
+	}
+}
+
+// on is a copy of the machine, its commands run for t, a subtest of the
+// one that made it.
 func (m *machine) on(t *testing.T) *machine {
 	t.Helper()
 	c := *m
 	c.t = t
+	c.vars = maps.Clone(m.vars)
 	return &c
 }
 
@@ -131,6 +149,21 @@ func (m *machine) gitAt(dir string, args ...string) string {
 		m.t.Fatalf("git %q in %s: %v\n%s", args, dir, err, stderr)
 	}
 	return out
+}
+
+// gitCPU runs git in dir, failing the test where it fails, and gives the
+// CPU time, user and system, that git and the processes it waited for
+// took, the filter among them. Unlike the wall time, it holds none of
+// another process's load.
+func (m *machine) gitCPU(dir string, args ...string) time.Duration {
+	m.t.Helper()
+	cmd := m.command(dir, "git", args...)
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	if err := cmd.Run(); err != nil {
+		m.t.Fatalf("git %q in %s: %v\n%s", args, dir, err, errOut.String())
+	}
+	return cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 }
 
 // gitMayAt runs git in dir, and gives what it printed and how it failed.

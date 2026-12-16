@@ -536,10 +536,8 @@ func lockedGarbage(t *testing.T, recipient string) string {
 	return "recipient: " + recipient + "\n" + locked.String()
 }
 
-// TestRenormalizing400FilesOf40LinesAfterAKeyChangeTakesUnderASecond runs
-// alone, as it times the filter: the parallel tests start only once it has
-// finished.
 func TestRenormalizing400FilesOf40LinesAfterAKeyChangeTakesUnderASecond(t *testing.T) {
+	t.Parallel()
 	shipped := shippedLedger(t)
 	e := newEncrypted(t)
 	e.git("config", "--global", "filter.ledger.process", "'"+shipped+"' filter")
@@ -555,12 +553,10 @@ func TestRenormalizing400FilesOf40LinesAfterAKeyChangeTakesUnderASecond(t *testi
 	e.changeKey(e.root)
 	touchRecord(t, e.root)
 
-	start := time.Now()
-	e.git("add", "--renormalize", ".ledger")
-	took := time.Since(start)
+	took := e.gitCPU(e.root, "add", "--renormalize", ".ledger")
 
 	if took >= time.Second {
-		t.Errorf("git add --renormalize of 400 files of 40 lines took %v, want under a second", took)
+		t.Errorf("git add --renormalize of 400 files of 40 lines took %v of CPU, git's and the filter's, want under a second", took)
 	}
 	if status := e.git("status", "--porcelain"); status != "" {
 		t.Errorf("git status after renormalizing = %q, want nothing changed", status)

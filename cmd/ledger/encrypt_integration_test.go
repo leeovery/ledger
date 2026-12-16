@@ -376,9 +376,8 @@ func lockFor(t *testing.T, ring crypt.Ring, recipient string) []byte {
 	return f.Encode()
 }
 
-// TestCheckingOut400FilesOf40LinesTakesUnderASecond runs alone, as it times
-// the filter: the parallel tests start only once it has finished.
 func TestCheckingOut400FilesOf40LinesTakesUnderASecond(t *testing.T) {
+	t.Parallel()
 	shipped := shippedLedger(t)
 	e := newEncrypted(t)
 	e.git("config", "--global", "filter.ledger.process", "'"+shipped+"' filter")
@@ -395,12 +394,10 @@ func TestCheckingOut400FilesOf40LinesTakesUnderASecond(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	start := time.Now()
-	e.git("checkout", "--", ".ledger/many")
-	took := time.Since(start)
+	took := e.gitCPU(e.root, "checkout", "--", ".ledger/many")
 
 	if took >= time.Second {
-		t.Errorf("checking out 400 files of 40 lines took %v, want under a second", took)
+		t.Errorf("checking out 400 files of 40 lines took %v of CPU, git's and the filter's, want under a second", took)
 	}
 	if got := read(t, filepath.Join(e.root, ".ledger", "many", "399.md")); !strings.HasPrefix(got, "File 399, line 0: ") {
 		t.Errorf("399.md reads %q, want it plain", got)
