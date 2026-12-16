@@ -27,17 +27,35 @@ type Hook struct {
 	Command string
 }
 
+// The events Ledger's hooks run on.
+const (
+	SessionStart = "SessionStart"
+	PreToolUse   = "PreToolUse"
+)
+
 // Hooks are the hooks Ledger installs. SessionStart prints the summary and
 // the practice at startup, after /clear and after a compaction; PreToolUse
 // refuses an edit of the record's log. Each SessionStart source is a hook of
 // its own, so no matcher depends on how Claude Code reads one.
 func Hooks() []Hook {
 	return []Hook{
-		{Event: "SessionStart", Matcher: "startup", Command: "ledger hook session-start"},
-		{Event: "SessionStart", Matcher: "clear", Command: "ledger hook session-start"},
-		{Event: "SessionStart", Matcher: "compact", Command: "ledger hook session-start"},
-		{Event: "PreToolUse", Matcher: "Edit|Write|MultiEdit|NotebookEdit", Command: "ledger hook guard"},
+		{Event: SessionStart, Matcher: "startup", Command: "ledger hook session-start"},
+		{Event: SessionStart, Matcher: "clear", Command: "ledger hook session-start"},
+		{Event: SessionStart, Matcher: "compact", Command: "ledger hook session-start"},
+		{Event: PreToolUse, Matcher: "Edit|Write|MultiEdit|NotebookEdit", Command: "ledger hook guard"},
 	}
+}
+
+// Events names the events hooks run on, each once: "SessionStart and
+// PreToolUse".
+func Events(hooks []Hook) string {
+	var names []string
+	for _, h := range hooks {
+		if !slices.Contains(names, h.Event) {
+			names = append(names, h.Event)
+		}
+	}
+	return strings.Join(names, " and ")
 }
 
 // group is one matcher's hooks under an event, as Claude Code's settings

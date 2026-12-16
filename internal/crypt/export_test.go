@@ -6,3 +6,7 @@ var (
 	ErrEmptyRing = errEmptyRing
 	ErrNoSecret  = errNoSecret
 )
+
+// Align lets the external tests check the diff that aligns a file's lines
+// with those git stored.
+var Align = align

@@ -2,9 +2,11 @@ package crypt_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leeovery/ledger/internal/crypt"
 )
@@ -116,7 +118,7 @@ func TestOpenedSaysWhetherItLeftALineSealed(t *testing.T) {
 	older, newer := fixtureKeys(t)
 	underOlder := seal(t, ringOf(t, older), "secret\n")
 	forged := "L1:7a7b2a85:" + strings.TrimPrefix(underOlder, "L1:bebbd409:")
-	pastedAsText := sealOver(t, ringOf(t, older, newer), underOlder, "")
+	pastedAsText := sealOver(t, ringOf(t, older, newer), underOlder)
 	tests := []struct {
 		name   string
 		stored string
@@ -142,7 +144,7 @@ func TestSealLeavesAStoredLineUnderAKeyTheRingDoesntHoldAsItIs(t *testing.T) {
 	older, newer := fixtureKeys(t)
 	stored := seal(t, ringOf(t, older), "under the older key\n")
 
-	got := sealOver(t, ringOf(t, newer), stored, "")
+	got := sealOver(t, ringOf(t, newer), stored)
 
 	if got != stored {
 		t.Errorf("Seal(%q) under a ring without its key = %q, want it unchanged", stored, got)
@@ -164,11 +166,63 @@ func TestSealKeepsAStoredLineThePriorVersionHolds(t *testing.T) {
 	}
 }
 
+// TestSealKeepsLinesLeftSealedAtCheckoutThoughTheirTextIsTypedAboveThem is
+// a teammate's lines under a key the machine lacked at checkout, left
+// sealed, and the same text typed above them before the key arrived: the
+// lines left sealed stay as git holds them, and read as written.
+func TestSealKeepsLinesLeftSealedAtCheckoutThoughTheirTextIsTypedAboveThem(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ring := ringOf(t, older, newer)
+	mine := seal(t, ringOf(t, older), "mine\n")
+	theirs := seal(t, ringOf(t, newer), "\nfoo\n")
+	plain := "mine\n\nfoo\n" + theirs
+
+	got := sealOver(t, ring, plain, mine+theirs)
+
+	if !strings.HasSuffix(got, theirs) {
+		t.Errorf("Seal(%q over %q) = %q, want the lines left sealed kept as they are, %q", plain, mine+theirs, got, theirs)
+	}
+	if opened := string(ring.Open([]byte(got))); opened != "mine\n\nfoo\n\nfoo\n" {
+		t.Errorf("Open(Seal(%q)) = %q, want %q", plain, opened, "mine\n\nfoo\n\nfoo\n")
+	}
+}
+
+// TestSealKeepsACopyOfTheFilesOwnStoredLineWhicheverVersionsHoldIt is a
+// line as git stores it in this file, pasted into it: it stays as it is,
+// and reads as its text, whether the index alone holds it or HEAD too.
+func TestSealKeepsACopyOfTheFilesOwnStoredLineWhicheverVersionsHoldIt(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	ring := ringOf(t, newer)
+	head := seal(t, ring, "secret\n")
+	index := seal(t, ring, "secret\nmore\n")
+	pasted := lines(head)[0]
+	plain := "secret\nmore\n" + pasted + "\n"
+	tests := []struct {
+		name  string
+		prior []string
+	}{
+		{"the index alone", []string{index}},
+		{"the index, then HEAD", []string{index, head}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := sealOver(t, ring, plain, tt.prior...)
+
+			if want := index + pasted + "\n"; got != want {
+				t.Errorf("Seal(%q over %q) = %q, want the copy kept as it is, %q", plain, tt.prior, got, want)
+			}
+			if opened := string(ring.Open([]byte(got))); opened != "secret\nmore\nsecret\n" {
+				t.Errorf("Open(Seal(%q)) = %q, want the copy read as its text", plain, opened)
+			}
+		})
+	}
+}
+
 func TestSealWithNoKeyKeepsAFileOfStoredLines(t *testing.T) {
 	_, newer := fixtureKeys(t)
 	stored := seal(t, ringOf(t, newer), "one\n\ntwo")
 
-	got := sealOver(t, crypt.Ring{}, stored, "")
+	got := sealOver(t, crypt.Ring{}, stored)
 
 	if got != stored {
 		t.Errorf("Seal(%q) with no key = %q, want it unchanged", stored, got)
@@ -179,7 +233,7 @@ func TestSealRefusesAPlainLineWithNoKey(t *testing.T) {
 	_, newer := fixtureKeys(t)
 	stored := seal(t, ringOf(t, newer), "one\n")
 
-	_, err := crypt.Ring{}.Seal(crypt.File{Plain: []byte(stored + "plain\n"), Prior: []byte(stored)})
+	_, err := crypt.Ring{}.Seal(crypt.File{Plain: []byte(stored + "plain\n"), Prior: [][]byte{[]byte(stored)}})
 
 	if !errors.Is(err, crypt.ErrLocked) {
 		t.Errorf("Seal(a plain line) with no key error = %v, want ErrLocked", err)
@@ -237,6 +291,125 @@ func TestSealKeepsTheCiphertextOfLinesNobodyChanged(t *testing.T) {
 	}
 	if !strings.HasPrefix(now[1], "L1:7a7b2a85:") {
 		t.Errorf("Seal over %q = %q, want line 2 sealed with the newest key, 7a7b2a85", prior, got)
+	}
+}
+
+// TestSealKeepsEachRepeatedLinesCiphertextAsLinesComeAndGoAroundIt is a
+// file whose repeated line was sealed under one key above and another
+// below: a line added or taken out above them leaves each where it was.
+func TestSealKeepsEachRepeatedLinesCiphertextAsLinesComeAndGoAroundIt(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ring := ringOf(t, older, newer)
+	for _, repeated := range []string{"", "---", "- the same item"} {
+		r := repeated + "\n"
+		first := seal(t, ringOf(t, older), "title\n"+r+"a\n")
+		prior := sealOver(t, ring, "title\n"+r+"a\n"+r+"b\n", first)
+		was := lines(prior)
+		if was[1] == was[3] {
+			t.Fatalf("the repeated line %q has one ciphertext, %q, want one under each key", repeated, was[1])
+		}
+		tests := []struct {
+			name  string
+			plain string
+			want  []string // nil for a new line sealed with 7a7b2a85
+		}{
+			{"one added above", r + "title\n" + r + "a\n" + r + "b\n", []string{"", was[0], was[1], was[2], was[3], was[4]}},
+			{"the first taken out", "title\na\n" + r + "b\n", []string{was[0], was[2], was[3], was[4]}},
+			{"one added between", "title\n" + r + r + "a\n" + r + "b\n", []string{was[0], was[1], "", was[2], was[3], was[4]}},
+		}
+		for _, tt := range tests {
+			t.Run(fmt.Sprintf("%q %s", repeated, tt.name), func(t *testing.T) {
+				got := lines(sealOver(t, ring, tt.plain, prior))
+
+				if len(got) != len(tt.want) {
+					t.Fatalf("Seal(%q over %q) = %q, want %d lines", tt.plain, prior, got, len(tt.want))
+				}
+				for i, want := range tt.want {
+					if want == "" && !strings.HasPrefix(got[i], "L1:7a7b2a85:") || want != "" && got[i] != want {
+						t.Errorf("Seal(%q over %q) line %d = %q, want %q (empty: sealed with 7a7b2a85)", tt.plain, prior, i+1, got[i], want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestSealKeepsTheCiphertextOfAMovedLine(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	prior := seal(t, ringOf(t, older), "one\ntwo\nthree\n")
+
+	got := sealOver(t, ringOf(t, older, newer), "three\none\ntwo\n", prior)
+
+	was := lines(prior)
+	if want := strings.Join([]string{was[2], was[0], was[1]}, "\n") + "\n"; got != want {
+		t.Errorf("Seal(%q over %q) = %q, want each line's ciphertext moved with it, %q", "three\none\ntwo\n", prior, got, want)
+	}
+}
+
+// TestSealAlignsAStoredLineNoKeyHereOpensAsItIsStored is a line typed at
+// the end of a file that opens with a line under a key not held: that line
+// aligns as it is stored, so the line after it keeps its ciphertext and the
+// line typed is the one sealed.
+func TestSealAlignsAStoredLineNoKeyHereOpensAsItIsStored(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	foreign := lines(seal(t, ringOf(t, newKey(t, time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))), "f\n"))[0]
+	prior := foreign + "\n" + seal(t, ringOf(t, older), "x\n")
+	plain := foreign + "\nx\nx\n"
+
+	got := sealOver(t, ringOf(t, older, newer), plain, prior)
+
+	if want := prior + seal(t, ringOf(t, newer), "x\n"); got != want {
+		t.Errorf("Seal(%q over %q) = %q, want %q", plain, prior, got, want)
+	}
+}
+
+// TestSealAlignsWhatTheFirstVersionDoesntWithTheNext is a merge: the line
+// ours stores keeps ours' ciphertext, though theirs stores it too, and the
+// line only theirs stores keeps theirs'.
+func TestSealAlignsWhatTheFirstVersionDoesntWithTheNext(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ours := seal(t, ringOf(t, older), "b\n")
+	theirs := seal(t, ringOf(t, newer), "a\nb\n")
+
+	got := sealOver(t, ringOf(t, older, newer), "a\nb\n", ours, theirs)
+
+	if want := lines(theirs)[0] + "\n" + ours; got != want {
+		t.Errorf("Seal(%q over ours %q, theirs %q) = %q, want %q", "a\nb\n", ours, theirs, got, want)
+	}
+}
+
+// TestSealTakesAMovedVersionHoldingHalfItsLinesOrMoreAsItsPrior is files
+// moved with plain mv after a key change: each keeps the ciphertext of the
+// gone file it shares most lines with, however the files' blank lines were
+// sealed, and none of a gone file holding under half its lines.
+func TestSealTakesAMovedVersionHoldingHalfItsLinesOrMoreAsItsPrior(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ring := ringOf(t, older, newer)
+	spec := seal(t, ringOf(t, older), "# Spec\n\nshared\n\nbuilt\n")
+	notes := seal(t, ringOf(t, newer), "# Spec\n\nshared\n\nkept\n")
+	tests := []struct {
+		name  string
+		plain string
+		moved []string
+		want  string
+	}{
+		{"the gone file holding the most, whatever the order", "# Spec\n\nshared\n\nkept\n", []string{spec, notes}, notes},
+		{"the other gone file, so", "# Spec\n\nshared\n\nbuilt\n", []string{notes, spec}, spec},
+		{"none holding half its lines", "# Other\n\nnew\nlines\nhere\n", []string{spec}, seal(t, ringOf(t, newer), "# Other\n\nnew\nlines\nhere\n")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			moved := make([][]byte, len(tt.moved))
+			for i, m := range tt.moved {
+				moved[i] = []byte(m)
+			}
+
+			got, err := ring.Seal(crypt.File{Plain: []byte(tt.plain), Moved: moved})
+
+			if err != nil || string(got) != tt.want {
+				t.Errorf("Seal(%q, moved from %q) = %q, %v; want %q", tt.plain, tt.moved, got, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -317,12 +490,37 @@ func TestSealKeepsTheCiphertextOfALinePastedEarlier(t *testing.T) {
 	}
 }
 
+// TestSealNeverTurnsAPastedStoredLineIntoTheLineItSeals is a stored line
+// pasted in, then the text it seals typed below it: from then on the file
+// holds that stored line twice, once as a pasted line's text and once as
+// the typed line's ciphertext, and each keeps its own.
+func TestSealNeverTurnsAPastedStoredLineIntoTheLineItSeals(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	ring := ringOf(t, newer)
+	pasted := lines(seal(t, ring, "secret\n"))[0] + "\n"
+	typed := pasted + "secret\n"
+
+	first := sealOver(t, ring, pasted)
+	second := sealOver(t, ring, typed, first)
+	third := sealOver(t, ring, typed, second)
+
+	if lines(second)[1]+"\n" != pasted {
+		t.Fatalf("Seal(%q over %q) = %q, want the typed line sealed to the pasted line", typed, first, second)
+	}
+	if third != second {
+		t.Errorf("Seal(%q over %q) = %q, want it unchanged", typed, second, third)
+	}
+	if got := string(ring.Open([]byte(third))); got != typed {
+		t.Errorf("Open(%q) = %q, want %q, as it was typed", third, got, typed)
+	}
+}
+
 func TestSealWithSealsWithTheSealingRingsNewestAndKeepsLinesAnyKeyHereOpens(t *testing.T) {
 	older, newer := fixtureKeys(t)
 	held, sealing := ringOf(t, older, newer), ringOf(t, older)
 	prior := seal(t, ringOf(t, newer), "kept\n")
 
-	got, err := held.SealWith(sealing, crypt.File{Plain: []byte("kept\nnew\n"), Prior: []byte(prior)})
+	got, err := held.SealWith(sealing, crypt.File{Plain: []byte("kept\nnew\n"), Prior: [][]byte{[]byte(prior)}})
 
 	now := lines(string(got))
 	if err != nil || len(now) != 2 || now[0] != lines(prior)[0] || !strings.HasPrefix(now[1], "L1:bebbd409:") {

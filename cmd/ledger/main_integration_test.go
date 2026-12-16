@@ -16,6 +16,11 @@ import (
 // hooksOn is what init says where git's hooks are Ledger's, on.
 const hooksOn = "git hooks: on, so ledger hook checks the record before each commit, merge and push\n"
 
+// claudeThere is what init in a repository already set up says where
+// Ledger's Claude Code setup is all there.
+const claudeThere = "skipped .claude/settings.json: Ledger's hooks are already there\n" +
+	"skipped CLAUDE.md: its section on the design record is already there\n"
+
 func TestAddThenShowInARealRepository(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
@@ -355,9 +360,9 @@ func TestInitInAFreshCloneWritesLedgersHooks(t *testing.T) {
 
 	code, stdout, stderr := ledger(t, "", "init")
 
-	want := "already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty\n" +
+	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
 		"created .ledger/sessions/\ncreated .ledger/research/\n" +
-		"created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n" + hooksOn
+		"created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n" + claudeThere + hooksOn
 	if code != 0 || stdout != want {
 		t.Errorf("ledger init in a fresh clone = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
 	}
@@ -473,13 +478,49 @@ func TestInitAgainWritesBackLedgersHooksOnceDeleted(t *testing.T) {
 
 	code, stdout, _ := ledger(t, "", "init")
 
-	want := "already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty\n" +
-		"created .git/hooks/pre-commit\nskipped .git/hooks/pre-merge-commit: Ledger's hook is already there\ncreated .git/hooks/pre-push\n" + hooksOn
+	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
+		"created .git/hooks/pre-commit\nskipped .git/hooks/pre-merge-commit: Ledger's hook is already there\ncreated .git/hooks/pre-push\n" + claudeThere + hooksOn
 	if code != 0 || stdout != want {
 		t.Errorf("ledger init again = %d, stdout %q; want 0 and %q", code, stdout, want)
 	}
 	if _, stdout, _ := ledger(t, "", "check"); stdout != "" {
 		t.Errorf("ledger check once init wrote the hooks back = %q, want nothing to report", stdout)
+	}
+}
+
+func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T) {
+	isolate(t)
+	root := t.TempDir()
+	gitIn(t, root, "init", "--quiet")
+	t.Chdir(root)
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
+	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+		t.Fatalf("ledger init to write the git hooks = %d, stderr %q", code, stderr)
+	}
+	// init wrote Ledger's Claude Code setup too: put back the project's own, as where the record was copied across without init
+	write(t, filepath.Join(root, "CLAUDE.md"), "# Shop\n")
+	write(t, filepath.Join(root, ".claude", "settings.json"), `{"model": "opus"}`)
+	missing := "report: Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, " +
+		"and nothing stops an edit of the log: .claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init\n" +
+		"report: Ledger's section of CLAUDE.md is missing, so nothing there points Claude to ledger agent or says only ledger add writes the record: " +
+		"neither CLAUDE.md nor .claude/CLAUDE.md holds ## The design record; run ledger init\n"
+	if code, stdout, _ := ledger(t, "", "check"); code != 0 || stdout != missing {
+		t.Errorf("ledger check without Ledger's Claude Code setup = %d, stdout %q; want 0 and %q", code, stdout, missing)
+	}
+
+	code, stdout, _ := ledger(t, "", "init")
+
+	added := "merged into .claude/settings.json: added Ledger's SessionStart and PreToolUse hooks\n" +
+		"appended to CLAUDE.md: Ledger's section on the design record\n" + hooksOn
+	if code != 0 || !strings.HasSuffix(stdout, added) {
+		t.Errorf("ledger init again = %d, stdout %q; want it to end %q", code, stdout, added)
+	}
+	if settings, err := os.ReadFile(filepath.Join(root, ".claude", "settings.json")); err != nil || !strings.Contains(string(settings), `"model": "opus"`) {
+		t.Errorf(".claude/settings.json = %q, %v; want its own keys kept", settings, err)
+	}
+	if code, stdout, _ := ledger(t, "", "check"); code != 0 || stdout != "" {
+		t.Errorf("ledger check once init added the setup = %d, stdout %q; want 0 and nothing to report", code, stdout)
 	}
 }
 

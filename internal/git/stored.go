@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // Stored is what git last stored of each file under a folder: what the
@@ -48,6 +51,47 @@ func (s *Stored) Versions(ctx context.Context, p string) ([][]byte, error) {
 		versions[i] = s.blobs[id]
 	}
 	return versions, nil
+}
+
+// Gone are what git last stored of each file under the folder that is gone
+// from the work tree, as a file moved there leaves it: each path's versions,
+// as Versions gives them, the paths in order, each version once.
+func (s *Stored) Gone(ctx context.Context) ([][]byte, error) {
+	if err := s.refresh(ctx); err != nil {
+		return nil, err
+	}
+	var versions [][]byte
+	seen := make(map[string]bool)
+	for _, p := range slices.Sorted(maps.Keys(s.ids)) {
+		gone, err := goneFrom(filepath.Join(s.repo.Dir, filepath.FromSlash(p)))
+		if err != nil {
+			return nil, err
+		}
+		if !gone {
+			continue
+		}
+		for _, id := range s.ids[p] {
+			if !seen[id] {
+				seen[id] = true
+				versions = append(versions, s.blobs[id])
+			}
+		}
+	}
+	return versions, nil
+}
+
+// goneFrom reports whether nothing is at p on disk: no file, or a file
+// where a folder of the path was.
+func goneFrom(p string) (bool, error) {
+	_, err := os.Lstat(p)
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return true, nil
+	default:
+		return false, err
+	}
 }
 
 // refresh reads the versions again where the index file has changed since

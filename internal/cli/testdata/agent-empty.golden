@@ -17,6 +17,9 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Then run `ledger agent` again and reread the practice, which you read before the record moved on. Then run again the command that named `ledger migrate`.
 - Don't ask Lee first: a migration is mechanical, and git can undo it.
 
+## When Ledger's setup is incomplete
+- Whenever the summary above or a check names `ledger init`, as when Claude Code's settings lack Ledger's hooks or no CLAUDE.md holds its section, run it, then commit what it wrote. Don't ask Lee first: it adds only Ledger's own part, and git can undo it.
+
 ## When to record
 - Talk freely, and record when something settles, not every turn: when Lee agrees it, not while it's being thought through. Leanings and open doubts go in today's session file. Before a compaction, flush whatever has settled.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
@@ -71,6 +74,8 @@ Each page has one job.
 - The git hooks run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
 
 ## Branches
+- The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.
+- What says a piece of work is built waits until the work reaches the default branch: moving its spec to specs/built/, a note naming where a decision was built, and deleting its line in now.md.
 - Rebase a design branch onto the default branch once, just before it lands.
 - While rebasing, resolve a conflict in the log by keeping the default branch's lines first, then the branch's; in a session file both sides started, the same way, leaving out the branch's copy of a heading the default branch's text already has. Resolve a conflict in a page by hand.
 - Once the rebase has finished, `ledger renumber` gives the branch's own entries free ids in the log, and asks about each line the branch wrote in a page or session file that mentions a moved id: fix a page's line where it means the branch's entry, and leave a session file's line as it is, noting the moves at the end of today's session file. Commit the renumbering, as until then renumber and check repeat its moves and questions. Then land the branch as the project does.

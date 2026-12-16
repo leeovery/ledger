@@ -70,12 +70,14 @@ printf '%s\n' "ledger: not installed at $ledger, so the record isn't checked" >&
 
 ## Running it again
 
-If `.ledger.toml` is there already, `ledger init` says the repository is set up. It then does only what a fresh clone needs:
+If `.ledger.toml` is there already, `ledger init` says the repository is set up. It then writes only what is missing of Ledger's own:
 
-- it writes the git hooks that are missing or out of date, including those an older Ledger wrote;
-- it makes the record's folders that git dropped as empty.
+- the git hooks that are missing or out of date, including those an older Ledger wrote;
+- the Claude Code hooks missing from `.claude/settings.json`, keeping every other key and hook;
+- the section in `CLAUDE.md`, if neither `CLAUDE.md` nor `.claude/CLAUDE.md` holds it;
+- the record's folders that git dropped as empty.
 
-It writes nothing else.
+It writes nothing else. If `.claude/settings.json` won't parse, or a Claude Code file can't be read or written, `ledger init` skips that file and says how to mend it. It still writes the rest, the git hooks first. Commit the files it says it created, merged into or appended to.
 
 `ledger init` writes no git hook in these cases:
 

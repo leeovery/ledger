@@ -145,6 +145,7 @@ linters:
             - "**/internal/project/**"
             - "**/internal/setup/**"
             - "**/internal/claudehooks/**"
+            - "**/internal/claudesetup/**"
             - "**/internal/agent/**"
             - "**/internal/crypt/**"
             - "**/internal/access/**"

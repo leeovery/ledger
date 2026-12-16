@@ -157,13 +157,128 @@ type failingStored struct{ err error }
 
 func (s failingStored) Versions(context.Context, string) ([][]byte, error) { return nil, s.err }
 
+func (s failingStored) Gone(context.Context) ([][]byte, error) { return nil, s.err }
+
+// storedAndGone is a fakeStored with files gone from the work tree: Gone
+// gives what git stored of them, and fails with err.
+type storedAndGone struct {
+	fakeStored
+	gone []string
+	err  error
+}
+
+func (s storedAndGone) Gone(context.Context) ([][]byte, error) {
+	gone := make([][]byte, len(s.gone))
+	for i, g := range s.gone {
+		gone[i] = []byte(g)
+	}
+	return gone, s.err
+}
+
 func TestACleanThatCantReadWhatGitStoredFails(t *testing.T) {
 	broken := errors.New("git ls-files failed")
-	record := &filter.Record{Keys: &fakeKeyring{ring: newRing(t)}, Stored: failingStored{err: broken}, Warn: func(error) {}}
+	tests := []struct {
+		name   string
+		stored filter.Stored
+	}{
+		{"of the file", failingStored{err: broken}},
+		{"of files gone from the work tree", storedAndGone{fakeStored: fakeStored{}, err: broken}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			record := &filter.Record{Keys: &fakeKeyring{ring: newRing(t)}, Stored: tt.stored, Warn: func(error) {}}
 
-	_, err := record.Clean(t.Context(), filter.File{Path: ".ledger/now.md", Content: []byte("x\n")})
+			_, err := record.Clean(t.Context(), filter.File{Path: ".ledger/now.md", Content: []byte("x\n")})
 
-	if !errors.Is(err, broken) {
-		t.Errorf("Clean() with git failing = %v, want its error", err)
+			if !errors.Is(err, broken) {
+				t.Errorf("Clean() with git failing = %v, want its error", err)
+			}
+		})
+	}
+}
+
+// TestCleanOfAFileGitStoresNothingOfKeepsTheCiphertextOfOneMovedThere is a
+// file moved with plain mv, after a key change: git stores nothing at its
+// new path, and still holds it at the old one, gone from the work tree.
+func TestCleanOfAFileGitStoresNothingOfKeepsTheCiphertextOfOneMovedThere(t *testing.T) {
+	older, newer, _, _ := threeKeys(t)
+	ring := mergeRings(t, older, newer)
+	moved := sealed(t, older, "# Spec\n\nbuilt\n")
+	tests := []struct {
+		name   string
+		stored fakeStored
+		want   string
+	}{
+		{"where git stores nothing of it", fakeStored{}, moved},
+		{"where git stores a version of it, never", fakeStored{".ledger/specs/built/spec.md": {sealed(t, newer, "older\n")}}, sealed(t, newer, "# Spec\n\nbuilt\n")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			record := &filter.Record{Keys: &fakeKeyring{ring: ring}, Stored: storedAndGone{fakeStored: tt.stored, gone: []string{moved}}, Warn: func(error) {}}
+
+			if got := clean(t, record, ".ledger/specs/built/spec.md", "# Spec\n\nbuilt\n"); got != tt.want {
+				t.Errorf("Clean() of a file moved = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestACleanWhoseKeysCantAllBeFoundSealsWithThoseFoundAndWarnsOnce is a
+// fetched branch whose access file is broken: each clean keeps what the
+// keys found keep, and seals with the key that may seal, and the process
+// warns once, with the checkouts.
+func TestACleanWhoseKeysCantAllBeFoundSealsWithThoseFoundAndWarnsOnce(t *testing.T) {
+	ring := newRing(t)
+	broken := errors.New("the access file on a branch is broken")
+	var warned []error
+	record := &filter.Record{
+		Keys:   &fakeKeyring{ring: ring, openErr: broken},
+		Stored: fakeStored{".ledger/now.md": {sealed(t, ring, "kept\n")}},
+		Warn:   func(err error) { warned = append(warned, err) },
+	}
+
+	got := clean(t, record, ".ledger/now.md", "kept\nnew\n")
+	again := clean(t, record, ".ledger/log.md", "more\n")
+	smudge(t, record, ".ledger/now.md", got)
+
+	if want := sealed(t, ring, "kept\nnew\n"); got != want {
+		t.Errorf("Clean() = %q, want %q", got, want)
+	}
+	if want := sealed(t, ring, "more\n"); again != want {
+		t.Errorf("Clean() of another file = %q, want %q", again, want)
+	}
+	if len(warned) != 1 || !errors.Is(warned[0], broken) {
+		t.Fatalf("the process warned %v, want the keyring's error once", warned)
+	}
+	if _, ok := errors.AsType[*filter.UnopenedError](warned[0]); !ok {
+		t.Errorf("Clean() warned %v, want an *UnopenedError", warned[0])
+	}
+}
+
+func TestACleanWhoseKeysCantAllBeFoundStillRefusesAPlainLineWithNoKeyThatSeals(t *testing.T) {
+	found := newRing(t)
+	record := &filter.Record{
+		Keys:   &fakeKeyring{found: found, openErr: errors.New("the access file on a branch is broken")},
+		Stored: fakeStored{".ledger/now.md": {sealed(t, found, "kept\n")}},
+		Warn:   func(error) {},
+	}
+
+	unchanged := clean(t, record, ".ledger/now.md", "kept\n")
+	_, err := record.Clean(t.Context(), filter.File{Path: ".ledger/now.md", Content: []byte("kept\nnew\n")})
+
+	if want := sealed(t, found, "kept\n"); unchanged != want {
+		t.Errorf("Clean() of a line git holds = %q, want its ciphertext kept, %q", unchanged, want)
+	}
+	if _, ok := errors.AsType[*filter.LockedError](err); !ok {
+		t.Errorf("Clean() of a new line with no key that seals error = %v, want a *LockedError", err)
+	}
+}
+
+func TestACleanOnAMachineWithNoKeysReadsNothingGitStored(t *testing.T) {
+	stored := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+	record := &filter.Record{Keys: &fakeKeyring{}, Stored: failingStored{err: errors.New("git was asked")}, Warn: func(error) {}}
+
+	if got := clean(t, record, ".ledger/now.md", stored); got != stored {
+		t.Errorf("Clean(%q) with no keys = %q, want it as it is", stored, got)
 	}
 }

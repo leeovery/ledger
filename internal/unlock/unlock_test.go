@@ -1,6 +1,7 @@
 package unlock_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
@@ -254,6 +256,41 @@ func TestOpeningWithNoKeysOnTheMachineAsksGitNothing(t *testing.T) {
 	}
 }
 
+func TestHoldsKeysIsAKeyCachedOrAPrivateKeyOnTheMachine(t *testing.T) {
+	unreadable := errors.New("the keys folder can't be read")
+	tests := []struct {
+		name    string
+		cached  bool
+		ids     []age.Identity
+		keysErr error
+		want    bool
+		wantErr error
+	}{
+		{"a key cached", true, nil, nil, true, nil},
+		{"a private key", false, []age.Identity{newIdentity(t)}, nil, true, nil},
+		{"neither", false, nil, nil, false, nil},
+		{"a key cached, the private keys unread", true, nil, unreadable, true, nil},
+		{"no key cached, the private keys unreadable", false, nil, unreadable, false, unreadable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := finder(t, gittest.New(), tt.ids...)
+			f.Keys = func() ([]age.Identity, error) { return tt.ids, tt.keysErr }
+			if tt.cached {
+				if _, err := f.Cache.Add(t.Context(), unlock.Opens(ringMadeAt(t, made))); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := f.Keyring().HoldsKeys()
+
+			if got != tt.want || !errors.Is(err, tt.wantErr) {
+				t.Errorf("HoldsKeys() = %v, %v; want %v, %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestOpeningSkipsAccessFilesItCantOpen(t *testing.T) {
 	lee, sam := newIdentity(t), newIdentity(t)
 	ring := ringMadeAt(t, made)
@@ -402,6 +439,116 @@ func TestAKeyFoundOnlyAtABranchTipOpensButNeverSeals(t *testing.T) {
 
 	if err != nil || newestID(sealing) != newestID(ours) {
 		t.Errorf("Sealing() after a branch's key was found = %v, %v; want main's %v, never the branch's", sealing, err, ours)
+	}
+}
+
+// clashingRings are two rings of one key each, their secrets different and
+// their ids the same, 73932828: crypt's tests found them.
+var clashingRings = [2]string{
+	`{"keys":[{"id":"73932828","made":"2026-12-01T09:00:00Z","key":"3aSfZOymgnrD6nuv+hqxQfak6dcwnnzETZA09Uhg4cF0kMl9uAIMt1YZZSgQA/Pd0ZqJhX8JasdoiHKdUtNVCw=="}]}`,
+	`{"keys":[{"id":"73932828","made":"2026-12-15T21:00:00Z","key":"apBdSHtf3UeSN7Z7jQTNsJyVeAW9s6hjEVnRoOoclE1Uqb2H+cGFqoE2usxykathe+MC5LecVNpgCNpmO5ZIpQ=="}]}`,
+}
+
+func decodeRing(t *testing.T, text string) crypt.Ring {
+	t.Helper()
+	r, err := crypt.DecodeRing([]byte(text))
+	if err != nil {
+		t.Fatalf("DecodeRing(%s) error = %v", text, err)
+	}
+	return r
+}
+
+// lockedGarbage is the text of an access file for id whose locked ring,
+// once opened, isn't a ring.
+func lockedGarbage(t *testing.T, id *age.HybridIdentity) string {
+	t.Helper()
+	var locked bytes.Buffer
+	armored := armor.NewWriter(&locked)
+	w, err := age.Encrypt(armored, id.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("not a ring")); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(w.Close(), armored.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return "recipient: " + id.Recipient().String() + "\n" + locked.String()
+}
+
+// TestOpeningPassesOverAPlaceItCantOpenAndFindsTheKeyAtTheNext is a
+// cherry-pick of a line whose key only one branch holds, while an access
+// file at HEAD or on another branch is broken: the key is found all the
+// same. HEAD's error comes with the ring; another branch's is warned of.
+func TestOpeningPassesOverAPlaceItCantOpenAndFindsTheKeyAtTheNext(t *testing.T) {
+	lee := newIdentity(t)
+	ours := decodeRing(t, clashingRings[0])
+	onMain := map[string]string{".ledger/access/lee": accessFile(t, ours, lee)}
+	garbage := map[string]string{".ledger/access/lee": lockedGarbage(t, lee)}
+	clash := map[string]string{".ledger/access/lee": accessFile(t, decodeRing(t, clashingRings[1]), lee)}
+	tests := []struct {
+		name         string
+		head, broken map[string]string // HEAD's files, and a branch's before the one with the key
+		failed       string            // the commit Opening's error names, "" for none
+		warned       string            // the commit the warning names, "" for none
+	}{
+		{"garbage locked to the machine's key on a branch", onMain, garbage, "", branchTip},
+		{"a key whose id a key here has on a branch", onMain, clash, "", branchTip},
+		{"garbage locked to the machine's key at HEAD", garbage, onMain, mainTip, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := nothingUnderWay(withCommit(gittest.New().Index(onMain), "HEAD", mainTip, tt.head))
+			fake = withCommit(fake, branchTip, branchTip, tt.broken)
+			onBranch := ringMadeAt(t, made.AddDate(10, 0, 0))
+			fake = withBranches(withCommit(fake, headTip, headTip, map[string]string{".ledger/access/lee": accessFile(t, onBranch, lee)}), branchTip, headTip)
+			f := finder(t, fake, lee)
+			var warned []error
+			f.Warn = func(err error) { warned = append(warned, err) }
+			picked := sealed(t, onBranch, "a picked line\n")
+
+			opening, err := f.Keyring().Opening(t.Context(), "", picked)
+
+			if got := string(opening.Open(picked)); got != "a picked line\n" {
+				t.Errorf("Opening(the index) past a broken place opened %q, want the line the branch's key opens", got)
+			}
+			if !names(err, tt.failed) {
+				t.Errorf("Opening(the index) past a broken place error = %v, want one naming %q, none for \"\"", err, tt.failed)
+			}
+			if got := errors.Join(warned...); !names(got, tt.warned) || len(warned) > 1 {
+				t.Errorf("Opening(the index) past a broken place warned of %v, want once, naming %q, none for \"\"", warned, tt.warned)
+			}
+		})
+	}
+}
+
+// names reports whether err names commit, or is nil where commit is "".
+func names(err error, commit string) bool {
+	if commit == "" {
+		return err == nil
+	}
+	return err != nil && strings.Contains(err.Error(), commit)
+}
+
+func TestOpeningWarnsOfABrokenBranchOnceAProcess(t *testing.T) {
+	lee := newIdentity(t)
+	fake := nothingUnderWay(withCommit(gittest.New().Index(noAccess), "HEAD", headTip, noAccess))
+	fake = withBranches(withCommit(fake, branchTip, branchTip, map[string]string{".ledger/access/lee": lockedGarbage(t, lee)}), branchTip)
+	f := finder(t, fake, lee)
+	warned := 0
+	f.Warn = func(error) { warned++ }
+	keyring := f.Keyring()
+	stored := sealed(t, ringMadeAt(t, made), "under a key no access file locks\n")
+
+	for range 3 {
+		if _, err := keyring.Opening(t.Context(), "", stored); err != nil {
+			t.Fatalf("Opening() error = %v", err)
+		}
+	}
+
+	if warned != 1 {
+		t.Errorf("Opening() three times past a broken branch warned %d times, want once", warned)
 	}
 }
 

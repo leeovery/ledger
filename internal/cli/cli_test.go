@@ -15,6 +15,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
@@ -35,7 +36,8 @@ const said = "sessions/2026-12-01.md#the-ipad-key"
 // ledger is a project set up for Ledger in a folder of its own, its owner
 // Lee, with a session file and research report R6. Its git has no commit
 // yet, no conflict and no rebase under way, and Ledger's hooks turned on,
-// calling the ledger at binary, the one on the PATH. Its Ledger writes the
+// calling the ledger at binary, the one on the PATH, and its Claude Code
+// hooks and section of CLAUDE.md there. Its Ledger writes the
 // format this one does, with the migrations it ships, unless a test sets
 // its own. Where held is set, the branch of that name holds settings, and
 // where inHEAD is, HEAD does. Git LFS is lfs.
@@ -62,6 +64,7 @@ func newLedger(t *testing.T) *ledger {
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
 	binary := fakeLedger(t)
 	writeLedgersHooks(t, root, githooks.Call{Binary: binary})
+	writeClaudeSetup(t, root)
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
@@ -216,6 +219,29 @@ func (l *ledger) removeHooks() {
 	l.t.Helper()
 	if err := os.RemoveAll(filepath.Join(l.root, ".git", "hooks")); err != nil {
 		l.t.Fatal(err)
+	}
+}
+
+// writeClaudeSetup writes Ledger's Claude Code setup at root, as init
+// does: its hooks in .claude/settings.json, and its section in CLAUDE.md.
+func writeClaudeSetup(t *testing.T, root string) {
+	t.Helper()
+	settings, _, err := claudehooks.Merge(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, filepath.FromSlash(claudehooks.SettingsFile)), string(settings))
+	write(t, filepath.Join(root, claudesetup.File), claudesetup.Section)
+}
+
+// removeClaudeSetup takes Ledger's Claude Code setup away, as in a
+// repository seeded by copying its record across.
+func (l *ledger) removeClaudeSetup() {
+	l.t.Helper()
+	for _, name := range []string{claudehooks.SettingsFile, claudesetup.File} {
+		if err := os.Remove(filepath.Join(l.root, filepath.FromSlash(name))); err != nil {
+			l.t.Fatal(err)
+		}
 	}
 }
 

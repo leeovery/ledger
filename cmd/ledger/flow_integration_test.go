@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/githooks"
 )
 
@@ -31,7 +33,7 @@ const (
 )
 
 // flow is a repository with its git hooks turned on, the ledger they run
-// this test binary, and a remote it pushes to.
+// this test binary, Ledger's Claude Code setup, and a remote it pushes to.
 type flow struct {
 	t      *testing.T
 	root   string
@@ -68,6 +70,12 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 	}
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")
+	settings, _, err := claudehooks.Merge(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, filepath.FromSlash(claudehooks.SettingsFile)), string(settings))
+	write(t, filepath.Join(root, claudesetup.File), claudesetup.Section)
 	t.Chdir(root)
 	return f
 }

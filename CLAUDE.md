@@ -33,16 +33,12 @@ This file is re-read after every compaction, and the session-start hook prints `
 
 ## Recording
 
-`ledger agent` holds the practice. Beyond it, here:
-
-- When a decision changes what a live spec builds, rewrite the spec with `product.md` and `now.md`.
-- **Commit in batches, and push.** The repository is `leeovery/ledger`, public since 12 Dec, design record and all (D39).
+`ledger agent` holds the practice. The repository is `leeovery/ledger`, public since 12 Dec, design record and all (D39).
 
 ## Building
 
 - Lee (11 Dec): "this tool is for you to spec and build. invoke orchastrate skill once youre ready to build". Claude writes each spec in `.ledger/specs/` and builds from it once Lee signs it off, read or not.
-- Build through the build skill, usually at grade 1 (Claude merges each reviewed PR, as below); Lee sets another grade for any build. From this main checkout on main, every agent in a worktree of its own. Lee's Go skills govern the code.
-- Pull requests: Lee (11 Dec, merging the first): "merge and keep going. either merge as you go or stack. its your call". Claude merges each build pull request once it's reviewed, the full suite has passed and it's marked ready, then pulls main and cleans up.
+- Build through the build skill, usually at grade 1; Lee sets another grade for any build. Lee's Go skills govern the code.
 
 ## Releasing with mint
 

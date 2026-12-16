@@ -19,16 +19,18 @@ Until you mend it, a commit that breaks the record goes through.
 ledger init
 ```
 
-In a repository already set up, `ledger init` writes only the missing hooks, and the record folders git dropped because they were empty. It changes nothing else:
+In a repository already set up, `ledger init` writes only what is missing of Ledger's own. In a fresh clone, that's the git hooks and the record folders git dropped because they were empty. It changes nothing else:
 
 ```console
 $ ledger init
-already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty
+already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty
 created .ledger/sessions/
 created .ledger/research/
 created .git/hooks/pre-commit
 created .git/hooks/pre-merge-commit
 created .git/hooks/pre-push
+skipped .claude/settings.json: Ledger's hooks are already there
+skipped CLAUDE.md: its section on the design record is already there
 git hooks: on, so ledger hook checks the record before each commit, merge and push
 ```
 

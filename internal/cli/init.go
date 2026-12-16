@@ -23,8 +23,10 @@ func newInitCommand(deps Deps) *cobra.Command {
 			"where that path has changed. It puts Ledger's pre-push in place of Git LFS's own, running it once Ledger's check " +
 			"passes, and writes Ledger's pre-push again to run Git LFS's where the repository has come to use it. It writes no git hook where core.hooksPath names a folder other than git's own hooks folder, or where another of that name is there already: a " +
 			"project whose hooks are its own is told what they must run. It never sets core.hooksPath. Where .ledger.toml is " +
-			"there, it says the repository is set up already, writes any of Ledger's git hooks that are missing or out of " +
-			"date, as in a fresh clone, makes the record's folders git dropped as empty, and writes nothing else. Where git " +
+			"there, it says the repository is set up already, and writes only what is missing of Ledger's own, as in a fresh clone: " +
+			"its git hooks that are missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders " +
+			"git dropped as empty. There, it leaves Claude Code's settings that won't parse, or a Claude Code file it can't read, " +
+			"that isn't a file or that it fails to write, saying why, and writes the rest, git's hooks first. Where git " +
 			"holds settings the working tree doesn't, as on a " +
 			"branch from before Ledger was set up, it refuses rather than start a second record. Where git ignores .ledger/, " +
 			"or would ignore .ledger.toml or a file of the record init writes, it refuses, as no commit would hold it. It writes no hook where the " +
@@ -48,7 +50,8 @@ func newInitCommand(deps Deps) *cobra.Command {
 func writeInit(w io.Writer, r setup.Report) error {
 	out := &lines{w: w}
 	if r.AlreadySetUp {
-		out.say("already set up: %s is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty", settings.File)
+		out.say("already set up: %s is at the repository's root, so init writes only what is missing of Ledger's own: "+
+			"its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty", settings.File)
 	} else {
 		out.say("set up Ledger, owned by %s", r.Owner)
 	}
