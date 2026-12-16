@@ -71,17 +71,6 @@ func TestLinkedRefusesOutputItCannotRead(t *testing.T) {
 	}
 }
 
-func TestHooksDirIsTheFolderGitRunsHooksFrom(t *testing.T) {
-	const gitPathHooks = "rev-parse --path-format=absolute --git-path hooks"
-	fake := gittest.New().Seed(gitPathHooks, git.Result{Stdout: sample(t, "git-path-hooks.stdout")}, nil)
-
-	got, err := git.Repo{Runner: fake, Dir: "/work/shop"}.HooksDir(t.Context())
-
-	if err != nil || got != "/work/shop/.husky" {
-		t.Errorf("HooksDir() = %q, %v; want /work/shop/.husky", got, err)
-	}
-}
-
 func TestLocalSettingsAreTheRepositorysOwnReadInOneGo(t *testing.T) {
 	fake := gittest.New().Seed(localHooks, git.Result{Stdout: sample(t, "config-local-hooks.stdout")}, nil)
 

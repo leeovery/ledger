@@ -15,17 +15,6 @@ func (r Repo) UserName(ctx context.Context) (string, bool, error) {
 	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
-// HooksDir is the folder git runs hooks from, as a whole path: the one
-// core.hooksPath names, read as git reads it, from the home folder or the
-// checkout's root; or, where it is unset, git's own hooks folder.
-func (r Repo) HooksDir(ctx context.Context) (string, error) {
-	out, err := r.git(ctx, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(string(out), "\n"), nil
-}
-
 // GlobalSetting is the setting key holds in the person's global git config,
 // and whether it holds one: the last value, where it holds several.
 func (r Repo) GlobalSetting(ctx context.Context, key string) (string, bool, error) {

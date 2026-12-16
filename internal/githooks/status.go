@@ -2,56 +2,18 @@ package githooks
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/git"
 )
 
-// Status is whether the hooks git runs are Ledger's own, and, where they
-// aren't, why and what to do. Its zero value is hooks that are on.
-//
-// Read gives it from Ledger's entries in git's config; Place.Status gives
-// it from hook files, which nothing calls now but the code phase 2 removes.
+// Status is whether Ledger's git hooks check the record, and, where they
+// don't, why and what to do. Its zero value is hooks that are on.
 type Status struct {
 	noConfigHooks bool         // the git on the PATH runs no hooks set in its config
 	entries       []entryFault // what keeps Ledger's entries in git's config from checking the record
-	none          bool         // core.hooksPath is empty, so git runs no hooks
-	ledgers       bool         // the hooks are in git's own folder, where ledger init writes Ledger's
-	hooksPath     string       // core.hooksPath, where it is set
-	lefthook      bool         // a hook git runs is lefthook's
-	inTree        bool         // git runs hooks from a folder in the working tree
-	lapsing       bool         // Ledger's own hooks, but in the working tree, where a reset takes them away
-	faults        []fault
 }
-
-// fault is one of the three hooks that isn't Ledger's own, there and
-// running.
-type fault struct {
-	name   string // the hook's
-	path   string // the hook git runs, as shown
-	source string // the file to change so it calls Ledger, as shown
-	binary string // the ledger a hook of Ledger's calls, where that is the fault
-	older  bool   // a hook an older Ledger wrote, which fails where its ledger is gone
-	kind   faultKind
-}
-
-type faultKind int
-
-const (
-	fine        faultKind = iota
-	missing               // no file of the name
-	notRunnable           // Ledger's hook, but git can't execute it
-	lostBinary            // Ledger's hook, calling a ledger that isn't there, so it checks nothing
-	lfsStock              // Git LFS's own pre-push, which ledger init folds into Ledger's
-	lfsSkipped            // Ledger's pre-push, not running Git LFS's where the repository uses it, and git-lfs is installed
-	lfsAbsent             // Ledger's pre-push, not running Git LFS's where the repository uses it, as git-lfs isn't installed
-	lfsStops              // Ledger's pre-push running Git LFS's, where git-lfs isn't installed, so every push stops
-	outdated              // Ledger's hook as an older Ledger wrote it, which fails once its ledger is gone
-	foreign               // a hook that isn't Ledger's own
-)
 
 // entryFault is what keeps one of Ledger's entries in git's config from
 // checking the record.
@@ -73,8 +35,8 @@ const (
 // Read is the status of Ledger's git hooks in the repository whose checkout
 // is at repo.Dir: whether the git on the PATH runs hooks set in its config,
 // and, where it does, Ledger's three entries in the repository's own
-// config, which every worktree shares. It reads nothing else: no hook
-// file, and not core.hooksPath.
+// config, which every worktree shares. It reads nothing else, no hook
+// file included.
 func Read(ctx context.Context, repo git.Repo) (Status, error) {
 	runs, err := repo.RunsConfigHooks(ctx)
 	if err != nil {
@@ -125,375 +87,37 @@ func disabled(value string) bool {
 	return false
 }
 
-// Status is whether the hooks git runs from the place are Ledger's own:
-// pre-commit, pre-merge-commit and pre-push each there, executable, and as
-// init writes them, calling a ledger that is there, and pre-push running
-// Git LFS's where the repository uses it and git-lfs is installed; and in a
-// folder outside the working tree, where no reset can take them away.
-func (p Place) Status() Status {
-	if p.none() {
-		return Status{none: true}
-	}
-	s := Status{ledgers: p.Ledgers(), hooksPath: p.HooksPath, inTree: p.inWorkingTree()}
-	for _, name := range Names() {
-		path := filepath.Join(p.Dir, name)
-		script, kind, lost := p.examine(name, path)
-		s.lefthook = s.lefthook || strings.Contains(string(script), "lefthook")
-		if kind != fine {
-			s.faults = append(s.faults, fault{name: name, path: p.Shown(path), source: p.Shown(p.source(name)), binary: lost.Binary, older: lost.Older, kind: kind})
-		}
-	}
-	if len(s.faults) == 0 && !s.inTree {
-		return Status{}
-	}
-	s.lapsing = len(s.faults) == 0
-	return s
-}
-
-// examine reads the hook of the name at path: its script, what keeps it
-// from being Ledger's own, running, as the place uses Git LFS; and, where
-// Ledger's calls a ledger that isn't there, its call. A hook that can't be
-// read, or a link that leads nowhere, isn't Ledger's.
-func (p Place) examine(name, path string) ([]byte, faultKind, Call) {
-	there, err := There(path)
-	if err == nil && !there {
-		return nil, missing, Call{}
-	}
-	script, err := os.ReadFile(path)
-	if err != nil {
-		return nil, foreign, Call{}
-	}
-	call, ok := ParseHook(name, script)
-	switch {
-	case !ok && name == PrePush && IsLFSStock(PrePush, script):
-		return script, lfsStock, Call{}
-	case !ok:
-		return script, foreign, Call{}
-	case !Runnable(path):
-		return script, notRunnable, Call{}
-	case !Runnable(call.Binary):
-		return script, lostBinary, call
-	case call.LFS && !p.LFSInstalled:
-		return script, lfsStops, Call{}
-	case name == PrePush && p.LFS && !call.LFS && p.LFSInstalled:
-		return script, lfsSkipped, Call{}
-	case name == PrePush && p.LFS && !call.LFS:
-		return script, lfsAbsent, Call{}
-	case call.Older && p.Ledgers():
-		return script, outdated, Call{}
-	}
-	return script, fine, Call{}
-}
-
-// On reports whether git's hooks are Ledger's own, running.
+// On reports whether Ledger's git hooks check the record: git runs config
+// hooks, and nothing keeps Ledger's entries from checking it.
 func (s Status) On() bool {
-	return s.entriesOn() && !s.none && !s.lapsing && len(s.faults) == 0
-}
-
-// entriesOn reports whether git runs config hooks and nothing keeps
-// Ledger's entries from checking the record: true of a Status from hook
-// files, which reads no entries.
-func (s Status) entriesOn() bool {
 	return !s.noConfigHooks && len(s.entries) == 0
 }
 
-// checks reports whether git's hooks check the record: on, or Ledger's
-// own, with pre-push's Git LFS's alone at fault.
-func (s Status) checks() bool {
-	return s.entriesOn() && !s.none && !s.lapsing && !slices.ContainsFunc(s.faults, func(f fault) bool {
-		return s.own(f) || !slices.Contains([]faultKind{lfsSkipped, lfsAbsent, lfsStops, outdated}, f.kind)
-	})
-}
-
-// Reports word what's wrong with git's hooks, a line for each kind of
-// trouble, as the summary says it at each session start, and check run by
-// hand: for hooks of the project's own, one short line, pointing to init
-// for what each must run. There are none where the hooks are on.
+// Reports word what keeps Ledger's git hooks from checking the record, a
+// line for each kind of trouble, as init, check, the git hooks and the
+// summary say it. There are none where the hooks are on.
 func (s Status) Reports() []string {
-	if s.On() {
+	switch {
+	case s.On():
 		return nil
+	case s.noConfigHooks:
+		return []string{off(Names()) + "the git on the PATH runs no config hooks; upgrade git, then run ledger init"}
 	}
-	return s.reports(s.lapsingLine(), s.shortOwn())
-}
-
-// HookReports are Reports as a check run by one of git's hooks says them:
-// without the lines saying Ledger can't confirm git's hooks check the
-// record, since that hook running is proof they call Ledger.
-func (s Status) HookReports() []string {
-	if s.On() {
-		return nil
-	}
-	return s.reports()
-}
-
-// InitReports are Reports as init words them, once: for hooks of the
-// project's own, what each must run, calling the ledger at binary, the
-// one on the PATH, or by name where it isn't known.
-func (s Status) InitReports(binary string) []string {
-	if s.On() {
-		return nil
-	}
-	return s.reports(s.lapsingLine(), s.fullOwn(binary))
+	return s.entryLines()
 }
 
 // InitLines are what init says of git's hooks once it's done, a line
-// each: where git runs the project's own, that it wrote none; that the
-// hooks are on, where they check the record, Git LFS's running or not; and
-// InitReports, each as a report.
-func (s Status) InitLines(binary string) []string {
+// each: that the hooks are on, where they are, or else Reports, each as a
+// report.
+func (s Status) InitLines() []string {
+	if s.On() {
+		return []string{"git hooks: on, so ledger hook checks the record before each commit, merge and push"}
+	}
 	var lines []string
-	if !s.ledgers && s.hooksPath != "" {
-		lines = append(lines, "wrote no git hooks: core.hooksPath is "+s.hooksPath+", where git runs the project's own")
-	}
-	if s.checks() {
-		lines = append(lines, "git hooks: on, so ledger hook checks the record before each commit, merge and push")
-	}
-	for _, report := range s.InitReports(binary) {
+	for _, report := range s.Reports() {
 		lines = append(lines, "report: "+report)
 	}
 	return lines
-}
-
-// reports are the lines saying what's wrong, unconfirmed last: the lines
-// saying Ledger can't confirm git's hooks check the record, where the
-// caller gives them.
-func (s Status) reports(unconfirmed ...string) []string {
-	if s.noConfigHooks {
-		return []string{off(Names()) + "the git on the PATH runs no config hooks; upgrade git, then run ledger init"}
-	}
-	if len(s.entries) > 0 {
-		return s.entryLines()
-	}
-	if s.none {
-		return []string{"git hooks are off, so nothing checks the record before a commit or a push: core.hooksPath is empty, so git runs no hooks; " +
-			"unset it with git config --unset core.hooksPath, then run ledger init"}
-	}
-	lines := []string{s.offLine()}
-	lines = append(lines, s.lostLines()...)
-	lines = append(lines, s.outdatedLine(), s.lfsLine())
-	lines = append(lines, unconfirmed...)
-	return slices.DeleteFunc(lines, func(line string) bool { return line == "" })
-}
-
-// own reports whether the fault is in a hook of the project's own, which
-// Ledger can only say what to run in: one that isn't Ledger's, or any but
-// a hook git can't execute where git runs hooks from a folder of the
-// project's choosing.
-func (s Status) own(f fault) bool {
-	return f.kind == foreign || (!s.ledgers && f.kind != notRunnable)
-}
-
-// ownFaults are the faults in hooks of the project's own.
-func (s Status) ownFaults() []fault {
-	return slices.DeleteFunc(slices.Clone(s.faults), func(f fault) bool { return !s.own(f) })
-}
-
-// offLine says which of Ledger's hooks don't check the record, where any
-// don't: missing, not executable, or Git LFS's in pre-push's place.
-func (s Status) offLine() string {
-	var names, why, mends []string
-	needsInit := false
-	for _, f := range s.faults {
-		if s.own(f) {
-			continue
-		}
-		switch f.kind {
-		case missing:
-			why = append(why, f.path+" isn't there")
-			needsInit = true
-		case notRunnable:
-			why = append(why, "git can't run "+f.path+", as it isn't executable")
-			mends = append(mends, "chmod +x "+f.path)
-		case lfsStock:
-			why = append(why, f.path+" is Git LFS's alone")
-			needsInit = true
-		case fine, lostBinary, lfsSkipped, lfsAbsent, lfsStops, outdated, foreign:
-			continue
-		}
-		names = append(names, f.name)
-	}
-	if len(names) == 0 {
-		return ""
-	}
-	if needsInit {
-		mends = append([]string{"run ledger init"}, mends...)
-	}
-	return off(names) + andList(why) + "; " + andList(mends)
-}
-
-// lostCall is a ledger that isn't there, called by hooks of one form.
-type lostCall struct {
-	binary string
-	older  bool
-}
-
-// lostLines say which of Ledger's hooks call a ledger that isn't there, a
-// line for each such ledger and form of hook, naming it once: each such
-// hook passes unchecked, or, where an older Ledger wrote it, fails.
-func (s Status) lostLines() []string {
-	var calls []lostCall
-	byCall := make(map[lostCall][]fault)
-	for _, f := range s.faults {
-		if f.kind != lostBinary || s.own(f) {
-			continue
-		}
-		c := lostCall{binary: f.binary, older: f.older}
-		if _, seen := byCall[c]; !seen {
-			calls = append(calls, c)
-		}
-		byCall[c] = append(byCall[c], f)
-	}
-	lines := make([]string, 0, len(calls))
-	for _, c := range calls {
-		var paths, names []string
-		for _, f := range byCall[c] {
-			paths, names = append(paths, f.path), append(names, f.name)
-		}
-		verb, them := " calls ", "it"
-		if len(paths) > 1 {
-			verb, them = " call ", "them"
-		}
-		passes := " goes unchecked"
-		if c.older {
-			passes = " fails"
-		}
-		lines = append(lines, andList(paths)+verb+c.binary+", which isn't there, so every "+andList(operations(names, ""))+
-			passes+" until ledger init rewrites "+them)
-	}
-	return lines
-}
-
-// outdatedLine says, once for them all, that an older Ledger wrote some of
-// Ledger's hooks, which still check the record but fail once its ledger is
-// gone.
-func (s Status) outdatedLine() string {
-	if !slices.ContainsFunc(s.faults, func(f fault) bool { return f.kind == outdated }) {
-		return ""
-	}
-	return "Ledger's git hooks were written by an older Ledger, and stop every commit and push once ledger is uninstalled; ledger init rewrites them"
-}
-
-// lfsLine says, where the repository uses Git LFS, that Ledger's pre-push
-// doesn't run it, or, where it runs it, that git-lfs isn't installed.
-func (s Status) lfsLine() string {
-	for _, f := range s.faults {
-		if s.own(f) {
-			continue
-		}
-		switch f.kind {
-		case lfsSkipped:
-			return "Git LFS is used here, but " + f.path + " doesn't run it, so a push sends no LFS objects; run ledger init"
-		case lfsAbsent:
-			return "Git LFS is used here, but git-lfs isn't installed, so a push sends no LFS objects; install git-lfs, then run ledger init"
-		case lfsStops:
-			return f.path + " runs Git LFS's pre-push, but git-lfs isn't installed, so every push stops; install git-lfs"
-		case fine, missing, notRunnable, lostBinary, lfsStock, outdated, foreign:
-		}
-	}
-	return ""
-}
-
-// lapsingLine says, where Ledger's own hooks are in a folder in the working
-// tree, that Ledger can't confirm them.
-func (s Status) lapsingLine() string {
-	if !s.lapsing {
-		return ""
-	}
-	return "Ledger can't confirm git's hooks check the record: Ledger's are in " + s.hooksPath + ", a folder in the working tree that a reset " +
-		"to before they existed takes away; unset core.hooksPath with git config --unset core.hooksPath, then run ledger init, " +
-		"or protect the default branch against force pushes on the remote"
-}
-
-// shortOwn is the one line for hooks of the project's own, where there
-// are any: why Ledger can't confirm them, and that init says what to do.
-func (s Status) shortOwn() string {
-	own := s.ownFaults()
-	if len(own) == 0 {
-		return ""
-	}
-	why := "core.hooksPath is " + s.hooksPath
-	if s.ledgers {
-		why = andList(ownWhys(own))
-	}
-	return "Ledger can't confirm git's hooks check the record: " + why + "; ledger init says what each must run"
-}
-
-// fullOwn is what hooks of the project's own must run, where there are
-// any, each in the file to change, calling the ledger at binary.
-func (s Status) fullOwn(binary string) string {
-	own := s.ownFaults()
-	if len(own) == 0 {
-		return ""
-	}
-	ledger := "ledger"
-	if binary != "" {
-		ledger = Quote(binary)
-	}
-	advice := hookAdvice(own, ledger)
-	if s.lefthook {
-		advice = lefthookAdvice(own, ledger)
-	}
-	if s.inTree {
-		advice += "; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against force pushes on the remote"
-	}
-	return "Ledger can't confirm git's hooks check the record: " + andList(ownWhys(own)) + "; " + advice
-}
-
-// hookAdvice is what each of the hooks own must run, in the file to change,
-// calling ledger, a shell word.
-func hookAdvice(own []fault, ledger string) string {
-	runs := make([]string, len(own))
-	pushes := false
-	for i, f := range own {
-		runs[i] = f.source + " run `" + ledger + " " + Call{}.command(f.name) + "`"
-		pushes = pushes || f.name == PrePush
-	}
-	advice := "make " + andList(runs) + ", " + eachBefore(own)
-	if pushes {
-		advice += ", pre-push given git's stdin, saved first where another command reads it too, such as Git LFS"
-	}
-	return advice
-}
-
-// lefthookAdvice is what each of the hooks own must run where lefthook
-// makes them: a command in lefthook.yml, which lefthook runs through sh -c,
-// so pre-push takes git's arguments as {1} {2}, and its stdin by
-// use_stdin.
-func lefthookAdvice(own []fault, ledger string) string {
-	runs := make([]string, len(own))
-	pushes := false
-	for i, f := range own {
-		command := "hook " + f.name
-		if f.name == PrePush {
-			command, pushes = "hook pre-push {1} {2}", true
-		}
-		runs[i] = f.name + " run `" + ledger + " " + command + "`"
-	}
-	advice := "in lefthook.yml, make " + andList(runs)
-	if pushes {
-		advice += ", pre-push's with use_stdin: true"
-	}
-	return advice + ", " + eachBefore(own)
-}
-
-// eachBefore says the hooks own run their line before anything else.
-func eachBefore(own []fault) string {
-	if len(own) > 1 {
-		return "each before anything else"
-	}
-	return "before anything else"
-}
-
-// ownWhys say why Ledger can't confirm each hook of the project's own.
-func ownWhys(own []fault) []string {
-	why := make([]string, len(own))
-	for i, f := range own {
-		why[i] = f.path + " isn't Ledger's"
-		if f.kind == missing {
-			why[i] = f.path + " isn't there"
-		}
-	}
-	return why
 }
 
 // operations are what the hooks of the names guard, each after article:

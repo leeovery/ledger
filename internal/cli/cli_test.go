@@ -5,7 +5,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
-	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
@@ -41,7 +39,7 @@ const said = "sessions/2026-12-01.md#the-ipad-key"
 // hooks and section of CLAUDE.md there. Its Ledger writes the
 // format this one does, with the migrations it ships, unless a test sets
 // its own. Where held is set, the branch of that name holds settings, and
-// where inHEAD is, HEAD does. Git LFS is lfs.
+// where inHEAD is, HEAD does.
 type ledger struct {
 	t        *testing.T
 	root     string
@@ -49,7 +47,6 @@ type ledger struct {
 	binary   string
 	held     string
 	inHEAD   bool
-	lfs      *fakeLFS
 	writes   int
 	migrator migrate.Migrator
 	keys     keys.Folder // the keys folder: one of the test's own
@@ -63,15 +60,14 @@ func newLedger(t *testing.T) *ledger {
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	binary := fakeLedger(t)
-	writeLedgersHooks(t, root, githooks.Call{Binary: binary})
 	writeClaudeSetup(t, root)
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
-		Exit(hooksPath, 1).
-		Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n").
-		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Exit(folderIgnored, 1).
 		Exit(filesIgnored, 1).
 		Stdout(ignoredUnder, "").
@@ -81,7 +77,7 @@ func newLedger(t *testing.T) *ledger {
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
 	githookstest.On(fake, binary)
 	return &ledger{
-		t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format,
+		t: t, root: root, git: fake, binary: binary, writes: record.Format,
 		migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
 		keys:     keys.Folder(filepath.Join(t.TempDir(), "keys")),
 	}
@@ -92,9 +88,7 @@ func newLedger(t *testing.T) *ledger {
 const globalRead = `config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`
 
 const (
-	unmerged  = "ls-files --unmerged --full-name -z -- :/"
-	hooksPath = "config --get core.hooksPath"
-	hooksDir  = "rev-parse --path-format=absolute --git-path hooks"
+	unmerged = "ls-files --unmerged --full-name -z -- :/"
 	// folderIgnored, filesIgnored and ignoredUnder are how git is asked
 	// what of the record it ignores: the folder, the files named, and the
 	// files under the folder it doesn't track.
@@ -121,7 +115,6 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary},
 		Guard:       claudehooks.Guard{Git: l.git, Format: l.writes},
 		Git:         l.git,
-		GitLFS:      l.lfs,
 		Migrator:    l.migrator,
 		Keys:        l.keys,
 		LedgerKey:   l.given,
@@ -189,28 +182,12 @@ func (f fakeRepo) BranchHolding(context.Context, string) (string, bool, error) {
 	return f.held, f.held != "", nil
 }
 
-// fakeLFS is git lfs pre-push, noting what it was run with and read, then
-// printing on stderr and exiting as told.
-type fakeLFS struct {
-	ran    []git.Attached
-	stderr string
-	code   int
-}
-
-func (f *fakeLFS) RunAttached(_ context.Context, a git.Attached) (int, error) {
-	f.ran = append(f.ran, a)
-	if _, err := io.WriteString(a.Stderr, f.stderr); err != nil {
-		return 0, err
-	}
-	return f.code, nil
-}
-
 // fakeLedger is a ledger, executable, in a folder of its own.
 func fakeLedger(t *testing.T) string {
 	t.Helper()
 	at := filepath.Join(t.TempDir(), "ledger")
 	write(t, at, "#!/bin/sh\n")
-	if err := os.Chmod(at, githooks.Perm); err != nil {
+	if err := os.Chmod(at, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return at
@@ -242,19 +219,6 @@ func (l *ledger) removeClaudeSetup() {
 	for _, name := range []string{claudehooks.SettingsFile, claudesetup.File} {
 		if err := os.Remove(filepath.Join(l.root, filepath.FromSlash(name))); err != nil {
 			l.t.Fatal(err)
-		}
-	}
-}
-
-// writeLedgersHooks writes Ledger's git hooks, each making call, into git's
-// own hooks folder, .git/hooks at root.
-func writeLedgersHooks(t *testing.T, root string, call githooks.Call) {
-	t.Helper()
-	for _, name := range githooks.Names() {
-		path := filepath.Join(root, ".git", "hooks", name)
-		write(t, path, call.Script(name))
-		if err := os.Chmod(path, githooks.Perm); err != nil {
-			t.Fatal(err)
 		}
 	}
 }

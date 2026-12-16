@@ -27,7 +27,7 @@ Setting up Ledger
 The person you're working with has asked you to set this project up with Ledger. Ledger keeps the project's design record: the decisions, questions, findings and experiments you settle together as you talk. Do the setting up for them. They don't need to learn Ledger's commands.
 ```
 
-The guide goes on with eleven numbered steps.
+The guide goes on with ten numbered steps.
 
 ## Usage
 
@@ -88,4 +88,4 @@ In a teammate's clone, the record keeps its owner, so Claude doesn't ask who it 
 
 - [`ledger init`: set a repository up for Ledger](init.md)
 - [`ledger agent`: what Claude reads at each session start](agent.md)
-- [Ledger can't confirm the hooks](../troubleshooting/hooks-not-confirmed.md)
+- [The git hooks are off](../troubleshooting/hooks-off.md)

@@ -30,9 +30,6 @@ type Report struct {
 	Owner        string
 	Steps        []Step
 	Hooks        githooks.Status // whether git's hooks check the record once init is done
-	// Binary is the ledger Ledger's git hooks call, as the PATH gives it;
-	// "" where it can't be this one.
-	Binary string
 }
 
 // Step is one file or folder init wrote, or left as it was, or one of
@@ -166,7 +163,7 @@ func (p *plan) withHooks(ctx context.Context, repo git.Repo) (Report, error) {
 // mended whatever state the Claude Code files are in. It writes nothing
 // else of the record.
 func mendSetup(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
-	p := plan{root: root, hooksCall: ledger, mending: true, report: Report{AlreadySetUp: true, Binary: ledger.path}}
+	p := plan{root: root, hooksCall: ledger, mending: true, report: Report{AlreadySetUp: true}}
 	err := p.missingFolders()
 	if err == nil {
 		err = p.gitHooks(ctx, repo)

@@ -47,7 +47,7 @@ type plan struct {
 // planFor plans setting proj up for owner: what it writes, and what it
 // leaves as it was.
 func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner string, ledger binary) (plan, error) {
-	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Owner: owner, Binary: ledger.path}}
+	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Owner: owner}}
 	err := p.ledger(owner, proj.Writes())
 	if err == nil {
 		err = p.ledgersOwn(ctx, repo)
@@ -183,7 +183,7 @@ func pageText(page string) string {
 // calling p.hooksCall: each that entryCurrent doesn't find current.
 // It refuses on a git that runs no config hooks, and where an entry must be
 // written but p.hooksCall can't be called. It reads nothing else of git's
-// hooks: no hook file, and not core.hooksPath.
+// hooks, no hook file included.
 func (p *plan) gitHooks(ctx context.Context, repo git.Repo) error {
 	runs, err := repo.RunsConfigHooks(ctx)
 	if err != nil {
