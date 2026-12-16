@@ -33,7 +33,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Decisions belong to the product and name no piece of work. A piece of work lives in Ledger only as its spec, which cites the decisions it draws on, written when the owner agrees to build or started earlier as a draft (D54).
 - The settings live in `.ledger.toml` at the repository's root: the owner, the people beyond the owner, pages to check beyond the usual, and paths that never change (D17, D25).
 - A project can encrypt its record in place, each line on its own, through Ledger's own git filter; plain on disk wherever a key opens it, with no lock or unlock; names, messages and the shape of each file stay readable (D100).
-- Each project has its own key, with a locked copy for each person who can read it; each person's private keys sit in a keys folder, and one can open every project (D101). Removing someone or changing a key works forward (D102); only keys from the default branch, or made on the machine, seal new lines (D108 (Claude's call)).
+- Each project has its own key, with a locked copy for each person who can read it; each person's private keys sit in a keys folder, and one can open every project (D101). Removing someone or changing a key works forward (D102); only keys from the default branch, or made on the machine, seal new lines (D108).
 - One command turns encryption on and off, refusing to turn it off where the record is still encrypted on disk (D103). Without the key, the record is locked and no plain line can be committed to it (D104).
 - Open: a history rewrite after a leaked key (Q10); how several people work on one project (Q12).
 
