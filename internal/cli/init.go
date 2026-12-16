@@ -25,8 +25,8 @@ func newInitCommand(deps Deps) *cobra.Command {
 			"project whose hooks are its own is told what they must run. It never sets core.hooksPath. Where .ledger.toml is " +
 			"there, it says the repository is set up already, and writes only what is missing of Ledger's own, as in a fresh clone: " +
 			"its git hooks that are missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders " +
-			"git dropped as empty. There, it leaves Claude Code's settings that won't parse, or a CLAUDE.md that isn't a file, " +
-			"saying why, and writes the rest. Where git " +
+			"git dropped as empty. There, it leaves Claude Code's settings that won't parse, or a Claude Code file it can't read " +
+			"or that isn't a file, saying why, and writes the rest. Where git " +
 			"holds settings the working tree doesn't, as on a " +
 			"branch from before Ledger was set up, it refuses rather than start a second record. Where git ignores .ledger/, " +
 			"or would ignore .ledger.toml or a file of the record init writes, it refuses, as no commit would hold it. It writes no hook where the " +

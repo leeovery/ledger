@@ -46,35 +46,60 @@ func HasSection(text []byte) bool {
 // Status is what is missing of Ledger's Claude Code setup in a working
 // tree. Its zero value is a setup that is all there.
 type Status struct {
-	unreadable error              // the settings, which won't parse, so their hooks can't be told
+	unreadable error              // the settings, which can't be read or won't parse, so their hooks can't be told
 	noSettings bool               // no settings file at all
 	missing    []claudehooks.Hook // Ledger's hooks the settings lack
-	noSection  bool               // neither CLAUDE.md holds Ledger's section
+	noSection  bool               // neither CLAUDE.md holds Ledger's section, and both can be read
+	// unreadableMD is why the CLAUDE.md mdName names, there but unreadable,
+	// can't be told to hold the section, where the other doesn't hold it.
+	unreadableMD error
+	mdName       string
 }
 
 // Read is the status of Ledger's Claude Code setup in the working tree at
 // root: the settings lacking any of Ledger's hooks, as claudehooks.Merge
 // judges them, and neither CLAUDE.md nor .claude/CLAUDE.md holding Ledger's
 // section. Hooks kept anywhere but the project's settings count as missing.
-// A file it can't read is one that doesn't hold Ledger's part: Read never
-// fails, so no check stops on it.
+// A file that is there, even as a link that leads nowhere, but can't be
+// read can't be told to hold Ledger's part, as ledger init can't add it.
+// Read never fails, so no check stops on it.
 func Read(root string) Status {
 	var s Status
-	settings, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(claudehooks.SettingsFile)))
-	s.noSettings = errors.Is(err, fs.ErrNotExist)
-	if err != nil && !s.noSettings {
-		s.unreadable = err
+	settings, there, err := readFile(root, claudehooks.SettingsFile)
+	s.noSettings = !there
+	s.unreadable = err
+	if err == nil {
+		_, s.missing, s.unreadable = claudehooks.Merge(settings)
 	}
-	if s.unreadable == nil {
-		if _, s.missing, err = claudehooks.Merge(settings); err != nil {
-			s.unreadable = err
+	s.noSection, s.mdName, s.unreadableMD = section(root)
+	return s
+}
+
+// section reports whether neither CLAUDE.md holds Ledger's section, where
+// one does or both can be read; else the first that can't be, and why.
+func section(root string) (missing bool, unreadable string, err error) {
+	for _, name := range []string{File, DirFile} {
+		text, _, readErr := readFile(root, name)
+		if readErr == nil && HasSection(text) {
+			return false, "", nil
+		}
+		if readErr != nil && err == nil {
+			unreadable, err = name, readErr
 		}
 	}
-	s.noSection = !slices.ContainsFunc([]string{File, DirFile}, func(name string) bool {
-		text, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))) // one that can't be read holds no section to find
-		return HasSection(text)
-	})
-	return s
+	return err == nil, unreadable, err
+}
+
+// readFile is the file at name, from root, and whether anything is there;
+// nil, and no error, where nothing is. Its error is a file there that
+// can't be read.
+func readFile(root, name string) ([]byte, bool, error) {
+	at := filepath.Join(root, filepath.FromSlash(name))
+	if _, err := os.Lstat(at); errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	text, err := os.ReadFile(at)
+	return text, true, err
 }
 
 // Reports word what is missing of Ledger's Claude Code setup, a line each,
@@ -98,24 +123,61 @@ func (s Status) hooksLine() string {
 	if s.noSettings {
 		why = claudehooks.SettingsFile + " isn't there"
 	}
-	return "Ledger's Claude Code hooks are missing, so " + strings.Join(costs(s.missing), " and ") + ": " + why + "; run ledger init"
+	return "Ledger's Claude Code hooks are missing, so " + strings.Join(costs(s.missing), ", and ") + ": " + why + "; run ledger init"
 }
 
-// costs say what going without the hooks missing costs, once for each
-// event.
+// costs say what going without the hooks missing costs: the summary and
+// the practice, when each missing session-start hook would print them, and
+// the guard on the log.
 func costs(missing []claudehooks.Hook) []string {
-	var out []string
-	if slices.ContainsFunc(missing, func(h claudehooks.Hook) bool { return h.Event == claudehooks.SessionStart }) {
-		out = append(out, "no summary or practice prints at a session's start or after a compaction")
+	var when []string
+	guard := false
+	for _, h := range missing {
+		switch h.Event {
+		case claudehooks.SessionStart:
+			when = append(when, sessionStart(h.Matcher))
+		case claudehooks.PreToolUse:
+			guard = true
+		}
 	}
-	if slices.ContainsFunc(missing, func(h claudehooks.Hook) bool { return h.Event == claudehooks.PreToolUse }) {
+	var out []string
+	if len(when) > 0 {
+		out = append(out, "no summary or practice prints "+orList(when))
+	}
+	if guard {
 		out = append(out, "nothing stops an edit of the log")
 	}
 	return out
 }
 
-// sectionLine says no CLAUDE.md holds Ledger's section, where none does.
+// sessionStart words when a session-start hook of the matcher runs.
+func sessionStart(matcher string) string {
+	switch matcher {
+	case "startup":
+		return "at a session's start"
+	case "clear":
+		return "after /clear"
+	case "compact":
+		return "after a compaction"
+	}
+	return "on " + matcher
+}
+
+// orList words items as alternatives: "a", "a or b", "a, b or c".
+func orList(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
+}
+
+// sectionLine says no CLAUDE.md holds Ledger's section, or that one which
+// can't be read leaves it untold, where either holds.
 func (s Status) sectionLine() string {
+	if s.unreadableMD != nil {
+		return "Ledger can't tell whether " + s.mdName + " holds its section: " + s.unreadableMD.Error() +
+			"; mend " + s.mdName + ", then run ledger init"
+	}
 	if !s.noSection {
 		return ""
 	}

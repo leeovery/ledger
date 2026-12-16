@@ -50,18 +50,25 @@ func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner str
 	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Owner: owner, Binary: ledger.path}}
 	err := p.ledger(owner, proj.Writes())
 	if err == nil {
-		err = p.gitHooks(ctx, repo)
-	}
-	if err == nil {
-		err = p.claudeSettings()
-	}
-	if err == nil {
-		err = p.claudeInstructions()
+		err = p.ledgersOwn(ctx, repo)
 	}
 	if err != nil {
 		return plan{}, err
 	}
 	return p, nil
+}
+
+// ledgersOwn plans Ledger's own parts beside the record, as a fresh init
+// and init in a repository already set up both write them: its git hooks,
+// its Claude Code hooks and its section of CLAUDE.md.
+func (p *plan) ledgersOwn(ctx context.Context, repo git.Repo) error {
+	if err := p.gitHooks(ctx, repo); err != nil {
+		return err
+	}
+	if err := p.claudeSettings(); err != nil {
+		return err
+	}
+	return p.claudeInstructions()
 }
 
 // ledger plans the settings, at format, the record's folder, its empty log,
@@ -272,11 +279,10 @@ func resolved(path string) string {
 // project's settings. Settings it can't read are unaddable.
 func (p *plan) claudeSettings() error {
 	name := claudehooks.SettingsFile
-	read, ok, err := p.readEach(name)
-	if !ok || err != nil {
-		return err
+	f, err := p.read(name)
+	if err != nil {
+		return p.leave(err)
 	}
-	f := read[0]
 	text, added, err := claudehooks.Merge(f.text)
 	if err != nil {
 		return p.cantAdd(unaddable{
@@ -302,22 +308,24 @@ func (p *plan) claudeSettings() error {
 
 // claudeInstructions plans Ledger's section of the project's CLAUDE.md, at
 // its end: in .claude/CLAUDE.md where that is the project's only one, else
-// in the root's. Where either already holds the section, it adds none.
+// in the root's. Where either already holds the section, it adds none, and
+// the other needn't be readable; else one it can't read is unaddable.
 func (p *plan) claudeInstructions() error {
-	read, ok, err := p.readEach(claudesetup.File, claudesetup.DirFile)
-	if !ok || err != nil {
-		return err
-	}
-	root, inDir := read[0], read[1]
+	root, rootErr := p.read(claudesetup.File)
+	inDir, dirErr := p.read(claudesetup.DirFile)
 	name, f := claudesetup.File, root
 	if !root.there && inDir.there {
 		name, f = claudesetup.DirFile, inDir
 	}
 	switch {
-	case claudesetup.HasSection(root.text):
+	case rootErr == nil && claudesetup.HasSection(root.text):
 		p.skip(claudesetup.File, "its section on the design record is already there")
-	case claudesetup.HasSection(inDir.text):
+	case dirErr == nil && claudesetup.HasSection(inDir.text):
 		p.skip(claudesetup.DirFile, "its section on the design record is already there")
+	case rootErr != nil:
+		return p.leave(rootErr)
+	case dirErr != nil:
+		return p.leave(dirErr)
 	case !f.there:
 		p.create(name, []byte(claudesetup.Section), filePerm)
 	default:
@@ -349,6 +357,26 @@ type unaddable struct {
 type unaddableError struct{ unaddable }
 
 func (e *unaddableError) Error() string { return e.refusal }
+
+// unreadable is the file at name, which can't be read for err, as a link
+// that leads nowhere or a file without read permission can't.
+func unreadable(name string, err error) *unaddableError {
+	return &unaddableError{unaddable{
+		name:    name,
+		refusal: fmt.Sprintf("can't read %s, so init can't add Ledger's part to it, and wrote nothing: %v", name, err),
+		skip:    fmt.Sprintf("it can't be read, so Ledger's part can't be added to it: %v", err),
+		fix:     "mend " + name + ", then ledger init",
+	}}
+}
+
+// leave is what init does with a file read failed on, as cantAdd says;
+// any other error is a failure to plan.
+func (p *plan) leave(err error) error {
+	if u, ok := errors.AsType[*unaddableError](err); ok {
+		return p.cantAdd(u.unaddable)
+	}
+	return err
+}
 
 // cantAdd refuses the file u names, writing nothing, in a fresh init; in
 // a repository already set up, it leaves the file as it is, saying why and
@@ -391,38 +419,24 @@ func (f current) write(text []byte) atomicfile.File {
 	return atomicfile.File{Path: f.at, Data: text, Perm: f.perm}
 }
 
-// readEach is the files at names, as read gives each. Where one is
-// unaddable, init adds Ledger's part to none of them: it is handled as
-// cantAdd says, and ok is false.
-func (p *plan) readEach(names ...string) ([]current, bool, error) {
-	var files []current
-	for _, name := range names {
-		f, err := p.read(name)
-		if u, isUnaddable := errors.AsType[*unaddableError](err); isUnaddable {
-			return nil, false, p.cantAdd(u.unaddable)
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		files = append(files, f)
-	}
-	return files, true, nil
-}
-
 // read is the file at name, from the root, as it is now, followed through
-// any link. What isn't a file is unaddable.
+// any link. Every failure is unaddable: what isn't a file, and what can't
+// be read.
 func (p *plan) read(name string) (current, error) {
 	there, err := p.exists(name)
-	if !there || err != nil {
-		return current{}, err
+	if err != nil {
+		return current{}, unreadable(name, err)
+	}
+	if !there {
+		return current{}, nil
 	}
 	at, err := filepath.EvalSymlinks(p.at(name))
 	if err != nil {
-		return current{}, err
+		return current{}, unreadable(name, err)
 	}
 	info, err := os.Stat(at)
 	if err != nil {
-		return current{}, err
+		return current{}, unreadable(name, err)
 	}
 	if !info.Mode().IsRegular() {
 		return current{}, &unaddableError{unaddable{
@@ -434,7 +448,7 @@ func (p *plan) read(name string) (current, error) {
 	}
 	text, err := os.ReadFile(at)
 	if err != nil {
-		return current{}, err
+		return current{}, unreadable(name, err)
 	}
 	return current{there: true, text: text, at: at, perm: info.Mode().Perm()}, nil
 }

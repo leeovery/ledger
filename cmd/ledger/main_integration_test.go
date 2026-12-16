@@ -501,7 +501,7 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 	// init wrote Ledger's Claude Code setup too: put back the project's own, as where the record was copied across without init
 	write(t, filepath.Join(root, "CLAUDE.md"), "# Shop\n")
 	write(t, filepath.Join(root, ".claude", "settings.json"), `{"model": "opus"}`)
-	missing := "report: Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start or after a compaction " +
+	missing := "report: Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, " +
 		"and nothing stops an edit of the log: .claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init\n" +
 		"report: Ledger's section of CLAUDE.md is missing, so nothing there points Claude to ledger agent or says only ledger add writes the record: " +
 		"neither CLAUDE.md nor .claude/CLAUDE.md holds ## The design record; run ledger init\n"

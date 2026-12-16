@@ -1009,6 +1009,141 @@ func TestInitInARepositoryAlreadySetUpLeavesWhatIsntAFileAndWritesTheRest(t *tes
 	}
 }
 
+func TestInitInARepositoryAlreadySetUpLeavesWhatItCantReadAndWritesTheRest(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string // files before init
+		links map[string]string // links before init, each to a target that isn't there
+		path  string            // the Claude Code file init can't read, from the root
+		left  string            // what init must leave as it was, from the root
+		cause string            // the end of why it can't be read
+	}{
+		{
+			name:  "CLAUDE.md as a link that leads nowhere",
+			files: map[string]string{".claude/settings.json": "{}"},
+			links: map[string]string{"CLAUDE.md": "AGENTS.md"},
+			path:  "CLAUDE.md",
+			left:  "CLAUDE.md",
+			cause: "AGENTS.md: no such file or directory",
+		},
+		{
+			name:  "settings as a link that leads nowhere",
+			files: map[string]string{"CLAUDE.md": "# Shop\n"},
+			links: map[string]string{".claude/settings.json": "gone.json"},
+			path:  ".claude/settings.json",
+			left:  ".claude/settings.json",
+			cause: "gone.json: no such file or directory",
+		},
+		{
+			name:  ".claude a file",
+			files: map[string]string{".claude": ""},
+			path:  ".claude/settings.json",
+			left:  ".claude",
+			cause: ".claude/settings.json: not a directory",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.recordSetUp(t)
+			for name, text := range tt.files {
+				r.write(t, name, text)
+			}
+			for name, target := range tt.links {
+				linkTo(t, target, filepath.Join(r.root, filepath.FromSlash(name)))
+			}
+			before := lstatOf(t, filepath.Join(r.root, tt.left))
+
+			got, err := r.init(t, "")
+
+			wantLeft(t, got, err, tt.path, tt.cause)
+			if after := lstatOf(t, filepath.Join(r.root, tt.left)); after != before {
+				t.Errorf("%s = %s, want it left as it was, %s", tt.left, after, before)
+			}
+		})
+	}
+}
+
+func TestInitInARepositoryAlreadySetUpLeavesSettingsWithoutReadPermissionAndWritesTheRest(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its permissions")
+	}
+	r := newRepo(t)
+	r.recordSetUp(t)
+	r.write(t, ".claude/settings.json", "{}")
+	at := filepath.Join(r.root, ".claude", "settings.json")
+	if err := os.Chmod(at, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(at, 0o644) }) // so TempDir can remove it
+	before := lstatOf(t, at)
+
+	got, err := r.init(t, "")
+
+	wantLeft(t, got, err, ".claude/settings.json", ".claude/settings.json: permission denied")
+	if after := lstatOf(t, at); after != before {
+		t.Errorf(".claude/settings.json = %s, want it left as it was, %s", after, before)
+	}
+}
+
+// wantLeft fails the test unless init, which gave got and err, wrote git's
+// hooks and skipped the file at path, from the root, as one it can't read
+// for a reason ending cause, saying to mend it.
+func wantLeft(t *testing.T, got setup.Report, err error, path, cause string) {
+	t.Helper()
+	if err != nil || !got.Hooks.On() {
+		t.Fatalf("Init() = %+v, %v, hooks on %v; want git's hooks written", got.Steps, err, got.Hooks.On())
+	}
+	i := slices.IndexFunc(got.Steps, func(s setup.Step) bool { return s.Path == path })
+	if i < 0 {
+		t.Fatalf("Init() steps = %+v, want one for %s", got.Steps, path)
+	}
+	const prefix = "it can't be read, so Ledger's part can't be added to it: "
+	end := cause + "; mend " + path + ", then ledger init"
+	if s := got.Steps[i]; s.Action != setup.ActionSkipped || !strings.HasPrefix(s.Detail, prefix) || !strings.HasSuffix(s.Detail, end) {
+		t.Errorf("Init() step = %+v, want it skipped, %q ... %q", s, prefix, end)
+	}
+}
+
+func TestInitFindsItsSectionBesideACLAUDEmdItCantRead(t *testing.T) {
+	r := newRepo(t)
+	r.setUp(t)
+	linkTo(t, "../AGENTS.md", filepath.Join(r.root, ".claude", "CLAUDE.md"))
+
+	got, err := r.init(t, "")
+
+	if err != nil || !reflect.DeepEqual(got.Steps[len(got.Steps)-2:], claudeThere) {
+		t.Errorf("Init() = %+v, %v; want it to end %+v", got.Steps, err, claudeThere)
+	}
+}
+
+func TestInitRefusesACLAUDEmdItCantReadWithAFix(t *testing.T) {
+	r := newRepo(t)
+	linkTo(t, "AGENTS.md", filepath.Join(r.root, "CLAUDE.md"))
+
+	_, err := r.init(t, "")
+
+	const start = "can't read CLAUDE.md, so init can't add Ledger's part to it, and wrote nothing: "
+	if err == nil || !strings.HasPrefix(err.Error(), start) || fixOf(err) != "mend CLAUDE.md, then ledger init" {
+		t.Errorf("Init() error = %v, fix %q; want it to start %q, fix %q", err, fixOf(err), start, "mend CLAUDE.md, then ledger init")
+	}
+	if _, there := r.readIfThere(t, ".ledger.toml"); there {
+		t.Errorf("Init() refused, but wrote .ledger.toml")
+	}
+}
+
+// lstatOf words what is at path, without following a link: its mode, its
+// size, and where a link leads.
+func lstatOf(t *testing.T, path string) string {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, _ := os.Readlink(path) // "" for anything but a link
+	return fmt.Sprintf("%v %d %q", info.Mode(), info.Size(), target)
+}
+
 func TestInitInARepositoryAlreadySetUpNamesAHookThatIsntLedgers(t *testing.T) {
 	r := newRepo(t)
 	r.setUp(t)

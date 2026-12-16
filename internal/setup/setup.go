@@ -130,19 +130,13 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 // git dropped as empty, Ledger's git hooks that are missing or out of date,
 // calling ledger, its Claude Code hooks, and its section of CLAUDE.md. It
 // writes nothing else of the record. Where Claude Code's settings or a
-// CLAUDE.md can't take Ledger's part, it leaves that file, saying why, and
-// writes the rest, so git's hooks are still mended.
+// CLAUDE.md can't be read or can't take Ledger's part, it leaves that file,
+// saying why, and writes the rest, so git's hooks are still mended.
 func mendSetup(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
 	p := plan{root: root, hooksCall: ledger, mending: true, report: Report{AlreadySetUp: true, Binary: ledger.path}}
 	err := p.missingFolders()
 	if err == nil {
-		err = p.gitHooks(ctx, repo)
-	}
-	if err == nil {
-		err = p.claudeSettings()
-	}
-	if err == nil {
-		err = p.claudeInstructions()
+		err = p.ledgersOwn(ctx, repo)
 	}
 	if err != nil {
 		return Report{}, err

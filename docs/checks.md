@@ -55,7 +55,8 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - an entry in `pages` that matches no file;
 - a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
 - git hooks that are off, or that Ledger can't confirm;
-- Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix.
+- Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix;
+- a `.claude/settings.json` that won't parse, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds.
 
 The evidence a replaced entry names is history, so Ledger stops looking for those files.
 
@@ -79,7 +80,7 @@ If `core.hooksPath` names another folder, as husky sets it, or a hook of the sam
 
 ## Good to know
 
-- After a fresh clone, run `ledger init` again. It writes only what is missing of Ledger's own: the hooks, the section in `CLAUDE.md` and the record's folders git dropped as empty.
+- After a fresh clone, run `ledger init` again. It writes only the missing parts: git hooks, Claude Code hooks, the `CLAUDE.md` section and the record folders git dropped as empty.
 - Deleting `.ledger.toml` is refused once a commit holds one, so a force push can't drop the record.
 - An empty `core.hooksPath` means git runs no hooks at all. `ledger check` reports it, with the fix.
 

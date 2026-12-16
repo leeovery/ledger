@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/claudehooks"
@@ -11,7 +12,7 @@ import (
 )
 
 const (
-	noHooks = "Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start or after a compaction " +
+	noHooks = "Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, " +
 		"and nothing stops an edit of the log: .claude/settings.json isn't there; run ledger init"
 	noSection = "Ledger's section of CLAUDE.md is missing, so nothing there points Claude to ledger agent or says only ledger add writes the record: " +
 		"neither CLAUDE.md nor .claude/CLAUDE.md holds ## The design record; run ledger init"
@@ -47,7 +48,7 @@ func TestReportsSayWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 		{
 			name:  "settings without Ledger's hooks",
 			files: map[string]string{".claude/settings.json": `{"model": "opus"}`, "CLAUDE.md": claudesetup.Section},
-			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start or after a compaction " +
+			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, " +
 				"and nothing stops an edit of the log: .claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init"},
 		},
 		{
@@ -62,7 +63,7 @@ func TestReportsSayWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 		{
 			name:  "settings without the session-start hook on a compaction",
 			files: map[string]string{".claude/settings.json": `{"hooks": {"SessionStart": [{"matcher": "startup|clear", "hooks": [{"type": "command", "command": "ledger hook session-start"}]}], "PreToolUse": [{"hooks": [{"type": "command", "command": "ledger hook guard"}]}]}}`, "CLAUDE.md": claudesetup.Section},
-			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start or after a compaction: " +
+			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints after a compaction: " +
 				".claude/settings.json lacks Ledger's SessionStart hooks; run ledger init"},
 		},
 		{
@@ -107,6 +108,67 @@ func TestSettingsThatArentAFileCantBeToldToHoldTheHooks(t *testing.T) {
 	}
 }
 
+func TestAFileThatIsThereButCantBeReadLeavesWhatItHoldsUntold(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string // the working tree's files, from its root
+		links map[string]string // links there, each to a target that isn't there
+		want  []string          // the reports, ROOT for the root
+	}{
+		{
+			name:  "settings as a link that leads nowhere",
+			files: map[string]string{"CLAUDE.md": claudesetup.Section},
+			links: map[string]string{".claude/settings.json": "gone.json"},
+			want: []string{"Ledger can't tell whether Claude Code's settings hold its hooks: open ROOT/.claude/settings.json: no such file or directory; " +
+				"mend .claude/settings.json, then run ledger init"},
+		},
+		{
+			name:  ".claude a file",
+			files: map[string]string{".claude": "", "CLAUDE.md": claudesetup.Section},
+			want: []string{"Ledger can't tell whether Claude Code's settings hold its hooks: open ROOT/.claude/settings.json: not a directory; " +
+				"mend .claude/settings.json, then run ledger init"},
+		},
+		{
+			name:  "CLAUDE.md as a link that leads nowhere",
+			files: map[string]string{".claude/settings.json": "{}", ".claude/CLAUDE.md": "# Shop\n"},
+			links: map[string]string{"CLAUDE.md": "AGENTS.md"},
+			want: []string{
+				"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, " +
+					"and nothing stops an edit of the log: .claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init",
+				"Ledger can't tell whether CLAUDE.md holds its section: open ROOT/CLAUDE.md: no such file or directory; mend CLAUDE.md, then run ledger init",
+			},
+		},
+		{
+			name:  ".claude/CLAUDE.md as a link that leads nowhere, the root's holding the section",
+			files: map[string]string{".claude/settings.json": `{"model": "opus"}`, "CLAUDE.md": claudesetup.Section},
+			links: map[string]string{".claude/CLAUDE.md": "../AGENTS.md"},
+			want: []string{"Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, " +
+				"and nothing stops an edit of the log: .claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, text := range tt.files {
+				write(t, filepath.Join(root, filepath.FromSlash(name)), text)
+			}
+			for name, target := range tt.links {
+				link(t, filepath.Join(root, filepath.FromSlash(name)), target)
+			}
+
+			got := claudesetup.Read(root).Reports()
+
+			want := make([]string, len(tt.want))
+			for i, w := range tt.want {
+				want[i] = strings.ReplaceAll(w, "ROOT", root)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("Read(%v, links %v).Reports() = %q, want %q", tt.files, tt.links, got, want)
+			}
+		})
+	}
+}
+
 func TestHasSectionFindsTheHeadingOnALineOfItsOwn(t *testing.T) {
 	tests := []struct {
 		name string
@@ -126,6 +188,17 @@ func TestHasSectionFindsTheHeadingOnALineOfItsOwn(t *testing.T) {
 				t.Errorf("HasSection(%q) = %v, want %v", tt.text, got, tt.want)
 			}
 		})
+	}
+}
+
+// link makes a link at path to target, making its folders.
+func link(t *testing.T, path, target string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
 	}
 }
 
