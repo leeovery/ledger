@@ -11,19 +11,15 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/filelock"
 	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git/gittest"
 )
 
-const (
-	stageSettings = "add -- :(top,literal).ledger.toml"
-	// listOff lists what the index holds under .ledger/ and of the
-	// settings, every stage.
-	listOff = "ls-files --stage --full-name -z -- :(top,literal).ledger :(top,literal).ledger.toml"
-	// encryptedSettings are the settings of a record encrypted.
-	encryptedSettings = settingsText + "encrypt = true\n"
-)
+// encryptedSettings are the settings of a record encrypted.
+const encryptedSettings = settingsText + "encrypt = true\n"
 
 // newOnWorld is an encrypted world as ledger encrypt on and a commit leave
 // it, the record's attributes on disk and its record opened.
@@ -31,7 +27,6 @@ func newOnWorld(t *testing.T) *encryptedWorld {
 	t.Helper()
 	e := newEncryptedWorld(t)
 	writeFile(t, filepath.Join(e.root, ".ledger", ".gitattributes"), string(filter.Attributes()))
-	e.git.Stdout(stageSettings, "")
 	return e
 }
 
@@ -189,7 +184,7 @@ func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newOnWorld(t)
-			before, accessBefore := e.listing(t, listOff), e.read(t, ".ledger/access/lee")
+			before, accessBefore := e.listing(t, listStaged), e.read(t, ".ledger/access/lee")
 			if tt.fail != "" {
 				e.git.Seed(tt.fail, indexLocked, &gittest.ExitError{Code: 128})
 			}
@@ -236,7 +231,7 @@ func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 
 func TestDisableInterruptedStillPutsBackWhatItWrote(t *testing.T) {
 	e := newOnWorld(t)
-	before := e.listing(t, listOff)
+	before := e.listing(t, listStaged)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	d := e.disabler()
@@ -269,5 +264,84 @@ func unlockDir(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestDisableRefusesAFileTheFilterLeftSealedWhenCheckedOutAgain(t *testing.T) {
+	e := newOnWorld(t)
+	e.leaveSealed(t, nowPath)
+	d := e.disabler()
+	d.Reopener = encryption.Reopener{Git: checkingOut{e.world, crypt.Ring{}}}
+	settingsBefore := e.read(t, ".ledger.toml")
+
+	_, err := d.Disable(t.Context(), e.project(t), keysOpening{ring: e.ring})
+
+	want := "checked out again, but the filter git runs left sealed lines a key here opens: .ledger/now.md, and turning encryption off would store them sealed"
+	if err == nil || err.Error() != want {
+		t.Errorf("Disable() whose checkout left now.md sealed = %v, want %q", err, want)
+	}
+	if got := e.read(t, ".ledger.toml"); got != settingsBefore {
+		t.Errorf(".ledger.toml after Disable() refused reads %q, want it as it was", got)
+	}
+	if got := ran(e.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "add ") }) {
+		t.Errorf("Disable() refused ran %q, want nothing staged", got)
+	}
+}
+
+func TestDisableRefusesAFileOfTheRecordAMergeLeftUnmerged(t *testing.T) {
+	e := newOnWorld(t)
+	e.git.Stdout(listUnmerged, "100644 0badc0de 1\t.ledger/now.md\x00100644 0badc0de 2\t.ledger/now.md\x00100644 0badc0de 2\tREADME.md\x00")
+
+	refusesOff(t, e, keysOpening{ring: e.ring},
+		"a merge left files of the record unmerged, which turning encryption off would store before the merge is resolved: .ledger/now.md",
+		"resolve the merge and commit it, then ledger encrypt off")
+}
+
+func TestDisableRefusesAFileGitTracksGoneFromDisk(t *testing.T) {
+	e := newOnWorld(t)
+	e.git.Stdout(listDeleted, ".ledger/specs/old.md\x00")
+
+	refusesOff(t, e, keysOpening{ring: e.ring},
+		"git tracks files of the record gone from disk, which staging .ledger/ again would stop at: .ledger/specs/old.md",
+		"restore them with git restore .ledger/specs/old.md, or stage their removal with git rm .ledger/specs/old.md, then ledger encrypt off")
+}
+
+func TestDisableRefusesWhileAnotherCommandReopensTheRecord(t *testing.T) {
+	e := newOnWorld(t)
+	e.leaveSealed(t, nowPath)
+	unlock, err := filelock.Take(t.Context(), filepath.Join(e.root, ".git", "ledger.reopen.lock"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unlock() }()
+
+	refusesOff(t, e, keysOpening{ring: e.ring},
+		"another ledger command is checking out again what a checkout left sealed",
+		"once it has finished, run ledger encrypt off again")
+}
+
+// TestDisableTurnsOffARecordOpenedInPartOnceTheSecondKeyArrives: the line
+// a checkout opened with the first key is no edit of the person's own, so
+// once the second key is here the file is checked out again, not refused.
+func TestDisableTurnsOffARecordOpenedInPartOnceTheSecondKeyArrives(t *testing.T) {
+	e := newOnWorld(t)
+	second := ringOf(t, made)
+	both, err := e.ring.Merge(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := sealed(t, e.ring, "# Now\n") + sealed(t, second, "under the second key\n")
+	e.setIndex(map[string]string{nowPath: stored, ".ledger/access/lee": e.index[".ledger/access/lee"]})
+	writeFile(t, filepath.Join(e.root, ".ledger", "now.md"), string(e.ring.Open([]byte(stored))))
+	d := e.disabler()
+	d.Reopener = encryption.Reopener{Git: checkingOut{e.world, both}}
+
+	got, err := d.Disable(t.Context(), e.project(t), keysOpening{ring: both})
+
+	if err != nil || !slices.Equal(got.CheckedOut, []string{nowPath}) {
+		t.Fatalf("Disable() of now.md opened in part, the second key here = %+v, %v; want it checked out again and encryption off", got, err)
+	}
+	if got := e.read(t, nowPath); got != "# Now\nunder the second key\n" {
+		t.Errorf("now.md after Disable() reads %q, want it opened whole before it was staged", got)
 	}
 }

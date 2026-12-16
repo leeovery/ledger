@@ -223,6 +223,26 @@ func (r Repo) WorkingFiles(ctx context.Context, paths []string) ([]string, error
 	return slices.Compact(files), nil // an unmerged file is listed once for each side
 }
 
+// Deleted are the files under paths, each from the repository's root, that
+// the index holds and the working tree doesn't, each once, in order.
+func (r Repo) Deleted(ctx context.Context, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out, err := r.git(ctx, append([]string{"ls-files", "--deleted", "--full-name", "-z", "--"}, pathspecs(paths)...)...)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for f := range bytes.SplitSeq(out, []byte{0}) {
+		if len(f) > 0 {
+			files = append(files, string(f))
+		}
+	}
+	slices.Sort(files)
+	return slices.Compact(files), nil // an unmerged file is listed once for each stage
+}
+
 // Ignored reports whether git ignores the path p, from the repository's
 // root, in the working tree: a file it tracks never is.
 func (r Repo) Ignored(ctx context.Context, p string) (bool, error) {

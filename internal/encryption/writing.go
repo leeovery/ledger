@@ -73,13 +73,18 @@ func (w *writing) writeNew(f file) error {
 	return w.write(f)
 }
 
-// remove removes the file at path, from the repository's root.
+// remove removes the file at path, from the repository's root. A file
+// gone already is left to whoever removed it: the run never puts it back.
 func (w *writing) remove(path string) error {
 	before, err := w.before(path)
-	if err != nil {
+	if err != nil || !before.there {
 		return err
 	}
-	if err := os.Remove(w.onDisk(path)); err != nil {
+	err = os.Remove(w.onDisk(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	w.changed(before)

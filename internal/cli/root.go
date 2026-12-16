@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -84,7 +85,12 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
-	deps.Open = openReopening(openMendingFilter(deps.Open, deps.Machine, deps.Err), deps)
+	mended := openMendingFilter(deps.Open, deps.Machine, deps.Err)
+	deps.Open = openReopening(mended, deps)
+	// encrypt off checks out again what a checkout left sealed itself, and
+	// refuses what it can't, so it opens with the filter mended alone.
+	encrypting := deps
+	encrypting.Open = mended
 	// A writer refuses a record at an older format, and the summary and
 	// migrate say the format themselves: only readers give the notice.
 	reads := deps
@@ -103,7 +109,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
-	root.AddCommand(newKeyCommand(deps), newEncryptCommand(deps), newAccessCommand(deps), newFilterCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(deps), newFilterCommand(deps))
 	return root
 }
 
@@ -147,8 +153,10 @@ func openMendingFilter(open func(ctx context.Context) (project.Project, error), 
 // openReopening is open, which, in a project whose record is encrypted,
 // checks out again each file of the record a checkout left sealed that a
 // key here now opens, saying so on deps.Err, a line, and names there each
-// it left as it is, as it holds edits of the person's own (D100). Where it
-// can't, it says why there and goes on: the command reads what it can.
+// it left as it is, as it holds edits of the person's own, and each the
+// filter left sealed (D100). Where another command is doing so, it leaves
+// it to that one; where it can't, it says why on deps.Err and goes on: the
+// command reads what it can.
 func openReopening(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
 		p, err := open(ctx)
@@ -156,17 +164,29 @@ func openReopening(open func(ctx context.Context) (project.Project, error), deps
 			return p, err
 		}
 		done, err := deps.Reopener.Reopen(ctx, p, keyring(deps, p))
-		if err != nil {
+		switch {
+		case errors.Is(err, encryption.ErrBusy):
+			return p, nil
+		case err != nil:
 			showText(deps.Err, fmt.Errorf("lines a checkout left sealed stay sealed: %w", err))
 			return p, nil
 		}
-		if len(done.CheckedOut) > 0 {
-			sayNotice(deps.Err, "checked out again, plain, as a key here now opens what a checkout left sealed: "+strings.Join(done.CheckedOut, ", "))
+		sayCheckedOut(deps.Err, done.CheckedOut)
+		if len(done.Unopened) > 0 {
+			showText(deps.Err, &encryption.UnopenedError{Paths: done.Unopened})
 		}
 		if len(done.Edited) > 0 {
 			showText(deps.Err, &encryption.EditedError{Paths: done.Edited})
 		}
 		return p, nil
+	}
+}
+
+// sayCheckedOut says on w, a line, which files of the record were checked
+// out again, plain, where any were.
+func sayCheckedOut(w io.Writer, paths []string) {
+	if len(paths) > 0 {
+		sayNotice(w, "checked out again, plain, as a key here now opens what a checkout left sealed: "+strings.Join(paths, ", "))
 	}
 }
 

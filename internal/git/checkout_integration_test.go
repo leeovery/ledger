@@ -5,6 +5,7 @@ package git_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -52,5 +53,25 @@ func TestCheckOutPassesOverAFileWhoseStatMatchesTheIndex(t *testing.T) {
 
 	if data, err := os.ReadFile(filepath.Join(repo, "notes", "a.txt")); err != nil || string(data) != "abc\n" {
 		t.Errorf("notes/a.txt, unchanged since the commit, after CheckOut() reads %q, %v; want git to pass over it, %q", data, err, "abc\n")
+	}
+}
+
+func TestDeletedListsTheTrackedFilesGoneFromDisk(t *testing.T) {
+	repo := realRepo(t)
+	for _, f := range []string{"notes/kept.txt", "notes/gone.txt", "other/gone.txt"} {
+		writeFile(t, filepath.Join(repo, filepath.FromSlash(f)), "text\n")
+	}
+	runGit(t, repo, "add", "-A")
+	writeFile(t, filepath.Join(repo, "notes", "untracked.txt"), "text\n")
+	for _, f := range []string{"notes/gone.txt", "other/gone.txt"} {
+		if err := os.Remove(filepath.Join(repo, filepath.FromSlash(f))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := (git.Repo{Runner: git.Exec{}, Dir: repo}).Deleted(t.Context(), []string{"notes"})
+
+	if want := []string{"notes/gone.txt"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Deleted(notes) = %q, %v; want %q", got, err, want)
 	}
 }

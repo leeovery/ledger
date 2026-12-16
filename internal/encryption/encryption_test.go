@@ -27,14 +27,20 @@ import (
 )
 
 const (
-	settingsText = "format = 4\nowner = \"Lee\"\n"
-	stageLee     = "add -- :(top,literal).ledger/access/lee"
-	stageAttrs   = "add -- :(top,literal).ledger/.gitattributes"
-	renormalize  = "add --renormalize -- :(top,literal).ledger"
-	// listRecord lists what the index holds under .ledger/, every stage.
-	listRecord = "ls-files --stage --full-name -z -- :(top,literal).ledger"
+	settingsText  = "format = 4\nowner = \"Lee\"\n"
+	stageLee      = "add -- :(top,literal).ledger/access/lee"
+	stageAttrs    = "add -- :(top,literal).ledger/.gitattributes"
+	renormalize   = "add --renormalize -- :(top,literal).ledger"
+	stageSettings = "add -- :(top,literal).ledger.toml"
+	// listStaged lists what the index holds under .ledger/ and of the
+	// settings, every stage: what on and off stage.
+	listStaged = "ls-files --stage --full-name -z -- :(top,literal).ledger :(top,literal).ledger.toml"
 	// putBack puts entries back in the index.
 	putBack = "update-index -z --index-info"
+	// listUnmerged and listDeleted ask git for the files the index holds
+	// unmerged, and those of the record gone from disk.
+	listUnmerged = "ls-files --unmerged --full-name -z -- :/"
+	listDeleted  = "ls-files --deleted --full-name -z -- :(top,literal).ledger"
 )
 
 // indexLocked is git refusing to stage, as another git command holds the
@@ -57,12 +63,19 @@ func newWorld(t *testing.T) *world {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".ledger.toml"), settingsText)
 	writeFile(t, filepath.Join(root, ".ledger", "now.md"), "# Now\n")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	fake := gittest.New().
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Stdout(stageLee, "").
 		Stdout(stageAttrs, "").
 		Stdout(renormalize, "").
-		Stdout(putBack, "")
+		Stdout(stageSettings, "").
+		Stdout(putBack, "").
+		Stdout(listUnmerged, "").
+		Stdout(listDeleted, "").
+		Exit(headCommit, 1)
 	fake.Exit(`config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`, 1)
 	w := &world{root: root, keys: keys.Folder(filepath.Join(t.TempDir(), "keys")), git: fake}
 	w.setIndex(map[string]string{".ledger/now.md": "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n", ".ledger/plain.md": "plain\n"})
@@ -189,7 +202,7 @@ func TestEnableLocksANewProjectKeyForThePersonsKey(t *testing.T) {
 	}
 }
 
-func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOn(t *testing.T) {
+func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOnAndStagesIt(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
 
@@ -204,16 +217,16 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOn(t *testi
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	staged := slices.DeleteFunc(ran(w.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
-	if want := []string{stageLee, stageAttrs, renormalize}; !slices.Equal(staged, want) {
-		t.Errorf("Enable() staged with %q, want %q: the access file, the attributes, then .ledger again", staged, want)
+	if want := []string{stageLee, stageAttrs, renormalize, stageSettings}; !slices.Equal(staged, want) {
+		t.Errorf("Enable() staged with %q, want %q: the access file, the attributes, .ledger again, then the settings", staged, want)
 	}
 }
 
-// indexBefore is what the index lists under .ledger/, every stage, before
-// Enable runs.
+// indexBefore is what the index lists under .ledger/ and of the settings,
+// every stage, before Enable runs.
 func (w *world) indexBefore(t *testing.T) string {
 	t.Helper()
-	return w.listing(t, listRecord)
+	return w.listing(t, listStaged)
 }
 
 // listing is what git prints for list, a listing of the index.
@@ -248,6 +261,7 @@ func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testin
 		{name: "staging the attributes", fail: stageAttrs, staged: true},
 		{name: "staging the record again", fail: renormalize, staged: true},
 		{name: "writing the settings", lockRoot: true, staged: true},
+		{name: "staging the settings", fail: stageSettings, staged: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -675,5 +689,60 @@ func TestEnableAgainRefusesAKeptFileNamedAsTheKeyIsForAnotherKey(t *testing.T) {
 	}
 	if got := ran(w.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "add ") }) {
 		t.Errorf("Enable() refused ran %q, want nothing staged", got)
+	}
+}
+
+// TestEnableRefusesWhileTurningEncryptionOffIsntCommitted: turned on again
+// before the off is committed, the record would keep HEAD's ciphertext,
+// under the old project key, which the new access files don't lock.
+func TestEnableRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
+	w := newWorld(t)
+	w.turnedOff(t)
+	lee := w.newKey(t, "lee")
+	w.keep(t, "lee", lee.Recipient())
+	w.git.Stdout(headCommit, "head\n").Tree("head", map[string]string{".ledger.toml": settingsText + "encrypt = true\n"})
+	settingsBefore, accessBefore := w.read(t, ".ledger.toml"), w.read(t, ".ledger/access/lee")
+
+	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+	fixer, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err)
+	want := "turning encryption off isn't committed: HEAD's .ledger.toml sets encrypt = true"
+	wantFix := "commit what ledger encrypt off staged, then ledger encrypt on; or put encryption back as it was: " +
+		"git restore --source=HEAD --staged --worktree .ledger/.gitattributes .ledger/access .ledger.toml && git add --renormalize .ledger"
+	if !ok || err.Error() != want || fixer.Fix() != wantFix {
+		t.Errorf("Enable() with the off staged, not committed = %v; want %q, fix %q", err, want, wantFix)
+	}
+	if got := w.read(t, ".ledger.toml"); got != settingsBefore {
+		t.Errorf(".ledger.toml after Enable() refused reads %q, want it as it was", got)
+	}
+	if got := w.read(t, ".ledger/access/lee"); got != accessBefore {
+		t.Errorf("access/lee after Enable() refused reads %q, want it as it was", got)
+	}
+	if got := ran(w.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "add ") }) {
+		t.Errorf("Enable() refused ran %q, want nothing staged", got)
+	}
+}
+
+func TestEnableRefusesAFileGitTracksGoneFromDisk(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Stdout(listDeleted, ".ledger/now.md\x00.ledger/specs/old.md\x00")
+
+	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+	fixer, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err)
+	want := "git tracks files of the record gone from disk, which staging .ledger/ again would stop at: .ledger/now.md, .ledger/specs/old.md"
+	wantFix := "restore them with git restore .ledger/now.md .ledger/specs/old.md, or stage their removal with git rm .ledger/now.md .ledger/specs/old.md, then ledger encrypt on"
+	if !ok || err.Error() != want || fixer.Fix() != wantFix {
+		t.Errorf("Enable() with tracked files gone from disk = %v; want %q, fix %q", err, want, wantFix)
+	}
+	if _, err := os.Stat(filepath.Join(w.root, ".ledger", "access")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Enable() refused made .ledger/access: %v; want nothing written", err)
 	}
 }

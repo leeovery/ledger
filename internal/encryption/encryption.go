@@ -77,16 +77,18 @@ func (e *refusedError) Fix() string { return e.fix }
 // a key made here, which seals while an access file in the index locks it
 // (D108). It writes and stages the access files, then the record's
 // attributes, then stages .ledger/ again, so what git tracks of it is
-// staged encrypted. Last, it sets encrypt in the settings. Where any step
-// of those fails, it puts back what it wrote, and the index under .ledger/,
-// even where it was interrupted, and takes the key it made out of the
-// cache, so encryption stays off and Enable can be run again. It commits
-// nothing. It refuses a record already encrypted, a keys folder with no
-// key, or several and none named, attributes of another's, a file in
-// .ledger/access that isn't an access file, and one named as the person's
-// key is for another key, and then writes nothing.
+// staged encrypted. Last, it sets encrypt in the settings and stages them.
+// Where any step of those fails, it puts back what it wrote, and the index
+// under .ledger/ and the settings, even where it was interrupted, and
+// takes the key it made out of the cache, so encryption stays off and
+// Enable can be run again. It commits nothing. It refuses a record already
+// encrypted, one whose turning off isn't committed, a keys folder with no
+// key, or several and none named, attributes of another's, a file git
+// tracks gone from disk, a file in .ledger/access that isn't an access
+// file, and one named as the person's key is for another key, and then
+// writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
-	pl, err := e.plan(p, on)
+	pl, err := e.plan(ctx, p, on)
 	if err != nil {
 		return Enabled{}, err
 	}
@@ -94,7 +96,7 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled,
 	if err != nil {
 		return Enabled{}, err
 	}
-	w, err := begin(ctx, p.Root, p.Git(e.Git), []string{record.Dir})
+	w, err := begin(ctx, p.Root, p.Git(e.Git), []string{record.Dir, settings.File})
 	if err != nil {
 		return Enabled{}, err
 	}
@@ -122,7 +124,8 @@ var encryptOn = command{
 
 // turnOn writes and stages each of pl's files in turn, then stages what git
 // tracks of .ledger/ again, through the filter the attributes now name, then
-// turns the setting on. Each file is staged before the next is written: the
+// turns the setting on and stages it. Each file is staged before the next
+// is written: the
 // filter seals with the key made here only once the access file is in the
 // index, and git may clean a file of the record as soon as the attributes
 // are there.
@@ -141,6 +144,9 @@ func turnOn(ctx context.Context, w *writing, pl plan) *stoppedError {
 	if err := w.write(pl.settings); err != nil {
 		return &stoppedError{run: encryptOn, what: "write " + pl.settings.path, err: err, fix: encryptOn.retryFix()}
 	}
+	if err := w.repo.Stage(ctx, []string{pl.settings.path}); err != nil {
+		return &stoppedError{run: encryptOn, what: "stage " + pl.settings.path, err: err, fix: encryptOn.stagingFix()}
+	}
 	return nil
 }
 
@@ -158,7 +164,7 @@ type plan struct {
 
 // plan plans turning encryption on for p's record, as on says, refusing as
 // Enable says.
-func (e Enabler) plan(p project.Project, on On) (plan, error) {
+func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, error) {
 	text, s, err := p.CurrentSettings()
 	if err != nil {
 		return plan{}, err
@@ -166,11 +172,18 @@ func (e Enabler) plan(p project.Project, on On) (plan, error) {
 	if s.Encrypt {
 		return plan{}, &refusedError{why: fmt.Sprintf("encryption is already on: %s sets encrypt = true", settings.File)}
 	}
+	repo := p.Git(e.Git)
+	if err := ensureOffCommitted(ctx, repo); err != nil {
+		return plan{}, err
+	}
 	chosen, err := e.pick(on.Held, on.Key)
 	if err != nil {
 		return plan{}, err
 	}
 	if err := ensureAttributesFree(p.Root); err != nil {
+		return plan{}, err
+	}
+	if err := ensureNoneDeleted(ctx, repo, encryptOn); err != nil {
 		return plan{}, err
 	}
 	kept, err := readAccess(p.Root)
@@ -286,6 +299,51 @@ func ensureAttributesFree(root string) error {
 	return &refusedError{
 		why: fmt.Sprintf("%s is already there, holding attributes of its own, and encrypt on writes the record's", filter.AttributesFile),
 		fix: fmt.Sprintf("move %s aside, then ledger encrypt on", filter.AttributesFile),
+	}
+}
+
+// ensureOffCommitted refuses turning encryption on while HEAD's settings
+// keep the record encrypted, as where ledger encrypt off is staged and not
+// committed: the record's lines would keep the ciphertext HEAD holds, under
+// project keys the new ring lacks, so no access file would open them.
+func ensureOffCommitted(ctx context.Context, repo git.Repo) error {
+	head, ok, err := repo.Commit(ctx, "HEAD")
+	if err != nil || !ok {
+		return err
+	}
+	tree, err := repo.CommitTree(ctx, head, []string{settings.File}, func(string) bool { return true })
+	if err != nil {
+		return err
+	}
+	text, err := tree.ReadFile(settings.File)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if on, _ := settings.EncryptOf(text); !on {
+		return nil
+	}
+	return &refusedError{
+		why: fmt.Sprintf("turning encryption off isn't committed: HEAD's %s sets encrypt = true", settings.File),
+		fix: fmt.Sprintf("commit what ledger encrypt off staged, then ledger encrypt on; or put encryption back as it was: "+
+			"git restore --source=HEAD --staged --worktree %s %s %s && git add --renormalize %s", filter.AttributesFile, access.Dir, settings.File, record.Dir),
+	}
+}
+
+// ensureNoneDeleted refuses a record holding a file git tracks that is gone
+// from disk, which staging .ledger/ again would stop at, saying how to
+// settle it before running c again.
+func ensureNoneDeleted(ctx context.Context, repo git.Repo, c command) error {
+	gone, err := repo.Deleted(ctx, []string{record.Dir})
+	if err != nil || len(gone) == 0 {
+		return err
+	}
+	files := strings.Join(gone, " ")
+	return &refusedError{
+		why: fmt.Sprintf("git tracks files of the record gone from disk, which staging %s/ again would stop at: %s", record.Dir, strings.Join(gone, ", ")),
+		fix: fmt.Sprintf("restore them with git restore %s, or stage their removal with git rm %s, then %s", files, files, c.name),
 	}
 }
 

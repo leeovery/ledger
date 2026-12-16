@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/access"
@@ -26,17 +27,22 @@ type Disabler struct {
 
 // Disabled is what Disable did, staged and left to commit.
 type Disabled struct {
+	// CheckedOut are the files it checked out again, opened, by path from
+	// the repository's root, before it staged them plain.
+	CheckedOut []string
 	// Cut are the access files it cut to their public keys, by name, kept
 	// so that turning encryption on again locks the new ring for each.
 	Cut []string
 }
 
 // Disable turns encryption off for p's record (D103). It refuses a record
-// not encrypted, attributes that aren't as encrypt on wrote them, and a file
-// in .ledger/access that isn't an access file, writing nothing. Then it
-// checks out again what a checkout left sealed that a key here opens, as
-// the Reopener does with keys, and refuses a record still holding lines a
-// checkout left sealed, so ciphertext is never stored as plain text. Then
+// not encrypted, attributes that aren't as encrypt on wrote them, a file in
+// .ledger/access that isn't an access file, a file of the record a merge
+// left unmerged, and one git tracks that is gone from disk, writing
+// nothing. Then it checks out again what a checkout left sealed that a key
+// here opens, as the Reopener does with keys, and refuses a record still
+// holding lines a checkout left sealed, so ciphertext is never stored as
+// plain text, and one another command is reopening. Then
 // it removes the record's attributes and stages that, cuts each access file
 // to its public key, stages .ledger/ again, which git now stores as it is
 // on disk, plain, and last sets encrypt to false in the settings and stages
@@ -57,7 +63,7 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, keys Keyring) 
 		failed.undo = w.undo(context.WithoutCancel(ctx))
 		return Disabled{}, failed
 	}
-	return Disabled{Cut: pl.cut}, nil
+	return Disabled{CheckedOut: pl.checkedOut, Cut: pl.cut}, nil
 }
 
 // encryptOff is ledger encrypt off, as its failures word it.
@@ -101,9 +107,10 @@ func turnOff(ctx context.Context, w *writing, pl offPlan) *stoppedError {
 
 // offPlan is what Disable writes, decided before it writes anything.
 type offPlan struct {
-	access   []file   // each access file, cut to its public key
-	cut      []string // their names
-	settings file     // encrypt turned off
+	checkedOut []string // the files it checked out again first
+	access     []file   // each access file, cut to its public key
+	cut        []string // their names
+	settings   file     // encrypt turned off
 }
 
 // plan plans turning encryption off for p's record, refusing as Disable
@@ -127,14 +134,24 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 	if err != nil {
 		return offPlan{}, err
 	}
+	repo := p.Git(d.Git)
+	if err := ensureNoneUnmerged(ctx, repo); err != nil {
+		return offPlan{}, err
+	}
+	if err := ensureNoneDeleted(ctx, repo, encryptOff); err != nil {
+		return offPlan{}, err
+	}
 	reopened, err := d.Reopener.Reopen(ctx, p, keys)
+	if errors.Is(err, ErrBusy) {
+		return offPlan{}, &refusedError{why: ErrBusy.Error(), fix: "once it has finished, run ledger encrypt off again"}
+	}
 	if err != nil {
 		return offPlan{}, err
 	}
 	if err := ensureOpened(reopened); err != nil {
 		return offPlan{}, err
 	}
-	pl := offPlan{settings: file{settings.File, turnedOff}}
+	pl := offPlan{checkedOut: reopened.CheckedOut, settings: file{settings.File, turnedOff}}
 	for _, f := range files {
 		pl.access = append(pl.access, file{accessPath(f.name), f.file.Cut().Encode()})
 		pl.cut = append(pl.cut, f.name)
@@ -158,6 +175,24 @@ func ensureAttributesOwn(root string) error {
 	}
 }
 
+// ensureNoneUnmerged refuses a record a merge left a file of unmerged:
+// turning encryption off would store it before the merge is resolved.
+func ensureNoneUnmerged(ctx context.Context, repo git.Repo) error {
+	all, err := repo.Unmerged(ctx)
+	if err != nil {
+		return err
+	}
+	unmerged := slices.DeleteFunc(all, func(p string) bool { return !strings.HasPrefix(p, record.Dir+"/") })
+	if len(unmerged) == 0 {
+		return nil
+	}
+	return &refusedError{
+		why: fmt.Sprintf("a merge left files of the record unmerged, which turning encryption off would store before the merge is resolved: %s",
+			strings.Join(unmerged, ", ")),
+		fix: "resolve the merge and commit it, then ledger encrypt off",
+	}
+}
+
 // ensureOpened refuses a record holding lines a checkout left sealed still,
 // once Reopen has checked out what it could, as turning encryption off would
 // store them sealed, as plain text.
@@ -167,6 +202,12 @@ func ensureOpened(r Reopened) error {
 			why: fmt.Sprintf("the record is locked on this machine: no key here opens lines a checkout left sealed in %s, and turning encryption off would store them sealed",
 				strings.Join(r.Locked, ", ")),
 			fix: access.GetAccess,
+		}
+	}
+	if len(r.Unopened) > 0 {
+		return &refusedError{
+			why: (&UnopenedError{Paths: r.Unopened}).Error() + ", and turning encryption off would store them sealed",
+			fix: filterFindsKeys + "; then run ledger encrypt off again, which checks them out again first",
 		}
 	}
 	if len(r.Edited) > 0 {

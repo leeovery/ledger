@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/filelock"
 	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
@@ -46,71 +47,151 @@ type Reopened struct {
 	Edited []string
 	// Locked are those holding a line still that no key here opens.
 	Locked []string
+	// Unopened are those it checked out again that came back with a line
+	// a key here opens still sealed, as where the ledger git runs as the
+	// filter finds no key.
+	Unopened []string
 }
+
+// ErrBusy is returned, wrapped, by Reopen where another ledger command is
+// checking out again what a checkout left sealed.
+var ErrBusy = errors.New("another ledger command is checking out again what a checkout left sealed")
+
+// reopenLock is the lock Reopen takes, in the git folder every worktree
+// shares. It is never the record's own, ledger.lock, which a writer holds
+// while git runs the filter.
+const reopenLock = "ledger.reopen.lock"
 
 // Reopen checks out again each file of p's record holding lines a checkout
 // left sealed that a key keys finds now opens. A line is left sealed where
 // it is in stored form on disk and the index holds the file with that same
 // line, as smudge leaves a line no key opened; a line in stored form the
-// index doesn't hold was typed or pasted in, and is text. Only a file whose
-// text on disk is what the index holds, byte for byte, is checked out
-// again, so no edit is lost; one with edits of its own is left as it is.
-// Where checking out fails, an interrupt among the ways, each file is put
-// back as it was. Where no file of the record holds a line in stored form,
-// it reads the files and asks git nothing.
+// index doesn't hold was typed or pasted in, and is text. Only a file with
+// no edits of the person's own is checked out again: each of its lines on
+// disk is the index's, as stored or opened, so nothing is lost; any other
+// is left as it is. Each file checked out is read again, as the filter that
+// opens it runs in a process of its own. Where checking out fails, an
+// interrupt among the ways, each file is put back as it was. Where another
+// command is reopening the record, it does nothing, and its error matches
+// ErrBusy. Where no file of the record holds a line in stored form, it reads
+// the files and asks git nothing.
 func (r Reopener) Reopen(ctx context.Context, p project.Project, keys Keyring) (Reopened, error) {
 	disk, err := storedOnDisk(p.Root)
 	if err != nil || len(disk) == 0 {
 		return Reopened{}, err
 	}
-	repo := p.Git(r.Git)
-	index, err := repo.IndexTree(ctx, []string{record.Dir}, func(path string) bool { return disk[path] != nil })
+	unlock, err := filelock.Take(ctx, filepath.Join(p.GitDir(), reopenLock), 0)
+	if errors.Is(err, filelock.ErrHeld) {
+		return Reopened{}, fmt.Errorf("check out again what a checkout left sealed: %w", ErrBusy)
+	}
 	if err != nil {
 		return Reopened{}, err
 	}
-	var found Reopened
+	defer func() { _ = unlock() }() // the lock goes with the process in any case
+	repo := p.Git(r.Git)
+	left, err := leftIn(ctx, repo, keys, disk)
+	if err != nil {
+		return Reopened{}, err
+	}
+	return reopen(ctx, p.Root, repo, left)
+}
+
+// leftFile is a file of the record holding lines a checkout left sealed.
+type leftFile struct {
+	path         string // from the repository's root
+	disk, stored []byte // its text on disk, and in the index
+	left         []byte // its lines left sealed
+	ring         crypt.Ring
+}
+
+// leftIn are the files of disk, their text on disk by path, that hold lines
+// a checkout left sealed, as the index holds them, each with the ring keys
+// find for it, in order.
+func leftIn(ctx context.Context, repo git.Repo, keys Keyring, disk map[string][]byte) ([]leftFile, error) {
+	index, err := repo.IndexTree(ctx, []string{record.Dir}, func(path string) bool { return disk[path] != nil })
+	if err != nil {
+		return nil, err
+	}
+	var files []leftFile
 	for _, path := range slices.Sorted(maps.Keys(disk)) {
 		stored, err := index.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) || index.Target(path) != path {
 			continue // git stores no file there, or stores a link
 		}
-		if err == nil {
-			err = found.judge(ctx, keys, path, disk[path], stored)
+		if err != nil {
+			return nil, err
 		}
+		left := leftSealed(disk[path], stored)
+		if len(left) == 0 {
+			continue
+		}
+		ring, err := keys.Opening(ctx, "", stored)
+		if err != nil {
+			return nil, fmt.Errorf("open %s: %w", path, err)
+		}
+		files = append(files, leftFile{path: path, disk: disk[path], stored: stored, left: left, ring: ring})
+	}
+	return files, nil
+}
+
+// reopen checks out again each of files a key here opens a line left sealed
+// in, but those with edits of the person's own, then reads each back, and
+// says what became of every file.
+func reopen(ctx context.Context, root string, repo git.Repo, files []leftFile) (Reopened, error) {
+	var found Reopened
+	var again []leftFile
+	for _, f := range files {
+		opened, sealed := opens(f.ring, f.left)
+		switch {
+		case opened && f.unedited():
+			again = append(again, f)
+		case opened:
+			found.Edited = append(found.Edited, f.path)
+		}
+		if sealed {
+			found.Locked = append(found.Locked, f.path)
+		}
+	}
+	if err := checkOutAgain(ctx, root, repo, pathsOf(again)); err != nil {
+		return Reopened{}, err
+	}
+	for _, f := range again {
+		now, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.path)))
 		if err != nil {
 			return Reopened{}, err
 		}
-	}
-	if err := checkOutAgain(ctx, p.Root, repo, found.CheckedOut); err != nil {
-		return Reopened{}, err
+		if opened, _ := opens(f.ring, leftSealed(now, f.stored)); opened {
+			found.Unopened = append(found.Unopened, f.path)
+		} else {
+			found.CheckedOut = append(found.CheckedOut, f.path)
+		}
 	}
 	return found, nil
 }
 
-// judge notes the file at path, its text disk on disk and stored in the
-// index, where it holds lines a checkout left sealed: to check out again
-// where a key keys finds opens one, unless it has edits of its own, then
-// edited; and locked where one stays sealed.
-func (r *Reopened) judge(ctx context.Context, keys Keyring, path string, disk, stored []byte) error {
-	left := leftSealed(disk, stored)
-	if len(left) == 0 {
-		return nil
+// unedited reports whether f on disk is as a checkout leaves it: each line
+// the index's, as stored or opened with f's ring, so checking it out again
+// loses nothing of the person's.
+func (f leftFile) unedited() bool {
+	disk, stored := slices.Collect(bytes.Lines(f.disk)), slices.Collect(bytes.Lines(f.stored))
+	if len(disk) != len(stored) {
+		return false
 	}
-	ring, err := keys.Opening(ctx, "", left)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
+	for i, line := range disk {
+		if !bytes.Equal(line, stored[i]) && !bytes.Equal(line, f.ring.Open(stored[i])) {
+			return false
+		}
 	}
-	opened, sealed := opens(ring, left)
-	switch {
-	case opened && bytes.Equal(disk, stored):
-		r.CheckedOut = append(r.CheckedOut, path)
-	case opened:
-		r.Edited = append(r.Edited, path)
+	return true
+}
+
+// pathsOf are the paths of files, in order.
+func pathsOf(files []leftFile) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = f.path
 	}
-	if sealed {
-		r.Locked = append(r.Locked, path)
-	}
-	return nil
+	return out
 }
 
 // storedOnDisk is the text of each file of the record in the checkout at
@@ -223,6 +304,27 @@ func (e *EditedError) Error() string {
 
 // Fix is how to check the files out again by hand.
 func (e *EditedError) Fix() string { return byHand(e.Paths) }
+
+// UnopenedError is files checked out again that came back holding lines a
+// key here opens still sealed, as where the ledger git runs as the filter,
+// the one filter.ledger.process names in the global git config, finds no
+// key.
+type UnopenedError struct {
+	Paths []string // from the repository's root
+}
+
+func (e *UnopenedError) Error() string {
+	return "checked out again, but the filter git runs left sealed lines a key here opens: " + strings.Join(e.Paths, ", ")
+}
+
+// Fix is how to have the filter open them.
+func (e *UnopenedError) Fix() string {
+	return filterFindsKeys + "; then any ledger command checks them out again"
+}
+
+// filterFindsKeys is how to have the filter git runs open what a key here
+// opens.
+const filterFindsKeys = "have filter.ledger.process in the global git config run a ledger that finds your keys, as this one does"
 
 // byHand is how to check out again the files at paths, from the
 // repository's root, keeping the edits of the person's own each holds.

@@ -118,14 +118,16 @@ func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 	}
 }
 
+// TestEncryptOffThenOnKeepsThePeople commits what each stages as it is,
+// through the hooks, with nothing staged by hand.
 func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
 	p := newPeople(t)
 	p.giveSam()
 	p.turnEncryptionOff()
-	p.commit("encryption off")
+	p.git("commit", "-q", "-m", "encryption off")
 
 	stdout := mustLedger(t, "encrypt", "on")
-	p.commit("encrypted again")
+	p.git("commit", "-q", "-m", "encrypted again")
 	p.git("push", "-q", "origin", "main")
 	clone := p.samsClone()
 
@@ -142,5 +144,55 @@ func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
 	}
 	if status := gitAt(t, clone, "status", "--porcelain"); status != "" {
 		t.Errorf("git status in Sam's clone = %q, want nothing changed", status)
+	}
+	if status := p.git("status", "--porcelain"); status != "" {
+		t.Errorf("git status in Lee's repository = %q, want everything committed", status)
+	}
+}
+
+// TestEncryptOnRefusesWhileTurningEncryptionOffIsntCommitted: turned on
+// again first, the record would keep HEAD's ciphertext under the old
+// project key, which the new access files don't lock, and a fresh clone
+// would be locked for good.
+func TestEncryptOnRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
+	f := encryptedAndPushed(t)
+	f.turnEncryptionOff()
+	staged := f.git("status", "--porcelain")
+
+	code, stdout, stderr := ledger(t, "", "encrypt", "on")
+
+	want := "ledger: turning encryption off isn't committed: HEAD's .ledger.toml sets encrypt = true\n" +
+		"fix: commit what ledger encrypt off staged, then ledger encrypt on; or put encryption back as it was: " +
+		"git restore --source=HEAD --staged --worktree .ledger/.gitattributes .ledger/access .ledger.toml && git add --renormalize .ledger\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger encrypt on before the off is committed = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
+	}
+	if status := f.git("status", "--porcelain"); status != staged {
+		t.Errorf("git status after the refusal = %q, want it as the off left it, %q", status, staged)
+	}
+	if got := f.read(".ledger.toml"); !strings.Contains(got, "encrypt = false\n") {
+		t.Errorf(".ledger.toml after the refusal reads %q, want encryption off still", got)
+	}
+}
+
+func TestEncryptOffNamesAFileWithEditsOfItsOwnOnce(t *testing.T) {
+	p := newPeople(t)
+	clone := p.samsClone()
+	session := filepath.Join(clone, sessionFile)
+	write(t, session, read(t, session)+"a line Sam added while locked\n")
+	p.giveSam()
+
+	var code int
+	var stderr string
+	p.asSam(func() {
+		gitAt(t, clone, "pull", "-q", "--ff-only")
+		t.Chdir(clone)
+		code, _, stderr = ledger(t, "", "encrypt", "off")
+	})
+
+	want := "ledger: lines a checkout left sealed are still on disk in .ledger/sessions/2026-12-01.md, beside edits of your own, and turning encryption off would store them sealed\n" +
+		"fix: copy your edits aside, then rm .ledger/sessions/2026-12-01.md && git checkout -- .ledger/sessions/2026-12-01.md, and make them again; then ledger encrypt off\n"
+	if code != 1 || stderr != want {
+		t.Errorf("ledger encrypt off in Sam's clone, the session file edited while sealed = %d, stderr %q; want 1 and, once, %q", code, stderr, want)
 	}
 }

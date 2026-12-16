@@ -30,10 +30,10 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 		Long: "Turn encryption on for the record: make its project key, lock it for your key in .ledger/access/NAME, write " +
 			".ledger/.gitattributes, which sends every file in .ledger/ through Ledger's filter, and set encrypt = true in " +
 			".ledger.toml. It puts Ledger's filter in the global git config where it isn't there, then stages what git tracks " +
-			"of .ledger/ again, encrypted. It commits nothing. It locks the project key for the key --key names in your keys " +
+			"of .ledger/ again, encrypted, and .ledger.toml. It commits nothing. It locks the project key for the key --key names in your keys " +
 			"folder, or the only one there, and for the public key of each access file kept when encryption was last turned " +
 			"off. It refuses where encryption is on already, where the keys folder holds no key, or several and --key names " +
-			"none.",
+			"none, where turning encryption off isn't committed yet, and where a file git tracks under .ledger/ is gone from disk.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -67,7 +67,7 @@ func writeEncryptOn(w io.Writer, done encryption.Enabled) error {
 	if done.Machine {
 		out.say("%s", machineSetUp)
 	}
-	out.say("staged what git tracks of %s/ again, encrypted", record.Dir)
+	out.say("staged what git tracks of %s/ again, encrypted, and %s", record.Dir, settings.File)
 	out.say("next: commit %s and %s/, which git stores encrypted, and keeps plain on disk", settings.File, record.Dir)
 	return out.err
 }
@@ -79,8 +79,9 @@ func newEncryptOffCommand(deps Deps) *cobra.Command {
 		Long: "Turn encryption off for the record: remove .ledger/.gitattributes, cut each access file in .ledger/access to " +
 			"its public key, set encrypt = false in .ledger.toml, and stage .ledger/ again, plain, and .ledger.toml. It commits " +
 			"nothing. The record's history keeps its ciphertext. ledger encrypt on locks a new project key for each public key " +
-			"kept. It refuses where encryption is off already, and where a file in .ledger/ still holds lines a checkout left " +
-			"sealed, as where the record is locked on this machine, so ciphertext is never stored as plain text.",
+			"kept. It refuses where encryption is off already, where a file in .ledger/ still holds lines a checkout left " +
+			"sealed, as where the record is locked on this machine, so ciphertext is never stored as plain text, where a " +
+			"merge left a file of the record unmerged, and where a file git tracks under .ledger/ is gone from disk.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -91,6 +92,7 @@ func newEncryptOffCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			sayCheckedOut(deps.Err, done.CheckedOut)
 			return writeEncryptOff(deps.Out, done)
 		},
 	}

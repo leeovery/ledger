@@ -12,6 +12,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/filelock"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 )
@@ -220,4 +221,73 @@ func ringOf(t *testing.T, when time.Time) crypt.Ring {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// TestReopenChecksOutAFileOpenedInPartOnceTheSecondKeyArrives: a checkout
+// with the first key alone opened one line and left the other sealed, so
+// the file differs from the index with no edit of the person's own.
+func TestReopenChecksOutAFileOpenedInPartOnceTheSecondKeyArrives(t *testing.T) {
+	e := newEncryptedWorld(t)
+	second := ringOf(t, made)
+	both, err := e.ring.Merge(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := sealed(t, e.ring, "# Now\n") + sealed(t, second, "under the second key\n")
+	e.setIndex(map[string]string{nowPath: stored})
+	writeFile(t, filepath.Join(e.root, ".ledger", "now.md"), string(e.ring.Open([]byte(stored))))
+	e.git.Stdout(checkOutNow, "")
+	r := encryption.Reopener{Git: checkingOut{e.world, both}}
+
+	got, err := r.Reopen(t.Context(), e.project(t), keysOpening{ring: e.ring})
+	if err != nil || got.CheckedOut != nil || got.Edited != nil || !slices.Equal(got.Locked, []string{nowPath}) {
+		t.Fatalf("Reopen() with the first key alone = %+v, %v; want now.md locked, not edited", got, err)
+	}
+	got, err = r.Reopen(t.Context(), e.project(t), keysOpening{ring: both})
+
+	if err != nil || !slices.Equal(got.CheckedOut, []string{nowPath}) || got.Edited != nil || got.Locked != nil {
+		t.Errorf("Reopen() once the second key arrives = %+v, %v; want now.md checked out again", got, err)
+	}
+	if got := e.read(t, nowPath); got != "# Now\nunder the second key\n" {
+		t.Errorf("now.md after Reopen() reads %q, want it opened whole", got)
+	}
+}
+
+// TestReopenNamesAFileTheFilterLeftSealedAsUnopened: the filter, a process
+// of its own, finds no key, so the file checked out again is sealed still.
+func TestReopenNamesAFileTheFilterLeftSealedAsUnopened(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.leaveSealed(t, nowPath)
+	e.git.Stdout(checkOutNow, "")
+	r := encryption.Reopener{Git: checkingOut{e.world, crypt.Ring{}}}
+
+	got, err := r.Reopen(t.Context(), e.project(t), keysOpening{ring: e.ring})
+
+	if err != nil || got.CheckedOut != nil || !slices.Equal(got.Unopened, []string{nowPath}) {
+		t.Errorf("Reopen() whose checkout left now.md sealed = %+v, %v; want it unopened, never said checked out", got, err)
+	}
+}
+
+func TestReopenLeavesTheRecordToAnotherCommandReopeningIt(t *testing.T) {
+	e := newEncryptedWorld(t)
+	text := e.leaveSealed(t, nowPath)
+	p := e.project(t)
+	unlock, err := filelock.Take(t.Context(), filepath.Join(e.root, ".git", "ledger.reopen.lock"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unlock() }()
+	before := len(e.git.Ran())
+
+	_, err = e.reopener().Reopen(t.Context(), p, keysOpening{ring: e.ring})
+
+	if !errors.Is(err, encryption.ErrBusy) {
+		t.Errorf("Reopen() while another holds the lock = %v, want ErrBusy", err)
+	}
+	if asked := ran(e.git)[before:]; len(asked) != 0 {
+		t.Errorf("Reopen() while another holds the lock ran %q, want no git", asked)
+	}
+	if got := e.read(t, nowPath); got != text {
+		t.Errorf("now.md after Reopen() reads %q, want it left to the other", got)
+	}
 }
