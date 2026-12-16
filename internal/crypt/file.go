@@ -36,20 +36,23 @@ func (r Ring) Seal(f File) ([]byte, error) {
 // among them. The ring is every key the machine holds: it opens the prior
 // versions, and tells which stored lines a key here opens. A line nobody
 // changed keeps its ciphertext, whichever key sealed it (D102):
-//   - the file's lines are aligned by text with each prior version's in
-//     turn, then with each moved version's taken as one, along a line diff,
-//     so a line moves with its neighbours as lines come and go around it.
-//     A stored line no key here opens aligns as it is stored, and a plain
-//     one with nothing. A line aligned keeps the stored line it aligns with;
+//   - a line in stored form under a key here keeps the prior stored line
+//     that opens to it, as one pasted in before and sealed as text does;
+//     else it stays as it is, where a prior version holds it as it is, as
+//     one left sealed at checkout, or a copy of the file's own stored line;
+//     else it is sealed as text, as one pasted in since, and reads back as
+//     it was typed. It aligns with nothing;
+//   - every other line is aligned by text with each prior version's in
+//     turn, along a line diff, then with each moved version's, the one
+//     holding most of its lines first, so a line moves with its neighbours
+//     as lines come and go around it. A stored line no key here opens
+//     aligns as it is stored, and a plain one with nothing. A line aligned
+//     keeps the stored line it aligns with;
 //   - a line no version aligns takes, in order, a stored line of its text
-//     that no other line took, as one moved does;
-//   - a line left in stored form stays as it is where no key here opens
-//     it, or where a stored line no other line took is that same line, as
-//     one checked out before its key arrived;
-//   - any other line is sealed with sealing's newest key. A line in stored
-//     form, under a key here, that the prior versions don't hold is among
-//     them: typed or pasted in, it is sealed as text, and reads back as it
-//     was typed.
+//     that no line took, as one moved does;
+//   - a line left in stored form, under a key the machine lacks, stays as it
+//     is, so a machine without the key passes it through;
+//   - any other line is sealed with sealing's newest key.
 //
 // With no key in sealing, a line to seal is refused: the error matches
 // ErrLocked.

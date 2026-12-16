@@ -166,6 +166,58 @@ func TestSealKeepsAStoredLineThePriorVersionHolds(t *testing.T) {
 	}
 }
 
+// TestSealKeepsLinesLeftSealedAtCheckoutThoughTheirTextIsTypedAboveThem is
+// a teammate's lines under a key the machine lacked at checkout, left
+// sealed, and the same text typed above them before the key arrived: the
+// lines left sealed stay as git holds them, and read as written.
+func TestSealKeepsLinesLeftSealedAtCheckoutThoughTheirTextIsTypedAboveThem(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ring := ringOf(t, older, newer)
+	mine := seal(t, ringOf(t, older), "mine\n")
+	theirs := seal(t, ringOf(t, newer), "\nfoo\n")
+	plain := "mine\n\nfoo\n" + theirs
+
+	got := sealOver(t, ring, plain, mine+theirs)
+
+	if !strings.HasSuffix(got, theirs) {
+		t.Errorf("Seal(%q over %q) = %q, want the lines left sealed kept as they are, %q", plain, mine+theirs, got, theirs)
+	}
+	if opened := string(ring.Open([]byte(got))); opened != "mine\n\nfoo\n\nfoo\n" {
+		t.Errorf("Open(Seal(%q)) = %q, want %q", plain, opened, "mine\n\nfoo\n\nfoo\n")
+	}
+}
+
+// TestSealKeepsACopyOfTheFilesOwnStoredLineWhicheverVersionsHoldIt is a
+// line as git stores it in this file, pasted into it: it stays as it is,
+// and reads as its text, whether the index alone holds it or HEAD too.
+func TestSealKeepsACopyOfTheFilesOwnStoredLineWhicheverVersionsHoldIt(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	ring := ringOf(t, newer)
+	head := seal(t, ring, "secret\n")
+	index := seal(t, ring, "secret\nmore\n")
+	pasted := lines(head)[0]
+	plain := "secret\nmore\n" + pasted + "\n"
+	tests := []struct {
+		name  string
+		prior []string
+	}{
+		{"the index alone", []string{index}},
+		{"the index, then HEAD", []string{index, head}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := sealOver(t, ring, plain, tt.prior...)
+
+			if want := index + pasted + "\n"; got != want {
+				t.Errorf("Seal(%q over %q) = %q, want the copy kept as it is, %q", plain, tt.prior, got, want)
+			}
+			if opened := string(ring.Open([]byte(got))); opened != "secret\nmore\nsecret\n" {
+				t.Errorf("Open(Seal(%q)) = %q, want the copy read as its text", plain, opened)
+			}
+		})
+	}
+}
+
 func TestSealWithNoKeyKeepsAFileOfStoredLines(t *testing.T) {
 	_, newer := fixtureKeys(t)
 	stored := seal(t, ringOf(t, newer), "one\n\ntwo")

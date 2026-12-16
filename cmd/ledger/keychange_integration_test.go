@@ -40,11 +40,19 @@ func encryptedWithNow(t *testing.T) *flow {
 // default branch, it seals new lines (D102, D108).
 func changeKey(t *testing.T, root string) crypt.Key {
 	t.Helper()
-	cached, err := unlock.CacheIn(filepath.Join(root, ".git")).Read()
+	key, err := crypt.NewKey(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := crypt.NewKey(time.Now())
+	addKey(t, root, key)
+	return key
+}
+
+// addKey adds key to the ring the repository at root holds, rewriting
+// lee's access file on the branch checked out, and commits that alone.
+func addKey(t *testing.T, root string, key crypt.Key) {
+	t.Helper()
+	cached, err := unlock.CacheIn(filepath.Join(root, ".git")).Read()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +63,6 @@ func changeKey(t *testing.T, root string) crypt.Key {
 	write(t, filepath.Join(root, ".ledger", "access", "lee"), string(lockFor(t, ring, leesRecipient(t))))
 	gitAt(t, root, "add", ".ledger/access")
 	gitAt(t, root, "commit", "-q", "-m", "a new project key")
-	return key
 }
 
 // storedLines are the lines git stores of the file at path in rev.
@@ -372,6 +379,66 @@ func TestAPastedStoredLineAndTheLineItSealsTypedLaterEachReadBackAsTyped(t *test
 	}
 }
 
+// TestLinesLeftSealedAtCheckoutStayThoughTheirTextIsTypedAboveThem is a
+// teammate's lines under a key lee's machine lacks, left sealed on disk;
+// lee types the same text above them, and then the key arrives.
+func TestLinesLeftSealedAtCheckoutStayThoughTheirTextIsTypedAboveThem(t *testing.T) {
+	f := encryptedWithNow(t)
+	key, err := crypt.NewKey(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := sealedWith(t, key, "\nfoo\n")
+	f.append(nowFile, theirs)
+	f.commit("a teammate's lines")
+	write(t, filepath.Join(f.root, nowFile), keyNow+"\nfoo\n"+theirs)
+	addKey(t, f.root, key)
+
+	f.commit("lee's lines, typed above them")
+
+	stored := storedLines(t, f.root, "HEAD", nowFile)
+	if got := strings.Join(stored[len(stored)-2:], "\n") + "\n"; got != theirs {
+		t.Errorf("git stores the teammate's lines as %q, want them as they were, %q", got, theirs)
+	}
+	f.git("push", "-q", "origin", "main")
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitAt(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	if got, want := read(t, filepath.Join(clone, nowFile)), keyNow+"\nfoo\n\nfoo\n"; got != want {
+		t.Errorf("the clone's %s reads %q, want %q", nowFile, got, want)
+	}
+}
+
+// TestACopyOfTheFilesOwnStoredLineStaysAsItIsWhateverIsStaged pastes into
+// now.md its own first line as git stores it: it stays as it is, whether
+// the index holds what HEAD does or more.
+func TestACopyOfTheFilesOwnStoredLineStaysAsItIsWhateverIsStaged(t *testing.T) {
+	tests := []struct {
+		name  string
+		stage string // a line staged before the paste, "" for none
+	}{
+		{"the index as HEAD", ""},
+		{"the index ahead of HEAD", "- four\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := encryptedWithNow(t)
+			if tt.stage != "" {
+				f.append(nowFile, tt.stage)
+				f.git("add", nowFile)
+			}
+			own := storedLines(t, f.root, "HEAD", nowFile)[0]
+			f.append(nowFile, own+"\n")
+
+			f.git("add", nowFile)
+
+			staged := storedLines(t, f.root, "", nowFile)
+			if last := staged[len(staged)-1]; last != own {
+				t.Errorf("git stores the copy of %s's own first line as %q, want it as it is, %q", nowFile, last, own)
+			}
+		})
+	}
+}
+
 // TestABrokenAccessFileOnABranchStopsNoGitCommand is a record holding a
 // line under a key no branch holds, as one quoted from another project, so
 // each git command looks for its key at every branch tip; and a branch
@@ -412,6 +479,12 @@ func sealedElsewhere(t *testing.T, text string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sealedWith(t, key, text)
+}
+
+// sealedWith is text sealed under key.
+func sealedWith(t *testing.T, key crypt.Key, text string) string {
+	t.Helper()
 	ring, err := crypt.NewRing(key)
 	if err != nil {
 		t.Fatal(err)

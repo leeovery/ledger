@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // Stored is what git last stored of each file under a folder: what the
@@ -59,24 +60,38 @@ func (s *Stored) Gone(ctx context.Context) ([][]byte, error) {
 	if err := s.refresh(ctx); err != nil {
 		return nil, err
 	}
-	var gone [][]byte
+	var versions [][]byte
 	seen := make(map[string]bool)
 	for _, p := range slices.Sorted(maps.Keys(s.ids)) {
-		_, err := os.Lstat(filepath.Join(s.repo.Dir, filepath.FromSlash(p)))
-		if err == nil {
-			continue
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		gone, err := goneFrom(filepath.Join(s.repo.Dir, filepath.FromSlash(p)))
+		if err != nil {
 			return nil, err
+		}
+		if !gone {
+			continue
 		}
 		for _, id := range s.ids[p] {
 			if !seen[id] {
 				seen[id] = true
-				gone = append(gone, s.blobs[id])
+				versions = append(versions, s.blobs[id])
 			}
 		}
 	}
-	return gone, nil
+	return versions, nil
+}
+
+// goneFrom reports whether nothing is at p on disk: no file, or a file
+// where a folder of the path was.
+func goneFrom(p string) (bool, error) {
+	_, err := os.Lstat(p)
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return true, nil
+	default:
+		return false, err
+	}
 }
 
 // refresh reads the versions again where the index file has changed since

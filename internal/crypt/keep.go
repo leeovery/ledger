@@ -8,19 +8,25 @@ import (
 // kept is, for each of texts, the lines of f's plain text, the stored line
 // it keeps, as SealWith says: nil for one to seal.
 func (r Ring) kept(texts [][]byte, f File) [][]byte {
-	k := keeping{ring: r, keys: lineKeys{}, kept: make([][]byte, len(texts))}
-	k.plain = make([]int, len(texts))
+	k := keeping{ring: r, keys: lineKeys{}}
+	k.plain, k.kept, k.settled = make([]int, len(texts)), make([][]byte, len(texts)), make([]bool, len(texts))
 	for i, text := range texts {
 		k.plain[i] = k.keys.of(text)
 	}
 	for _, v := range f.Prior {
-		k.alignWith(r.versionOf(v, k.keys))
+		k.versions = append(k.versions, r.versionOf(v, k.keys))
 	}
-	for _, v := range k.movedHere(f.Moved) {
-		k.alignWith(v)
+	k.versions = append(k.versions, k.movedHere(f.Moved)...)
+	for i, text := range texts {
+		if r.holdsKeyOf(text) {
+			k.kept[i], k.settled[i] = k.storedHere(i, text), true
+		}
+	}
+	for i := range k.versions {
+		k.alignWith(&k.versions[i])
 	}
 	for i, text := range texts {
-		if k.kept[i] == nil {
+		if !k.settled[i] && k.kept[i] == nil {
 			k.kept[i] = k.leftFor(text, k.plain[i])
 		}
 	}
@@ -29,11 +35,47 @@ func (r Ring) kept(texts [][]byte, f File) [][]byte {
 
 // keeping finds the stored line each line of a file to seal keeps.
 type keeping struct {
-	ring  Ring
-	keys  lineKeys
-	plain []int    // the key each line aligns by
-	kept  [][]byte // the stored line each keeps: nil for none yet
-	left  leftover
+	ring     Ring
+	keys     lineKeys
+	versions []version // the prior versions, then the moved ones taken as prior
+	plain    []int     // the key each line aligns by
+	kept     [][]byte  // the stored line each keeps: nil for none yet
+	settled  []bool    // the lines in stored form under a key here: aligned with nothing
+	left     leftover
+}
+
+// holdsKeyOf reports whether line is in stored form under a key the ring
+// holds.
+func (r Ring) holdsKeyOf(line []byte) bool {
+	id, _, ok := parseStored(line)
+	if !ok {
+		return false
+	}
+	_, held := r.key(id)
+	return held
+}
+
+// storedHere is what the line i of the file, text, in stored form under a
+// key here, keeps, nil to seal it as text: the prior line that opens to
+// it, one pasted in before and sealed as text, taken from what other lines
+// align with; or else itself, where a prior version holds it as it is, as
+// one left sealed at checkout, or a copy of the file's own stored line.
+func (k *keeping) storedHere(i int, text []byte) []byte {
+	for vi := range k.versions {
+		v := &k.versions[vi]
+		for j, key := range v.aligns {
+			if key == k.plain[i] && !v.taken[j] {
+				v.taken[j] = true
+				return v.lines[j]
+			}
+		}
+	}
+	for _, v := range k.versions {
+		if slices.ContainsFunc(v.lines, func(line []byte) bool { return bytes.Equal(line, text) }) {
+			return text
+		}
+	}
+	return nil
 }
 
 // movedHere are those of moved that hold at least half the file's lines,
@@ -75,49 +117,53 @@ func (k *keeping) shared(v version) int {
 	return n
 }
 
-// alignWith aligns the lines no version has aligned yet with v's, and
-// leaves v's lines none aligned with for the lines that are left.
-func (k *keeping) alignWith(v version) {
+// alignWith aligns the lines no version has aligned yet, and none settled,
+// with v's not yet taken, and leaves v's lines none aligned with for the
+// lines that are left.
+func (k *keeping) alignWith(v *version) {
 	var open, keys []int
 	for i, stored := range k.kept {
-		if stored == nil {
+		if stored == nil && !k.settled[i] {
 			open, keys = append(open, i), append(keys, k.plain[i])
 		}
 	}
-	taken := make([]bool, len(v.lines))
-	for i, j := range align(keys, v.aligns) {
+	var at, aligns []int // v's lines not yet taken
+	for j, key := range v.aligns {
+		if !v.taken[j] {
+			at, aligns = append(at, j), append(aligns, key)
+		}
+	}
+	for i, j := range align(keys, aligns) {
 		if j >= 0 {
-			k.kept[open[i]], taken[j] = v.lines[j], true
+			k.kept[open[i]], v.taken[at[j]] = v.lines[at[j]], true
 		}
 	}
 	for j, line := range v.lines {
-		if !taken[j] && v.aligns[j] >= 0 {
+		if !v.taken[j] && v.aligns[j] >= 0 {
 			k.left.add(v.aligns[j], line)
 		}
 	}
 }
 
 // leftFor is the stored line a line no version aligned keeps, nil for none:
-// a line left of the same text, or the line itself where it stays sealed.
+// a line left of the same text, or the line itself where it is in stored
+// form, under a key no key here is.
 func (k *keeping) leftFor(text []byte, key int) []byte {
 	if stored, ok := k.left.take(key); ok {
 		return stored
 	}
-	id, _, ok := parseStored(text)
-	if !ok {
-		return nil
-	}
-	if _, held := k.ring.key(id); !held || k.left.takeLine(text) {
+	if isStored(text) {
 		return text
 	}
 	return nil
 }
 
-// version is a version git stored: its lines as stored, and the key each
-// aligns by.
+// version is a version git stored: its lines as stored, the key each
+// aligns by, and which a line of the file has taken.
 type version struct {
 	lines  [][]byte
 	aligns []int
+	taken  []bool
 }
 
 // versionOf is stored, a version git stored, each line aligning by its text
@@ -136,6 +182,7 @@ func (r Ring) versionOf(stored []byte, keys lineKeys) version {
 		}
 		v.lines, v.aligns = append(v.lines, line), append(v.aligns, key)
 	}
+	v.taken = make([]bool, len(v.lines))
 	return v
 }
 
@@ -152,7 +199,7 @@ func (k lineKeys) of(text []byte) int {
 }
 
 // leftover are the prior stored lines no line aligned with, each taken at
-// most once: by the key it aligns by, in order, or as the line it is.
+// most once, by the key it aligns by, in order.
 type leftover struct {
 	lines [][]byte
 	taken []bool
@@ -176,15 +223,4 @@ func (l *leftover) take(key int) ([]byte, bool) {
 		}
 	}
 	return nil, false
-}
-
-// takeLine takes the first line not yet taken that is stored as stored.
-func (l *leftover) takeLine(stored []byte) bool {
-	for i, line := range l.lines {
-		if !l.taken[i] && bytes.Equal(line, stored) {
-			l.taken[i] = true
-			return true
-		}
-	}
-	return false
 }

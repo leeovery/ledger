@@ -145,7 +145,8 @@ func TestStoredReadsOnlyTheFolderItIsFor(t *testing.T) {
 // with plain mv, before git add: the index still holds it where it was.
 func TestStoredGoneIsWhatGitStoresOfFilesGoneFromTheWorkTree(t *testing.T) {
 	root := t.TempDir()
-	for _, p := range []string{".ledger/now.md", ".ledger/specs/built/spec.md"} {
+	// .ledger/notes, a folder git stores a file in, is a file now
+	for _, p := range []string{".ledger/now.md", ".ledger/specs/built/spec.md", ".ledger/notes"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -158,12 +159,13 @@ func TestStoredGoneIsWhatGitStoresOfFilesGoneFromTheWorkTree(t *testing.T) {
 		".ledger/specs/spec.md": "staged spec\n",
 		".ledger/specs/old.md":  "now\n",
 		".ledger/specs/also.md": "now\n",
+		".ledger/notes/a.md":    "in a folder\n",
 	}), map[string]string{".ledger/specs/spec.md": "committed spec\n", ".ledger/specs/gone.md": "deleted\n"})
 	indexFile(t, fake)
 
 	got, err := git.Repo{Runner: fake, Dir: root}.StoredUnder(".ledger").Gone(t.Context())
 
-	if want := []string{"now\n", "deleted\n", "staged spec\n", "committed spec\n"}; err != nil || !slices.Equal(texts(got), want) {
+	if want := []string{"in a folder\n", "now\n", "deleted\n", "staged spec\n", "committed spec\n"}; err != nil || !slices.Equal(texts(got), want) {
 		t.Errorf("Gone() = %q, %v; want %q: each gone path's versions, in the paths' order, each once", texts(got), err, want)
 	}
 }
