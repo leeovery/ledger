@@ -27,7 +27,7 @@ Ledger can't tell from the text of another hook whether the line for Ledger runs
 
 ## Fix: add three lines, then protect the branch
 
-The report stays after the fix, by design. The summary at each session start and `ledger check` run by hand keep saying it, because Ledger still can't confirm hooks it didn't write. A commit or a push never shows the report, because a hook running `ledger hook` already proves the line runs.
+The report stays after the fix, by design. The summary at each session start and `ledger check` run by hand keep saying it, because Ledger still can't confirm hooks it didn't write. A hook that runs its line never shows the report, because that run proves the one hook calls Ledger. If another of the hooks doesn't run its line, such as a pre-push never set up, the summary and `ledger check` still say so.
 
 Run `ledger init` for the exact lines, with the path to your ledger. Each hook must run its line before anything else:
 
