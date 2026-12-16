@@ -316,6 +316,26 @@ func (r Repo) branchesHolding(ctx context.Context, path string) ([]string, error
 	return holding, nil
 }
 
+// TipsHolding are commits at the tips of branches, local and remote, that
+// hold something at path, from the root: one for each different thing they
+// hold there, the first tip git lists holding it, local branches first. So
+// a folder that is the same on every branch is read once, however many
+// branches there are. Git is asked in two runs.
+func (r Repo) TipsHolding(ctx context.Context, path string) ([]string, error) {
+	tips, err := r.tipsAt(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	var commits, held []string
+	for _, t := range tips {
+		if t.held != "" && !slices.Contains(held, t.held) {
+			held = append(held, t.held)
+			commits = append(commits, t.commit)
+		}
+	}
+	return commits, nil
+}
+
 // tip is a branch's tip, and what it holds at a path: the object's id, ""
 // where it holds nothing there.
 type tip struct {

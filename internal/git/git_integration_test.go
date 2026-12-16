@@ -783,3 +783,61 @@ func TestStageStagesAFileGitDoesntTrackYet(t *testing.T) {
 		t.Errorf("the index lists %q under notes, %v; want notes/a.txt alone", listed.Stdout, err)
 	}
 }
+
+func TestStoredInARealRepositoryReadsTheIndexAsEachGitCommandLeavesIt(t *testing.T) {
+	repo := realRepo(t)
+	stored := git.Repo{Runner: git.Exec{}, Dir: repo}.StoredUnder(".ledger")
+	now := filepath.Join(repo, ".ledger", "now.md")
+	versions := func() []string {
+		t.Helper()
+		got, err := stored.Versions(t.Context(), ".ledger/now.md")
+		if err != nil {
+			t.Fatalf("Versions(.ledger/now.md) error = %v", err)
+		}
+		out := make([]string, len(got))
+		for i, v := range got {
+			out[i] = string(v)
+		}
+		return out
+	}
+	if got := versions(); len(got) != 0 {
+		t.Errorf("Versions() before git stores anything = %q, want none", got)
+	}
+	writeFile(t, now, "one\n")
+	commitAll(t, repo, "one")
+	runGit(t, repo, "checkout", "-q", "-b", "side")
+	writeFile(t, now, "side\n")
+	commitAll(t, repo, "side")
+	runGit(t, repo, "checkout", "-q", "main")
+	writeFile(t, now, "two\n")
+	runGit(t, repo, "add", "-A")
+
+	if got, want := versions(), []string{"two\n", "one\n"}; !slices.Equal(got, want) {
+		t.Errorf("Versions() with a change staged = %q, want %q", got, want)
+	}
+	commitAll(t, repo, "two")
+	_, _ = (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"merge", "-q", "side"}}) // conflicts, as it means to
+	if got, want := versions(), []string{"two\n", "side\n"}; !slices.Equal(got, want) {
+		t.Errorf("Versions() in a merge's conflict = %q, want ours, then theirs, %q", got, want)
+	}
+}
+
+func TestTipsHoldingInARealRepositoryReadsEachDifferentFolderOnce(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, ".ledger", "access", "lee"), "lee\n")
+	commitAll(t, repo, "access")
+	runGit(t, repo, "branch", "same")
+	runGit(t, repo, "checkout", "-q", "-b", "side")
+	writeFile(t, filepath.Join(repo, ".ledger", "access", "sam"), "sam\n")
+	commitAll(t, repo, "sam")
+	runGit(t, repo, "checkout", "-q", "-b", "bare")
+	runGit(t, repo, "rm", "-rq", ".ledger")
+	commitAll(t, repo, "no access folder")
+
+	got, err := r.TipsHolding(t.Context(), ".ledger/access")
+
+	if want := []string{commitOf(t, r, "main"), commitOf(t, r, "side")}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("TipsHolding(.ledger/access) = %q, %v; want main's and side's tips, %q", got, err, want)
+	}
+}
