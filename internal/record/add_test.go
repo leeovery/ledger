@@ -120,9 +120,9 @@ func TestAddWritesTheLineInTheFormatsOrder(t *testing.T) {
 		"agreed", ids("Lee"),
 	))
 
-	want := `{"type":"decision","id":"D3","date":"2026-12-11","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key",` +
+	want := `{"type":"decision","id":"D3","date":"2026-12-11","by":"Claude","with":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key",` +
 		`"area":"ipad","title":"t","text":"x","why":"because","replaces":["D2"],"reason":"changed-mind",` +
-		`"relies_on":["D1"],"agreed":["Lee"],"product_wide":true,"origin":{"given":"carried","id":"d-3"}}` + "\n"
+		`"relies_on":["D1"],"agreed":["p4tq8n"],"product_wide":true,"origin":{"given":"carried","id":"d-3"}}` + "\n"
 	lines := strings.SplitAfter(string(w.log.text), "\n")
 	if err != nil || lines[2] != want {
 		t.Errorf("add() = %v, writing %q,\nwant %q", err, lines[2], want)
@@ -211,19 +211,148 @@ func TestAddRefusesToAddToARecordThatDoesNotReplay(t *testing.T) {
 	}
 }
 
-func TestAQuestionIsForTheOwnerUnlessGivenOrAssigned(t *testing.T) {
+func TestAQuestionIsForThePersonAtTheKeyboardUnlessGivenOrAssigned(t *testing.T) {
 	w := newWorld(t)
-	w.must(question(), question("for", "Claude"), question(), change("assign", "ids", ids("Q3"), "for", "Dalia"))
+	w.keyboard = dalia
+	w.must(question(), question("for", "Claude"), question(), change("assign", "ids", ids("Q3"), "for", "Lee"))
 	s := w.state()
 
 	got := []Person{s.For("Q1"), s.For("Q2"), s.For("Q3")}
 
-	if want := []Person{"Lee", "Claude", "Dalia"}; !slices.Equal(got, want) {
+	if want := []Person{dalia, Claude, lee}; !slices.Equal(got, want) {
 		t.Errorf("For(Q1, Q2, Q3) = %q, want %q", got, want)
 	}
 }
 
-func TestClaudesCallsWaitForTheOwnersAgreement(t *testing.T) {
+func TestAddStoresIDsForNames(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec("by", "Claude"))
+
+	e, err := w.add(question("by", "dalia", "for", "Lee", "ask", "Counsel", "from", "counsel"))
+	if err != nil {
+		t.Fatalf("add() error = %v", err)
+	}
+
+	got := []string{string(e.By), string(e.For), string(e.Ask), string(e.From)}
+	if want := []string{string(dalia), string(lee), string(counsel), string(counsel)}; !slices.Equal(got, want) {
+		t.Errorf("add() stored by, for, ask and from as %q, want %q", got, want)
+	}
+	if line := string(w.log.text); !strings.Contains(line, `"by":"p7dxw2"`) || strings.Contains(line, `"Dalia"`) {
+		t.Errorf("the log = %s, want ids alone", line)
+	}
+}
+
+func TestAddTakesIDsAsGiven(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec())
+
+	e, err := w.add(change("agree", "by", string(dalia), "ids", ids("D1")))
+
+	if err != nil || e.By != dalia {
+		t.Errorf("add() by %s = %q, %v; want it kept", dalia, e.By, err)
+	}
+}
+
+func TestAddFillsWithOnClaudesEntriesAlone(t *testing.T) {
+	w := newWorld(t)
+	w.keyboard = dalia
+
+	claudes, err := w.add(dec("by", "Claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lees, err := w.add(dec())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if claudes.With != dalia || lees.With != "" {
+		t.Errorf("add() gave with %q to Claude's and %q to Lee's; want %s and none", claudes.With, lees.With, dalia)
+	}
+}
+
+func TestAddRefusesWithGiven(t *testing.T) {
+	w := newWorld(t)
+
+	_, err := w.add(dec("by", "Claude", "with", string(lee)))
+
+	if want := "new entry: with is given, but add gives it"; err == nil || err.Error() != want {
+		t.Errorf("add() error = %v, want %q", err, want)
+	}
+}
+
+func TestAddRefusesAWordThatNamesNoOne(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry obj
+		want  string
+	}{
+		{"a person no one is", dec("by", "Sam"), "new entry: by names Sam, who isn't one of the people, nor Claude"},
+		{"a contact where a person goes", question("for", "counsel"), "new entry: for names counsel, a contact: give one of the people, or Claude, and name the contact in ask or from"},
+		{"a contact no one is", question("ask", "accountant"), "new entry: ask names accountant, who isn't one of the contacts"},
+		{"a person where a contact goes", dec("from", "Dalia"), "new entry: from names Dalia, who isn't one of the contacts"},
+		{"Claude agreeing", dec("by", "Dalia", "agreed", ids("Claude")), "new entry: agreed names Claude, who never agrees a decision: a person agrees Claude's calls"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+
+			_, err := w.add(tt.entry)
+
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("add(%s) error = %v, want %q", tt.entry.json(t), err, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddNamesTheCommandThatAddsWhomANameMissed(t *testing.T) {
+	w := newWorld(t)
+
+	_, err := w.add(question("ask", "accountant"))
+
+	unknown, ok := errors.AsType[*UnknownNameError](err)
+	if want := "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add accountant"; !ok || unknown.Fix() != want {
+		t.Errorf("add() error = %v, want an *UnknownNameError fixed by %q", err, want)
+	}
+}
+
+func TestAddRefusesANameTwoShare(t *testing.T) {
+	w := newWorld(t)
+	w.rules = NewRules(NewPeople([]Named[Person]{{ID: lee, Name: "Lee"}, {ID: "p8sm2k", Name: "Sam"}, {ID: "p9sm3k", Name: "sam"}}, nil))
+
+	_, err := w.add(dec("by", "Sam"))
+
+	if want := "new entry: by names Sam, and p8sm2k and p9sm3k share that name: give the id of the one meant"; err == nil || err.Error() != want {
+		t.Errorf("add() error = %v, want %q", err, want)
+	}
+}
+
+func TestAddRefusesWhileTheMachinesPersonIsntOneOfThePeople(t *testing.T) {
+	tests := []struct {
+		name     string
+		keyboard Person
+		want     string
+	}{
+		{"none set", "", "this machine's person isn't one of the project's people: git's config sets no ledger.person, so nothing says whose session this is"},
+		{"one the project doesn't know", "p5zzzz", "this machine's person, p5zzzz in git's config, isn't one of the project's people, so nothing says whose session this is"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.keyboard = tt.keyboard
+
+			_, err := w.add(dec())
+
+			unjoined, ok := errors.AsType[*UnjoinedError](err)
+			if !ok || err.Error() != tt.want || unjoined.Fix() != "join the project, as the person at the keyboard: ledger join --name NAME" || len(w.log.text) > 0 {
+				t.Errorf("add() error = %v, log %q; want %q, naming ledger join, and nothing written", err, w.log.text, tt.want)
+			}
+		})
+	}
+}
+
+func TestClaudesCallsWaitForAPersonsAgreement(t *testing.T) {
 	w := newWorld(t)
 	w.must(
 		dec("by", "Claude", "title", "own call"),
@@ -258,16 +387,17 @@ func TestAnAgreedCallMayReplaceAndUpdate(t *testing.T) {
 	}
 }
 
-func TestAQuestionForTheOwnerIsClosedByTheOwnerOrTheirDecisions(t *testing.T) {
+func TestAPersonsQuestionIsClosedByAnyoneButClaudesOwnCall(t *testing.T) {
 	tests := []struct {
 		name   string
 		given  []obj
 		answer obj
 	}{
-		{"by a call the owner agreed on it", []obj{dec("by", "Claude", "agreed", ids("Lee"))}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
-		{"by a call the owner agreed later", []obj{dec("by", "Claude"), change("agree", "ids", ids("D1"))}, change("answer", "id", "Q1", "decisions", ids("D1"))},
-		{"by the owner's own decision", []obj{dec()}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
-		{"by the owner dropping it", nil, change("answer", "id", "Q1", "dropped", "moot")},
+		{"by a call someone agreed on it", []obj{dec("by", "Claude", "agreed", ids("Dalia"))}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
+		{"by a call someone agreed later", []obj{dec("by", "Claude"), change("agree", "by", "Dalia", "ids", ids("D1"))}, change("answer", "id", "Q1", "decisions", ids("D1"))},
+		{"by its person's own decision", []obj{dec()}, change("answer", "by", "Claude", "id", "Q1", "decision", "D1")},
+		{"by another person's decision", []obj{dec("by", "Dalia")}, change("answer", "by", "Dalia", "id", "Q1", "decision", "D1")},
+		{"by another person dropping it", nil, change("answer", "by", "Dalia", "id", "Q1", "dropped", "moot")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -298,41 +428,17 @@ func TestAQuestionForAnotherIsClosedByAnyone(t *testing.T) {
 	}
 }
 
-// Whose a question is to answer is judged as it stood when the answer came,
-// not as a later assign leaves it.
-func TestAnAnswerIsJudgedByWhoTheQuestionWasForWhenItCame(t *testing.T) {
-	tests := []struct {
-		name  string
-		for1  string // who the question is for when answered
-		for2  string // who an assign after the answer makes it for
-		wants []string
-	}{
-		{name: "another's question, the owner's after its answer", for1: "Dalia", for2: "Lee"},
-		{
-			name: "the owner's question, another's after its answer", for1: "Lee", for2: "Dalia",
-			wants: []string{".ledger/record.jsonl:3: Q1 is Lee's to answer, and D1 is Claude's, not agreed by Lee: name decisions that are Lee's or agreed"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := newWorld(t)
-			w.raw(dec("id", "D1", "date", "2026-12-01", "by", "Claude"))
-			w.raw(question("id", "Q1", "date", "2026-12-01", "for", tt.for1))
-			w.raw(change("answer", "id", "Q1", "date", "2026-12-01", "by", "Claude", "decision", "D1"))
-			w.raw(change("assign", "date", "2026-12-02", "ids", ids("Q1"), "for", tt.for2))
-			s := w.state()
+func TestAPersonsQuestionIsClosedEvenByClaudesOwnCall(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec("by", "Claude"), question(), question())
 
-			var got []string
-			for _, l := range s.Lines() {
-				for _, err := range s.References(l) {
-					got = append(got, err.Error())
-				}
-			}
+	w.must(
+		change("answer", "by", "Claude", "id", "Q1", "decision", "D1"),
+		change("answer", "by", "Claude", "id", "Q2", "dropped", "answered elsewhere"),
+	)
 
-			if !slices.Equal(got, tt.wants) || s.For("Q1") != Person(tt.for2) {
-				t.Errorf("References() = %q, Q1 for %s; want %q, for %s", got, s.For("Q1"), tt.wants, tt.for2)
-			}
-		})
+	if s := w.state(); s.Open("Q1") || s.Open("Q2") {
+		t.Errorf("after their answers, Q1 open %v and Q2 open %v; want both closed: no one owns answering", s.Open("Q1"), s.Open("Q2"))
 	}
 }
 
@@ -423,14 +529,10 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValid(t *testing.T) {
 		change("assign", "by", "Dalia", "ids", ids("Q2"), "for", "Dalia"),
 		change("answer", "by", "Dalia", "id", "Q1", "decision", "D1"),
 	)
-	gone, err := NewRules("Lee", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.rules = gone
+	w.rules = NewRules(NewPeople([]Named[Person]{{ID: lee, Name: "Lee"}}, nil))
 
 	s := w.state()
-	if got := []Person{s.For("Q1"), s.For("Q2")}; !slices.Equal(got, []Person{"Dalia", "Dalia"}) {
+	if got := []Person{s.For("Q1"), s.For("Q2")}; !slices.Equal(got, []Person{dalia, dalia}) {
 		t.Errorf("For(Q1, Q2) = %q, want each still Dalia's", got)
 	}
 	if _, err := w.add(dec("by", "Claude")); err != nil {
@@ -441,7 +543,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValid(t *testing.T) {
 		"a question for them":   question("for", "Dalia"),
 		"assigning one to them": change("assign", "ids", ids("Q2"), "for", "Dalia"),
 	} {
-		if _, err := w.add(entry); err == nil || !strings.Contains(err.Error(), `not "Dalia"`) {
+		if _, err := w.add(entry); err == nil || !strings.Contains(err.Error(), "names Dalia, who isn't one of the people") {
 			t.Errorf("add() %s error = %v, want Dalia refused", name, err)
 		}
 	}

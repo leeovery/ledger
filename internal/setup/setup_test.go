@@ -71,11 +71,21 @@ func gitFor(root string) *gittest.Runner {
 		Stdout(locate, root+"\n"+gitDir+"\n").
 		Stdout(gitDirs, gitDir+"\n"+gitDir+"\n").
 		Stdout(userName, "Lee Overy\n").
+		Exit(personRead, 1).Exit(globalPersonRead, 1).Stdout(seat, "").
 		Stdout(githookstest.Probe, "ledger-probe\n").
 		Local(nil).
 		Exit(folderIgnored, 1).Exit(filesIgnored, 1).Stdout(ignoredUnder, "").
 		Exit(headHolds, 1).Stdout(branchTips, "")
 }
+
+// The new person init draws, and how git is asked for the machine's person,
+// in git's order and in the global config alone, and to set it there.
+const (
+	newPerson        = "p4tq8n"
+	personRead       = "config --get ledger.person"
+	globalPersonRead = "config --global --get ledger.person"
+	seat             = "config --global --replace-all ledger.person " + newPerson
+)
 
 // fakeLedger is a ledger, executable, in a folder of its own.
 func fakeLedger(t *testing.T) string {
@@ -140,9 +150,10 @@ func kept(hook string) setup.Step {
 // allWritten are init's steps where it wrote each of Ledger's entries.
 var allWritten = []setup.Step{wrote(githooks.PreCommit), wrote(githooks.PreMergeCommit), wrote(githooks.PrePush)}
 
-func (r repo) init(t *testing.T, owner string) (setup.Report, error) {
+func (r repo) init(t *testing.T, name string) (setup.Report, error) {
 	t.Helper()
-	return setup.Initialiser{Git: r.git, Format: record.Format, Binary: r.binary, Self: r.self}.Init(t.Context(), owner)
+	in := setup.Initialiser{Git: r.git, Format: record.Format, Binary: r.binary, Self: r.self, NewPerson: func() record.Person { return newPerson }}
+	return in.Init(t.Context(), name)
 }
 
 func (r repo) write(t *testing.T, name, text string) {
@@ -297,7 +308,8 @@ func TestInitSetsUpAFreshRepository(t *testing.T) {
 	}
 	created := func(p string) setup.Step { return setup.Step{Path: p, Action: setup.ActionCreated} }
 	want := setup.Report{
-		Owner: "Lee",
+		Person: record.Named[record.Person]{ID: newPerson, Name: "Lee"},
+		Seated: true,
 		Steps: append([]setup.Step{
 			created(".ledger.toml"),
 			created(".ledger/record.jsonl"),
@@ -325,7 +337,7 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		file string
 		want string
 	}{
-		{".ledger.toml", "format = 6\nowner = \"Lee\"\n"},
+		{".ledger.toml", "format = 7\n\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n"},
 		{".ledger/record.jsonl", ""},
 		{".ledger/.gitattributes", "record.jsonl merge=union\nsessions/** merge=union\n"},
 		{".ledger/product.md", "# Product\n"},
@@ -380,7 +392,7 @@ func TestInitWritesLedgersEntriesInTheRepositorysOwnGitConfig(t *testing.T) {
 	}
 	var sets []string
 	for _, c := range r.ran() {
-		if strings.HasPrefix(c, "config") && !strings.Contains(c, "--get") {
+		if strings.HasPrefix(c, "config --local") && !strings.Contains(c, "--get") {
 			sets = append(sets, c)
 		}
 	}
@@ -676,16 +688,52 @@ func TestInitMakesItsFoldersOpenToReadWhateverTheUmask(t *testing.T) {
 	}
 }
 
-func TestInitTakesTheOwnerGivenOverGits(t *testing.T) {
+func TestInitTakesTheNameGivenOverGits(t *testing.T) {
 	r := newRepo(t)
 
 	got, err := r.init(t, "Dalia")
 
-	if err != nil || got.Owner != "Dalia" || r.read(t, ".ledger.toml") != "format = 6\nowner = \"Dalia\"\n" {
-		t.Errorf("Init(Dalia) = %+v, %v, settings %q; want Dalia the owner", got, err, r.read(t, ".ledger.toml"))
+	if err != nil || got.Person.Name != "Dalia" || !strings.Contains(r.read(t, ".ledger.toml"), `name = "Dalia"`) {
+		t.Errorf("Init(Dalia) = %+v, %v, settings %q; want Dalia the first person", got, err, r.read(t, ".ledger.toml"))
 	}
 	if slices.Contains(r.ran(), userName) {
 		t.Errorf("Init(Dalia) ran %q, want user.name left unread", r.ran())
+	}
+}
+
+func TestInitMakesTheMachinesPersonTheFirst(t *testing.T) {
+	r := newRepo(t)
+	r.git.Stdout(personRead, "p7dxw2\n").Stdout(globalPersonRead, "p7dxw2\n")
+
+	got, err := r.init(t, "")
+
+	if err != nil || got.Person.ID != "p7dxw2" || got.Seated || !strings.Contains(r.read(t, ".ledger.toml"), `id = "p7dxw2"`) {
+		t.Errorf("Init() = %+v, %v, settings %q; want the machine's person, p7dxw2, first, and the global config left as it was", got.Person, err, r.read(t, ".ledger.toml"))
+	}
+	if slices.Contains(r.ran(), "config --global --replace-all ledger.person p7dxw2") {
+		t.Errorf("Init() ran %q, want ledger.person never changed once set", r.ran())
+	}
+}
+
+func TestInitSetsTheGlobalPersonWhereItIsNone(t *testing.T) {
+	r := newRepo(t)
+
+	got, err := r.init(t, "")
+
+	if err != nil || !got.Seated || !slices.Contains(r.ran(), seat) {
+		t.Errorf("Init() = seated %v, %v, ran %q; want %q", got.Seated, err, r.ran(), seat)
+	}
+}
+
+func TestInitRefusesALedgerPersonThatIsntAnID(t *testing.T) {
+	r := newRepo(t)
+	r.git.Stdout(personRead, "Lee\n")
+
+	_, err := r.init(t, "")
+
+	want := "git's config holds ledger.person = Lee, which isn't a person's id"
+	if err == nil || err.Error() != want || fixOf(err) != "take it out with git config --unset ledger.person, where it is set, then ledger init" {
+		t.Errorf("Init() error = %v, fix %q; want %q", err, fixOf(err), want)
 	}
 }
 
@@ -1265,16 +1313,16 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 			wantFix: "run ledger init in the repository's main checkout",
 		},
 		{
-			name:    "no owner given, and no user.name",
+			name:    "no name given, and no user.name",
 			git:     func(fake *gittest.Runner) { fake.Exit(userName, 1) },
-			want:    "no owner: --owner isn't given, and git's user.name is unset",
-			wantFix: "ledger init --owner NAME, NAME being whose agreement Claude's calls wait on",
+			want:    "no name: --name isn't given, and git's user.name is unset",
+			wantFix: "ledger init --name NAME, NAME being the name of whoever is setting the project up",
 		},
 		{
-			name:    "Claude as the owner",
+			name:    "Claude's name",
 			git:     func(fake *gittest.Runner) { fake.Stdout(userName, "Claude Code\n") },
-			want:    "the owner can't be Claude: Claude's calls wait on the owner's agreement",
-			wantFix: "ledger init --owner NAME, NAME being whose agreement Claude's calls wait on",
+			want:    "a person can't be named Claude, the name Claude goes by",
+			wantFix: "ledger init --name NAME, NAME being the name of whoever is setting the project up",
 		},
 		{
 			name:    "Claude's settings that aren't JSON",

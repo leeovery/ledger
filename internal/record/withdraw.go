@@ -17,26 +17,47 @@ func (s *State) ensureWithdraw(e Entry) error {
 	return s.ensureWithdrawer(e)
 }
 
-// ensureWithdrawer holds a withdraw of a decision to who may make it: the
-// owner's decision, or one the owner agreed, only the owner; another's,
-// anyone but Claude; and Claude's own call, anyone. Anyone withdraws a
-// question, finding or experiment.
+// ensureWithdrawer holds a withdraw by Claude to a call of Claude's own: a
+// person may withdraw any entry, by their own name (D8ueut), and Claude
+// withdraws a person's decision, or one a person agreed, only on their word,
+// as that person's withdrawal.
 func (s *State) ensureWithdrawer(e Entry) error {
 	withdrawn, _ := s.entry(e.ID)
-	owner := s.rules.Owner
-	if withdrawn.Type != TypeDecision || e.By == owner {
+	if e.By != Claude || withdrawn.Type != TypeDecision || s.claudesCall(withdrawn) {
 		return nil
 	}
-	switch {
-	case withdrawn.By == owner:
-		return fmt.Errorf("only %s withdraws %s, which is %s's, not %s", owner, e.ID, owner, e.By)
-	case s.agreed(withdrawn):
-		return fmt.Errorf("only %s withdraws %s, which is agreed by %s, not %s", owner, e.ID, owner, e.By)
-	case e.By == Claude && withdrawn.By != Claude:
-		return fmt.Errorf("a withdrawal by Claude names only a call of Claude's own, and %s is %s's: someone other than Claude withdraws it",
-			e.ID, withdrawn.By)
+	return fmt.Errorf("a withdrawal by Claude names only a call of Claude's own, and %s is %s: someone other than Claude withdraws it",
+		e.ID, s.whose(withdrawn))
+}
+
+// whose words whose decision e is: by whom, or who agreed it, where it is
+// Claude's and agreed.
+func (s *State) whose(e Entry) string {
+	if e.By == Claude && s.agreed(e) {
+		return "agreed by " + AndList(s.names(s.agreers(e)))
 	}
-	return nil
+	return s.rules.People.Name(string(e.By)) + "'s"
+}
+
+// agreers are those who agreed decision e, each once, in order: those its
+// own agreed names, then those of each agree entry naming it.
+func (s *State) agreers(e Entry) []Person {
+	out := slices.Clone(e.Agreed)
+	for _, agree := range s.entries(s.agreements[e.ID]) {
+		if !slices.Contains(out, agree.By) {
+			out = append(out, agree.By)
+		}
+	}
+	return out
+}
+
+// names are the current names of who.
+func (s *State) names(who []Person) []string {
+	out := make([]string, len(who))
+	for i, p := range who {
+		out[i] = s.rules.People.Name(string(p))
+	}
+	return out
 }
 
 // withdraw takes id out of force or open by the withdraw entry at index at,

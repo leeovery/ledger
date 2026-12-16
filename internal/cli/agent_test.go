@@ -9,6 +9,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/record/recordtest"
 )
 
@@ -45,7 +46,7 @@ func TestAgentListsEveryOpenQuestionWhenTenOrFewer(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	want := "open questions for Lee: 1, all below\n- Q2: And on a keyboard without one?\nClaude's calls not agreed: D2\n"
+	want := "open questions for Lee: 1, all below\n- Q2: And on a keyboard without one?\nClaude's calls from their sessions, not agreed: D2\n"
 	if !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with one open question:\n%s\nwant it to hold %q", stdout, want)
 	}
@@ -70,13 +71,13 @@ func TestTheSummaryAndOverviewListTheFirstTenCallsAndAffected(t *testing.T) {
 		{
 			name:  "ten",
 			calls: 10,
-			want: "Claude's calls not agreed: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n" +
+			want: "Claude's calls from their sessions, not agreed: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n" +
 				"affected: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n",
 		},
 		{
 			name:  "eleven",
 			calls: 11,
-			want: "Claude's calls not agreed: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger list --unagreed lists them all\n" +
+			want: "Claude's calls from their sessions, not agreed: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger list --unagreed lists them all\n" +
 				"affected: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger affected lists them all\n",
 		},
 	}
@@ -127,14 +128,15 @@ func TestAgentSaysWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 	checkGolden(t, "agent-claude-setup-missing", stdout)
 }
 
-func TestAgentWordsThePracticeForTheProjectsOwner(t *testing.T) {
+func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Sam\"\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), fmt.Sprintf("format = %d\n\n[[people]]\nid = \"p8nbdy\"\nname = \"Sam\"\n", record.Format))
+	l.git.Stdout(personRead, "p8nbdy\n")
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "Sam is the owner") {
-		t.Errorf("ledger agent for Sam's project:\n%s\nwant Sam named the owner, and Lee nowhere", stdout)
+	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "at the keyboard: Sam\n") || !strings.Contains(stdout, "Sam is the owner") {
+		t.Errorf("ledger agent at Sam's keyboard:\n%s\nwant Sam at the keyboard, the practice worded for Sam, and Lee nowhere", stdout)
 	}
 }
 
@@ -372,7 +374,7 @@ func TestAgentNamesEachPagePastItsOwnLimitInOneLineAfterTheLiveSpecs(t *testing.
 
 func TestAgentLeavesThePagesPastTheirLimitOutWithNone(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), settingsWith("page_limits = { \".ledger/now.md\" = 50 }\n"))
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), strings.Repeat("- A thread.\n", 45))
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")

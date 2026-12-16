@@ -32,21 +32,22 @@ func entryLine(h record.History, details ...string) string {
 }
 
 // listedLine is an entry as a list across areas shows it: with its area and
-// where it stands.
-func listedLine(h record.History) string {
-	return entryLine(h, append([]string{string(h.Area)}, standing(h)...)...)
+// where it stands, naming each person by their current name in people.
+func listedLine(h record.History, people record.People) string {
+	return entryLine(h, append([]string{string(h.Area)}, standing(h, people)...)...)
 }
 
 // standing words where an entry stands: withdrawn; in force, or what
-// replaced it; open and for whom, answered, or dropped; or its status.
-func standing(h record.History) []string {
+// replaced it; open and for whom, by their current name in people, answered,
+// or dropped; or its status.
+func standing(h record.History, people record.People) []string {
 	switch {
 	case h.Withdrawal != nil:
 		return []string{"withdrawn"}
 	case h.Force != nil:
 		return force(h.Force)
 	case h.Answering != nil:
-		return answering(h.Answering)
+		return answering(h.Answering, people)
 	case h.Trial != nil:
 		return []string{string(h.Trial.Status)}
 	}
@@ -68,14 +69,24 @@ func force(f *record.Force) []string {
 	return out
 }
 
-func answering(a *record.Answering) []string {
+func answering(a *record.Answering, people record.People) []string {
 	switch {
 	case a.Open:
-		return []string{"open", "for " + string(a.For)}
+		return []string{"open", forWhom(a.For, a.Ask, people)}
 	case a.Answer.Dropped != "":
 		return []string{"dropped"}
 	}
 	return []string{"answered by " + strings.Join(ids(a.Answer.Answered()), ", ")}
+}
+
+// forWhom words whom a question is for, and the contact they ask, if any, by
+// their current names in people: "for Lee", "for Lee, ask counsel".
+func forWhom(who record.Person, ask record.Contact, people record.People) string {
+	words := "for " + people.Name(string(who))
+	if ask != "" {
+		words += ", ask " + people.Name(string(ask))
+	}
+	return words
 }
 
 // replacement words what replaced an entry, and what stands in its place now
@@ -142,6 +153,6 @@ func writeListed(out *lines, hs []record.History) {
 		out.say("no entries match")
 	}
 	for _, h := range hs {
-		out.say("%s", listedLine(h))
+		out.say("%s", listedLine(h, out.people))
 	}
 }

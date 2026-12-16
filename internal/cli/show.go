@@ -40,7 +40,7 @@ func newShowCommand(deps Deps) *cobra.Command {
 			if asJSON {
 				return writeShownJSON(deps.Out, found, specs)
 			}
-			return writeShown(deps.Out, found, specs)
+			return writeShown(deps.Out, found, specs, state.Rules().People)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the entry and its history as JSON")
@@ -82,8 +82,9 @@ func current(state *record.State, asked string) (record.History, error) {
 }
 
 // writeShown writes each history found, a blank line between, each found by
-// an old id under a line saying so.
-func writeShown(w io.Writer, found shown, specs project.Specs) error {
+// an old id under a line saying so, naming each person by their current name
+// in people.
+func writeShown(w io.Writer, found shown, specs project.Specs, people record.People) error {
 	for i, h := range found.Histories {
 		if i > 0 {
 			if _, err := fmt.Fprintln(w); err != nil {
@@ -95,7 +96,7 @@ func writeShown(w io.Writer, found shown, specs project.Specs) error {
 				return err
 			}
 		}
-		if err := writeHistory(w, h, specs.Citing(h.Entry.ID)); err != nil {
+		if err := writeHistory(w, h, specs.Citing(h.Entry.ID), people); err != nil {
 			return err
 		}
 	}

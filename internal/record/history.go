@@ -42,19 +42,21 @@ type Updater struct {
 	Head ID
 }
 
-// Agreement is whether the owner agreed a decision that isn't theirs.
+// Agreement is whether someone agreed a decision of Claude's, which waits
+// on the person whose session made it (D2gns6).
 type Agreement struct {
-	Owner       Person
-	Agreed      bool    // on the decision or in an agree entry
-	OnDecision  bool    // the decision's own agreed names the owner
-	Agrees      []Entry // later agree entries naming it
-	ClaudesCall bool    // Claude's, and not agreed
+	With        Person   // whose session made it, in its with
+	Agreed      bool     // on the decision or in an agree entry
+	OnDecision  []Person // who the decision's own agreed names
+	Agrees      []Entry  // later agree entries naming it
+	ClaudesCall bool     // not agreed
 }
 
-// Answering is who answers a question, and what has been said and done
-// about it.
+// Answering is who answers a question, whom they ask, and what has been
+// said and done about it.
 type Answering struct {
 	For    Person
+	Ask    Contact // a contact the person asks, if any
 	Open   bool
 	Notes  []Entry
 	Answer *Entry // nil while it is open, or once withdrawn
@@ -106,11 +108,11 @@ func (s *State) history(id ID) History {
 	if kind.changedBy(kind.MadeBy) {
 		h.Force = s.force(id)
 	}
-	if kind.changedBy(TypeAgree) && e.By != s.rules.Owner {
+	if kind.changedBy(TypeAgree) && e.By == Claude {
 		h.Agreement = &Agreement{
-			Owner:       s.rules.Owner,
+			With:        e.With,
 			Agreed:      s.agreed(e),
-			OnDecision:  s.agreedOn(e),
+			OnDecision:  slices.Clone(e.Agreed),
 			Agrees:      s.entries(s.agreements[id]),
 			ClaudesCall: s.ClaudesCall(id),
 		}
@@ -157,7 +159,7 @@ func (s *State) force(id ID) *Force {
 }
 
 func (s *State) answering(id ID) *Answering {
-	a := &Answering{For: s.For(id), Open: s.Open(id), Notes: s.entries(s.notes[id])}
+	a := &Answering{For: s.For(id), Ask: s.Ask(id), Open: s.Open(id), Notes: s.entries(s.notes[id])}
 	if answer, ok := s.Answer(id); ok {
 		a.Answer = &answer
 	}

@@ -21,13 +21,56 @@ import (
 
 const said = "sessions/2026-12-01.md#the-ipad-key"
 
+// lee is the one person of the projects these tests add to, at the keyboard.
+const lee record.Person = "p4tq8n"
+
+// people lists lee as the one person, as .ledger.toml does from format 7.
+const people = "\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n"
+
+// lees are the settings of a project of this Ledger's format, Lee its one
+// person.
+const lees = "format = 7\n" + people
+
 func TestOpenReadsTheProjectAtTheCheckoutsRoot(t *testing.T) {
-	root := newProject(t, "format = 1\nowner = \"Dalia\"\npeople = [\"Lee\"]\n")
+	root := newProject(t, "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Dalia\"\n[[contacts]]\nid = \"c7hw2d\"\nname = \"counsel\"\n")
 
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 
-	if err != nil || p.Root != root || p.Rules().Owner != "Dalia" || !slices.Equal(p.Rules().People, []record.Person{"Lee"}) {
-		t.Errorf("Open() = %+v, %v; want the project at %s, owned by Dalia", p, err, root)
+	people := p.Rules().People
+	if err != nil || p.Root != root || !people.Has("p4tq8n") || people.Name("p4tq8n") != "Dalia" || people.Name("c7hw2d") != "counsel" {
+		t.Errorf("Open() = %+v, %v; want the project at %s, Dalia among its people and counsel its contacts", p, err, root)
+	}
+}
+
+func TestKeyboardIsTheMachinesPersonAsGitReadsIt(t *testing.T) {
+	tests := []struct {
+		name      string
+		set       string // ledger.person as git reads it; "" for unset
+		wantKnown bool
+	}{
+		{"one of the people", "p4tq8n", true},
+		{"someone the project doesn't know", "p5zzzz", false},
+		{"none set", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := Open(t.Context(), repoAt(newProject(t, "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n")), record.Format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fake := gittest.New()
+			if tt.set == "" {
+				fake.Exit("config --get ledger.person", 1)
+			} else {
+				fake.Stdout("config --get ledger.person", tt.set+"\n")
+			}
+
+			got, known, err := p.Keyboard(t.Context(), fake)
+
+			if err != nil || string(got) != tt.set || known != tt.wantKnown {
+				t.Errorf("Keyboard() = %q, %v, %v; want %q, known %v", got, known, err, tt.set, tt.wantKnown)
+			}
+		})
 	}
 }
 
@@ -119,7 +162,7 @@ func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
 		want     string
 	}{
 		{"settings missing the owner", "format = 1\n", ".ledger.toml: owner is missing: whose agreement Claude's calls wait on"},
-		{"Claude as the owner", "format = 1\nowner = \"Claude\"\n", ".ledger.toml: the owner can't be Claude: Claude's calls wait on the owner's agreement"},
+		{"a person named Claude", "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Claude\"\n", ".ledger.toml: people: p4tq8n is named Claude, the name Claude goes by"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -141,8 +184,22 @@ func TestAsReadsTheSettingsTheTreeHolds(t *testing.T) {
 
 	got, ok, err := p.As(tree, "the index")
 
-	if err != nil || !ok || len(got.Rules().People) != 0 || !got.Pages().Holds("docs/a.md") || got.Root != p.Root {
-		t.Errorf("As() = %+v, %v, %v; want the project at %s, by the tree's settings: no people, and docs/a.md a page", got, ok, err, p.Root)
+	if err != nil || !ok || got.Rules().People.Has("Dalia") || !got.Pages().Holds("docs/a.md") || got.Root != p.Root {
+		t.Errorf("As() = %+v, %v, %v; want the project at %s, by the tree's settings: no Dalia, and docs/a.md a page", got, ok, err, p.Root)
+	}
+}
+
+func TestARecordBeforeFormat7NamesItsPeopleByName(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\", \"Lee\", \"Claude\"]\n")), record.Format)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := p.Rules().People.Persons()
+
+	want := []record.Named[record.Person]{{ID: "Lee", Name: "Lee"}, {ID: "Dalia", Name: "Dalia"}}
+	if !slices.Equal(got, want) || len(p.Rules().People.Contacts()) != 0 {
+		t.Errorf("People of a format 6 record = %v, contacts %v; want %v, each by name, and no contacts", got, p.Rules().People.Contacts(), want)
 	}
 }
 
@@ -226,7 +283,7 @@ func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
 }
 
 func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
-	root := newProject(t, "format = 6\nowner = \"Lee\"\n")
+	root := newProject(t, lees)
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +294,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, session := range []Project{p, other, p, other} {
-		adder := session.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)))
+		adder := session.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee)
 		wg.Go(func() {
 			if _, err := adder.Add(t.Context(), []byte(decision)); err != nil {
 				t.Errorf("Add() error = %v", err)
@@ -257,7 +314,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 }
 
 func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
-	root := newProject(t, "format = 6\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\n")
+	root := newProject(t, "format = 7\nfrozen = [\".ledger/history/\"]\n"+people)
 	write(t, filepath.Join(root, ".ledger", "history", "old.md"), "# Old\n\n## Decision\n")
 	write(t, filepath.Join(root, "src", "main.go"), "package main\n")
 	p, err := Open(t.Context(), repoAt(root), record.Format)
@@ -267,7 +324,7 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 	input := `{"type":"decision","by":"Lee","said":"history/old.md#old/decision","area":"a","title":"t","text":"x",` +
 		`"sources":["R6","R7"],"evidence":["../src/main.go","src/main.go"],"cites":["sessions/2026-12-01.md#nowhere"]}`
 
-	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile))).Add(t.Context(), []byte(input))
+	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(input))
 
 	want := `new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
 		"new entry: evidence src/main.go is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/src/main.go; " +
@@ -287,7 +344,7 @@ func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile))).Add(t.Context(), []byte(decision))
+	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(decision))
 
 	want := ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated"
 	if fix := fixOf(err); err == nil || err.Error() != want || fix != migrateFix {
@@ -368,8 +425,8 @@ func TestOpenRefusesARecordOfANewerFormat(t *testing.T) {
 			_, err := Open(t.Context(), repoAt(root), 1)
 
 			newer, ok := errors.AsType[*NewerFormatError](err)
-			if !ok || err.Error() != newerFormat || fixOf(err) != "upgrade Ledger" || newer.Owner != "Sam" {
-				t.Errorf("Open() error = %v; want %q, fix upgrade Ledger, owner Sam", err, newerFormat)
+			if !ok || err.Error() != newerFormat || fixOf(err) != "upgrade Ledger" || newer.Format != 2 {
+				t.Errorf("Open() error = %v; want %q, fix upgrade Ledger", err, newerFormat)
 			}
 		})
 	}

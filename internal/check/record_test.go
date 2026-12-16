@@ -50,8 +50,8 @@ func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
 	got, err := judge(t.Context(), v)
 
 	want := []Finding{
-		{File: logPath, Line: 4, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`},
-		{File: logPath, Line: 5, Text: `for must be one of Lee, Claude or Dalia, not "Natasha"`},
+		{File: logPath, Line: 4, Text: "by names Natasha, who isn't one of the people, nor Claude"},
+		{File: logPath, Line: 5, Text: "for names Natasha, who isn't one of the people, nor Claude"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
 		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
@@ -192,7 +192,7 @@ func TestJudgeLooksForEveryEntrysEvidenceWhereTheRecordDoesNotReplay(t *testing.
 	tree := ledgerTree([]string{
 		dec("D1", "evidence", `["specs/billing.md"]`),
 		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
-		change("assign", "ids", `["Q9"]`, "for", q("Lee")),
+		change("assign", "ids", `["Q9"]`, "for", q(lee)),
 	})
 
 	got := judgeAll(t, tree)
@@ -219,7 +219,7 @@ func TestJudgeStillLooksForAReplacedEntrysSaid(t *testing.T) {
 }
 
 func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), change("assign", "ids", `["Q9"]`, "for", q("Lee"))})
+	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), change("assign", "ids", `["Q9"]`, "for", q(lee))})
 
 	got := judgeAll(t, tree)
 

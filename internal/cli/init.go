@@ -6,18 +6,22 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
 func newInitCommand(deps Deps) *cobra.Command {
-	var owner string
+	var name string
 	cmd := &cobra.Command{
-		Use:   "init [--owner NAME]",
+		Use:   "init [--name NAME]",
 		Short: "Set the repository up for Ledger",
 		Long: "Set up the repository the folder is in, from its main checkout: .ledger.toml, the record's folder .ledger/ " +
 			"with an empty log and its pages, the Claude Code hooks in .claude/settings.json, a section of CLAUDE.md, " +
 			"or of .claude/CLAUDE.md where that is the project's only one, and Ledger's git hooks. " +
+			"Its first person is this machine's, by the id ledger.person in git's config gives, or a new one, named NAME, or the first word of git's user.name; " +
+			"it sets ledger.person in the global git config where it holds none, and never changes one set. " +
 			"It keeps every file already there, merging into the settings and adding to CLAUDE.md, and prints what it wrote and what it left, and whether git's hooks check the record. " +
 			"Ledger's git hooks are three entries in the repository's own git config, hook.ledger-pre-commit, " +
 			"hook.ledger-pre-merge-commit and hook.ledger-pre-push, not files in git's hooks folder, so git runs them in every " +
@@ -35,14 +39,14 @@ func newInitCommand(deps Deps) *cobra.Command {
 			"or would ignore .ledger.toml or a file of the record init writes, it refuses, as no commit would hold it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			r, err := deps.Initialiser.Init(cmd.Context(), owner)
+			r, err := deps.Initialiser.Init(cmd.Context(), name)
 			if err != nil {
 				return err
 			}
 			return writeInit(deps.Out, r)
 		},
 	}
-	cmd.Flags().StringVar(&owner, "owner", "", "whose agreement Claude's calls wait on; the first word of git's user.name if not given")
+	cmd.Flags().StringVar(&name, "name", "", "the name of whoever is setting the project up; the first word of git's user.name if not given")
 	return cmd
 }
 
@@ -55,7 +59,10 @@ func writeInit(w io.Writer, r setup.Report) error {
 		out.say("already set up: %s is at the repository's root, so init writes only what is missing of Ledger's own: "+
 			"its git hooks' entries in git's config where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty", settings.File)
 	} else {
-		out.say("set up Ledger, owned by %s", r.Owner)
+		out.say("set up Ledger, its first person %s, as %s", r.Person.Name, r.Person.ID)
+	}
+	if r.Seated {
+		out.say("%s", seated(r.Person.ID))
 	}
 	for _, s := range r.Steps {
 		out.say("%s", stepText(s))
@@ -67,6 +74,12 @@ func writeInit(w io.Writer, r setup.Report) error {
 		out.say("next: ledger agent prints how to keep the record")
 	}
 	return out.err
+}
+
+// seated is what a command says where it set the machine's person in the
+// global git config.
+func seated(id record.Person) string {
+	return fmt.Sprintf("set %s = %s in the global git config: every project knows this machine's person by it", project.PersonSetting, id)
 }
 
 // stepText words what init did with a file or an entry.

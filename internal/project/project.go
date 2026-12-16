@@ -292,7 +292,7 @@ func (p Project) CurrentSettings() ([]byte, settings.Settings, error) {
 // doesn't.
 func (p Project) parse(text []byte) (settings.Settings, error) {
 	if format, ok := settings.FormatOf(text); ok && format > p.writes {
-		return settings.Settings{}, &NewerFormatError{Format: format, Knows: p.writes, Owner: settings.OwnerOf(text)}
+		return settings.Settings{}, &NewerFormatError{Format: format, Knows: p.writes}
 	}
 	return settings.Parse(text)
 }
@@ -305,16 +305,26 @@ func (p Project) withSettings(s settings.Settings) (Project, error) {
 			return Project{}, fmt.Errorf("%s: pages entry %q names %s, which is no page", settings.File, page, e)
 		}
 	}
-	people := make([]record.Person, len(s.People))
-	for i, person := range s.People {
-		people[i] = record.Person(person)
-	}
-	rules, err := record.NewRules(record.Person(s.Owner), people)
-	if err != nil {
-		return Project{}, fmt.Errorf("%s: %w", settings.File, err)
-	}
-	p.Settings, p.rules = s, rules
+	p.Settings, p.rules = s, record.NewRules(peopleOf(s))
 	return p, nil
+}
+
+// peopleOf are the people and contacts s names. A record before format 7
+// names its people by name, so each is read as a person whose id is their
+// name: its log reads, and is checked, as it was written, until migrate
+// gives each an id.
+func peopleOf(s settings.Settings) record.People {
+	if s.Format >= settings.PeopleFormat {
+		return record.NewPeople(s.People, s.Contacts)
+	}
+	var persons []record.Named[record.Person]
+	for _, name := range append([]string{s.Former.Owner}, s.Former.People...) {
+		id := record.Person(name)
+		if name != "" && id != record.Claude && !slices.ContainsFunc(persons, func(p record.Named[record.Person]) bool { return p.ID == id }) {
+			persons = append(persons, record.Named[record.Person]{ID: id, Name: name})
+		}
+	}
+	return record.NewPeople(persons, nil)
 }
 
 // Rules are the rules the project's record is replayed by.
@@ -362,11 +372,12 @@ func (p Project) Git(r git.Runner) git.Repo {
 	return git.Repo{Runner: r, Dir: p.Root}
 }
 
-// Adder is the project's record's writer, dating entries by now and giving
-// new ones ids newID draws. It refuses, under the log's lock, where the
+// Adder is the project's record's writer, dating entries by now, giving new
+// ones ids newID draws, and naming keyboard, the machine's person, as whose
+// session made Claude's. It refuses, under the log's lock, where the
 // record's format isn't the one this Ledger writes.
-func (p Project) Adder(r git.Runner, now func() time.Time, newID func(record.Prefix) record.ID) record.Adder {
-	return record.Adder{Log: p.Writer(), Files: p.Files(r), Rules: p.rules, Now: now, NewID: newID}
+func (p Project) Adder(r git.Runner, now func() time.Time, newID func(record.Prefix) record.ID, keyboard record.Person) record.Adder {
+	return record.Adder{Log: p.Writer(), Files: p.Files(r), Rules: p.rules, Now: now, NewID: newID, Keyboard: keyboard}
 }
 
 // Writes is the record's format this Ledger writes.
@@ -381,9 +392,6 @@ func (p Project) GitDir() string { return p.gitDir }
 type NewerFormatError struct {
 	Format int // the record's, from the settings
 	Knows  int // the newest this Ledger reads and writes
-	// Owner is the owner the settings name, read alone, so what Ledger
-	// teaches Claude is still worded for them; "" where they name none.
-	Owner string
 }
 
 func (e *NewerFormatError) Error() string {

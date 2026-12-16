@@ -1,7 +1,7 @@
 package record
 
 // Overview is the record at a glance: each area with what stands in it, and
-// what waits on the owner.
+// what waits on one person.
 type Overview struct {
 	Areas   []AreaSummary // by name
 	Waiting Waiting
@@ -34,19 +34,19 @@ type ViewPart struct {
 	Entries []History
 }
 
-// Waiting is what waits on the owner: the open questions for them, Claude's
-// calls in force they haven't agreed, and what stands on entries since
-// replaced.
+// Waiting is what waits on one person: the open questions for them, the
+// calls in force their sessions made that no one has agreed (D2gns6), and
+// what stands on entries since replaced.
 type Waiting struct {
-	Owner     Person
+	On        Person
 	Questions []History
 	Calls     []History
 	Affected  []Affected
 }
 
-// Overview is each area with what stands in it, and what waits on the owner.
-func (s *State) Overview() Overview {
-	o := Overview{Waiting: s.Waiting()}
+// Overview is each area with what stands in it, and what waits on who.
+func (s *State) Overview(who Person) Overview {
+	o := Overview{Waiting: s.Waiting(who)}
 	for _, a := range s.Areas() {
 		o.Areas = append(o.Areas, AreaSummary{Area: a, Parts: s.summary(func(id ID) bool { return s.area[id] == a })})
 	}
@@ -87,15 +87,14 @@ func (s *State) AreaView(a Area) (AreaView, error) {
 	return v, nil
 }
 
-// Waiting is what waits on the owner, each part in the order made: the open
-// questions for them, Claude's calls in force they haven't agreed, and what
-// is affected.
-func (s *State) Waiting() Waiting {
-	owner := s.rules.Owner
+// Waiting is what waits on who, each part in the order made: the open
+// questions for them, the calls in force their sessions made that no one has
+// agreed, and what is affected.
+func (s *State) Waiting(who Person) Waiting {
 	return Waiting{
-		Owner:     owner,
-		Questions: s.histories(s.pick(func(id ID) bool { return s.Open(id) && s.For(id) == owner })),
-		Calls:     s.histories(s.pick(s.Unagreed)),
+		On:        who,
+		Questions: s.histories(s.pick(func(id ID) bool { return s.Open(id) && s.For(id) == who })),
+		Calls:     s.histories(s.pick(func(id ID) bool { return s.Unagreed(id) && s.with(id) == who })),
 		Affected:  s.Affected(),
 	}
 }

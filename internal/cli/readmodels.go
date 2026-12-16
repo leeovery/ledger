@@ -28,11 +28,12 @@ type OverviewPart struct {
 	IDs   []string `json:"ids"`
 }
 
-// OverviewWaiting is what waits on the owner, by id.
+// OverviewWaiting is what waits on the person at the keyboard, by id: none
+// where the machine's person isn't one of the people.
 type OverviewWaiting struct {
-	Owner         string   `json:"owner"`
-	OpenQuestions []string `json:"open_questions"` // for the owner
-	ClaudesCalls  []string `json:"claudes_calls"`  // in force, not agreed
+	Person        string   `json:"person"`
+	OpenQuestions []string `json:"open_questions"` // for them
+	ClaudesCalls  []string `json:"claudes_calls"`  // in force, made in their sessions, not agreed
 	Affected      []string `json:"affected"`
 }
 
@@ -85,7 +86,7 @@ func overviewResult(o record.Overview) OverviewResult {
 	r := OverviewResult{
 		Areas: make([]OverviewArea, len(o.Areas)),
 		Waiting: OverviewWaiting{
-			Owner:         string(o.Waiting.Owner),
+			Person:        string(o.Waiting.On),
 			OpenQuestions: ids(record.IDsOf(o.Waiting.Questions)),
 			ClaudesCalls:  ids(record.IDsOf(o.Waiting.Calls)),
 			Affected:      ids(record.AffectedIDs(o.Waiting.Affected)),

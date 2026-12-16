@@ -8,18 +8,18 @@ import (
 	"testing"
 )
 
-// people is Lee's repository, Ledger's hooks on, its record holding D1 and
+// pair is Lee's repository, Ledger's hooks on, its record holding D1 and
 // a session file, encrypted for Lee's key and pushed. Lee and Sam each have
 // a keys folder of their own, and the global git config is the test's own.
-type people struct {
+type pair struct {
 	*flow
 	lee, sam string // the folder XDG_CONFIG_HOME names for each, holding ledger/keys
 	samKey   string // Sam's public key, as ledger key new printed it
 }
 
-func newPeople(t *testing.T) *people {
+func newPair(t *testing.T) *pair {
 	t.Helper()
-	p := &people{flow: newFlow(t), lee: t.TempDir(), sam: t.TempDir()}
+	p := &pair{flow: newFlow(t), lee: t.TempDir(), sam: t.TempDir()}
 	p.setenv("XDG_CONFIG_HOME", p.sam)
 	made := strings.Split(p.mustLedger("key", "new", "sam"), "\n")
 	p.samKey = made[2]
@@ -35,7 +35,7 @@ func newPeople(t *testing.T) *people {
 
 // samsClone is Sam's clone of what Lee pushed, made on Sam's machine, with
 // Ledger's hooks.
-func (p *people) samsClone() string {
+func (p *pair) samsClone() string {
 	p.t.Helper()
 	clone := filepath.Join(p.t.TempDir(), "sam")
 	p.asSam(func() { p.gitAt(p.root, "clone", "-q", "-b", "main", p.remote, clone) })
@@ -44,7 +44,7 @@ func (p *people) samsClone() string {
 }
 
 // asSam runs do on Sam's machine: with Sam's keys folder.
-func (p *people) asSam(do func()) {
+func (p *pair) asSam(do func()) {
 	p.t.Helper()
 	p.setenv("XDG_CONFIG_HOME", p.sam)
 	defer p.setenv("XDG_CONFIG_HOME", p.lee)
@@ -52,7 +52,7 @@ func (p *people) asSam(do func()) {
 }
 
 // giveSam gives Sam's key access, commits it and pushes it.
-func (p *people) giveSam() {
+func (p *pair) giveSam() {
 	p.t.Helper()
 	p.mustLedger("access", "add", "sam", p.samKey)
 	p.commit("sam given access")
@@ -78,7 +78,7 @@ func lastLine(text string) string {
 
 func TestSamGivenAccessOpensTheRecordAndARotationAfterAPull(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	stdout := p.mustLedger("access", "add", "sam", p.samKey)
 	if want := "locked the ring for sam, in .ledger/access/sam, and staged it\nnext: commit .ledger/access/sam, and push it: once sam pulls it, their key opens the record\n"; stdout != want {
 		t.Errorf("ledger access add sam = %q, want %q", stdout, want)
@@ -110,7 +110,7 @@ func TestSamGivenAccessOpensTheRecordAndARotationAfterAPull(t *testing.T) {
 
 func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	p.giveSam()
 	clone := p.samsClone()
 
@@ -136,7 +136,7 @@ func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testi
 
 func TestAccessListNamesEachFileAndItsPublicKey(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	p.giveSam()
 	write(t, filepath.Join(p.root, ".ledger", "access", "desk"), "recipient: "+p.samKey+"\n")
 	_, lee, _ := strings.Cut(strings.TrimSuffix(p.mustLedger("key", "list"), "\n"), " ")
@@ -152,7 +152,7 @@ func TestAccessListNamesEachFileAndItsPublicKey(t *testing.T) {
 
 func TestTakingAwayTheLastAccessFileIsRefused(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 
 	code, stdout, stderr := p.ledger("", "access", "remove", "lee")
 
@@ -167,7 +167,7 @@ func TestTakingAwayTheLastAccessFileIsRefused(t *testing.T) {
 
 func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 
 	for _, args := range [][]string{{"access", "rotate"}, {"access", "add", "desk", p.samKey}, {"access", "remove", "lee"}} {
 		var code int
@@ -192,7 +192,7 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 // the newer key, is refused.
 func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	p.git("switch", "-q", "-c", "rotated")
 	key := newestKey(t, p.mustLedger("access", "rotate"))
 	p.commit("rotated")

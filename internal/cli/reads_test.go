@@ -70,8 +70,8 @@ func TestReadsOfAnEmptyRecord(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"overview"}, "no entries yet\n\nwaiting on Lee:\nopen questions for Lee: none\nClaude's calls not agreed: none\naffected: none\n"},
-		{[]string{"overview", "--json"}, `{"areas":[],"waiting":{"owner":"Lee","open_questions":[],"claudes_calls":[],"affected":[]}}` + "\n"},
+		{[]string{"overview"}, "no entries yet\n\nwaiting on Lee:\nopen questions for Lee: none\nClaude's calls from their sessions, not agreed: none\naffected: none\n"},
+		{[]string{"overview", "--json"}, `{"areas":[],"waiting":{"person":"p4tq8n","open_questions":[],"claudes_calls":[],"affected":[]}}` + "\n"},
 		{[]string{"list"}, "no entries match\n"},
 		{[]string{"list", "--json"}, `{"entries":[]}` + "\n"},
 		{[]string{"affected"}, "nothing is affected\n"},
@@ -105,7 +105,8 @@ func TestReadsRefuse(t *testing.T) {
 		{"a kind there isn't", []string{"list", "task"}, 2,
 			"ledger: \"task\" is no kind of entry: decision, question, finding or experiment\n"},
 		{"someone the record doesn't know", []string{"list", "--for", "Bob"}, 2,
-			"ledger: --for must be one of Lee, Claude or Dalia, not \"Bob\"\n"},
+			"ledger: --for names Bob, who isn't one of the people, nor Claude\n" +
+				"fix: a person joins with ledger join --name NAME, on their own machine; someone outside Ledger is a contact, added with ledger contact add NAME, and named in ask or from\n"},
 		{"a status there isn't", []string{"list", "--status", "finished"}, 2,
 			"ledger: status must be one of planned, running, done or dropped, not \"finished\"\n"},
 		{"a search of no words", []string{"search", " "}, 2,

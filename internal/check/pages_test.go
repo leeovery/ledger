@@ -20,7 +20,7 @@ func cited() []string {
 		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
 		dec("D3", "replaces", `["D2"]`, "reason", q("new-fact")),
 		dec("D4", "by", q("Claude")),
-		dec("D5", "by", q("Claude"), "agreed", `["Lee"]`),
+		dec("D5", "by", q("Claude"), "agreed", `["p4tq8n"]`),
 		question("Q1"),
 		change("answer", "id", q("Q1"), "decisions", `["D3","D5"]`),
 		question("Q2"),
@@ -162,7 +162,7 @@ func TestThePageOfWhatIsInFlightIsTheFormats(t *testing.T) {
 }
 
 func TestEachPageIsCheckedAndEachProblemNamesItsLine(t *testing.T) {
-	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/*.md\"]\n")
+	p := newProject(t, leeOwnsWith("pages = [\"CLAUDE.md\", \"docs/*.md\"]\n"))
 	tree := ledgerTree(cited(),
 		".ledger/product.md", "# Product\n\n- (D3)\n- (D1)\n",
 		".ledger/now.md", "- (Q1)\n",
@@ -207,7 +207,7 @@ func TestTheRoadmapAreasPagesAndLiveSpecsAreCheckedByDefaultAndBuiltSpecsAreNot(
 }
 
 func TestSettingsNamingTheDefaultsCheckEachFileOnce(t *testing.T) {
-	p := newProject(t, leeOwns+"pages = [\".ledger/specs/*.md\"]\nfrozen = [\".ledger/specs/built/\"]\n")
+	p := newProject(t, leeOwnsWith("pages = [\".ledger/specs/*.md\"]\nfrozen = [\".ledger/specs/built/\"]\n"))
 	tree := ledgerTree(cited(), ".ledger/specs/billing.md", "- (D1)\n")
 
 	j, err := judge(t.Context(), inCommit(p, tree))
@@ -219,7 +219,7 @@ func TestSettingsNamingTheDefaultsCheckEachFileOnce(t *testing.T) {
 }
 
 func TestSettingsNamingADefaultPatternAreNotRefusedOnceItMatchesNothing(t *testing.T) {
-	p := newProject(t, leeOwns+"pages = [\".ledger/specs/*.md\"]\n")
+	p := newProject(t, leeOwnsWith("pages = [\".ledger/specs/*.md\"]\n"))
 	tree := ledgerTree(cited(), ".ledger/specs/built/first.md", "- (D1)\n")
 
 	j, err := judge(t.Context(), inCommit(p, tree))
@@ -236,7 +236,7 @@ func TestADefaultPatternMatchingNoFileIsFine(t *testing.T) {
 }
 
 func TestAPagesEntryMatchingNoFileIsReportedNeverRefused(t *testing.T) {
-	p := newProject(t, leeOwns+"pages = [\"CLAUDE.md\", \"docs/missing.md\", \"notes/*.md\", \".ledger/spec.md\"]\n")
+	p := newProject(t, leeOwnsWith("pages = [\"CLAUDE.md\", \"docs/missing.md\", \"notes/*.md\", \".ledger/spec.md\"]\n"))
 	tree := ledgerTree(cited(), "CLAUDE.md", "# Map\n", ".ledger/spec.md", "- (D3)\n", "notes/a.txt", "text\n")
 
 	j, err := judge(t.Context(), inCommit(p, tree))
@@ -302,7 +302,7 @@ func TestAClaudesCallOutOfForceNeedsNoMarker(t *testing.T) {
 }
 
 func TestPagesAreNotCheckedWhenTheRecordDoesNotReplay(t *testing.T) {
-	got := problems(t, ledgerTree([]string{change("assign", "ids", `["Q9"]`, "for", q("Lee"))}, product, "- (D9)\n"))
+	got := problems(t, ledgerTree([]string{change("assign", "ids", `["Q9"]`, "for", q(lee))}, product, "- (D9)\n"))
 
 	want := []Finding{{File: logPath, Line: 1, Text: "assigning Q9, which does not exist"}}
 	if !reflect.DeepEqual(got, want) {
@@ -311,7 +311,7 @@ func TestPagesAreNotCheckedWhenTheRecordDoesNotReplay(t *testing.T) {
 }
 
 func TestAPagePastItsLimitIsReportedNotRefused(t *testing.T) {
-	p := newProject(t, leeOwns+"page_limits = { \".ledger/product.md\" = 3 }\n")
+	p := newProject(t, leeOwnsWith("page_limits = { \".ledger/product.md\" = 3 }\n"))
 	tree := ledgerTree(nil, product, strings.Repeat("- A point.\n", 4), ".ledger/now.md", "1\n2\n3\n4")
 
 	j, err := judge(t.Context(), inCommit(p, tree))
@@ -323,7 +323,7 @@ func TestAPagePastItsLimitIsReportedNotRefused(t *testing.T) {
 }
 
 func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
-	p := newProject(t, leeOwns+"pages = [\".ledger/now.md\", \".ledger/specs/*.md\"]\n")
+	p := newProject(t, leeOwnsWith("pages = [\".ledger/now.md\", \".ledger/specs/*.md\"]\n"))
 	tree := ledgerTree(nil,
 		product, strings.Repeat("- A point.\n", 301),
 		".ledger/glossary.md", strings.Repeat("- A word.\n", 300),
@@ -345,7 +345,7 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 }
 
 func TestALimitInPageLimitsLiftsTheRoadmaps(t *testing.T) {
-	p := newProject(t, leeOwns+"page_limits = { \".ledger/roadmap.md\" = 400 }\n")
+	p := newProject(t, leeOwnsWith("page_limits = { \".ledger/roadmap.md\" = 400 }\n"))
 	tree := ledgerTree(nil, ".ledger/roadmap.md", strings.Repeat("- An item.\n", 301))
 
 	j, err := judge(t.Context(), inCommit(p, tree))
@@ -356,7 +356,7 @@ func TestALimitInPageLimitsLiftsTheRoadmaps(t *testing.T) {
 }
 
 func TestALimitOnAFileThatIsNoPageDoesNothing(t *testing.T) {
-	p := newProject(t, leeOwns+"page_limits = { \"docs/notes.md\" = 1 }\n")
+	p := newProject(t, leeOwnsWith("page_limits = { \"docs/notes.md\" = 1 }\n"))
 	tree := ledgerTree(nil, "docs/notes.md", "1\n2\n3\n")
 
 	j, err := judge(t.Context(), inCommit(p, tree))

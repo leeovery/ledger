@@ -14,7 +14,7 @@ const openedNotice = "ledger: checked out again, plain, as a key here now opens 
 
 func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	clone := p.samsClone()
 	p.giveSam()
 
@@ -100,7 +100,7 @@ func TestACloneLeftSealedByABadLEDGER_KEYOpensAtTheNextSessionStartOnceItsMended
 
 func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	clone := p.samsClone()
 
 	var code int
@@ -125,7 +125,7 @@ func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 // through the hooks, with nothing staged by hand.
 func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	p.giveSam()
 	p.turnEncryptionOff()
 	p.git("commit", "-q", "-m", "encryption off")
@@ -182,7 +182,7 @@ func TestEncryptOnRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
 
 func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testing.T) {
 	t.Parallel()
-	p := newPeople(t)
+	p := newPair(t)
 	clone := p.samsClone()
 	session := filepath.Join(clone, sessionFile)
 	write(t, session, read(t, session)+"a line Sam added while locked\n")

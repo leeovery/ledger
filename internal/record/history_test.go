@@ -75,7 +75,7 @@ func TestHistoryOfAQuestionAndAnExperiment(t *testing.T) {
 	if err != nil || q.Answering == nil || q.Answering.Answer == nil {
 		t.Fatalf("History(Q1) = %+v, %v; want it answered", q, err)
 	}
-	if q.Answering.For != "Dalia" || len(q.Answering.Notes) != 1 || q.Area != "engine" || len(q.Retags) != 1 {
+	if q.Answering.For != dalia || len(q.Answering.Notes) != 1 || q.Area != "engine" || len(q.Retags) != 1 {
 		t.Errorf("History(Q1) = for %s, %d notes, area %s, %d retags; want Dalia, 1, engine, 1",
 			q.Answering.For, len(q.Answering.Notes), q.Area, len(q.Retags))
 	}

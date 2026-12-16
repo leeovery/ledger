@@ -11,6 +11,7 @@ import (
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // newAccessCommand is access: writes opens the project for the commands
@@ -31,15 +32,24 @@ const accessRefusals = "It refuses where the record isn't encrypted, or is locke
 
 func newAccessAddCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
-		Use:   "add NAME KEY",
-		Short: "Give a public key access: lock the record's project keys for it",
-		Long: "Give the public key KEY access to the record: lock its ring of project keys for KEY, an age post-quantum public " +
-			"key as ledger key new prints it, in .ledger/access/NAME, and stage it. It commits nothing. " + accessRefusals +
-			" It refuses a NAME an access file has already.",
-		Args: cobra.ExactArgs(2),
+		Use:   "add NAME [KEY]",
+		Short: "Give someone access: lock the record's project keys for their public key",
+		Long: "Give one of the people access to the record, NAME being their name or id: lock its ring of project keys for the public key " +
+			"their access file, .ledger/access/ID, holds alone, as ledger join leaves it, and stage it. " +
+			"Given KEY, an age post-quantum public key as ledger key new prints it, lock the ring for KEY instead, in .ledger/access/NAME. " +
+			"It commits nothing. " + accessRefusals +
+			" It refuses one of the people whose access file isn't there, or locks the ring already, and with KEY, a NAME an access file has already.",
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
-				return deps.Access.Add(ctx, p, held, args[0], args[1])
+				if len(args) == 2 {
+					return deps.Access.Add(ctx, p, held, args[0], args[1])
+				}
+				who, err := p.Rules().People.Person("NAME", args[0])
+				if err != nil {
+					return encryption.Changed{}, err
+				}
+				return deps.Access.Grant(ctx, p, held, record.Named[record.Person]{ID: who, Name: p.Rules().People.Name(string(who))})
 			})
 		},
 	}
@@ -91,17 +101,19 @@ func changeAccess(ctx context.Context, deps Deps, change func(context.Context, p
 	if err != nil {
 		return err
 	}
-	return writeAccessChanged(deps.Out, done)
+	return writeAccessChanged(deps.Out, done, p.Rules().People)
 }
 
 // writeAccessChanged says what a change of access did, and that the commit
-// is left to make.
-func writeAccessChanged(w io.Writer, done encryption.Changed) error {
-	out := &lines{w: w}
+// is left to make, naming an access file of one of the people by their
+// current name in people.
+func writeAccessChanged(w io.Writer, done encryption.Changed, people record.People) error {
+	out := &lines{w: w, people: people}
 	if done.Key == "" {
-		name := strings.Join(done.Locked, ", ")
-		out.say("locked the ring for %s, in %s/%s, and staged it", name, access.Dir, name)
-		out.say("next: commit %s/%s, and push it: once %s pulls it, their key opens the record", access.Dir, name, name)
+		file := strings.Join(done.Locked, ", ")
+		name := out.name(file)
+		out.say("locked the ring for %s, in %s/%s, and staged it", name, access.Dir, file)
+		out.say("next: commit %s/%s, and push it: once %s pulls it, their key opens the record", access.Dir, file, name)
 		return out.err
 	}
 	if done.Removed != "" {

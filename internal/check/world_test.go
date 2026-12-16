@@ -33,7 +33,26 @@ func newProject(t *testing.T, toml string) project.Project {
 	return p
 }
 
-const leeOwns = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n"
+// The people of the projects the tests check, by id.
+const (
+	lee   = "p4tq8n"
+	dalia = "p7dxw2"
+)
+
+// leeOwns are the settings of a project of this Ledger's format, with Lee
+// and Dalia its people.
+var leeOwns = leeOwnsWith("")
+
+// leeOwnsWith are leeOwns, with these settings beside the format, before
+// the people, so a table never takes them.
+func leeOwnsWith(settings string) string {
+	return leeAloneWith(settings) + "\n[[people]]\nid = \"" + dalia + "\"\nname = \"Dalia\"\n"
+}
+
+// leeAloneWith are leeAlone, with these settings beside the format.
+func leeAloneWith(settings string) string {
+	return fmt.Sprintf("format = %d\n%s\n[[people]]\nid = %q\nname = \"Lee\"\n", record.Format, settings, lee)
+}
 
 // locator is git finding the checkout at root.
 type locator struct{ root string }
@@ -100,7 +119,7 @@ func q(s string) string { return fmt.Sprintf("%q", s) }
 // made are an entry's fields that make an id: the id, the day and where it
 // was said, by Lee in area a.
 func made(id string, fields ...string) []string {
-	return append([]string{"id", q(id), "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "area", q("a")}, fields...)
+	return append([]string{"id", q(id), "date", q("2026-12-01"), "by", q(lee), "said", q(said), "area", q("a")}, fields...)
 }
 
 func dec(id string, fields ...string) string {
@@ -120,5 +139,5 @@ func exp(id string, fields ...string) string {
 }
 
 func change(kind string, fields ...string) string {
-	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q("Lee"), "said", q(said)}, fields...)...)
+	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q(lee), "said", q(said)}, fields...)...)
 }

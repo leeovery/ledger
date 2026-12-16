@@ -23,6 +23,7 @@ import (
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
+	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/record/recordtest"
@@ -33,8 +34,9 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 const said = "sessions/2026-12-01.md#the-ipad-key"
 
-// ledger is a project set up for Ledger in a folder of its own, its owner
-// Lee, with a session file and research report R6. Its git has no commit
+// ledger is a project set up for Ledger in a folder of its own, its people
+// Lee, at the keyboard, and Dalia, its contact counsel, with a session file
+// and research report R6. Its git has no commit
 // yet, no conflict and no rebase under way, and Ledger's hooks turned on,
 // calling the ledger at binary, the one on the PATH, and its Claude Code
 // hooks and section of CLAUDE.md there. Its Ledger writes the
@@ -55,12 +57,32 @@ type ledger struct {
 	// ids is the source of new ids, where a test fixes them; otherwise each
 	// is the number after the highest of its kind.
 	ids func(record.Prefix) record.ID
+	// newPerson and newContact draw the ids of new people and contacts,
+	// in order, so a test can name them.
+	newPerson  func() record.Person
+	newContact func() record.Contact
 }
+
+// drawn is a source of ids of the prefix, in order: the prefix, then 2, 3
+// and up, then "newz", so the first person drawn is p2newz.
+func drawn[T ~string](prefix string) func() T {
+	n := 1
+	return func() T {
+		n++
+		return T(fmt.Sprintf("%s%dnewz", prefix, n))
+	}
+}
+
+// The ids drawn first for a new person and a new contact.
+const (
+	firstPerson  = "p2newz"
+	firstContact = "c2newz"
+)
 
 func newLedger(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	write(t, filepath.Join(root, ".ledger.toml"), settingsWith(""))
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
@@ -78,13 +100,32 @@ func newLedger(t *testing.T) *ledger {
 		Stdout("remote", "").
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
-		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
+		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n").
+		Stdout(personRead, lee+"\n")
 	githookstest.On(fake, binary)
 	return &ledger{
 		t: t, root: root, git: fake, binary: binary, writes: record.Format,
-		migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
-		keys:     keys.Folder(filepath.Join(t.TempDir(), "keys")),
+		migrator:  migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
+		keys:      keys.Folder(filepath.Join(t.TempDir(), "keys")),
+		newPerson: drawn[record.Person]("p"), newContact: drawn[record.Contact]("c"),
 	}
+}
+
+// The people and the contact of the project newLedger makes, by id.
+const (
+	lee     = "p4tq8n"
+	dalia   = "p7dxw2"
+	counsel = "c7hw2d"
+)
+
+// personRead is how git is asked for the machine's person, in git's order.
+const personRead = "config --get ledger.person"
+
+// settingsWith are the settings newLedger writes, with these settings beside
+// the format, before the people and the contact, so no table takes them.
+func settingsWith(settings string) string {
+	return fmt.Sprintf("format = %d\n%s\n[[people]]\nid = %q\nname = \"Lee\"\n\n[[people]]\nid = %q\nname = \"Dalia\"\n\n[[contacts]]\nid = %q\nname = \"counsel\"\n",
+		record.Format, settings, lee, dalia, counsel)
 }
 
 // globalRead is how git is asked for the filter's settings in the global
@@ -101,6 +142,9 @@ const (
 	ignoredUnder  = "ls-files --others --ignored --exclude-standard --full-name -z -- :(top,literal).ledger"
 )
 
+// now is the time each test's ledger runs at.
+func now() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) }
+
 // run runs ledger with args and stdin in the project, as run does once its
 // setup is done.
 func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code int, stdout, stderr string) {
@@ -111,16 +155,17 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 	if newID == nil {
 		newID = recordtest.Numbered(l.t, filepath.Join(l.root, ".ledger", record.LogFile))
 	}
+	access := encryption.Access{Git: l.git, Now: now}
 	deps := cli.Deps{
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
-		Now:         func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
+		Now:         now,
 		NewID:       newID,
 		Out:         &out,
 		Err:         &errOut,
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
 		Checker:     check.Checker{Git: l.git},
-		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary},
+		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary, NewPerson: l.newPerson},
 		Guard:       claudehooks.Guard{Git: l.git, Format: l.writes},
 		Git:         l.git,
 		Migrator:    l.migrator,
@@ -129,6 +174,9 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Machine:     setup.Machine{Git: l.git, Binary: l.binary, Self: l.binary},
 		Disabler:    encryption.Disabler{Git: l.git, Reopener: encryption.Reopener{Git: l.git}},
 		Reopener:    encryption.Reopener{Git: l.git},
+		Access:      access,
+		Joiner:      people.Joiner{Git: l.git, NewPerson: l.newPerson, Keys: l.keys, Access: access},
+		NewContact:  l.newContact,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))

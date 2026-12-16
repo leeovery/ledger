@@ -2,12 +2,7 @@
 // log, and the rules a replay of the log holds every entry to.
 package record
 
-import (
-	"errors"
-	"fmt"
-	"slices"
-	"strings"
-)
+import "errors"
 
 // Dir is the record's folder, at the repository's root.
 const Dir = ".ledger"
@@ -34,75 +29,92 @@ const LogPath = Dir + "/" + LogFile
 
 // Format is the record's format this Ledger writes. A record of another
 // format is read, but written only once migrate has moved it to this one.
-const Format = 6
+const Format = 7
 
-// Claude is always one of the people who decide and answer.
+// Claude is always one who decides and answers, beside the people.
 const Claude Person = "Claude"
 
-// ClaudesCall marks a decision of Claude's that the owner hasn't agreed,
-// right after its id, wherever it is cited.
+// ClaudesCall marks a decision of Claude's that no one has agreed, right
+// after its id, wherever it is cited.
 const ClaudesCall = "(Claude's call)"
 
-// Rules are what a replay judges entries by: the kinds of entry, and who
-// may decide and answer in a new entry, as EnsurePeople holds it.
+// Rules are what a replay judges entries by: the kinds of entry, and the
+// people and contacts a new entry may name, as EnsurePeople holds it.
 type Rules struct {
 	Kinds  Kinds
-	Owner  Person   // whose agreement Claude's calls wait on
-	People []Person // those beyond the owner and Claude
+	People People
 }
 
-// NewRules are Ledger's kinds, with this owner and these people.
-func NewRules(owner Person, people []Person) (Rules, error) {
-	if strings.TrimSpace(string(owner)) == "" {
-		return Rules{}, errors.New("the record needs an owner")
+// NewRules are Ledger's kinds, with these people and contacts.
+func NewRules(people People) Rules {
+	return Rules{Kinds: DefaultKinds(), People: people}
+}
+
+// Resolve is e with each name in by, for, agreed, ask and from read as the
+// id of whom it names, as People reads it: Claude writes names, and the
+// record holds ids (D5pgvw). It refuses a name that matches no one, Claude
+// in agreed, and a contact where a person goes, or the reverse.
+func (r Rules) Resolve(e Entry) (Entry, error) {
+	e = e.clone()
+	var err error
+	if e.By, err = r.optionalPerson("by", e.By); err != nil {
+		return Entry{}, err
 	}
-	if owner == Claude {
-		return Rules{}, errors.New("the owner can't be Claude: Claude's calls wait on the owner's agreement")
+	if e.For, err = r.optionalPerson("for", e.For); err != nil {
+		return Entry{}, err
 	}
-	return Rules{Kinds: DefaultKinds(), Owner: owner, People: slices.Clone(people)}, nil
-}
-
-// everyone is the owner, Claude and the people, in that order.
-func (r Rules) everyone() []Person {
-	return append([]Person{r.Owner, Claude}, r.People...)
-}
-
-// knows reports whether p is the owner, Claude or one of the people.
-func (r Rules) knows(p Person) bool {
-	return slices.Contains(r.everyone(), p)
-}
-
-// ParsePerson reads who as someone who decides or answers: the owner,
-// Claude or one of the people. field names what gave it, in the refusal.
-func (r Rules) ParsePerson(field, who string) (Person, error) {
-	if p := Person(who); r.knows(p) {
-		return p, nil
+	for i, who := range e.Agreed {
+		if e.Agreed[i], err = r.agreer(who); err != nil {
+			return Entry{}, err
+		}
 	}
-	return "", r.unknown(field, Person(who))
+	if e.Ask, err = r.optionalContact("ask", e.Ask); err != nil {
+		return Entry{}, err
+	}
+	if e.From, err = r.optionalContact("from", e.From); err != nil {
+		return Entry{}, err
+	}
+	return e, nil
 }
 
-// EnsurePeople refuses an entry that names, as who made it or who answers
-// a question, someone who isn't the owner, Claude or one of the people now.
-// Only a new entry is held to it: one already in the record keeps whoever
-// it names, though they have since left the people.
+func (r Rules) optionalPerson(field string, who Person) (Person, error) {
+	if who == "" {
+		return "", nil
+	}
+	return r.People.Person(field, string(who))
+}
+
+func (r Rules) optionalContact(field string, who Contact) (Contact, error) {
+	if who == "" {
+		return "", nil
+	}
+	return r.People.Contact(field, string(who))
+}
+
+// agreer reads who, named in a decision's agreed, as one of the people.
+func (r Rules) agreer(who Person) (Person, error) {
+	p, err := r.People.Person("agreed", string(who))
+	if err == nil && p == Claude {
+		return "", errors.New("agreed names Claude, who never agrees a decision: a person agrees Claude's calls")
+	}
+	return p, err
+}
+
+// EnsurePeople refuses an entry that names, by id, someone who isn't one of
+// the people now, in by, for, agreed and with, Claude aside in by and for;
+// or who isn't one of the contacts now, in ask and from. Only a new entry is
+// held to it: one already in the record keeps whoever it names, though they
+// have since left (D90).
 func (r Rules) EnsurePeople(e Entry) error {
-	named := []struct {
-		field string
-		who   Person
-	}{{"by", e.By}, {"for", e.For}}
-	for _, n := range named {
-		if n.who != "" && !r.knows(n.who) {
-			return r.unknown(n.field, n.who)
+	for _, n := range e.persons() {
+		if n.who != "" && (!n.claude || n.who != Claude) && !r.People.Has(n.who) {
+			return &UnknownNameError{Field: n.field, Word: string(n.who), OrClaude: n.claude}
+		}
+	}
+	for _, n := range e.contacts() {
+		if n.who != "" && !r.People.HasContact(n.who) {
+			return &UnknownNameError{Field: n.field, Word: string(n.who), Contact: true}
 		}
 	}
 	return nil
-}
-
-// unknown is the error for a field naming someone the rules don't know.
-func (r Rules) unknown(field string, p Person) error {
-	names := make([]string, 0, len(r.everyone()))
-	for _, q := range r.everyone() {
-		names = append(names, string(q))
-	}
-	return fmt.Errorf("%s must be %s, not %q", field, oneOf(names), p)
 }

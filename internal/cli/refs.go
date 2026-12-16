@@ -44,7 +44,7 @@ func newRefsCommand(deps Deps) *cobra.Command {
 			}
 			out := &lines{w: deps.Out}
 			for _, r := range found {
-				out.say("%s %s", r.ID, whereRefStands(r))
+				out.say("%s %s", r.ID, whereRefStands(r, state.Rules().People))
 			}
 			return out.err
 		},
@@ -167,13 +167,14 @@ func updaterIDs(list []record.Updater) []string {
 }
 
 // whereRefStands words where an id refs found stands: as the reads word an
-// entry's standing, or a research report, or not found.
-func whereRefStands(r refs.Ref) string {
+// entry's standing, naming people by their names in people, or a research
+// report, or not found.
+func whereRefStands(r refs.Ref, people record.People) string {
 	switch {
 	case r.Report:
 		return "research report"
 	case r.History == nil:
 		return "not found"
 	}
-	return strings.Join(standing(*r.History), ", ")
+	return strings.Join(standing(*r.History, people), ", ")
 }

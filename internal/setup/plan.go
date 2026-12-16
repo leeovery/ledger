@@ -18,6 +18,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
@@ -45,11 +46,11 @@ type plan struct {
 	report  Report
 }
 
-// planFor plans setting proj up for owner: what it writes, and what it
-// leaves as it was.
-func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner string, ledger binary) (plan, error) {
-	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Owner: owner}}
-	err := p.ledger(owner, proj.Writes())
+// planFor plans setting proj up with first as its first person: what it
+// writes, and what it leaves as it was.
+func planFor(ctx context.Context, repo git.Repo, proj project.Project, first record.Named[record.Person], ledger binary) (plan, error) {
+	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Person: first}}
+	err := p.ledger(first, proj.Writes())
 	if err == nil {
 		err = p.ledgersOwn(ctx, repo)
 	}
@@ -128,11 +129,11 @@ func unwritten(name string, err error) Step {
 	return Step{Path: name, Action: ActionSkipped, Detail: err.Error() + "; mend " + name + ", then ledger init"}
 }
 
-// ledger plans the settings, at format, the record's folder, its empty log,
+// ledger plans the settings, at format, listing first as the one person, the record's folder, its empty log,
 // its attributes, merging the log and the session files by union (D121),
 // its folders and its three pages.
-func (p *plan) ledger(owner string, format int) error {
-	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner})
+func (p *plan) ledger(first record.Named[record.Person], format int) error {
+	text, err := settings.Encode(settings.Settings{Format: format, People: []record.Named[record.Person]{first}})
 	if err != nil {
 		return err
 	}

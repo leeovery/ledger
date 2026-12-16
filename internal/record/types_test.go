@@ -139,25 +139,6 @@ func TestRandomIDDrawsAgainWhereEveryCharacterIsADigit(t *testing.T) {
 	}
 }
 
-func TestNewRulesRefuses(t *testing.T) {
-	tests := []struct {
-		name  string
-		owner Person
-		want  string
-	}{
-		{"no owner", "", "the record needs an owner"},
-		{"Claude as the owner", "Claude", "the owner can't be Claude: Claude's calls wait on the owner's agreement"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewRules(tt.owner, nil)
-			if err == nil || err.Error() != tt.want {
-				t.Errorf("NewRules(%q) error = %v, want %q", tt.owner, err, tt.want)
-			}
-		})
-	}
-}
-
 func TestTheKindsTable(t *testing.T) {
 	ks := DefaultKinds()
 
@@ -225,23 +206,5 @@ func TestKindsEntryOf(t *testing.T) {
 				t.Errorf("EntryOf(%s) error = %v, want %q", tt.id, err, tt.want)
 			}
 		})
-	}
-}
-
-func TestRulesParsePerson(t *testing.T) {
-	rules, err := NewRules("Lee", []Person{"Dalia"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, who := range []string{"Lee", "Claude", "Dalia"} {
-		if got, err := rules.ParsePerson("--for", who); err != nil || got != Person(who) {
-			t.Errorf("ParsePerson(%q) = %q, %v; want them", who, got, err)
-		}
-	}
-
-	_, err = rules.ParsePerson("--for", "Natasha")
-
-	if want := `--for must be one of Lee, Claude or Dalia, not "Natasha"`; err == nil || err.Error() != want {
-		t.Errorf("ParsePerson(Natasha) error = %v, want %q", err, want)
 	}
 }

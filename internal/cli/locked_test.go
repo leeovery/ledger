@@ -47,7 +47,7 @@ func sealedLedger(t *testing.T, ours, theirs crypt.Ring) *ledger {
 	stored := sealedBy(t, ours, d1+"\n") + sealedBy(t, theirs, d2)
 	l.git.Index(map[string]string{".ledger/record.jsonl": stored})
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), string(ours.Open([]byte(stored))))
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 6\nencrypt = true\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), settingsWith("encrypt = true\n"))
 	if _, err := unlock.CacheIn(filepath.Join(l.root, ".git")).Add(t.Context(), unlock.Opens(ours)); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +135,7 @@ func TestTheSummarySaysTheRecordIsLockedAndHowAccessComesNamingTheKeysFolder(t *
 			code, stdout, stderr := l.run(t.Context(), "", args...)
 
 			want := "# Where the record stands\n" +
+				"at the keyboard: Lee\n" +
 				"the record is locked on this machine, so what follows is only what it can read: " + lockedAt(key) + "\n" +
 				"fix: ask someone who can read the record to give your key access; your keys are in " + string(l.keys) +
 				", where ledger key new makes one, and ledger key list prints its public key\n" +

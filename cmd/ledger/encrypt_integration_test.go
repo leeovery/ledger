@@ -43,7 +43,7 @@ func newPlain(t *testing.T) *encrypted {
 	e.git("init", "-q", "-b", "main")
 	e.git("config", "user.name", "Lee")
 	e.git("config", "user.email", "lee@example.invalid")
-	write(t, filepath.Join(e.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
+	write(t, filepath.Join(e.root, ".ledger.toml"), leeAlone)
 	write(t, filepath.Join(e.root, attributes.File), string(attributes.Union()))
 	write(t, filepath.Join(e.root, nowFile), nowText)
 	write(t, filepath.Join(e.root, sessionFile), sessionText)
@@ -112,7 +112,7 @@ func TestEncryptOnSaysWhatItDidAndLeavesTheCommit(t *testing.T) {
 	m := newMachine(t)
 	root := resolvedTemp(t)
 	m.gitAt(root, "init", "-q", "-b", "main")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), leeAlone)
 	write(t, filepath.Join(root, nowFile), nowText)
 	m.cd(root)
 

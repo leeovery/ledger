@@ -10,18 +10,21 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // File is the settings' file name, at the repository's root.
 const File = ".ledger.toml"
 
-// Settings are what a project sets. Only Format and Owner are required.
+// Settings are what a project sets. Only Format is required.
 type Settings struct {
-	Format int    // the record's format
-	Owner  string // whose agreement Claude's calls wait on
-	// People are those beyond the owner who decide or answer; Claude is
-	// always one, unnamed.
-	People []string
+	Format int // the record's format
+	// People are those who use Ledger, each an id with a name; Claude is
+	// always one, unlisted. Contacts are those outside it whose answer or
+	// word the record carries (D5pgvw).
+	People   []record.Named[record.Person]
+	Contacts []record.Named[record.Contact]
 	// Pages are checked beyond .ledger/product.md, now.md and glossary.md.
 	Pages []string
 	// Frozen are files, or folders of them, that never change once committed.
@@ -32,6 +35,16 @@ type Settings struct {
 	// Encrypt is the record kept encrypted in git, each line on its own, and
 	// plain on disk on a machine with a key.
 	Encrypt bool
+	// Former is who a record before format 7 names, by name: read only for
+	// migrate to make the people and contacts from, and never written.
+	Former Former
+}
+
+// Former is who the settings of a record before format 7 name: its owner,
+// whose agreement Claude's calls waited on, and the people beyond them.
+type Former struct {
+	Owner  string
+	People []string
 }
 
 // Freezes reports whether the settings freeze the file at p, a path from the
@@ -47,35 +60,50 @@ func (s Settings) Freezes(p string) bool {
 	return false
 }
 
-// settingsTOML is .ledger.toml as it is written. Encode leaves out an
-// optional setting that holds nothing.
+// settingsTOML is .ledger.toml as it is read. Owner, and people as a list
+// of names, are a record's before format 7, read only for migrate.
 type settingsTOML struct {
 	Format     int            `toml:"format"`
 	Owner      string         `toml:"owner"`
-	People     []string       `toml:"people,omitempty"`
-	Pages      []string       `toml:"pages,omitempty"`
-	Frozen     []string       `toml:"frozen,omitempty"`
-	PageLimits pageLimitsTOML `toml:"page_limits,omitempty"`
-	Encrypt    bool           `toml:"encrypt,omitempty"`
+	People     peopleTOML     `toml:"people"`
+	Contacts   peopleTOML     `toml:"contacts"`
+	Pages      []string       `toml:"pages"`
+	Frozen     []string       `toml:"frozen"`
+	PageLimits pageLimitsTOML `toml:"page_limits"`
+	Encrypt    bool           `toml:"encrypt"`
 	// PageLimit is format 1's one limit for every page, read only for
 	// migrate to move into PageLimits, so never written.
 	PageLimit int `toml:"page_limit,omitzero"`
 }
 
+// settingsOut is .ledger.toml as it is written: the required settings
+// first, then each optional one that holds something, the people and the
+// contacts last, as tables.
+type settingsOut struct {
+	Format     int            `toml:"format"`
+	Pages      []string       `toml:"pages,omitempty"`
+	Frozen     []string       `toml:"frozen,omitempty"`
+	PageLimits pageLimitsTOML `toml:"page_limits,omitempty"`
+	Encrypt    bool           `toml:"encrypt,omitempty"`
+	People     []namedTOML    `toml:"people,omitempty"`
+	Contacts   []namedTOML    `toml:"contacts,omitempty"`
+}
+
 // Encode is the text of .ledger.toml holding s: the required settings first,
-// then each optional one s sets. Parse reads it back as s.
+// then each optional one s sets, the people and the contacts last. Parse
+// reads it back as s. Former is never written.
 func Encode(s Settings) ([]byte, error) {
-	w := settingsTOML{
+	w := settingsOut{
 		Format:     s.Format,
-		Owner:      s.Owner,
-		People:     s.People,
 		Pages:      s.Pages,
 		Frozen:     s.Frozen,
 		PageLimits: s.PageLimits,
 		Encrypt:    s.Encrypt,
+		People:     namedOut(s.People),
+		Contacts:   namedOut(s.Contacts),
 	}
 	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(w); err != nil {
+	if err := encoder(&buf).Encode(w); err != nil {
 		return nil, fmt.Errorf("encode %s: %w", File, err)
 	}
 	return buf.Bytes(), nil
@@ -84,7 +112,9 @@ func Encode(s Settings) ([]byte, error) {
 // Parse reads settings from the text of .ledger.toml, refusing a setting it
 // doesn't know, and names every problem it finds. Format 1's page_limit is
 // read only to be judged, and refused from format 2, where each page has a
-// limit of its own; migrate moves it into page_limits.
+// limit of its own; migrate moves it into page_limits. An owner, and people
+// listed by name, are read only before format 7, as Former; migrate makes
+// the people and contacts from them.
 func Parse(text []byte) (Settings, error) {
 	var w settingsTOML
 	meta, err := toml.Decode(string(text), &w)
@@ -96,7 +126,8 @@ func Parse(text []byte) (Settings, error) {
 		problems = append(problems, fmt.Sprintf("unknown setting %q", key.String()))
 	}
 	problems = append(problems, required(&meta, w)...)
-	problems = append(problems, names("people", w.People)...)
+	persons, contacts, whoProblems := who(w)
+	problems = append(problems, whoProblems...)
 	problems = append(problems, paths("pages", w.Pages)...)
 	problems = append(problems, paths("frozen", w.Frozen)...)
 	limits, limitProblems := w.PageLimits.cleaned()
@@ -106,12 +137,13 @@ func Parse(text []byte) (Settings, error) {
 	}
 	return Settings{
 		Format:     w.Format,
-		Owner:      w.Owner,
-		People:     w.People,
+		People:     persons,
+		Contacts:   contacts,
 		Pages:      w.Pages,
 		Frozen:     w.Frozen,
 		PageLimits: limits,
 		Encrypt:    w.Encrypt,
+		Former:     former(w),
 	}, nil
 }
 
@@ -123,18 +155,8 @@ func required(meta *toml.MetaData, w settingsTOML) []string {
 	case w.Format < 1:
 		problems = append(problems, fmt.Sprintf("format must be 1 or more, not %d", w.Format))
 	}
-	if strings.TrimSpace(w.Owner) == "" {
+	if w.Format < PeopleFormat && strings.TrimSpace(w.Owner) == "" {
 		problems = append(problems, "owner is missing: whose agreement Claude's calls wait on")
-	}
-	return problems
-}
-
-func names(key string, list []string) []string {
-	var problems []string
-	for _, name := range list {
-		if strings.TrimSpace(name) == "" {
-			problems = append(problems, key+" holds an empty name")
-		}
 	}
 	return problems
 }

@@ -44,9 +44,16 @@ func (s *State) shown(k Kind, id ID) bool {
 }
 
 // Unagreed reports whether id is Claude's call still in force, so waits on
-// the owner's agreement, and a page citing it marks it.
+// the agreement of the person whose session made it, and a page citing it
+// marks it.
 func (s *State) Unagreed(id ID) bool {
 	return s.InForce(id) && s.ClaudesCall(id)
+}
+
+// with is whose session made the entry that made id, where it is Claude's.
+func (s *State) with(id ID) Person {
+	e, _ := s.entry(id)
+	return e.With
 }
 
 // madeIDs are the ids the record made, in the order made.

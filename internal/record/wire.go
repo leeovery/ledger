@@ -12,18 +12,21 @@ import (
 )
 
 // entryJSON is an entry as a line of the log holds it, every type's fields
-// in one struct. Its field order is the line's: type, id, date, by, said and
-// area first, then the rest. Its vocabularies are typed as the entry's are;
+// in one struct. Its field order is the line's: type, id, date, by, with,
+// from, said and area first, then the rest. Its vocabularies are typed as the entry's are;
 // the mapper refuses a word outside one.
 type entryJSON struct {
 	Type         Type           `json:"type"`
 	ID           string         `json:"id,omitempty"`
 	Date         string         `json:"date,omitempty"`
 	By           string         `json:"by,omitempty"`
+	With         string         `json:"with,omitempty"`
+	From         string         `json:"from,omitempty"`
 	Said         string         `json:"said,omitempty"`
 	Area         string         `json:"area,omitempty"`
 	IDs          []string       `json:"ids,omitempty"`
 	For          string         `json:"for,omitempty"`
+	Ask          string         `json:"ask,omitempty"`
 	Title        string         `json:"title,omitempty"`
 	Text         string         `json:"text,omitempty"`
 	Question     string         `json:"question,omitempty"`
@@ -242,10 +245,13 @@ func entryFromJSON(w entryJSON) (Entry, error) {
 		ID:           p.id("id", w.ID),
 		Date:         p.date(w.Date),
 		By:           Person(w.By),
+		With:         Person(w.With),
+		From:         Contact(w.From),
 		Said:         w.Said,
 		Area:         Area(w.Area),
 		IDs:          p.ids("ids", w.IDs),
 		For:          Person(w.For),
+		Ask:          Contact(w.Ask),
 		Title:        w.Title,
 		Text:         w.Text,
 		Question:     w.Question,
@@ -292,10 +298,13 @@ func entryToJSON(e Entry) entryJSON {
 		ID:           string(e.ID),
 		Date:         string(e.Date),
 		By:           string(e.By),
+		With:         string(e.With),
+		From:         string(e.From),
 		Said:         e.Said,
 		Area:         string(e.Area),
 		IDs:          idStrings(e.IDs),
 		For:          string(e.For),
+		Ask:          string(e.Ask),
 		Title:        e.Title,
 		Text:         e.Text,
 		Question:     e.Question,

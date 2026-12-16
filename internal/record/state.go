@@ -1,9 +1,6 @@
 package record
 
-import (
-	"fmt"
-	"slices"
-)
+import "fmt"
 
 // State is the record replayed: every entry in order, and where each id
 // stands. Every read and check asks it, so each rule about where an entry
@@ -18,6 +15,7 @@ type State struct {
 	area       map[ID]Area
 	retags     map[ID][]int
 	forWho     map[ID]Person
+	askWho     map[ID]Contact
 	notes      map[ID][]int
 	answers    map[ID]answering
 	status     map[ID]Status
@@ -45,6 +43,7 @@ func newState(rules Rules) *State {
 		area:       make(map[ID]Area),
 		retags:     make(map[ID][]int),
 		forWho:     make(map[ID]Person),
+		askWho:     make(map[ID]Contact),
 		notes:      make(map[ID][]int),
 		answers:    make(map[ID]answering),
 		status:     make(map[ID]Status),
@@ -151,25 +150,25 @@ func (s *State) Head(id ID) ID {
 	}
 }
 
-// Agreed reports whether the owner agreed decision id: on the decision, or
-// in a later agree entry.
+// Agreed reports whether someone agreed decision id: on the decision, or in
+// a later agree entry.
 func (s *State) Agreed(id ID) bool {
 	e, ok := s.entry(id)
 	return ok && s.agreed(e)
 }
 
-// agreed is the one rule for whether the owner agreed decision e: on it, or
+// agreed is the one rule for whether someone agreed decision e: on it, or
 // in an agree entry, which replay allows only after the decision.
 func (s *State) agreed(e Entry) bool {
 	return s.agreedOn(e) || len(s.agreements[e.ID]) > 0
 }
 
-// agreedOn reports whether the decision's own agreed names the owner.
+// agreedOn reports whether the decision's own agreed names anyone.
 func (s *State) agreedOn(e Entry) bool {
-	return slices.Contains(e.Agreed, s.rules.Owner)
+	return len(e.Agreed) > 0
 }
 
-// ClaudesCall reports whether id is a decision of Claude's the owner hasn't
+// ClaudesCall reports whether id is a decision of Claude's no one has
 // agreed.
 func (s *State) ClaudesCall(id ID) bool {
 	e, ok := s.entry(id)
@@ -177,19 +176,17 @@ func (s *State) ClaudesCall(id ID) bool {
 }
 
 // claudesCall is the one rule for whether e is Claude's call: a decision of
-// Claude's the owner hasn't agreed.
+// Claude's no one has agreed. It waits on the person whose session made it,
+// in its with (D2gns6), though anyone may agree it.
 func (s *State) claudesCall(e Entry) bool {
 	return e.Type == TypeDecision && e.By == Claude && !s.agreed(e)
 }
 
-// ownersOrAgreed reports whether decision id is the owner's, or agreed.
-func (s *State) ownersOrAgreed(id ID) bool {
-	e, ok := s.entry(id)
-	return ok && (e.By == s.rules.Owner || s.Agreed(id))
-}
-
 // For is who answers question id now.
 func (s *State) For(id ID) Person { return s.forWho[id] }
+
+// Ask is the contact whom question id's person asks now, if any.
+func (s *State) Ask(id ID) Contact { return s.askWho[id] }
 
 // Open reports whether id is a question not yet answered, nor withdrawn.
 func (s *State) Open(id ID) bool {

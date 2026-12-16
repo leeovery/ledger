@@ -139,7 +139,7 @@ func TestAddRefusesAKeep(t *testing.T) {
 
 		// who keeps it
 		{
-			name:  "Claude keeping the owner's decision",
+			name:  "Claude keeping a person's decision",
 			given: []obj{dec(), finding()},
 			entry: keep("D1", "F1").with("by", "Claude"),
 			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is Lee's: someone other than Claude keeps it",
@@ -152,9 +152,9 @@ func TestAddRefusesAKeep(t *testing.T) {
 		},
 		{
 			name:  "Claude keeping a call agreed later",
-			given: []obj{dec("by", "Claude"), change("agree", "ids", ids("D1")), finding()},
+			given: []obj{dec("by", "Claude"), change("agree", "by", "Dalia", "ids", ids("D1")), finding()},
 			entry: keep("D1", "F1").with("by", "Claude"),
-			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is agreed by Lee: someone other than Claude keeps it",
+			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is agreed by Dalia: someone other than Claude keeps it",
 		},
 		{
 			name:  "Claude keeping one of the people's decisions",
@@ -163,10 +163,10 @@ func TestAddRefusesAKeep(t *testing.T) {
 			want:  "new entry: a keep by Claude names only a call of Claude's own, and D1 is Dalia's: someone other than Claude keeps it",
 		},
 		{
-			name:  "someone beyond the owner, Claude and the people",
+			name:  "someone who isn't one of the people, nor Claude",
 			given: []obj{dec(), finding()},
 			entry: keep("D1", "F1").with("by", "Natasha"),
-			want:  `new entry: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+			want:  "new entry: by names Natasha, who isn't one of the people, nor Claude",
 		},
 	}
 	for _, tt := range tests {
@@ -193,11 +193,12 @@ func TestWhoeverMayMakeAnEntryMayKeepIt(t *testing.T) {
 		given []obj
 		entry obj
 	}{
-		{"the owner keeping their own decision", []obj{dec(), finding()}, keep("D1", "F1")},
-		{"the owner keeping Claude's call", []obj{dec("by", "Claude"), finding()}, keep("D1", "F1")},
-		{"the owner keeping an agreed call", []obj{dec("by", "Claude", "agreed", ids("Lee")), finding()}, keep("D1", "F1")},
+		{"a person keeping their own decision", []obj{dec(), finding()}, keep("D1", "F1")},
+		{"a person keeping Claude's call", []obj{dec("by", "Claude"), finding()}, keep("D1", "F1")},
+		{"a person keeping an agreed call", []obj{dec("by", "Claude", "agreed", ids("Lee")), finding()}, keep("D1", "F1")},
 		{"Claude keeping a call of Claude's own", []obj{dec("by", "Claude"), finding()}, keep("D1", "F1").with("by", "Claude")},
-		{"one of the people keeping the owner's decision", []obj{dec(), finding()}, keep("D1", "F1").with("by", "Dalia")},
+		{"a person keeping another's decision", []obj{dec(), finding()}, keep("D1", "F1").with("by", "Dalia")},
+		{"a person keeping a call another agreed", []obj{dec("by", "Claude", "agreed", ids("Lee")), finding()}, keep("D1", "F1").with("by", "Dalia")},
 		{"Claude keeping a question", []obj{question(), finding()}, keep("Q1", "F1").with("by", "Claude")},
 		{"Claude keeping a finding", []obj{finding(), dec()}, keep("F1", "D1").with("by", "Claude")},
 		{"Claude keeping an experiment running", []obj{designed(), progress("running", "id", "E1"), dec()}, keep("E1", "D1").with("by", "Claude")},

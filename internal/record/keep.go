@@ -48,11 +48,7 @@ func (s *State) ensureKeeper(e Entry) error {
 	if e.By != Claude || kept.Type != TypeDecision || s.claudesCall(kept) {
 		return nil
 	}
-	whose := kept.By + "'s"
-	if kept.By == Claude {
-		whose = "agreed by " + s.rules.Owner
-	}
-	return fmt.Errorf("a keep by Claude names only a call of Claude's own, and %s is %s: someone other than Claude keeps it", e.ID, whose)
+	return fmt.Errorf("a keep by Claude names only a call of Claude's own, and %s is %s: someone other than Claude keeps it", e.ID, s.whose(kept))
 }
 
 // gone words why id, an entry the record made, is no longer in force or

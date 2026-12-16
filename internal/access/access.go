@@ -103,6 +103,17 @@ func parseRecipient(text string) (*age.HybridRecipient, error) {
 	return to, nil
 }
 
+// Request is an access file holding only the public key recipient, an age
+// post-quantum key (age1pq1…), locking no ring: a request for access, which
+// someone with access grants by locking the ring for it (D873ft).
+func Request(recipient string) (File, error) {
+	to, err := parseRecipient(recipient)
+	if err != nil {
+		return File{}, err
+	}
+	return File{recipient: to}, nil
+}
+
 // Encode is the access file as it is stored. The zero File has none.
 func (f File) Encode() []byte {
 	if f.recipient == nil {

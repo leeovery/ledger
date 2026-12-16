@@ -25,7 +25,7 @@ func TestPlanPutsTheSettingsInPlaceLast(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, err := planFor(t.Context(), proj.Git(fake), proj, "Lee", binary{path: "/opt/homebrew/bin/ledger"})
+	p, err := planFor(t.Context(), proj.Git(fake), proj, record.Named[record.Person]{ID: "p4tq8n", Name: "Lee"}, binary{path: "/opt/homebrew/bin/ledger"})
 	if err != nil {
 		t.Fatalf("planFor() error = %v", err)
 	}

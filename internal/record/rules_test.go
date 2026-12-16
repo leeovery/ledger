@@ -14,9 +14,9 @@ func TestAddRefuses(t *testing.T) {
 	}{
 		// who
 		{
-			name:  "someone beyond the owner, Claude and the people",
+			name:  "someone who isn't one of the people, nor Claude",
 			entry: dec("by", "Natasha"),
-			want:  `new entry: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+			want:  "new entry: by names Natasha, who isn't one of the people, nor Claude",
 		},
 
 		// the fields of each type
@@ -191,23 +191,18 @@ func TestAddRefuses(t *testing.T) {
 			want:  "new entry: a call of Claude's own can't replace or update a decision until Lee agrees it",
 		},
 		{
-			name:  "agreed naming someone but the owner",
-			entry: dec("by", "Claude", "agreed", ids("Dalia")),
-			want:  "new entry: agreed names Dalia, but only Lee agrees a decision",
-		},
-		{
-			name:  "the owner agreeing their own decision on it",
+			name:  "a person agreeing their own decision on it",
 			entry: dec("agreed", ids("Lee")),
 			want:  "new entry: agreed names Lee, whose decision it is",
 		},
 		{
-			name:  "an agree by someone but the owner",
+			name:  "Claude agreeing its own call",
 			given: []obj{dec("by", "Claude")},
 			entry: change("agree", "by", "Claude", "ids", ids("D1")),
-			want:  "new entry: only Lee agrees a decision, not Claude",
+			want:  "new entry: agreeing D1, which is Claude's own decision",
 		},
 		{
-			name:  "agreeing the owner's own decision",
+			name:  "a person agreeing their own decision",
 			given: []obj{dec()},
 			entry: change("agree", "ids", ids("D1")),
 			want:  "new entry: agreeing D1, which is Lee's own decision",
@@ -233,8 +228,8 @@ func TestAddRefuses(t *testing.T) {
 		// questions
 		{
 			name:  "a question for someone unknown",
-			entry: question("for", "counsel"),
-			want:  `new entry: for must be one of Lee, Claude or Dalia, not "counsel"`,
+			entry: question("for", "Natasha"),
+			want:  "new entry: for names Natasha, who isn't one of the people, nor Claude",
 		},
 		{
 			name:  "a note on a question that doesn't exist",
@@ -301,28 +296,10 @@ func TestAddRefuses(t *testing.T) {
 			want:  "new entry: answered by F1, which is not a decision",
 		},
 		{
-			name:  "the owner's question answered by Claude's own call",
-			given: []obj{dec("by", "Claude"), question()},
-			entry: change("answer", "id", "Q1", "decision", "D1"),
-			want:  "new entry: Q1 is Lee's to answer, and D1 is Claude's, not agreed by Lee: name decisions that are Lee's or agreed",
-		},
-		{
-			name:  "the owner's question answered by one of the people's decisions, not agreed",
-			given: []obj{dec(), dec("by", "Dalia"), question()},
-			entry: change("answer", "by", "Claude", "id", "Q1", "decisions", ids("D1", "D2")),
-			want:  "new entry: Q1 is Lee's to answer, and D2 is Dalia's, not agreed by Lee: name decisions that are Lee's or agreed",
-		},
-		{
-			name:  "the owner's question dropped by someone else",
-			given: []obj{question()},
-			entry: change("answer", "by", "Claude", "id", "Q1", "dropped", "moot"),
-			want:  "new entry: Q1 is Lee's to answer: Lee drops it, or decisions that are Lee's or agreed answer it",
-		},
-		{
 			name:  "assigning a question to someone unknown",
 			given: []obj{question()},
 			entry: change("assign", "ids", ids("Q1"), "for", "nobody"),
-			want:  `new entry: for must be one of Lee, Claude or Dalia, not "nobody"`,
+			want:  "new entry: for names nobody, who isn't one of the people, nor Claude",
 		},
 		{
 			name:  "assigning a decision",

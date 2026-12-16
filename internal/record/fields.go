@@ -12,11 +12,13 @@ type fieldSet struct {
 	oneOf    []string // exactly one of these is given
 }
 
-// fieldsOf are an entry type's fields. Every entry has type, date and by;
-// every entry but a retag has said; an entry that makes an id has id and
-// area. The rest are each type's own, as the spec's table lists them.
+// fieldsOf are an entry type's fields. Every entry has type, date and by,
+// and may have with and from; every entry but a retag has said; an entry
+// that makes an id has id and area. The rest are each type's own, as the
+// spec's table lists them.
 func fieldsOf(t Type, ks Kinds) fieldSet {
 	own := ownFields(t)
+	own.optional = append(own.optional, "with", "from")
 	head := []string{"type", "date", "by"}
 	if t != TypeRetag {
 		head = append(head, "said")
@@ -34,7 +36,7 @@ func ownFields(t Type) fieldSet {
 		return fields("title text",
 			"why rules_out alternatives grounds replaces updates reason relies_on sources evidence agreed related cites product_wide origin")
 	case TypeQuestion:
-		return fields("text", "for related relies_on part_of cites origin")
+		return fields("text", "for ask related relies_on part_of cites origin")
 	case TypeNote:
 		return fields("id text", "")
 	case TypeAnswer:
@@ -42,7 +44,7 @@ func ownFields(t Type) fieldSet {
 		f.oneOf = strings.Fields("decision decisions dropped")
 		return f
 	case TypeAssign:
-		return fields("ids for", "")
+		return fields("ids for", "ask")
 	case TypeAgree:
 		return fields("ids", "")
 	case TypeFinding:

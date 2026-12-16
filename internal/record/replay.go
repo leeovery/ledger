@@ -1,7 +1,6 @@
 package record
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 )
@@ -39,6 +38,9 @@ func (s *State) ensure(e Entry) error {
 		return err
 	}
 	if err := ensureNoRepeats(e); err != nil {
+		return err
+	}
+	if err := ensureWith(e); err != nil {
 		return err
 	}
 	switch e.Type {
@@ -79,6 +81,15 @@ func (s *State) ensureNotSelf(e Entry) error {
 		if slices.Contains(ref.ids, e.ID) {
 			return fmt.Errorf("%s %s, its own id: no entry names itself", ref.what, e.ID)
 		}
+	}
+	return nil
+}
+
+// ensureWith refuses with on an entry not by Claude: it names whose session
+// made one of Claude's entries (D8vx7x).
+func ensureWith(e Entry) error {
+	if e.With != "" && e.By != Claude {
+		return fmt.Errorf("with names whose session made an entry of Claude's, and this one is by %s", e.By)
 	}
 	return nil
 }
@@ -203,7 +214,7 @@ func (s *State) record(l Line) {
 			s.updatedBy[u] = append(s.updatedBy[u], e.ID)
 		}
 	case TypeQuestion:
-		s.forWho[e.ID] = cmp.Or(e.For, s.rules.Owner)
+		s.forWho[e.ID], s.askWho[e.ID] = e.For, e.Ask
 		if e.PartOf != "" {
 			s.parts[e.PartOf] = append(s.parts[e.PartOf], e.ID)
 		}
@@ -213,7 +224,7 @@ func (s *State) record(l Line) {
 		s.answers[e.ID] = answering{line: i, forWho: s.forWho[e.ID]}
 	case TypeAssign:
 		for _, id := range e.IDs {
-			s.forWho[id] = e.For
+			s.forWho[id], s.askWho[id] = e.For, e.Ask
 		}
 	case TypeAgree:
 		for _, id := range e.IDs {
