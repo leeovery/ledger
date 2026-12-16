@@ -2,6 +2,7 @@ package setup_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -55,6 +56,21 @@ func TestMachineSetUpSetsTheFilterTheGlobalConfigLacks(t *testing.T) {
 	want := []string{"filter.ledger.process " + process, "diff.ledger.textconv cat"}
 	if err != nil || !changed || !slices.Equal(sets(fake), want) {
 		t.Errorf("SetUp() = %v, %v, setting %q; want true, setting %q", changed, err, sets(fake), want)
+	}
+}
+
+func TestMachineSetUpTakesALinkOnThePathToThisLedgerAsThisOneAndNamesTheLink(t *testing.T) {
+	self := fakeLedger(t)
+	link := linkTo(t, self, filepath.Join(t.TempDir(), "bin", "ledger"))
+	process := "'" + link + "' filter"
+	fake := gittest.New().
+		Stdout(globalRead, holding("filter.ledger.required", "true", "diff.ledger.textconv", "cat")).
+		Stdout(globalSet("filter.ledger.process", process), "")
+
+	changed, err := setup.Machine{Git: fake, Binary: link, Self: self}.SetUp(t.Context())
+
+	if want := []string{"filter.ledger.process " + process}; err != nil || !changed || !slices.Equal(sets(fake), want) {
+		t.Errorf("SetUp() with a link on the PATH to this ledger = %v, %v, setting %q; want true, setting %q", changed, err, sets(fake), want)
 	}
 }
 

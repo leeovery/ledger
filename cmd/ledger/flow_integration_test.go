@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,7 +18,8 @@ import (
 )
 
 // TestMain runs this test binary as ledger where it is run by that name,
-// through the link isolate puts on the PATH, as git's hooks run it.
+// through the link a machine puts on the PATH, as the tests and git's
+// hooks run it.
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "ledger" {
 		os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -35,7 +35,7 @@ const (
 // flow is a repository with its git hooks turned on, the ledger they run
 // this test binary, Ledger's Claude Code setup, and a remote it pushes to.
 type flow struct {
-	t      *testing.T
+	*machine
 	root   string
 	remote string
 }
@@ -49,13 +49,10 @@ func newFlow(t *testing.T) *flow {
 // name remote.
 func newFlowOn(t *testing.T, branch, remote string) *flow {
 	t.Helper()
-	call := githooks.Call{Binary: isolate(t)}
-	t.Setenv("GIT_EDITOR", "true")
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &flow{t: t, root: root, remote: filepath.Join(t.TempDir(), "origin.git")}
+	m := newMachine(t)
+	call := githooks.Call{Binary: m.ledgerAt}
+	root := resolvedTemp(t)
+	f := &flow{machine: m, root: root, remote: filepath.Join(t.TempDir(), "origin.git")}
 	f.git("init", "-q", "--bare", f.remote)
 	f.git("init", "-q", "-b", branch)
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
@@ -76,7 +73,7 @@ func newFlowOn(t *testing.T, branch, remote string) *flow {
 	}
 	write(t, filepath.Join(root, filepath.FromSlash(claudehooks.SettingsFile)), string(settings))
 	write(t, filepath.Join(root, claudesetup.File), claudesetup.Section)
-	t.Chdir(root)
+	m.cd(root)
 	return f
 }
 
@@ -90,9 +87,7 @@ func (f *flow) git(args ...string) string {
 }
 
 func (f *flow) gitMay(args ...string) (string, error) {
-	cmd := exec.CommandContext(f.t.Context(), "git", args...)
-	cmd.Dir = f.root
-	out, err := cmd.CombinedOutput()
+	out, err := f.command(f.root, "git", args...).CombinedOutput()
 	return string(out), err
 }
 
@@ -115,7 +110,7 @@ func (f *flow) append(name, text string) {
 func (f *flow) decide(title, slug, more string) {
 	f.t.Helper()
 	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#` + slug + `","area":"a","title":"` + title + `","text":"x"` + more + `}`
-	if code, stdout, stderr := ledger(f.t, input, "add"); code != 0 {
+	if code, stdout, stderr := f.ledger(input, "add"); code != 0 {
 		f.t.Fatalf("ledger add %s = %d, stdout %q, stderr %q", input, code, stdout, stderr)
 	}
 }
@@ -270,6 +265,7 @@ func branchOfCommits(t *testing.T, n int) *flow {
 }
 
 func TestTheHooksBlockACommitTheCheckRefuses(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -284,6 +280,7 @@ func TestTheHooksBlockACommitTheCheckRefuses(t *testing.T) {
 }
 
 func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -304,10 +301,11 @@ func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
 }
 
 func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	input := `{"type":"decision","by":"Dalia","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"first","text":"x"}`
-	if code, stdout, stderr := ledger(t, input, "add"); code != 0 {
+	if code, stdout, stderr := f.ledger(input, "add"); code != 0 {
 		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	f.commit("D1")
@@ -321,8 +319,10 @@ func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *tes
 }
 
 func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{1, 3} {
 		t.Run(map[int]string{1: "a branch of one commit", 3: "a branch of three commits"}[n], func(t *testing.T) {
+			t.Parallel()
 			f := branchOfCommits(t, n)
 			page := f.read(".ledger/product.md")
 			id := "D" + strconv.Itoa(n+1) // the branch's last, which its page line cites beside D2
@@ -331,17 +331,17 @@ func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 			if !f.rebasing() {
 				t.Fatal("the rebase didn't stop on a conflict")
 			}
-			if code, _, stderr := ledger(t, "", "renumber"); code != 1 || !strings.Contains(stderr, "a rebase is under way") {
+			if code, _, stderr := f.ledger("", "renumber"); code != 1 || !strings.Contains(stderr, "a rebase is under way") {
 				t.Errorf("ledger renumber mid-rebase = %d, stderr %q; want it refused", code, stderr)
 			}
 			f.keepBothSides()
 			f.git("commit", "-q", "--no-edit") // a person may finish a step so, which runs the pre-commit hook mid-rebase
 			f.continueKeepingBothSides()
-			if code, _, _ := ledger(t, "", "check"); code != 1 {
+			if code, _, _ := f.ledger("", "check"); code != 1 {
 				t.Errorf("ledger check after the rebase = %d, want 1: the branch's D2 clashes", code)
 			}
 
-			code, stdout, stderr := ledger(t, "", "renumber")
+			code, stdout, stderr := f.ledger("", "renumber")
 			if code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") || !strings.Contains(stdout, ".ledger/product.md:1: "+askD2(id)) {
 				t.Fatalf("ledger renumber = %d, stdout %q, stderr %q; want D2 moved to D3, and the branch's page line asked about", code, stdout, stderr)
 			}
@@ -349,30 +349,30 @@ func TestARebasedBranchRenumbersOnceAndCommitsThroughTheHooks(t *testing.T) {
 				t.Errorf("renumber rewrote the product page to %q", got)
 			}
 			repeated := "renumbered already, not yet committed, so nothing was written; until the log is committed, renumber repeats its moves and questions:\n"
-			if code, again, _ := ledger(t, "", "renumber"); code != 0 || again != repeated+stdout {
+			if code, again, _ := f.ledger("", "renumber"); code != 0 || again != repeated+stdout {
 				t.Errorf("ledger renumber again, not committed = %d, stdout %q; want 0 and %q", code, again, repeated+stdout)
 			}
-			code, stdout, _ = ledger(t, "", "check")
+			code, stdout, _ = f.ledger("", "check")
 			if code != 0 || !strings.Contains(stdout, ".ledger/record.jsonl: renumbered, not yet committed: D2 is now D3") ||
 				!strings.Contains(stdout, ".ledger/product.md:1: renumbered: "+askD2(id)) {
 				t.Errorf("ledger check, the renumbering not committed = %d, stdout %q; want 0, reporting the move and the question", code, stdout)
 			}
 			f.otherPushes("D3", "main's next")
 			f.git("add", "-A")
-			if code, stdout, stderr := ledger(t, "", "check", "--staged"); code != 0 || strings.Contains(stdout, "renumbered") {
+			if code, stdout, stderr := f.ledger("", "check", "--staged"); code != 0 || strings.Contains(stdout, "renumbered") {
 				t.Errorf("ledger check --staged of the renumbering, main moved on = %d, stdout %q, stderr %q; want 0, "+
 					"and nothing said of the renumbering the commit ends", code, stdout, stderr)
 			}
 			f.commit("renumber")
-			if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 {
+			if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 {
 				t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
 			}
-			if _, stdout, _ := ledger(t, "", "check"); strings.Contains(stdout, "renumbered") {
+			if _, stdout, _ := f.ledger("", "check"); strings.Contains(stdout, "renumbered") {
 				t.Errorf("ledger check once the renumbering is committed = %q, want nothing said of it", stdout)
 			}
 			f.git("push", "-q", "origin", "feature")
 			want := "nothing to renumber: each of the branch's own entries takes the next free id already\n"
-			if code, stdout, _ := ledger(t, "", "renumber"); code != 0 || stdout != want {
+			if code, stdout, _ := f.ledger("", "renumber"); code != 0 || stdout != want {
 				t.Errorf("ledger renumber again = %d, stdout %q; want 0 and %q", code, stdout, want)
 			}
 		})
@@ -389,16 +389,17 @@ func askD2(id string) string {
 }
 
 func TestARebaseThatReplaysARenumberingIsRefusedUntilTheBranchIsSquashed(t *testing.T) {
+	t.Parallel()
 	f := branchOfCommits(t, 2)
 	f.rebaseKeepingBothSides("origin/main")
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 {
 		t.Fatalf("ledger renumber = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	f.commit("renumber")
 	f.otherPushes("D3", "main's next")
 
 	f.rebaseKeepingBothSides("origin/main")
-	code, _, stderr := ledger(t, "", "renumber")
+	code, _, stderr := f.ledger("", "renumber")
 	if code != 1 || !strings.Contains(stderr, "squash the branch into one commit") {
 		t.Fatalf("ledger renumber of a rebase that replayed the renumbering = %d, stderr %q; want the squash advice", code, stderr)
 	}
@@ -407,11 +408,11 @@ func TestARebaseThatReplaysARenumberingIsRefusedUntilTheBranchIsSquashed(t *test
 	f.git("reset", "-q", "--soft", strings.TrimSpace(f.git("merge-base", "HEAD", "origin/main")))
 	f.commit("the branch, squashed")
 	f.rebaseKeepingBothSides("origin/main")
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || !strings.HasPrefix(stdout, "D3 is now D4\nD4 is now D5\n") {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || !strings.HasPrefix(stdout, "D3 is now D4\nD4 is now D5\n") {
 		t.Fatalf("ledger renumber of the squashed branch = %d, stdout %q, stderr %q; want its D3 and D4 moved on past main's D3", code, stdout, stderr)
 	}
 	f.commit("renumber")
-	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 {
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 {
 		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
 	}
 }
@@ -431,6 +432,7 @@ func onMainBehindWhatWasPushed(t *testing.T) *flow {
 }
 
 func TestAPullRebaseOnMainThatPutsItsOwnLineFirstIsRefusedAndNeverPushed(t *testing.T) {
+	t.Parallel()
 	f := onMainBehindWhatWasPushed(t)
 	pushed := f.pushedLog()
 
@@ -440,7 +442,7 @@ func TestAPullRebaseOnMainThatPutsItsOwnLineFirstIsRefusedAndNeverPushed(t *test
 		t.Fatalf("git rebase --continue = %v, %q", err, out)
 	}
 
-	code, stdout, _ := ledger(t, "", "check")
+	code, stdout, _ := f.ledger("", "check")
 	if code != 1 || !strings.Contains(stdout, "changes what origin/main holds") {
 		t.Errorf("ledger check = %d, stdout %q; want what was pushed held", code, stdout)
 	}
@@ -453,14 +455,15 @@ func TestAPullRebaseOnMainThatPutsItsOwnLineFirstIsRefusedAndNeverPushed(t *test
 }
 
 func TestAPullRebaseOnMainRenumbersAgainstWhatWasPushed(t *testing.T) {
+	t.Parallel()
 	f := onMainBehindWhatWasPushed(t)
 
 	_, _ = f.gitMay("pull", "-q", "--rebase", "origin", "main") // stops on the log's conflict, as it means to
 	f.continueKeepingBothSides()
-	if code, _, _ := ledger(t, "", "check"); code != 1 {
+	if code, _, _ := f.ledger("", "check"); code != 1 {
 		t.Errorf("ledger check after the pull = %d, want 1: the two D2s clash", code)
 	}
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || stdout != "D2 is now D3\n.ledger/record.jsonl:3: rewritten: D2 is now D3\n" {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || stdout != "D2 is now D3\n.ledger/record.jsonl:3: rewritten: D2 is now D3\n" {
 		t.Fatalf("ledger renumber = %d, stdout %q, stderr %q; want this clone's D2 moved to D3", code, stdout, stderr)
 	}
 	f.commit("renumber")
@@ -474,6 +477,7 @@ func TestAPullRebaseOnMainRenumbersAgainstWhatWasPushed(t *testing.T) {
 }
 
 func TestAPushedLineEditedOnMainWithNoHooksIsRefusedByThePush(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -493,6 +497,7 @@ func TestAPushedLineEditedOnMainWithNoHooksIsRefusedByThePush(t *testing.T) {
 }
 
 func TestABranchRebasedOntoALocalMainAheadCommitsThroughAFetch(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -506,13 +511,13 @@ func TestABranchRebasedOntoALocalMainAheadCommitsThroughAFetch(t *testing.T) {
 	f.git("checkout", "-q", "feature")
 	f.rebaseKeepingBothSides("main")
 
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") {
 		t.Fatalf("ledger renumber = %d, stdout %q, stderr %q; want the branch's D2 moved past main's", code, stdout, stderr)
 	}
 	f.otherPushes("D2", "someone else's")
 	f.commit("renumber")
 
-	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 {
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 {
 		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "feature"); err != nil {
@@ -521,6 +526,7 @@ func TestABranchRebasedOntoALocalMainAheadCommitsThroughAFetch(t *testing.T) {
 }
 
 func TestPushingABranchAndATagFromBeforeLedgerPasses(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -535,6 +541,7 @@ func TestPushingABranchAndATagFromBeforeLedgerPasses(t *testing.T) {
 }
 
 func TestPushingATagOfATreeOrABlobPasses(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -548,23 +555,25 @@ func TestPushingATagOfATreeOrABlobPasses(t *testing.T) {
 }
 
 func TestOnMainAFetchBetweenRenumberingAndCommittingChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := onMainBehindWhatWasPushed(t)
 	_, _ = f.gitMay("pull", "-q", "--rebase", "origin", "main") // stops on the log's conflict, as it means to
 	f.continueKeepingBothSides()
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || !strings.HasPrefix(stdout, "D2 is now D3\n") {
 		t.Fatalf("ledger renumber = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 
 	f.otherPushes("D3", "pushed again")
 	f.git("add", "-A")
 
-	if code, stdout, stderr := ledger(t, "", "check", "--staged"); code != 0 {
+	if code, stdout, stderr := f.ledger("", "check", "--staged"); code != 0 {
 		t.Errorf("ledger check --staged after origin/main moved on = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
 	}
 	f.commit("renumber")
 }
 
 func TestAWorktreeBranchRenumbersAfterAFetchWithAStaleLocalMain(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -572,24 +581,25 @@ func TestAWorktreeBranchRenumbersAfterAFetchWithAStaleLocalMain(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "feature")
 	f.git("worktree", "add", "-q", "-b", "feature", wt, "main")
 	f.otherPushes("D2", "someone's")
-	t.Chdir(wt)
-	w := &flow{t: t, root: wt, remote: f.remote}
+	f.cd(wt)
+	w := &flow{machine: f.machine, root: wt, remote: f.remote}
 	w.decide("mine", "the-ipad-key", "")
 	w.commit("my D2")
 	w.rebaseKeepingBothSides("origin/main")
 
 	w.otherPushes("D3", "someone's next")
 
-	if code, stdout, stderr := ledger(t, "", "renumber"); code != 0 || stdout != "D2 is now D3\n.ledger/record.jsonl:3: rewritten: D2 is now D3\n" {
+	if code, stdout, stderr := f.ledger("", "renumber"); code != 0 || stdout != "D2 is now D3\n.ledger/record.jsonl:3: rewritten: D2 is now D3\n" {
 		t.Fatalf("ledger renumber, main stale and origin/main moved on = %d, stdout %q, stderr %q; want my D2 moved to D3", code, stdout, stderr)
 	}
 	w.commit("renumber")
-	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 {
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 {
 		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
 	}
 }
 
 func TestForcePushingRewrittenHistoryOfMainIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -615,6 +625,7 @@ func TestForcePushingRewrittenHistoryOfMainIsRefused(t *testing.T) {
 }
 
 func TestForcePushingADesignBranchPasses(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -634,6 +645,7 @@ func TestForcePushingADesignBranchPasses(t *testing.T) {
 }
 
 func TestDroppingTheSettingsIsRefusedByEachHook(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -652,6 +664,7 @@ func TestDroppingTheSettingsIsRefusedByEachHook(t *testing.T) {
 }
 
 func TestOnMasterWithARemoteNamedUpstreamWhatWasPushedIsHeld(t *testing.T) {
+	t.Parallel()
 	f := newFlowOn(t, "master", "upstream")
 	f.decide("first", "the-ipad-key", "")
 	f.commit("D1")
@@ -659,7 +672,7 @@ func TestOnMasterWithARemoteNamedUpstreamWhatWasPushedIsHeld(t *testing.T) {
 	write(t, filepath.Join(f.root, logFile), strings.Replace(f.read(logFile), "first", "changed", 1))
 	f.git("commit", "-qam", "rewrite D1", "--no-verify")
 
-	code, stdout, _ := ledger(t, "", "check")
+	code, stdout, _ := f.ledger("", "check")
 	if code != 1 || !strings.Contains(stdout, "changes what upstream/master holds") {
 		t.Errorf("ledger check = %d, stdout %q; want upstream/master held", code, stdout)
 	}
@@ -669,6 +682,7 @@ func TestOnMasterWithARemoteNamedUpstreamWhatWasPushedIsHeld(t *testing.T) {
 }
 
 func TestForcePushingMainBackToBeforeLedgerIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t)
 	write(t, filepath.Join(f.root, "README.md"), "# Shop\n")
 	f.git("add", "README.md")
