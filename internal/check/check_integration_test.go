@@ -58,7 +58,7 @@ func newRepo(t *testing.T, toml string) *repo {
 	}
 	// The hooks' ledger passes everything: these tests judge each commit by
 	// calling Check themselves.
-	writeLedgersHooks(t, root, githooks.PreCommit, githooks.PreMergeCommit, githooks.PrePush)
+	writeLedgersEntries(t, root)
 	writeClaudeSetup(t, root)
 	if err := os.Rename(filepath.Join(root, claudesetup.File), filepath.Join(root, filepath.FromSlash(claudesetup.DirFile))); err != nil {
 		t.Fatal(err)
@@ -67,6 +67,21 @@ func newRepo(t *testing.T, toml string) *repo {
 	r.write(sessionPath, session)
 	r.write(logPath, "")
 	return r
+}
+
+// writeLedgersEntries writes Ledger's entries into the git config of the
+// repository at root, calling a ledger that passes everything.
+func writeLedgersEntries(t *testing.T, root string) {
+	t.Helper()
+	binary := passingLedger(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: root}
+	for _, hook := range githooks.Names() {
+		for _, s := range [][2]string{{".command", githooks.Command(binary, hook)}, {".event", hook}} {
+			if err := r.SetLocal(t.Context(), githooks.Entry(hook)+s[0], s[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 func (r *repo) git(args ...string) string {
@@ -985,13 +1000,11 @@ func sameFindings(got, want []Finding) bool {
 
 func TestCheckReportsHooksNotTurnedOn(t *testing.T) {
 	r := newRepo(t, leeOwns)
-	if err := os.Remove(filepath.Join(r.root, ".git", "hooks", "pre-push")); err != nil {
-		t.Fatal(err)
-	}
+	r.git("config", "--local", "--remove-section", "hook.ledger-pre-push")
 
 	got := r.check(WorkingTree())
 
-	want := []Finding{{Text: "git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init"}}
+	want := []Finding{{Text: "git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push isn't in git's config; run ledger init"}}
 	if len(got.Problems) != 0 || !reflect.DeepEqual(got.Reports, want) {
 		t.Errorf("Check() = %+v, want only the report %+v", got, want)
 	}

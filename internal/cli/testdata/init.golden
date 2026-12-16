@@ -6,10 +6,10 @@ created .ledger/research/
 created .ledger/product.md
 created .ledger/now.md
 created .ledger/glossary.md
-created .git/hooks/pre-commit
-created .git/hooks/pre-merge-commit
-created .git/hooks/pre-push
 created .claude/settings.json
 created CLAUDE.md
+wrote git config hook.ledger-pre-commit
+wrote git config hook.ledger-pre-merge-commit
+wrote git config hook.ledger-pre-push
 git hooks: on, so ledger hook checks the record before each commit, merge and push
 next: ledger agent prints how to keep the record

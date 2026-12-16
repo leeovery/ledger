@@ -21,6 +21,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
@@ -78,6 +79,7 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n")
+	githookstest.On(fake, binary)
 	return &ledger{
 		t: t, root: root, git: fake, binary: binary, lfs: &fakeLFS{}, writes: record.Format,
 		migrator: migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
@@ -214,12 +216,11 @@ func fakeLedger(t *testing.T) string {
 	return at
 }
 
-// removeHooks takes Ledger's git hooks away, as in a fresh clone.
+// removeHooks takes Ledger's git hooks away, as in a fresh clone: its
+// entries in git's config.
 func (l *ledger) removeHooks() {
 	l.t.Helper()
-	if err := os.RemoveAll(filepath.Join(l.root, ".git", "hooks")); err != nil {
-		l.t.Fatal(err)
-	}
+	l.git.Exit(githookstest.Entries, 1)
 }
 
 // writeClaudeSetup writes Ledger's Claude Code setup at root, as init

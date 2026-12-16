@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +26,9 @@ import (
 // git's listing of it, limited to the paths asked for, and git cat-file
 // --batch by the blobs piped to it, as git does. Git's listing of the
 // working tree, unless seeded, lists every file and link on disk under the
-// command's folder but .git/, as git does where nothing is ignored.
+// command's folder but .git/, as git does where nothing is ignored. The
+// repository's own config, once seeded with Local, answers git config
+// --local's setting and listing of it.
 type Runner struct {
 	mu      sync.Mutex
 	answers map[string]answer
@@ -33,6 +36,7 @@ type Runner struct {
 	index   map[string]string            // by path; nil until seeded
 	staged  map[string][3]string         // unmerged files' base, ours and theirs, by path
 	blobs   map[string]string            // each seeded file's text, by its blob's id
+	local   map[string]string            // the repository's own config, by key; nil until seeded
 	ran     []git.Command
 }
 
@@ -108,6 +112,19 @@ func (f *Runner) Unmerged(path, base, ours, theirs string) *Runner {
 	return f
 }
 
+// Local is the repository's own git config holding settings, each key
+// mapped to its value, which git config --local --replace-all then sets,
+// and git config --local --null --get-regexp lists, as git does.
+func (f *Runner) Local(settings map[string]string) *Runner {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.local = maps.Clone(settings)
+	if f.local == nil {
+		f.local = make(map[string]string)
+	}
+	return f
+}
+
 func (f *Runner) addBlobs(files map[string]string) {
 	for _, text := range files {
 		f.blobs[blobID(text)] = text
@@ -133,6 +150,9 @@ func (f *Runner) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
 	if a, ok := f.answers[args]; ok {
 		return a.res, a.err
 	}
+	if a, ok := f.localConfig(cmd.Args); ok {
+		return a.res, a.err
+	}
 	if out, ok := f.seeded(args, cmd); ok {
 		return git.Result{Stdout: []byte(out)}, nil
 	}
@@ -156,6 +176,36 @@ func (f *Runner) seeded(args string, cmd git.Command) (string, bool) {
 		return listing(files, fields[1:], "100644 blob %s\t%s\x00"), ok
 	}
 	return "", false
+}
+
+// localConfig is git's answer to args from the repository's own config,
+// where Local seeded it, and whether it answers them: a setting set, or the
+// settings whose keys match a pattern listed, git exiting 1 where none do.
+func (f *Runner) localConfig(args []string) (answer, bool) {
+	if f.local == nil || len(args) != 5 || args[0] != "config" || args[1] != "--local" {
+		return answer{}, false
+	}
+	switch {
+	case args[2] == "--replace-all":
+		f.local[args[3]] = args[4]
+		return answer{}, true
+	case args[2] == "--null" && args[3] == "--get-regexp":
+		pattern, err := regexp.Compile(args[4])
+		if err != nil {
+			return answer{err: err}, true
+		}
+		var out strings.Builder
+		for _, key := range slices.Sorted(maps.Keys(f.local)) {
+			if pattern.MatchString(key) {
+				out.WriteString(key + "\n" + f.local[key] + "\x00")
+			}
+		}
+		if out.Len() == 0 {
+			return answer{err: &ExitError{Code: 1}}, true
+		}
+		return answer{res: git.Result{Stdout: []byte(out.String())}}, true
+	}
+	return answer{}, false
 }
 
 // pathspecs are the paths a listing's arguments, args, name after its

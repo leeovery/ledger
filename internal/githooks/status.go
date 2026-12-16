@@ -12,14 +12,19 @@ import (
 
 // Status is whether the hooks git runs are Ledger's own, and, where they
 // aren't, why and what to do. Its zero value is hooks that are on.
+//
+// Read gives it from Ledger's entries in git's config; Place.Status gives
+// it from hook files, which nothing calls now but the code phase 2 removes.
 type Status struct {
-	none      bool   // core.hooksPath is empty, so git runs no hooks
-	ledgers   bool   // the hooks are in git's own folder, where ledger init writes Ledger's
-	hooksPath string // core.hooksPath, where it is set
-	lefthook  bool   // a hook git runs is lefthook's
-	inTree    bool   // git runs hooks from a folder in the working tree
-	lapsing   bool   // Ledger's own hooks, but in the working tree, where a reset takes them away
-	faults    []fault
+	noConfigHooks bool         // the git on the PATH runs no hooks set in its config
+	entries       []entryFault // what keeps Ledger's entries in git's config from checking the record
+	none          bool         // core.hooksPath is empty, so git runs no hooks
+	ledgers       bool         // the hooks are in git's own folder, where ledger init writes Ledger's
+	hooksPath     string       // core.hooksPath, where it is set
+	lefthook      bool         // a hook git runs is lefthook's
+	inTree        bool         // git runs hooks from a folder in the working tree
+	lapsing       bool         // Ledger's own hooks, but in the working tree, where a reset takes them away
+	faults        []fault
 }
 
 // fault is one of the three hooks that isn't Ledger's own, there and
@@ -48,14 +53,76 @@ const (
 	foreign               // a hook that isn't Ledger's own
 )
 
-// Read is the status of the hooks of the repository whose checkout's root
-// is repo.Dir.
+// entryFault is what keeps one of Ledger's entries in git's config from
+// checking the record.
+type entryFault struct {
+	hook   string // the hook's name, such as pre-commit
+	kind   entryKind
+	binary string // the ledger the entry calls, where that is the fault
+}
+
+type entryKind int
+
+const (
+	entryMissing  entryKind = iota // no entry of Ledger's name
+	entryStale                     // an entry of Ledger's name, but not as Ledger writes it now
+	entryDisabled                  // the entry's enabled is false, so git skips it
+	entryLost                      // Ledger's entry, calling a ledger that isn't there or can't run, so it checks nothing
+)
+
+// Read is the status of Ledger's git hooks in the repository whose checkout
+// is at repo.Dir: whether the git on the PATH runs hooks set in its config,
+// and, where it does, Ledger's three entries in the repository's own
+// config, which every worktree shares. It reads nothing else: no hook
+// file, and not core.hooksPath.
 func Read(ctx context.Context, repo git.Repo) (Status, error) {
-	p, err := Locate(ctx, repo)
+	runs, err := repo.RunsConfigHooks(ctx)
 	if err != nil {
 		return Status{}, err
 	}
-	return p.Status(), nil
+	if !runs {
+		return Status{noConfigHooks: true}, nil
+	}
+	held, err := repo.LocalSettings(ctx, EntryPattern)
+	if err != nil {
+		return Status{}, err
+	}
+	var s Status
+	for _, hook := range Names() {
+		s.entries = append(s.entries, examineEntry(hook, held)...)
+	}
+	return s, nil
+}
+
+// examineEntry reads Ledger's entry for the hook from held, the settings of
+// git's config by key: what keeps it from checking the record. A disabled
+// entry is a fault beside any other, since init can't mend it.
+func examineEntry(hook string, held map[string]string) []entryFault {
+	key := Entry(hook)
+	var faults []entryFault
+	if disabled(held[key+".enabled"]) {
+		faults = append(faults, entryFault{hook: hook, kind: entryDisabled})
+	}
+	switch state, binary := ReadEntry(hook, held); state {
+	case EntryMissing:
+		faults = append(faults, entryFault{hook: hook, kind: entryMissing})
+	case EntryStale:
+		faults = append(faults, entryFault{hook: hook, kind: entryStale})
+	case EntryLost:
+		faults = append(faults, entryFault{hook: hook, kind: entryLost, binary: binary})
+	case EntryCurrent:
+	}
+	return faults
+}
+
+// disabled reports whether value, a setting of git's config, is false as
+// git reads a boolean.
+func disabled(value string) bool {
+	switch strings.ToLower(value) {
+	case "false", "no", "off", "0":
+		return true
+	}
+	return false
 }
 
 // Status is whether the hooks git runs from the place are Ledger's own:
@@ -120,13 +187,20 @@ func (p Place) examine(name, path string) ([]byte, faultKind, Call) {
 
 // On reports whether git's hooks are Ledger's own, running.
 func (s Status) On() bool {
-	return !s.none && !s.lapsing && len(s.faults) == 0
+	return s.entriesOn() && !s.none && !s.lapsing && len(s.faults) == 0
+}
+
+// entriesOn reports whether git runs config hooks and nothing keeps
+// Ledger's entries from checking the record: true of a Status from hook
+// files, which reads no entries.
+func (s Status) entriesOn() bool {
+	return !s.noConfigHooks && len(s.entries) == 0
 }
 
 // checks reports whether git's hooks check the record: on, or Ledger's
 // own, with pre-push's Git LFS's alone at fault.
 func (s Status) checks() bool {
-	return !s.none && !s.lapsing && !slices.ContainsFunc(s.faults, func(f fault) bool {
+	return s.entriesOn() && !s.none && !s.lapsing && !slices.ContainsFunc(s.faults, func(f fault) bool {
 		return s.own(f) || !slices.Contains([]faultKind{lfsSkipped, lfsAbsent, lfsStops, outdated}, f.kind)
 	})
 }
@@ -184,6 +258,12 @@ func (s Status) InitLines(binary string) []string {
 // saying Ledger can't confirm git's hooks check the record, where the
 // caller gives them.
 func (s Status) reports(unconfirmed ...string) []string {
+	if s.noConfigHooks {
+		return []string{off(Names()) + "the git on the PATH runs no config hooks; upgrade git, then run ledger init"}
+	}
+	if len(s.entries) > 0 {
+		return s.entryLines()
+	}
 	if s.none {
 		return []string{"git hooks are off, so nothing checks the record before a commit or a push: core.hooksPath is empty, so git runs no hooks; " +
 			"unset it with git config --unset core.hooksPath, then run ledger init"}
@@ -238,8 +318,7 @@ func (s Status) offLine() string {
 	if needsInit {
 		mends = append([]string{"run ledger init"}, mends...)
 	}
-	return "git hooks are off, so nothing checks the record before " + strings.Join(operations(names, "a "), " or ") + ": " +
-		andList(why) + "; " + andList(mends)
+	return off(names) + andList(why) + "; " + andList(mends)
 }
 
 // lostCall is a ledger that isn't there, called by hooks of one form.
@@ -441,4 +520,88 @@ func andList(items []string) string {
 		return strings.Join(items, "")
 	}
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// entryLines say what keeps Ledger's entries in git's config from checking
+// the record, a line for each kind of fault.
+func (s Status) entryLines() []string {
+	lines := []string{s.unwrittenLine(), s.disabledLine()}
+	lines = append(lines, s.entryLostLines()...)
+	return slices.DeleteFunc(lines, func(line string) bool { return line == "" })
+}
+
+// entriesOf are the faults of the kinds, in the order of the hooks.
+func (s Status) entriesOf(kinds ...entryKind) []entryFault {
+	return slices.DeleteFunc(slices.Clone(s.entries), func(f entryFault) bool { return !slices.Contains(kinds, f.kind) })
+}
+
+// unwrittenLine says which of Ledger's entries init must write, where any:
+// missing, or not as Ledger writes them now.
+func (s Status) unwrittenLine() string {
+	faults := s.entriesOf(entryMissing, entryStale)
+	if len(faults) == 0 {
+		return ""
+	}
+	names, why := make([]string, len(faults)), make([]string, len(faults))
+	for i, f := range faults {
+		names[i], why[i] = f.hook, Entry(f.hook)+" isn't as Ledger writes it now"
+		if f.kind == entryMissing {
+			why[i] = Entry(f.hook) + " isn't in git's config"
+		}
+	}
+	return off(names) + andList(why) + "; run ledger init"
+}
+
+// disabledLine says which of Ledger's entries are disabled, where any, and
+// how to enable them, which init never does, since someone disabled them on
+// purpose.
+func (s Status) disabledLine() string {
+	faults := s.entriesOf(entryDisabled)
+	if len(faults) == 0 {
+		return ""
+	}
+	names, settings, unsets := make([]string, len(faults)), make([]string, len(faults)), make([]string, len(faults))
+	for i, f := range faults {
+		names[i], settings[i] = f.hook, Entry(f.hook)+".enabled"
+		unsets[i] = "git config --unset " + settings[i]
+	}
+	verb := " is false; unset it with "
+	if len(faults) > 1 {
+		verb = " are false; unset them with "
+	}
+	return off(names) + andList(settings) + verb + andList(unsets)
+}
+
+// entryLostLines say which of Ledger's entries call a ledger that isn't
+// there, or can't run, a line for each such ledger, naming it once.
+func (s Status) entryLostLines() []string {
+	var binaries []string
+	byBinary := make(map[string][]string)
+	for _, f := range s.entriesOf(entryLost) {
+		if _, seen := byBinary[f.binary]; !seen {
+			binaries = append(binaries, f.binary)
+		}
+		byBinary[f.binary] = append(byBinary[f.binary], f.hook)
+	}
+	lines := make([]string, 0, len(binaries))
+	for _, binary := range binaries {
+		hooks := byBinary[binary]
+		entries := make([]string, len(hooks))
+		for i, hook := range hooks {
+			entries[i] = Entry(hook)
+		}
+		verb := " calls "
+		if len(hooks) > 1 {
+			verb = " call "
+		}
+		lines = append(lines, andList(entries)+verb+binary+", which isn't there or can't run, so every "+andList(operations(hooks, ""))+
+			" goes unchecked; run ledger init as the ledger on the PATH")
+	}
+	return lines
+}
+
+// off is how a line saying git's hooks are off starts, for the hooks of
+// the names, up to why.
+func off(names []string) string {
+	return "git hooks are off, so nothing checks the record before " + strings.Join(operations(names, "a "), " or ") + ": "
 }

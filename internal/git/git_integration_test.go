@@ -822,6 +822,47 @@ func TestTipsHoldingInARealRepositoryReadsEachDifferentFolderOnce(t *testing.T) 
 	}
 }
 
+func TestRunsConfigHooksInARealGit(t *testing.T) {
+	repo := realRepo(t)
+
+	got, err := git.Repo{Runner: git.Exec{}, Dir: repo}.RunsConfigHooks(t.Context())
+
+	if err != nil || !got {
+		t.Errorf("RunsConfigHooks() in a real git = %v, %v; want true", got, err)
+	}
+}
+
+func TestLocalSettingsInARealGitAreTheRepositorysOwnInEveryWorktree(t *testing.T) {
+	repo := realRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	worktree := filepath.Join(t.TempDir(), "wt")
+	runGit(t, repo, "worktree", "add", "-q", worktree)
+	command := `f() { printf '%s\n' "it's \"$1\"" >&2; }; f`
+	r := git.Repo{Runner: git.Exec{}, Dir: worktree}
+	ctx := t.Context()
+	for _, s := range [][2]string{{"hook.ledger-pre-commit.command", command}, {"hook.ledger-pre-commit.event", "pre-commit"}} {
+		if err := r.SetLocal(ctx, s[0], s[1]); err != nil {
+			t.Fatalf("SetLocal(%s) error = %v", s[0], err)
+		}
+	}
+	if err := r.SetGlobal(ctx, "hook.ledger-pre-push.event", "pre-push"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{"hook.ledger-pre-commit.command": command, "hook.ledger-pre-commit.event": "pre-commit"}
+	for _, dir := range []string{repo, worktree} {
+		held, err := git.Repo{Runner: git.Exec{}, Dir: dir}.LocalSettings(ctx, `^hook\.ledger-`)
+		if err != nil || !reflect.DeepEqual(held, want) {
+			t.Errorf("LocalSettings(^hook.ledger-) in %s = %q, %v; want %q, the global setting left out", dir, held, err, want)
+		}
+	}
+	if text, err := os.ReadFile(filepath.Join(repo, ".git", "config")); err != nil || !bytes.Contains(text, []byte(`[hook "ledger-pre-commit"]`)) {
+		t.Errorf("the repository's own config reads %q, %v; want it to hold the entry", text, err)
+	}
+}
+
 func TestChangesSentAreTheCommitsTheRemoteLacksAndTheFilesEachChanged(t *testing.T) {
 	repo := realRepo(t)
 	remote := realRepo(t)

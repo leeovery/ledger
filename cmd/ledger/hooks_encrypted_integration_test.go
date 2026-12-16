@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/leeovery/ledger/internal/githooks"
 )
 
 // lockedNoticeFor is what a check says, on stderr, of a record locked on the
@@ -248,13 +246,7 @@ func (f *flow) setUp(clone string) {
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
 		f.gitAt(clone, "config", kv[0], kv[1])
 	}
-	for _, name := range githooks.Names() {
-		hook := filepath.Join(clone, ".git", "hooks", name)
-		write(f.t, hook, f.read(filepath.Join(".git", "hooks", name)))
-		if err := os.Chmod(hook, githooks.Perm); err != nil {
-			f.t.Fatal(err)
-		}
-	}
+	f.setEntries(clone, f.ledgerAt)
 }
 
 func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testing.T) {

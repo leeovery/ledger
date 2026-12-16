@@ -1,6 +1,6 @@
 // Package setup sets a repository up for Ledger: the files ledger init
-// writes, the git and Claude Code hooks it installs, and what it leaves as
-// it found it.
+// writes, Ledger's entries in git's config and its Claude Code hooks, and
+// what it leaves as it found it.
 package setup
 
 import (
@@ -20,8 +20,8 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// Report is what init did: each file it wrote or left, in order, and git's
-// hooks as they are now, which say why it wrote none where it wrote none.
+// Report is what init did: each file and git config entry it wrote or
+// left, in order, and git's hooks as they are now.
 type Report struct {
 	// AlreadySetUp is a repository whose root already holds .ledger.toml:
 	// init wrote only what was missing of Ledger's own, as mendSetup says,
@@ -35,26 +35,43 @@ type Report struct {
 	Binary string
 }
 
-// Step is one file or folder init wrote, or left as it was.
+// Step is one file or folder init wrote, or left as it was, or one of
+// Ledger's entries in git's config.
 type Step struct {
-	Path   string // from the repository's root; a folder's ends in /
+	// Path is a file's or folder's from the repository's root, a folder's
+	// ending in /, or an entry's, as git config hook.ledger-pre-commit.
+	Path   string
 	Action Action
-	Detail string // what a merge added, or why init left the file
+	Detail string // what a merge added, or why init left it
 }
 
-// Action is what init did with a file.
+// Action is what init did with a file or an entry.
 type Action int
 
-// What init does with a file.
+// What init does with a file or an entry.
 const (
-	ActionUnknown   Action = iota
-	ActionCreated          // it wasn't there
-	ActionMerged           // Ledger's part added to what was there
-	ActionAppended         // Ledger's part added at its end
-	ActionSkipped          // left as it was
-	ActionReplaced         // another's put aside for Ledger's, which runs it
-	ActionRewritten        // Ledger's, written again to call the ledger on the PATH now
+	ActionUnknown  Action = iota
+	ActionCreated         // it wasn't there
+	ActionMerged          // Ledger's part added to what was there
+	ActionAppended        // Ledger's part added at its end
+	ActionSkipped         // left as it was
+	ActionWritten         // an entry in git's config, set as Ledger writes it
 )
+
+// unhookedError is a write to git's config that failed once the record was
+// set up, so Ledger's git hooks aren't.
+type unhookedError struct {
+	err error
+}
+
+func (e *unhookedError) Error() string {
+	return "the record is set up, but Ledger's git hooks aren't: " + e.err.Error()
+}
+
+// Fix is what sets the hooks up.
+func (e *unhookedError) Fix() string { return "run ledger init again" }
+
+func (e *unhookedError) Unwrap() error { return e.err }
 
 // refusedError is a repository init won't set up, and what to do about it.
 type refusedError struct {
@@ -70,8 +87,8 @@ func (e *refusedError) Fix() string { return e.fix }
 // Initialiser sets up the repository the working folder is in, for a
 // Ledger that writes the record's format Format, whose git hooks call the
 // ledger at Binary, the first on the PATH, as the PATH gives it; "" where
-// none is on it. Self is this ledger's own path: the hooks are written only
-// where Binary is it.
+// none is on it. Self is this ledger's own path: the hooks' entries are
+// written only where Binary is it.
 type Initialiser struct {
 	Git    git.Runner
 	Format int
@@ -82,12 +99,14 @@ type Initialiser struct {
 // Init sets the repository up for Ledger, owned by owner, or where owner is
 // "" by the first word of git's user.name. It refuses a linked worktree, a
 // .ledger/ that isn't Ledger's, a repository where git ignores the record,
-// and a repository with no owner to name, and writes nothing where it
-// refuses or fails before its writes. Where git
+// a repository with no owner to name, and a git that runs no config hooks,
+// and writes nothing where it refuses or fails before its writes. Where git
 // holds settings the working tree doesn't, as on a branch from before
 // Ledger was set up, it refuses rather than start a second record. Every
 // file is planned before the first is written, then all are written
-// together, so a file it can't merge into leaves nothing written. A repository already set
+// together, so a file it can't merge into leaves nothing written; Ledger's
+// entries in git's config are written after them, and a failure there says
+// the record is set up and its git hooks aren't. A repository already set
 // up, as a fresh clone is, is reported so, and gets only what is missing of
 // Ledger's own, as mendSetup says.
 func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
@@ -121,18 +140,31 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	if err := p.write(); err != nil {
 		return Report{}, err
 	}
-	p.report.Hooks = p.place.Status()
+	if err := p.writeConfig(ctx, repo); err != nil {
+		return Report{}, &unhookedError{err: err}
+	}
+	return p.withHooks(ctx, repo)
+}
+
+// withHooks is p's report, with git's hooks as githooks reads them now.
+func (p *plan) withHooks(ctx context.Context, repo git.Repo) (Report, error) {
+	hooks, err := githooks.Read(ctx, repo)
+	if err != nil {
+		return Report{}, err
+	}
+	p.report.Hooks = hooks
 	return p.report, nil
 }
 
 // mendSetup writes what is missing of Ledger's own in a repository already
 // set up, such as a fresh clone, as a fresh init does, in two stages. First
-// the record's folders git dropped as empty and Ledger's git hooks that are
-// missing or out of date, calling ledger, written together. Then its Claude
-// Code hooks and its section of CLAUDE.md, as mendClaude says: one that
-// can't be planned or written is left, saying why, never failing init or
-// undoing the first stage, so git's hooks are mended whatever state the
-// Claude Code files are in. It writes nothing else of the record.
+// the record's folders git dropped as empty, then Ledger's entries in git's
+// config that are missing or out of date, calling ledger: a failure there
+// fails init. Then its Claude Code hooks and its section of CLAUDE.md, as
+// mendClaude says: one that can't be planned or written is left, saying
+// why, never failing init or undoing the first stage, so git's hooks are
+// mended whatever state the Claude Code files are in. It writes nothing
+// else of the record.
 func mendSetup(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
 	p := plan{root: root, hooksCall: ledger, mending: true, report: Report{AlreadySetUp: true, Binary: ledger.path}}
 	err := p.missingFolders()
@@ -145,12 +177,14 @@ func mendSetup(ctx context.Context, repo git.Repo, root string, ledger binary) (
 	if err == nil {
 		err = p.write()
 	}
+	if err == nil {
+		err = p.writeConfig(ctx, repo)
+	}
 	if err != nil {
 		return Report{}, err
 	}
 	p.report.Steps = append(p.report.Steps, mendClaude(root)...)
-	p.report.Hooks = p.place.Status()
-	return p.report, nil
+	return p.withHooks(ctx, repo)
 }
 
 // setUp reports whether the repository is set up already. It refuses a
