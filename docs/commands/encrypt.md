@@ -53,7 +53,7 @@ staged .ledger/ again, plain, and .ledger.toml
 next: commit .ledger.toml and .ledger/; the record's history keeps its ciphertext
 ```
 
-`ledger encrypt off` takes out only the filter lines `on` added. The union lines `ledger init` wrote, and any lines of your own, stay. Each access file keeps its public key. If you turn encryption on again, Ledger makes a new project key and encrypts it for every key kept:
+`ledger encrypt off` takes out only the filter lines `on` added. The union lines, and any lines of your own, stay. Each access file keeps its public key. If you turn encryption on again, Ledger makes a new project key and encrypts it for every key kept:
 
 ```text
 made the project key a3d7e4a4, locked for your key sam

@@ -52,7 +52,12 @@ A migration writes all or nothing, and [`ledger migrate`: bring the record to th
 
 The move from format 5 to format 6 writes two lines into `.ledger/.gitattributes`, and rewrites nothing else. They set git's union rule for the log and the session files, so a branch merges or rebases as your project does. Format 6 also brings random ids, such as `D7k2mx`, which a Ledger from before it can't read. At format 6, that Ledger asks you to upgrade, instead of calling the log broken. Numbered ids stay valid.
 
-Land or rebase your design branches before you migrate. Git reads the union lines from the branch checked out, so a branch made earlier lacks them. It conflicts once, in the log and the session files, when it merges the default branch. Keep both sides' lines, or rebase it instead.
+## Branches made before format 6
+
+Land your design branches before you migrate. Git reads the union lines from the branch checked out, so a branch made earlier lacks them. If it merges the default branch, it conflicts once, in the log and the session files. To get past it:
+
+- rebase the branch onto the default branch instead, because a rebase checks out the default branch, which holds the union lines;
+- or keep both sides' lines in each conflict, then commit the merge.
 
 ## Format 5: the encrypt setting
 

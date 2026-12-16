@@ -10,8 +10,8 @@ ledger list decision --open
 ```
 
 ```text
-D2 2026-12-12, billing, in force: Bill yearly
-D3 (Claude's call) 2026-12-12, billing, in force: Invoices as PDF
+D5qmcp 2026-12-16, billing, in force: Bill yearly
+D89cwm (Claude's call) 2026-12-16, billing, in force: Invoices as PDF
 ```
 
 It prints one line for each entry, or `no entries match`. A withdrawn entry is never listed.
@@ -41,7 +41,7 @@ Each line gives, in order:
 - the id, with " (Claude's call)" after a decision Claude made that the owner hasn't agreed;
 - the date;
 - the area;
-- where it stands: for example `in force`, `replaced by D2`, `open` or `answered by D5`, or the status of an experiment;
+- where it stands: for example `in force`, `replaced by D5qmcp`, `open` or `answered by D7jdby`, or the status of an experiment;
 - for an open question, who answers it: for example `for Sam`;
 - the title, or the text if it has no title.
 

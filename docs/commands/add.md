@@ -16,10 +16,10 @@ EOF
 ```
 
 ```text
-Q8cqq7
+Q3arcf
 ```
 
-It prints the new id. For an entry that changes another, it prints the type and the ids named instead, such as `note D5jmff`.
+It prints the new id. For an entry that changes another, it prints the type and the ids named instead, such as `note Q3arcf`.
 
 ## Usage
 
@@ -47,12 +47,14 @@ If the entry breaks a rule, `ledger add` refuses it and writes nothing. The mess
 ledger: new entry: id is given, but add gives it
 ```
 
-It also refuses a line the log already holds, because git reads a line written twice as one entry. A note made twice on one day is such a line:
+It also refuses an entry the log already holds word for word. Union can leave a line twice, so Ledger reads two identical lines as one entry. A note made twice on one day is such an entry:
 
 ```text
-ledger: new entry: line 16 of the log is this line already, and a line written twice is read as one entry
-fix: tell this entry apart by a different why; where its type takes none, as an assign or an agree, say it under a new heading in today's session file
+ledger: new entry: line 17 of the log is this line already, and a line written twice is read as one entry
+fix: tell this entry apart by different wording in its text
 ```
+
+The fix names the wording the entry holds, its `text` or its `why`. An entry with neither, such as an assign or an agree, goes under a new heading of the session file instead.
 
 [Entries: every field `ledger add` takes](../entries.md) lists every field each type takes.
 

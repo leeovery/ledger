@@ -14,11 +14,11 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. A built spec is frozen, so Ledger no longer checks what it cites. Later decisions replace the decisions it draws on without touching the built spec.
 
-**Clash:** two different entries with one id, one from each side of a merge or rebase. `ledger check` and the git hooks refuse it, naming the line to rename, and you mend it by hand. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) has the steps.
+**Clash:** two different entries with one id, most often one from each side of a merge or rebase. `ledger check` and the git hooks refuse it, naming the line to rename, and you mend it by hand. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) has the steps.
 
 **Claude's call:** a decision Claude made that the owner hasn't agreed. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
 
-**Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other refuses any edit Claude makes to the log through its edit tools.
+**Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
 **Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
 
@@ -38,7 +38,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Format:** the version of the layout the record is written in, set by `format` in `.ledger.toml`. If a newer Ledger moves the format on, `ledger migrate` brings the record up to it.
 
-**Id:** the name `ledger add` gives a decision, question, finding or experiment, such as D7k2mx: the kind's prefix, a digit from 2 to 9, then four letters or digits, picked at random. An id never changes once given. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
+**Id:** the name `ledger add` gives a decision, question, finding or experiment, such as D7k2mx. It is the kind's prefix, a digit from 2 to 9, then four characters picked at random. Each character is a digit from 2 to 9, or a lower-case letter other than i, l and o, so none is mistaken for another. Ledger never changes an id, and you rename one by hand only to mend a clash. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
 
 **In force:** a decision or finding that no later entry has replaced or withdrawn. A decision that's been updated is still in force.
 
@@ -114,6 +114,8 @@ Ledger checks every id a page cites before each commit.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 
+**The guard:** the Claude Code hook that runs `ledger hook guard` before each of Claude's edit tools. It refuses any edit of the log, so only `ledger add` writes it. It lets an edit through while the log is being mended by hand, such as during a merge, or while a clash stands.
+
 **The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each is a config entry, such as `hook.ledger-pre-commit`. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
 
 **The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger migrate` changes a line already there, besides a clash mended by hand.
@@ -128,7 +130,7 @@ Ledger checks every id a page cites before each commit.
 
 **Type:** what an entry is, named in its `type` field. There are twelve. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made.
 
-**Union:** the rule git merges the log and the session files by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so they never conflict.
+**Union:** the rule git merges the log and the session files by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so the two files don't conflict when you merge or rebase on your machine.
 
 **Updated:** a decision that a later decision names in `updates`, adding to it. Both stay in force.
 

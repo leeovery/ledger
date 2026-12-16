@@ -4,7 +4,7 @@ A design talked through over several sessions loses whatever nobody wrote down, 
 
 ## Try it
 
-In practice you talk, and Claude runs these. To run them yourself, carry on from [The record: every decision kept, with who and why](the-record.md), which recorded D47ybn and D4fxk6. Use today's date in place of 2026-12-16.
+In practice you talk, and Claude runs these. To run them yourself, carry on from [The record: every decision kept, with who and why](the-record.md), which recorded D7hdmh and D5qmcp. Use today's date in place of 2026-12-16.
 
 ```sh
 # Add a section to today's session file
@@ -12,7 +12,7 @@ printf '\n## Refunds\n' \
   >> .ledger/sessions/2026-12-16.md
 
 # Claude raises a question.
-# Ledger prints its id, Q6kazh.
+# Ledger prints its id, Q3arcf.
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
  "said": "sessions/2026-12-16.md#refunds",
@@ -29,7 +29,7 @@ ledger add <<'EOF'
 EOF
 ```
 
-The first `ledger add` prints `Q6kazh`, a question for Sam, the owner. The second is refused, and nothing is written:
+The first `ledger add` prints `Q3arcf`, a question for Sam, the owner. The second is refused, and nothing is written:
 
 ```text
 ledger: new entry: said sessions/2026-12-16.md#tax, but sessions/2026-12-16.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)

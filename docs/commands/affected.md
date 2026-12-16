@@ -5,13 +5,14 @@
 ## Example
 
 ```sh
-# F2 replaced F1, and E1 relies on F1
+# E8493a relies on F8pyr6, which
+# F6qmwc has since replaced
 ledger affected
 ```
 
 ```text
-E1 2026-12-12, billing, running: Retry timing
-  relies on F1, replaced by F2
+E8493a 2026-12-16, billing, running: Retry timing
+  relies on F8pyr6, replaced by F6qmwc
 ```
 
 Under each affected entry, an indented line names the replaced entry it relies on, and what replaced it. For an entry since withdrawn, the line says `withdrawn` instead.
@@ -39,19 +40,19 @@ An entry names what it rests on in `relies_on`. Ledger never changes an affected
 A new entry that relies on the replacement doesn't settle it. The old entry stays affected until it's kept or replaced.
 
 ```sh
-# E1 still holds, resting on F2 now
+# E8493a still holds, resting on F6qmwc now
 ledger add <<'EOF'
 {"type": "keep", "by": "Sam",
- "said": "sessions/2026-12-13.md#retries",
- "id": "E1", "relies_on": ["F2"]}
+ "said": "sessions/2026-12-16.md#retries",
+ "id": "E8493a", "relies_on": ["F6qmwc"]}
 EOF
 ```
 
 ```text
-keep E1
+keep E8493a
 ```
 
-Ledger now reads E1 as resting on F2, so `ledger affected` and the summary stop naming it. Nothing else about E1 changes, and `ledger show E1` lists the keep. A later keep overrides an earlier one.
+Ledger now reads E8493a as resting on F6qmwc, so `ledger affected` and the summary stop naming it. Nothing else about E8493a changes, and `ledger show E8493a` lists the keep. A later keep overrides an earlier one.
 
 Claude keeps its own calls. A keep of your decision, or of one you agreed, is yours to make.
 

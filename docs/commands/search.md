@@ -10,7 +10,7 @@ ledger search gateway
 ```
 
 ```text
-F2 2026-12-12, billing, in force: The gateway settles in three days.
+F6qmwc 2026-12-16, billing, in force: The gateway settles in three days.
 ```
 
 It prints one line for each match, as `ledger list` does, or `no entries match`.
@@ -43,11 +43,11 @@ Without `--all`, `ledger search` looks only at what's in force or open:
 - open questions;
 - experiments planned or running.
 
-With `--all`, the same search finds F1 too:
+With `--all`, the same search finds F8pyr6 too:
 
 ```text
-F1 2026-12-12, billing, replaced by F2: The gateway settles in two days.
-F2 2026-12-12, billing, in force: The gateway settles in three days.
+F8pyr6 2026-12-16, billing, replaced by F6qmwc: The gateway settles in two days.
+F6qmwc 2026-12-16, billing, in force: The gateway settles in three days.
 ```
 
 ## Exit codes

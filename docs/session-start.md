@@ -15,14 +15,14 @@ ledger agent
 
 ```text
 # Where the record stands
-read first: .ledger/now.md, then .ledger/sessions/2026-12-12.md, the latest session file
-today's session file: .ledger/sessions/2026-12-12.md, started
+read first: .ledger/now.md, then .ledger/sessions/2026-12-16.md, the latest session file
+today's session file: .ledger/sessions/2026-12-16.md, started
 in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 waiting on Sam:
 open questions for Sam: 1, all below
-- Q1: Do refunds pro-rate?
-Claude's calls not agreed: D3
-affected: E1
+- Q3arcf: Do refunds pro-rate?
+Claude's calls not agreed: D89cwm
+affected: E8493a
 live specs: none
 ```
 
@@ -50,7 +50,7 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 | `live specs` | The count, then every spec in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
 
-In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all, such as `ledger affected`. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If the config entry for a git hook is missing, the summary says so, with the fix:
+In the summary above, `affected: E8493a` means E8493a relies on F8pyr6, which F6qmwc has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all, such as `ledger affected`. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If the config entry for a git hook is missing, the summary says so, with the fix:
 
 ```text
 git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push isn't in git's config; run ledger init

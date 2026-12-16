@@ -11,25 +11,25 @@ ledger area billing
 
 ```text
 decisions in force:
-D2 2026-12-12: Bill yearly
+D5qmcp 2026-12-16: Bill yearly
   cited by specs: specs/billing.md
-D3 2026-12-12: Invoices as PDF
+D89cwm 2026-12-16: Invoices as PDF
   cited by specs: specs/billing.md
-D4 2026-12-12: Sign off specs/billing.md
+D3yg8y 2026-12-16: Sign off specs/billing.md
 
 questions open:
-Q1 2026-12-12, for Sam: Do refunds pro-rate?
+Q3arcf 2026-12-16, for Sam: Do refunds pro-rate?
   cited by specs: specs/billing.md
-  Q2 2026-12-12, for Sam: Is a refund paid back to the card?
+  Q8a6mx 2026-12-16, for Sam: Is a refund paid back to the card?
 
 findings in force:
-F2 2026-12-12: The gateway settles in three days.
+F6qmwc 2026-12-16: The gateway settles in three days.
 
 experiments at any status:
-E1 2026-12-12, running: Retry timing
+E8493a 2026-12-16, running: Retry timing
 ```
 
-It prints up to four lists, leaving out any that would be empty. Under an entry, `cited by specs:` names every spec citing it, live or built. D4 has no such line, because no spec cites D4: D4 is the sign-off, naming the spec in `evidence`.
+It prints up to four lists, leaving out any that would be empty. Under an entry, `cited by specs:` names every spec citing it, live or built. D3yg8y has no such line, because no spec cites D3yg8y: D3yg8y is the sign-off, naming the spec in `evidence`.
 
 ## Usage
 
@@ -60,7 +60,7 @@ With `--json`, the top-level `parts` holds the four lists, each with its kind an
 | `specs` | Every entry | The specs citing it, empty if none |
 | `parts` | A question | The ids of its parts, empty if none |
 
-So `parts` means the four lists at the top level, and the parts of a question on a question. A part is listed in its own right too, as Q2 is.
+So `parts` means the four lists at the top level, and the parts of a question on a question. A part is listed in its own right too, as Q8a6mx is.
 
 ## Exit codes
 

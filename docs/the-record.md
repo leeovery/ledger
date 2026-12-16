@@ -15,7 +15,7 @@ printf '## Billing\n' \
   > .ledger/sessions/2026-12-16.md
 
 # Record a decision Sam made today.
-# Ledger prints its new id, D47ybn.
+# Ledger prints its new id, D7hdmh.
 ledger add <<'EOF'
 {"type": "decision", "by": "Sam",
  "said": "sessions/2026-12-16.md#billing",
@@ -26,7 +26,8 @@ ledger add <<'EOF'
 EOF
 
 # Sam changes their mind, citing the id
-# Ledger printed. Ledger prints D4fxk6.
+# that Ledger printed. Ledger prints
+# D5qmcp.
 ledger add <<'EOF'
 {"type": "decision", "by": "Sam",
  "said": "sessions/2026-12-16.md#billing",
@@ -34,45 +35,45 @@ ledger add <<'EOF'
  "title": "Bill yearly",
  "text": "Each customer pays once a year.",
  "why": "Customers asked for one bill a year.",
- "replaces": ["D47ybn"],
+ "replaces": ["D7hdmh"],
  "reason": "changed-mind"}
 EOF
 
-# See D47ybn and what became of it
-ledger show D47ybn
+# See D7hdmh and what became of it
+ledger show D7hdmh
 ```
 
-`ledger show D47ybn` prints the decision, then its history:
+`ledger show D7hdmh` prints the decision, then its history:
 
 ```text
-D47ybn decision, 2026-12-16, by Sam, in billing
+D7hdmh decision, 2026-12-16, by Sam, in billing
 said: sessions/2026-12-16.md#billing
 title: Bill monthly
 text: Each customer pays on the 1st.
 why: One bill a month keeps support simple.
 
-replaced by D4fxk6, 2026-12-16, by Sam: changed-mind
-in force now: D4fxk6
+replaced by D5qmcp, 2026-12-16, by Sam: changed-mind
+in force now: D5qmcp
 ```
 
 ## What happens
 
 - Each entry becomes one line at the end of `.ledger/record.jsonl`, the log. Only `ledger add` adds to the log.
-- `ledger add` gives each entry today's date, and a new decision, question, finding or experiment a random id. An id never changes once given.
-- D47ybn stays in the log, out of force. Anyone reading it later sees what replaced it, when, and why.
+- `ledger add` gives each entry today's date, and a new decision, question, finding or experiment a random id. Ledger never changes an id, and you rename one by hand only to mend a clash.
+- D7hdmh stays in the log, out of force. Anyone reading it later sees what replaced it, when, and why.
 - An entry names in `said` the section of a session file where it settled. Ledger refuses an entry whose section doesn't exist yet.
-- In the same sitting, Claude updates `product.md` to cite the new ids. Before a commit, Ledger refuses a page that still cites D47ybn.
+- In the same sitting, Claude updates `product.md` to cite the new ids. Before a commit, Ledger refuses a page that still cites D7hdmh.
 
 ## Four kinds of entry
 
 | Id | Kind | What it holds |
 |---|---|---|
-| D47ybn | Decision | A choice, with who made it and why |
-| Q6kazh | Question | Something not yet settled, and who answers it |
-| F4rk9w | Finding | A fact the design rests on, and how it's known |
-| E7hb2n | Experiment | A test planned before it runs, with a prediction |
+| D7hdmh | Decision | A choice, with who made it and why |
+| Q3arcf | Question | Something not yet settled, and who answers it |
+| F6qmwc | Finding | A fact the design rests on, and how it's known |
+| E8493a | Experiment | A test planned before it runs, with a prediction |
 
-An id is the kind's letter, a digit from 2 to 9, then four letters or digits. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
+The [Glossary](glossary.md) gives the shape of an id. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
 
 Other entries change these four. For example, an answer closes a question, and an agree entry agrees a Claude's call.
 
@@ -91,6 +92,7 @@ The files `ledger init` makes for the record:
 |---|---|
 | `.ledger.toml` | The settings, such as the owner and the format |
 | `.ledger/record.jsonl` | The log: every entry, one a line |
+| `.ledger/.gitattributes` | The union lines, so branches merge the log |
 | `.ledger/sessions/` | One file a day of talk, such as `2026-12-16.md` |
 | `.ledger/product.md` | The product as it stands, citing ids |
 | `.ledger/now.md` | The phase, then one line a thread in flight |

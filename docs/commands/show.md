@@ -6,30 +6,30 @@
 
 ```sh
 # Show a question, with its note
-ledger show Q1
+ledger show Q3arcf
 ```
 
 ```text
-Q1 question, 2026-12-12, by Claude, in billing
-said: sessions/2026-12-12.md#refunds
+Q3arcf question, 2026-12-16, by Claude, in billing
+said: sessions/2026-12-16.md#refunds
 text: Do refunds pro-rate?
-parts: Q2
+parts: Q8a6mx
 
 for Sam
-note, 2026-12-12, by Claude: Leaning yes, by the day.
+note, 2026-12-16, by Claude: Leaning yes, by the day.
 open
 cited by specs: specs/billing.md
 ```
 
-It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q2 names Q1 in `part_of`, so `parts` lists Q2. The spec `specs/billing.md` cites Q1.
+It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q8a6mx names Q3arcf in `part_of`, so `parts` lists Q8a6mx. The spec `specs/billing.md` cites Q3arcf.
 
 ## Old ids from an import
 
 If no entry has the id you give, `ledger show` looks for it as an old id. An import keeps the old id as `was` in the `origin` of the entry. Session files and research reports from before a move cite these ids.
 
 ```text
-B22 is the old id of Q5
-Q5 question, 2026-12-12, by Sam, in billing
+B22 is the old id of Q4dum2
+Q4dum2 question, 2026-12-16, by Sam, in billing
 ```
 
 The first line says the id was an old one, then the entry follows as usual. If several entries carry the old id, `ledger show` prints each, a blank line between. An id the record has now always wins over an old id. With `--json`, it prints `old_id` and an `entries` list.

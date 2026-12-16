@@ -32,7 +32,7 @@ Ledger speaks in two ways:
 
 ## Branches and merges
 
-- [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md): `is already the id of line`.
+- [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md): `is already the id of line`, or `is the id of line 4 too, which the default branch holds`.
 - [A session file repeats a section](troubleshooting/repeated-section.md): `is used again`, with `where union or a replayed commit repeated the section`.
 
 ## Related

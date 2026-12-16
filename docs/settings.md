@@ -99,7 +99,7 @@ With `encrypt = true`, git stores every line of the record encrypted, and any ma
 - it adds lines to `.ledger/.gitattributes` that send the record through Ledger's filter;
 - it stages the record again, encrypted, for you to commit.
 
-`encrypt` needs format 5. If the record is at an older format, run `ledger migrate` first. `ledger encrypt off` sets it back to `false`. [Encryption: a private record in a public repository](encryption.md) shows the whole path, from your first key to giving a teammate access.
+`encrypt` needs the format this Ledger writes. If the record is at an older format, run `ledger migrate` first. `ledger encrypt off` sets it back to `false`. [Encryption: a private record in a public repository](encryption.md) shows the whole path, from your first key to giving a teammate access.
 
 ## What's refused
 

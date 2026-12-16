@@ -10,9 +10,9 @@ ledger refs .ledger/product.md
 ```
 
 ```text
-D2 in force
-D3 in force
-Q1 open, for Sam
+D5qmcp in force
+D89cwm in force
+Q3arcf open, for Sam
 ```
 
 It prints one line for each id, in the order the file cites them.
@@ -31,12 +31,12 @@ ledger refs [FILE] [--json]
 Without a file, `ledger refs` reads standard input:
 
 ```sh
-printf 'D1 and F2\n' | ledger refs
+printf 'D7hdmh and F6qmwc\n' | ledger refs
 ```
 
 ```text
-D1 replaced by D2
-F2 in force
+D7hdmh replaced by D5qmcp
+F6qmwc in force
 ```
 
 ## What it reads

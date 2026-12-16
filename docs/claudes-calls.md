@@ -4,18 +4,18 @@ Claude makes small decisions while you talk, and some you never see settle. Ledg
 
 ## Try it
 
-This carries on from [The record: every decision kept, with who and why](the-record.md), where Sam replaced D47ybn with D4fxk6. If you ran the steps in [Recording: what settles today is written down today](recording.md) too, the log also holds Q6kazh. Your ids differ from these, because each is picked at random. Sam is the owner: you, in your own project.
+This carries on from [The record: every decision kept, with who and why](the-record.md), where Sam replaced D7hdmh with D5qmcp. If you ran the steps in [Recording: what settles today is written down today](recording.md) too, the log also holds Q3arcf. Your ids differ from these, because each is picked at random. Sam is the owner: you, in your own project.
 
 ```sh
 # Claude decides by itself.
-# Ledger prints its id, D2tjy8.
+# Ledger prints its id, D89cwm.
 ledger add <<'EOF'
 {"type": "decision", "by": "Claude",
  "said": "sessions/2026-12-16.md#billing",
  "area": "billing",
  "title": "Invoices as PDF",
  "text": "Each bill goes out as a PDF.",
- "relies_on": ["D4fxk6"]}
+ "relies_on": ["D5qmcp"]}
 EOF
 
 # List what Claude decided without Sam
@@ -25,17 +25,17 @@ ledger list --unagreed
 `ledger list --unagreed` prints:
 
 ```text
-D2tjy8 (Claude's call) 2026-12-16, billing, in force: Invoices as PDF
+D89cwm (Claude's call) 2026-12-16, billing, in force: Invoices as PDF
 ```
 
-You tell Claude yes in the chat. Claude records the agree entry, and Ledger prints `agree D2tjy8`:
+You tell Claude yes in the chat. Claude records the agree entry, and Ledger prints `agree D89cwm`:
 
 ```sh
 # Claude records the yes Sam gave
 ledger add <<'EOF'
 {"type": "agree", "by": "Sam",
  "said": "sessions/2026-12-16.md#billing",
- "ids": ["D2tjy8"]}
+ "ids": ["D89cwm"]}
 EOF
 ```
 
@@ -44,15 +44,15 @@ After the agree entry, `ledger list --unagreed` prints `no entries match`.
 ## What happens
 
 - A decision by Claude is a Claude's call unless Sam is named in `agreed` on it, or Sam agrees it in a later agree entry.
-- A page that cites a Claude's call writes the marker right after the id: `D2tjy8 (Claude's call)`. Before each commit, Ledger refuses a page that leaves the marker out.
+- A page that cites a Claude's call writes the marker right after the id: `D89cwm (Claude's call)`. Before each commit, Ledger refuses a page that leaves the marker out.
 - Once Sam agrees, the marker has to go. Ledger then refuses a page that still has it.
 - At every session start, the summary lists the decisions waiting on Sam to agree, so Claude can raise them.
 - One agree entry names any number of decisions, so Sam can agree a whole section of `product.md` at once.
 
-If `product.md` cites D2tjy8 with no marker, `ledger check` prints this and exits 1:
+If `product.md` cites D89cwm with no marker, `ledger check` prints this and exits 1:
 
 ```text
-.ledger/product.md:4: cites D2tjy8, Claude's call, without " (Claude's call)" right after it
+.ledger/product.md:4: cites D89cwm, Claude's call, without " (Claude's call)" right after it
 ```
 
 ## Calls can't overturn you
@@ -71,9 +71,9 @@ Instead, the call names what it rests on in `relies_on`. Claude decides by itsel
 |---|---|
 | Every Claude's call not yet agreed | `ledger list --unagreed` |
 | What waits on Sam, calls included | `ledger overview` |
-| Whether one decision is agreed | `ledger show D2tjy8` |
+| Whether one decision is agreed | `ledger show D89cwm` |
 
-Until Sam agrees, the history `ledger show D2tjy8` prints says `Claude's call, not yet agreed by Sam`. After that, the line reads `agreed, 2026-12-16, by Sam`.
+Until Sam agrees, the history `ledger show D89cwm` prints says `Claude's call, not yet agreed by Sam`. After that, the line reads `agreed, 2026-12-16, by Sam`.
 
 ## Good to know
 

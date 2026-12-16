@@ -1,6 +1,6 @@
 # A session file repeats a section
 
-After a rebase, a commit or push is refused, and so is `ledger check`:
+After a rebase, Ledger refuses the next commit or push, and `ledger check` says why:
 
 ```console
 $ ledger check
@@ -19,7 +19,21 @@ The refusal names the line that starts the later copy.
 2. If several sections repeat, start with the one lowest in the file. Deleting one moves the lines below it.
 3. Run `ledger check`, then commit the session file.
 
-Every entry names a heading in `said`, which is why each heading is used once in a file. The first copy stays, so each entry still finds its section.
+Every entry names the section where it settled, which is why each heading is used once in a file. The first copy stays, so each entry still finds its section.
+
+## Two sections under one heading
+
+Two people can each write a section with the same heading on one day, such as `## Pricing`, with different text. The merge then holds two sections under one heading, and the refusal is the same. Deleting the later one would lose what it says, and Ledger can't mend it for you until session files are kept by person.
+
+To get past it, rename the later heading, such as to `## Pricing with VAT`. The rename changes a line the branch committed, which the hooks refuse, so commit it past them:
+
+```sh
+# Commit the merge with the heading renamed
+git add .ledger
+git commit --no-edit --no-verify
+```
+
+An entry from the branch still names the first section. Its words are in the renamed one, directly below.
 
 ## Related
 

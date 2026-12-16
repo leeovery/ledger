@@ -41,7 +41,15 @@ ledger migrate
 git add -A && git commit -m "Migrate the record"
 ```
 
-From format 5, the migration writes the union lines into `.ledger/.gitattributes`, and rewrites nothing else. Land or rebase your design branches first, because a branch made earlier conflicts once when it merges the default branch. From formats 2, 3 and 4, the migration changes only the `format` line. From format 1, it first renames `plan.md` to `now.md`, and moves `page_limit` into `page_limits`. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
+What the migration does depends on the format it starts from:
+
+| If the record is at | The migration |
+|---|---|
+| Format 5 | Writes the union lines into `.ledger/.gitattributes`, and rewrites nothing else |
+| Format 2, 3 or 4 | Changes only the `format` line up to format 5, then goes on as from format 5 |
+| Format 1 | Renames `plan.md` to `now.md` and moves `page_limit` into `page_limits`, then goes on as from format 2 |
+
+Whatever the format, land your design branches first, as [Formats: the record keeps up with Ledger](../formats.md) says. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
 
 Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
 

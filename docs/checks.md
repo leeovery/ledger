@@ -4,11 +4,11 @@ Ledger checks the record before every commit, merge and push. It refuses a commi
 
 ## Try it
 
-Sam has replaced D1 with D2, but `product.md` still cites D1:
+Sam has replaced D7hdmh with D5qmcp, but `product.md` still cites D7hdmh:
 
 ```console
 $ git commit -m "Bill yearly"
-.ledger/product.md:3: cites D1, which is out of force: cite D2, which stands in its place
+.ledger/product.md:3: cites D7hdmh, which is out of force: cite D5qmcp, which stands in its place
 ```
 
 [A page cites an entry out of force](troubleshooting/page-cites-out-of-force.md) has the fix, and the other refusals of a page.
@@ -27,7 +27,7 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 
 ## What happens
 
-- The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger migrate` made it, or it mends a clash.
+- The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger migrate` made it, or it mends a clash on a branch. A clash the default branch already holds is mended past the hooks, with `--no-verify`.
 - Two entries with one id, a clash, are refused, naming the line to rename. See [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md).
 - A heading used twice in one session file is refused.
 - Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, an answered question or a finished experiment is refused. A finished experiment leads to a finding of what it measured, and a page cites that, or the decision it led to.

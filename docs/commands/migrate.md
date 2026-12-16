@@ -45,7 +45,7 @@ ledger migrate [--json]
 
 The migration to format 6 writes two union lines into `.ledger/.gitattributes`, beside any lines there, and rewrites nothing else. Numbered ids stay valid. Format 6 brings random ids, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
 
-Land or rebase your design branches first. Git reads the union lines from the branch checked out, so a branch made earlier conflicts once when it merges the default branch. Keep both sides' lines, or rebase it instead.
+Land your design branches first. A branch made earlier conflicts once if it merges the default branch, as [Formats: the record keeps up with Ledger](../formats.md) says.
 
 ## The move to format 5
 

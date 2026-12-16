@@ -69,7 +69,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 			return nil, err
 		}
 		if n := slices.Index(LineTexts(log), strings.TrimSuffix(string(line), "\n")); n >= 0 {
-			return nil, Line{}.refuse(&RepeatedLineError{Num: n + 1})
+			return nil, Line{}.refuse(&RepeatedLineError{Num: n + 1, Worded: worded(e)})
 		}
 		if len(log) > 0 && log[len(log)-1] != '\n' {
 			line = append([]byte("\n"), line...)
@@ -86,7 +86,8 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 // change made again on one day can be: a line written twice is read as one
 // entry (D121), so it would change nothing.
 type RepeatedLineError struct {
-	Num int // the line of the log that holds it
+	Num    int      // the line of the log that holds it
+	Worded []string // the fields of its own wording it holds: text, why, or neither
 }
 
 func (e *RepeatedLineError) Error() string {
@@ -94,10 +95,24 @@ func (e *RepeatedLineError) Error() string {
 }
 
 // Fix is how the entry is told apart from the line the log holds: by its
-// why, or, for a type that takes none, by where it was said.
-func (*RepeatedLineError) Fix() string {
-	return "tell this entry apart by a different why; where its type takes none, as an assign or an agree, " +
-		"say it under a new heading in today's session file"
+// wording, where it has any, or else by where it was said.
+func (e *RepeatedLineError) Fix() string {
+	if len(e.Worded) == 0 {
+		return "say it under a new heading in today's session file, and name that heading in said"
+	}
+	return "tell this entry apart by different wording in its " + strings.Join(e.Worded, " or ")
+}
+
+// worded are the fields of e's own wording it holds, of text and why.
+func worded(e Entry) []string {
+	var out []string
+	if e.Text != "" {
+		out = append(out, "text")
+	}
+	if e.Why != "" {
+		out = append(out, "why")
+	}
+	return out
 }
 
 // entryFromInput reads the entry add is given, which leaves its date, and
