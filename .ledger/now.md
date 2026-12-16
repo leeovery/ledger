@@ -1,6 +1,6 @@
-# Now
-
-Phase: built and released; changes come as features and fixes, each from its decisions or a spec.
-
-- **Encrypting the record** (D100, D101, D102, D103, D104, D108): built and released in 0.6.0; the record is at format 5. Next: Ledger's own record goes on, with Lee's key (D105).
-- **Several people on one project** (Q12): researched (R3) and talked through; after encryption, in two pieces, the ids and then people.
+L1:7884dcf0:YrY7tT7j6RewJ2Bg8Ko7kEqJjXMn
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:rXWzmZfA_L_MGMNFsq2J8Akx6euq5PHcMB6-yTjm6Y17nlQj2ohJ57Bt-YwmR96UWQLQblLxTm3qKpf6_bFcGbGVRj9TdPt8MDErn8iCIip3kWHpcn8ybcecR31MNa5uCnyg6FiNe7JgcBINsp-3Ljs
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:bLWLXswafotJebtCrIzOUfl4F5zkN3GMGzhCxN9ABbXTDOXZHc-SofFnOMVBhZdRhojTM66ftPUXCiwhM0kXmbgNT2dszJ4aKHUxdMKDqDgi5RCNPHSc7KB8aUMbF-ZQepTL53gKt_06WJRQuePm2QH7XMnZnrH7oMPSGlFDtCCC33guuhPcLnFlASKw-fEcT8cCcLlQc8AqOp-4XaeJygIPmmtxtiQbjYSusa8dL3n2px4xTWJmeqP8vJzU3WE1RhCp
+L1:7884dcf0:k-OfmtFXNDg5oBrZR7dbSXGkPIOPSjqqLCwtAWkRaBY19drWeuANNpUbe-bySUkDDjKNJ1qPxe5geedjeYei_lKKaaGiGVIHnFA5NpsP14PlgKi1eLyRXJgNriaZxwb14S_hsPRqHp8juCKQ4rqzi1Gj6l23L5IxFlzHrvm7dId1FhtLmfy-hDJxpyqf2tAqWJWxpra9Zp4

@@ -1,117 +1,117 @@
-# Ledger's git hooks in git's config
-
-Ledger's git hooks become entries in the repository's own git config, never files in git's hooks folder (D117). Git runs them beside any hook manager's hooks, in every worktree, whatever `core.hooksPath` says (F17). Everything Ledger does today to share the hooks folder with other tools goes, and Ledger carries nothing for its own old hook files (D116).
-
-## What changes
-
-Today Ledger writes three files, `pre-commit`, `pre-merge-commit` and `pre-push`, into git's own hooks folder. Every hook manager wants that folder:
-- husky and Vite+ point `core.hooksPath` at a folder of their own, which hides Ledger's files;
-- lefthook and simple-git-hooks write into the same folder, where they and Ledger overwrite each other;
-- Git LFS has its own `pre-push`, which Ledger replaces with one that runs it.
-
-So Ledger carries workarounds: the Git LFS variant of its `pre-push`, advice for husky and lefthook users on what their hooks must run, lines saying it can't confirm a project's own hooks, the handling of `core.hooksPath`, and rewriting hooks an older Ledger wrote.
-
-After this build, `ledger init` writes three entries into the repository's git config. Git runs them, and any tool's own hooks beside them. All of the workarounds go.
-
-## 1. The entries
-
-- The names are fixed: `hook.ledger-pre-commit`, `hook.ledger-pre-merge-commit` and `hook.ledger-pre-push`.
-- Each has an `event`, `pre-commit`, `pre-merge-commit` or `pre-push`, and a `command`.
-- They're written with `git config --local`, into the repository's own config, which every worktree shares. Never into the global config, and never per worktree.
-- Git appends its arguments to the end of a config hook's command (F18). So the command is a shell function, called last, which takes them as its own:
-
-```sh
-ledger_hook() { if [ -x '/opt/homebrew/bin/ledger' ]; then exec '/opt/homebrew/bin/ledger' hook pre-push "$@"; else printf '%s\n' "ledger: not installed at "'/opt/homebrew/bin/ledger'", so the record isn't checked" >&2; fi; }; ledger_hook
-```
-
-- It names the ledger by the whole path init finds it at on the PATH, as the hook files do now, so a Git client started from the Dock, without Homebrew on its PATH, still runs it.
-- Where that ledger is gone, the hook passes with a one-line warning, as now (D91). The path is single-quoted wherever it appears, the warning included, so no path can break the command.
-- `pre-push` passes on git's arguments and its stdin, which git gives each pre-push hook whole (F18). The other two take none.
-- Ledger reads an entry as its own and current only as Ledger writes it, exactly. Anything else under one of Ledger's names, init writes again.
-
-## 2. Which git
-
-- Ledger asks the git on the PATH whether it runs config hooks: inside the repository, `git -c hook.ledger-probe.event=pre-commit -c hook.ledger-probe.command=true hook list pre-commit` lists `ledger-probe` on a git that does (F18).
-- On a git that doesn't, init refuses and writes nothing, saying the git on the PATH runs no config hooks, with the fix: upgrade git, then run `ledger init`.
-- `ledger check`, the git hooks and the summary report it, in the same words.
-- There's no fallback to hook files.
-
-## 3. Whether the hooks are on
-
-The hooks are on where:
-- the git on the PATH runs config hooks;
-- each of the three entries is there, as Ledger writes it now;
-- none has `enabled` set to false;
-- the ledger each names is there and runnable.
-
-Otherwise one report says what's wrong and what to do:
-- **An entry missing or out of date:** run `ledger init`.
-- **An entry disabled:** name the setting, such as `hook.ledger-pre-commit.enabled`, and say to unset it. Init never changes it, since someone set it on purpose.
-- **The ledger gone, or another first on the PATH:** run `ledger init` as the ledger on the PATH, as now.
-
-githooks stays the one owner of these words, and init, `ledger check`, the git hooks and the summary use them, with the Claude Code setup's reports beside them (D109). Ledger reads only its own three entries: never `core.hooksPath`, a hook file, or any hook manager's files.
-
-## 4. Init
-
-- It asks git as section 2 says, and refuses on a git without config hooks.
-- It refuses where no ledger is on the PATH, or another one comes first, as now.
-- It writes each entry that is missing or not current, and nothing else for the git hooks. It never writes, reads or removes a hook file, and never sets, unsets or reads `core.hooksPath`.
-- In a repository already set up, this is the first stage of init's two (D109): the git hooks, then the Claude Code setup.
-- It says what it did a line each, such as "wrote git config hook.ledger-pre-commit".
-
-## 5. What goes
-
-- Writing hook files, and the scripts for them, in every form.
-- Reading hook files: recognising Ledger's own, older forms and Git LFS's stock hook.
-- Rewriting older hooks at each hook run, and its notice.
-- All Git LFS code: the variant `pre-push`, `ledger hook pre-push --lfs`, running Git LFS's `pre-push`, and telling whether a repository uses Git LFS.
-- Locating git's hooks folder, and everything about `core.hooksPath`.
-- The advice to husky and lefthook users on what their hooks must run, including the setup guide's step 6.
-- Every line saying Ledger can't confirm git's hooks, the line about Ledger's hooks in a folder in the working tree, and the line about an empty `core.hooksPath`.
-- The hook runs leaving out the can't-confirm line, merged this morning and not released, which has nothing left to leave out.
-
-## 6. The practice and the docs
-
-- The practice's line that the git hooks run `ledger hook` stays true. It says they're entries in the repository's git config.
-- `docs/commands/init.md`, `docs/commands/hook.md`, `docs/checks.md` and the troubleshooting docs on hooks that are off and on Ledger not on the PATH are rewritten for the entries.
-- The troubleshooting docs on hooks Ledger can't confirm and on Git LFS go, with every link to them.
-- `ledger init`'s and `ledger hook`'s help say the same.
-
-## Bringing this Mac's projects across
-
-This is done by hand once the release is installed, and is no part of the build (D116). All 17 projects set up for Ledger on this Mac have Ledger's current hook files, none uses Git LFS, and none sets `core.hooksPath`. A one-off pass runs `ledger init` in each, which writes the entries, and deletes Ledger's three old hook files from each one's git hooks folder. Folio's own config hook stays.
-
-## Order
-
-1. **The entries and the status:** sections 1 to 3, in githooks, with their tests.
-2. **Init:** section 4, with the integration tests.
-3. **What goes, and the docs:** sections 5 and 6.
-
-The build collects on a feature branch, `feat/config-hooks`, and lands in main whole. It doesn't wait on the encryption build, which is changing `ledger hook pre-push` and internal/check: conflicts are settled as main is merged into the branch, and at the end. It's released after encryption.
-
-## Tests
-
-- **Unit:**
-  - each entry's text, and reading one back as Ledger's and current, or not;
-  - the status for each case in section 3;
-  - a git that runs no config hooks, through a fake git runner.
-- **With real git:**
-  - init writes the entries, and a commit with a broken record is refused;
-  - `pre-push` gets git's arguments and stdin;
-  - a linked worktree runs the entries;
-  - with `core.hooksPath` naming husky's folder, or a folder that isn't there, Ledger's checks still run;
-  - with a project's own `pre-push` file beside the entry, both run on a push;
-  - with the ledger gone, a commit passes with the warning;
-  - init run twice changes nothing the second time.
-- Where Apple's git is on the machine, the integration tests run with it as well as the git on the PATH.
-
-## Known limits
-
-- A git without config hooks skips Ledger's checks without a word: a desktop Git app bundling an older git, or a CI image. Ledger can only ask the git on the PATH.
-- Someone can disable an entry with `enabled = false`. Ledger reports it and never overrides it.
-- A repository still holding Ledger's old hook files runs the checks twice, harmlessly, until the files are deleted. Ledger doesn't notice them.
-
-## Not in this build
-
-- Hooks in the global config, or per worktree.
-- Names that can be configured.
+L1:7884dcf0:9g_rC2R6mDUfiLGIFM5-XxjE8cqf6Ccm3AaHw-KAFc2BcU8vlmK7A3JpisF-nHQyZTL7Ng
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:jFRsvOncmFZS98VLbw9RmKp6lwb1e-vGLJwSEOuJTLuPnpw6CgIG4L_R5o_87APhdhZeVeG115CPfqFQTQfHI-ppOtgkWoCFd0ZoladoU97F3NBa2q_HJJjOU4PZQb1v6O5fw_nw5eI4wui4X_YVK9wTNWzjimxDr53vK5ezdcTJ1m1oCWDFNUy2nGQsVDTMaUDWk7XOC1wPWb7nfNsp1rzrFtT8uwDOoqfYbJL0vT4tn6diVHDdwU8T00ahxYK0idDcDZFL3lScyJLu1qmaH_CVhQItoCWyJnQpMyt0dd0Lk8QVlMZCmfgVvHfuOj_1AjXWsBZjT-U5hnyW55zcKNlkM5bLb4VWiSws_T-lgL4giSmJcimWEbxV19OKXuuqMUd1eo9NC5YopjzTuUaloHef42ldy1aNMtXWEbMczLKRjctThgS5PZqdTnHXrYYNstn4F9iNDMWF9iKaqCTPejbkMMRYYnP8-N6cbBHlLZ_Qots
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:u1S8AxJ1zvEDWW9Yp6xHCb_jRsvPA0r9fP0Me78nOw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ntJwu4xRckwRaCtIs_uyu4O2vZZVETgwsHIZJ79T2SFZCBIec8PlrwiO5lnfWiyAYUU_UcOfi1T2b0e2jLPS27RnrSt8l-B9tUCKlweYGkwKlY_ZiK82eidslyonKnKZQXKNckwJYakFO9TtnCPM9Ns-WdozjBbMTy0Qaf_25n2rCkj9BRDrxGjQhOLJugGFfqx6aPJpE9xhn9bmbfbSk3_EJ3I
+L1:7884dcf0:lBiSKeMDnEkn0NNuY7sU0JNmLVCRRNv6trxskPjXHvYgLLRyZmU-_EE72PwGW2f-8gtXAsfDtDnHahtXmVQP9WL8kp4JJ6kpPc3-kJ9or1T0dpmSfddlGAUonF43C4FbSOc_iBDvJVnRPqcz8b8
+L1:7884dcf0:HIT-i0zVSzU2bUK0uot1kAyTYR-qd7vCHKXsifBfptyPDMybGaauYeARPXp09OS43udPsT3nSgFw2RUfJc3QM8v4BlguCPkYg7xSTFLEOjz8G0RezJjarAK5MERmu8BywfiKAksrt2IDKAMB_ysrvsrXvGYkRx4
+L1:7884dcf0:CkkxWyCWn1IGywHQWEfsofCQGVZvlfgbNkbKfFkHqHjV8A4DBF4lPPKt7DprBsV6wqOLFPepbvTegso0JZXyJDrj_KTNuf9W1c8J35GCPtg43oxuianC8hTzdZyR_Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:c_5gKoRVcZCiZ6XSuEKzMB1bx5gJyl9SB1TaScB1Sl5n4G1lemES0PZfREMlKwr4CqFBmfp-AyrEp-ueOsbWmm8SUeATVq26CLQY1T7RAJoEABZg4RhyX_1Im9a7iPiweaNya0oFmnkDwGXlelkBWWrKwJo1-gq2_nF_S4gmz-VXX_yJmDtf7qq005xirxQz_6KB-xs5x72OhFukMUl6i5nEbnLDsLZ0Wa-8sfoxGXQ_7EByfTrgHYpWatfwY8bbiSAS9zP28JYTFefU5OUV4APY2NmNRdjHczStj9sZdKlRi3IpdoW_Lc7BcU2VTQS165p7xZ_L90dfkMuDSMZIqoXM68W-pvkwgUJrwoKx6y5ViHX0wJ2MK8M
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:8mO7eSH7Eknnta-XIBAiQAqizxTU6D_sLejpuc5Z4-EmENPg6-JbSB9wRg-mHjT7Su6XPJsYeoPhER-Mp0dBWum-oHRTVqSGktsrVeWj8FjHdb4QrUcYQwIJEPjZcYpnjfXRGBdf3oG-8QZyWbdBGcg02ULfH-AVBxa0zy9075OL7fBdj5UBJ0ryQDVPpEgw1v0mvN06u7dEcW_oxqZ0ruBoXwIHDn2wA9LluzDrQF6rmOdXX7Y
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:YxI7saUTeIkLtpIXSjM_0r7QZxDrXU5pLKcMet5xccJC
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:EDXZosPcwP5yiEV7_U9I9W3SChhdfDQO6WEbQ6GcvFlxd_klQuvemHbBZr1uQ3Xp2Uge8PD0AbXRhBSIBu3ubg-LSj9OMnGlCzpxGkstnPb4e0iMGbtc6mB2HlOAz0g2BKOsWor8JQUmcG9Qz_XBFZ_pEv1hUogZEAVY
+L1:7884dcf0:cLAtV5KPaZEUtbfZS0q07q9_4eqUScIO2RqoNk_v78pNC5Qvu3WuxPnsvzPtaL10YqsY3Hi4RkaZC-vLGnnlc8P9BimKyi2NCSpYtsTWoaTVLvkL-qqTXcVd0L_iXrzvzPHuCOtyGg
+L1:7884dcf0:_oA_tSeG2gw37UUyQbcNHsqAaP5ijIENkrJYCdWcz5yOTkox9f-_ib3dle0LafnHGxoLm0jzOOBt4WMJimN2jGXrC5KyPJWghMq3cWiQamOVdhC6es0mA6E_V_x8daQk9giqoPGNsTl8fo7xQQwXQCDYBEbXBGh_f8SHeu-MgAbIs0gwjEAqSw1xTdiR-lzJXhftssvD1ZSf0CnLiABUWr8s5bet3zKK63l9MPz5kful
+L1:7884dcf0:cBaAbcaKSt9AvIUdZh91qvSPmk15LMzdkfadnU7MYQ-wROq5yuQP5RX3SdYH91sB1o1yVGiO6jEv90TW2A19TOWYoerMd_z4K2CdC28QOTCUCZzG_9uyHa8CQ9NVJmb9Cqw5ClXBBUK1RsvkrrM9IqHRU-frXXaHhEeha7Y5xFEKi7Jyhc9SFPYnZIU5f77LKwjxDw6wnF1C2YEPns_4c5hVFQzGOQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:-f7s6GI2DvSs6hWNUzMCE6itx0D8
+L1:7884dcf0:47OVaxagqvhtQ1IQad-DNCalU7RaxigifnsSH09DFAWSMx24xhT11UBYCoq6hH9JYEKDCo9JNMlCi8stQ3KIPQ0szoJccylA6VQx2fZm-t3mbLpvzoeLYJ6cJ0hklvVKMhKION-Ui3LOYgoofRY_oiCJCnOKHrVU1gNGgDk6SyTfUFswC1TMuTNh32haPE0s997gAxhAFByYXNr6sKhcW8uWvlQU06Pguz-rs5zvakz4xUaYZK6z4dsUyUiOGQ8Dj4cKuRoqaCjvilG4um9cJCZqEz68akHPYLxI56LYYlkQiq_V34YXBp26E1dW1apdaYXRnyHVaDDYfgBFPfw
+L1:7884dcf0:vcQpF0c70HHeNUIV-Y-ZVw8Lkg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:GgzEyr-OuoMZem_4yq_CDTQV2IQnt0xm0qucdDV3LU_gx3HUeYVXOXjinD3f344bFyjstFHNC0QwvLP_11vGb0Ulxx-D0fH8mj3Yq3Ep4H-6Epku9BSntPYB0i2q374KEtVgekmu-sptZxMygXRRNbeZ60G60J_u9SjjREyh1_ey5Kj5TaIol_DXbatJ-MyOCXyRlR0bg7Z-0i2BigPN-HRLvkHBiiNlYCTfESpYQjqUq_ndJKFKkmptcj2nK-QSsL13
+L1:7884dcf0:GuiHCW7VTuy2XnJ40XlH760FGWvzAxoghxGEjDAjUwkkgJjRy5lK5jyZ2rUO-t4m-fyDmrykdaSMO580JSTiTfbCNvU06CxeeM5vm5JB_TRsYuOCl3l8Tan9_gBX_OgPvNPg2cJpFxkqy8EAU1y1hQ1YSzw-pbkXv116b6Cm1Oi1tP7P7jUKsQGu0g5rkScZZ9OaEbgqSM_-gzZr854XWaF8f8rea_Y9nhFRMmuyOND_wXi17uuNaHDaC7patf1e60aKNOgUNkwY-A
+L1:7884dcf0:cQkxUAQESwApVXkU2Spl9Hfosw2LVW2ecEB_hznUSRVAYE0toc88kpx2XudFfBjIxfp_C9ZO46vs5HacGieXB0vjXLlK6ftUe1iLAIiQGvQS5JEw3vaKyxUuK7d5CUbIiBVxHOGRpSH5LNzTtCefYPk-Et7ETw_XgAEKc21aTQDF1BW-774vpOj4WiZO8A
+L1:7884dcf0:ueaBDheZxtNVnd07h51GC55yuBQz2N-52ZQiBDQ4Wt9M8wA8iOEGDfhfMxFq3EE4PUbRSwFSs2y_wewTkhlLss8Cu2tBdo80SlE2twaxs3myptVEJf_4CckXFIweNMojLusq2tOONw66ISWmzWzfQuFfp6GrHIUKTr7QlIgzUkDHZSurFLD2M-Ihm98JqzlLuZ1O4AlKBXXLhyLJlQDI
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ndE9wbkwJ12-P3zpxFrGstJifpc8fBrP7wMvhsFSGw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:nPnrZSea5g3l0z5OEtW5BOSK9Biv3i1BUO-L8BU6XaSwGOvSddy3qHmxTPiQGs2S9xbWQChgj6LcrbNhiWjVlOhbew3ugmVTP31mHAWAIyYU6s2Pe_y00swqohP_pF1Pg9Y8MmeROKlxfrBYLnxTs0Y805drB0h5K7qSX7_4kd2PaTDJLjsjLbVw3jzsaCvbJeFKESBkTfLqsoLy3UDoJkqjbOky3z8X1WmKqThr09bWapd4dIvSs3GJF1cgv277MWTRQ8xESM8OsOf4BlJ7g00idiCRNgH85xQdk6WdOJwUOB2r9Usr9vcOqdtCFSIrPxEW0m0rSM8
+L1:7884dcf0:eOHZhHD8OCMBgVHBL4N2kt08_7nCyLqXHmm0USQCfMb0SYnmLYjJiL3CMXV2r59t561h_04sL2sbQZImE0MM0VrGLK9iftG21049gzWVgmOc77bqd_PhJ_Gv_C-lWYddgA8maqW-89IKfCHa6P1djSZugZaG-SFuP8lNTJjI2CndM7LYgqdWJ79dURCr4GusS5qhNb49KEMzbhrWXKWcvw288M1Y-pT_X2vXNwo
+L1:7884dcf0:Fxl24Gudk6RsOVyqpnmkoU3Yo_4EWra5TnN39E0qZuUI5PmDBDM0bmA4Gf3LltY3p4wyBZq4lFqbXkvtfdF0mr1wU338g1mVWfmM59FcCVHs8-jbxz3K8OTPA2jv
+L1:7884dcf0:mDbZQtdrNLSyU2dhEJSiDM19nIo3qYdNXfWehMOlSKpES6WvoOSGMR8JwhWtp51ND8X-WQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:vYywipZwx-EdXI7yvZhUy4Li9UoI6Wh2lq-7VHdNHdi5dGc6TJJ1BZ2lGepTnw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:mwFXJ-nAPlvIHlWoFvE9SxtdeQ-AdsCb_dBh0h31yLiNfP2b3EjB
+L1:7884dcf0:5tC4iD_w2pR3lSIXjcxXiORPArrIBpWtXTC6FGQ5KOEyKweYUCihDuiLOvyfqqMeornYVybMPXI
+L1:7884dcf0:PfGhDTCEc8-bJ0NLq7gIvEjdRTzq-TLx9wwDYloMbAZdTeg-DPjl-g0ibhAhauDWqc_c9i7xj8gfJv-f_ju0YYHVYEWBVgrdjIwD18zS
+L1:7884dcf0:PfSpS4t0-4T9p_E8fpWSffdIr6fGYmPVg57Jia4ImXX6joYbAbWmwOhIcPr0b--8BEs
+L1:7884dcf0:Rv4hKFf5HEIBaXqgxPTNbNaHpyE-RCm8kWLKTg4CMhkEh3n6KdaqSomkobg_LjmW3u9qlY3Kdnofioh_KIk
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:e0O-uzzzeVOKNi4llOhwxwIhXbfTgTy6GPoMMFD5KYeBHNDJnAbgCwlivVEtGKgri2O_BRdhLROWgeDClPhnUv2XseA_HQ
+L1:7884dcf0:-KR1k1QrkooxvewDIQz7rPE0OzIaabUsutpH_wou4K2GFtBcr0fW47BxMDFGW_742VPMkl9sEhkYQuiauEgT3x_KOEznns82uw
+L1:7884dcf0:MzwaAuiu2TNrKSjvTyMeM9NHRikjsqKv9zzI-XfHCerHKDY3HGZe4UU0Cy_zb-_BcvothJT_DnpSaHg1o8cfIv2oVqdO6zZJAsMMWzPf6PeHLeNQyiyLafrK4DMNiik5XfUT3gTnNjPftBrfkANvPPYn1A8SDGXCc486yDGc0h6K_u3u9v9WSoaVV__HoNKCGB2628A9K7nMNbuqmVslhOUdxiuXNkCnPSwkGPx3R7NR
+L1:7884dcf0:znhe3aMMEzn5ZJJvIq_UENLjW8bUQOTnGfdUmbP21wOfG4MOYMhknlv9BHR_pqNQiwgi7CSr_090ZGMn-6ZPVkUp7r3a9HonIDkmHHJ-boL49ZM1IlltTaxaSa4VTzAVM8pBEwomGsBr8jAIMwcutpeYWtCh0QNbOQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:8bomkYhE1Ozbzx3wuFRlg3JnHG16cHojsUqHXkD7C0CpxIaj7NgSVzis2GF-KIS7K0EfTgT0i4FuuU24glNh-_jPAZ2iSOjmigwcNLYamufXCMGQV80fF1-OrBYyHbYD7cad0eaTadKyvOgF5oxww29fSeIBPlUo_Yif-ZLwtv2SP9TzplnQ_FWHf5_rzkMAvS2OTps0WB1irJ6zSIRkznZ0T4xLDYVCRd5M4ZuAFXRrlA8oOLRFlkukEnRGIVNGmBOBZqFcc3inrxPsB5wviZgrFefvbQ8X04n5ibVkIcfAV2s7U3q_L7j5Q8gWU47aopxRsdIx4UG3yrAZLgxlY5M2y0Cpgea_aIy5oV03frxwzpvv3b4_VzVnAJ2cuBJTs1g
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:NUlZ4OElTzgvwb_ran84qXQP16MDwRvYrME
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:LIvshCKeirNQEX3Jvd5_BavEZ0Emwjga70DtW76oKTizsIch030bS5W0RQf-JAfkWZvW4LXHoayTGs2XswwGOmo8nWtctf4Xr-X7Eoxl2-B22N24dg1mzQQxRA
+L1:7884dcf0:MRV8BLt8hYWBYNC39MIkpS6mHRbuS0d9HNFr1wgU9PXUTpggU9YeJzoeD8rIjV4RkUpAihNvA3M97pDW8bwXgzdq7nKlGQP3QzXA3LUGh3cKyWCUT4FeXsRAddU5l3lk
+L1:7884dcf0:XM2D_BV_L4RrE0zeZko1btfrqvHF6WmtHizC-iRx1BV6knrGaIISrrMjdhEUcYVaWZ8AexmvZgLooWUF3R3lJM4gB5Gvv6QyhPYn2g5ktI8wxl21edX2wMdMjHZN1ruNMNAqMCkCWhIJTHPzarx5AS2yJgvdNqOoI2oHIgD2mZyk0u1XDbiiOX4_5nKjRhJY9ZjFnmAtu6ru0UZU0mzQr_neT4qWXpFBIdxEPiglQ6x1tbqAP0MbfK1jJcJQ_ulcQML44ZuGMREEHHI
+L1:7884dcf0:i3cobHGjfRSoB_qDoPRkNxht0DHMGmpq6tdQshO-CLeiBv_Kqgge1GixmB7RRMwuE-T8bc3wmD2P12c7ThGMol_C0P0YsJHL_5XwsRpwVZe9HN3QV-hhfkSQ8NM1AXwF9KsfN1IIY_GJJKUnaCLSemFSvYMvqfwGIX7wxDfbhLsfCHyb-xsz68HQ
+L1:7884dcf0:3xvXkmhW_Xc0CtqSJ19cz95HSm4HHUb_F8JD8aVi2nmqjBm5SUpkUmsxCEluaY68srgnwM_h6_cCJ0cB7jQelODtdQIzzhDG-y7txloq3B5uHtJpqHjx6J-3oe5-Jh0QjByepgQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:pm4ARHjyH0XrOfBqQVuos70UTfA-4T7blzOGzm6eRA
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ds8J-dquh-5ESL8ZZ7hkbhDdSx3wUE3Z7FoslKhSHhhEXcckhFfdiNFim5LdeasF6sknJPgOs_q0xLLzEIwY4pT_tTfyzO9XR7fneOtv
+L1:7884dcf0:ninhDXBHqsS4xgd444Kexu5iSS4oLSpSUwMbJjGdNxtXHLqET1lWE7aBPE_QiGkgnVjkAco-HvEsXQteKw4ajuVV2xzZ8JkXmY9T6jESExn6ds61HfWPgoH50Txf_zDAXs2qdPQ
+L1:7884dcf0:LDVh4ZnJRaX7ICD64B9sjuloKpFrsFNjPBPRj1gaZ-5HeMtjrE0h0ASNRYeV0QB_N2UgQmlQHElURjp-O60QOR2g_2lSBw9lHQ
+L1:7884dcf0:4ZIEIomHOd5w4EdLsM_LGMdI5ATv7n0CmEVw-vYYln-4wGvRrZ8vmJAk8BD1iHq-b-7H9-H1K-j2QMEUWYeD-qjQLB6FbhW6WFhvUm-wNWcyaj5lSwcrsn6OEh0XZqKrd087xowGs1Z5EUpD0MQOtJhlfrGRHs8I6BhPwIl90J15O8XAQBbdApwCeUJ5AEAqzVZhzDxgB-Ci1dinGNkR7h6ogcU1Bw
+L1:7884dcf0:qn8cUJ37rdHE_m49KzmZVfX5nX6RZqeZmjhbqKqM9yub0yJKG53MICAVwJ9L_0XqDSh5j05iXYhg1JJGGd1pqcrw-UPEXhXXiA55GjhRHEhCZ3XMGw
+L1:7884dcf0:lEqWrick59eh6fPk169dPSVye2nJEBi6fzNGOCp1eVQp1CR5Ah3TAzcSgjZDT0s5G3alRezm0WDblU6fa8UpjKHnw3CmOubhSE2Nqbr92wcysGg635hyTzWddBMV5WQ5MoCL7YHC8USBEQz7dPmT0tvOygC3pRMR5Po
+L1:7884dcf0:HbpYwvmLXle4XqpOUP7ajCcE_UV4uqEQjyUB9MEwFW3EbZHuamIpJhr2r5AHiCGgCVkyuVFwzQRcIv3lpHDQL35DQiPciyDrZrBcfayAEdczlpUrZEgPaQlgU_XZ6_NT3WFkDejm7zJfYnQzyuFllctI-jGoTq6-mpmjO9b1EjP5qud4Gfk9eBSl_J_BL9QxWmPmyiJzPHBq6sCp11awI4HqlsrAYqsD5CxDjDKthgHrnQ
+L1:7884dcf0:bRule8qQFqwz9IRMVtCtGhGzAPhuGFhBjfT1bkbps3MCxHjNs07f5HzQqGijfl3rQ25H-WX3gDK5ACqCMO79XAlE1IWIEoeWeIvJ8lu-I-hWZiF7UUwypeyMAmFUJCUk3ShkxLA4L63N1y1jmRCy-fu2R9AEeqrfgk6ZtEiPI5apryjVapAaFnJWhDL0MQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Y2_vDjDxIINB8CgXy0A-8VvtAbUMGIzZnVRoNx-0M1JP-RlAjMJvFxu50PbvD2Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:RS5uhKfilJwLqaoq7H93oHfjHDRVtpeo2Y7JDapO57UBF4FNXU0dY8wrn6ySABUQVUwrsRPsnzkoYPlCL5q-yaGDvLs72bPjdIidkYGBkVkaNG77fi5khnfz_JsnfwpSgOX3-tn1xy-av-S5ARXbo7n8bXRxcAj9uYoF-nJ8v8HgxgFSOORo4Uf5ZmpOmg
+L1:7884dcf0:W4cxX1ADWtfLAF-nJoNevD_9U4Gw97SomNOPsORxtklSp4bsMZ_wCAaqodyEUEMjqGJTmZ8L0di-BwsAAjl801KwgLW5XMtKYsP_wbjaPUABr-QiIQd2QldNLoK_XKrZeRsjoidaevbBdYPlQag2NDxT2vDjM3R5FGPjQ9CT807K21AxZtV9-gqDDatC_bhbECCsdaObLyfDMcEyFMGnMgqlTSihYBqZEtewclyAI2PkE-1XRj3g6h99FEpzoYQahoZmRQ
+L1:7884dcf0:9T4gGN3vWuucyyhOqJ2TnWbBL1Afh5IKHpQsm5JYnIDWfoFeLunKf7AGky5b91S0EhOsXfnouK9oDl5xJScDbd5-Wak-RlmAlSk-ZYBcb9x4-zX9OW_ZrzsvIx4M1GHAYa7tXPZLTOMrkt7NvOlQUqnEL5U
+L1:7884dcf0:IyyFLd_c18GpRBK2QmKrVkAVakc3vPzU4jcwydQ2y35fcBOtNzxJA8A4Ed4xIj3sFVlqlZBJPAgyidC0gXp7bQC1veqwdth6
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:-GIp9ejPFRbZt9lJBSQ_VukiXYczy2qdA_rzZcBaGBpynytOBkBIna4gG_hW_upDoCmp4OjI
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:r89-zn-QBDJEfWF1mq5516T6q9eT6130MemfKC9s-VZPyxhIjZq24nUYIAITeyVUlv09PWYt5-rk-MyN7ypXiF2FALmM0qe97MLncaZCje68d9nRFbXtkyR9mzeDQJoa14Dg2bkq1GVZTQlcrKlgl2tHKZ_li11laKa8FGvYoQylZ7Fav86fSJHufHE7GZNM6SP9fN5kzvwVrk7L3FVDnR0ptZFvGK44IVcxVmUC_bOUopB7xqOrdt-8dZIanSdZTO-gmMvUc96p-1YJmJ3J8opbL2JIE7zP7JB2C9varaW3TrO1rmUIJYqaGFyxHtkwhUcqKDSoprfCn_CDiusVWe8XOb1Sy46Q7rePVpGk7p9tKaNxkKqTrCvi-4yKI5vLBqyT5NNrTYzJh1v9NiJUjVLKe8V794wCdkg5sD8CmKY4yS1eL7bTZo7f8p7xiJ_znltcKU_z-9B888jdMi9NTnP4YWc8DYnuHhRLGlzHNc9zSZ_y4F_rRGYIU2OHaCpTM9n4q2W_lOVBhJaV-F9EFr8XnGF9O-xPBz8
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:52hAaoMfQyGNsxLjyGFX9DGzosyW9o-g
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:jvzXspfY_ubxIcDZtwpS4UiE2O4DJ5SSIlsSXyiEGB7DWlqFWo0Y-1mWBkDyhIhkDQZlnTDwHmXVyjkjcUVTLGirp-I-YRfVMNRyirFqDcCl8NYbwWDpxSfROPN7NCyiHcM
+L1:7884dcf0:QbuBmnio9YF-wAY1ZkoXcDlN8ZHEgsSAkfbYV_RhuNA30RAPMc6VPsVKrynC_RwZvvbQx0fjXoYm1uOm7IWbaskkDw
+L1:7884dcf0:7CLc6AQUjJ5Z1xe7mLFvaEfPxdJyohghSofk0iu0UTWn0Ze7pvpbljnq3qntqULqvYjkVXL2jYALVusTsoUk_Ns
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:RKen23_l9tqgs_YclY_T0W7P3sCyXc-e-TxVWlj8Hw2HXS-d2sOUDlLPsmiXshbYWMXmmGv1f1xzXZjt0vs1M6vBZIVxxNvAN7PTqa63q5DAHQoKLuB5ziaaK6ssbwnCEq5XnTSUy-CmTzC7RdMNtoGPhqAjxLoPY4Iabdpp1CCaVb9CT66ojuxJ9huSfJKPCAFKBAgFQkFz8ov9FJ2q-NIIeW4Q91AXjxjHfXVoP5eXuOknDfZjvm4U4lywQVuv1YB-C-5rroqwo0ljCETeLrXLiI0T7QYbhz4Lsi4zVhQS7HFT4w754NJcKXRjMV3C1f99tvDDTEDohSRl5F6ZPSK-QJGELND81dVdpndhBghJxQngw4HFOkkGjyGVGoBfWm10cMGhNZl9n7frJSH26raBkyc
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:x-isvI5lRyPTCFWnvxjVTScFgd9oFNXE
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:vMUIt4jNLbCLHWgNABomA14KTjRGayDKKLMZ
+L1:7884dcf0:IN0H5eff1zYpYOz6VlWrMob4RxFTJGHURMhoEWlF3D50eddCSMxJkm8-L1a5LQSzSRryG2JMLc6n37D2xCiJJOX8Hqv4W3SENJlxIS7UIwg9D7upp-0E3Ez62eo
+L1:7884dcf0:TrZ0Zzrm5cC3DDvjnLA2dU-C-_P4esUvtqo2GQyVLcTETKUg5iUYXLXvEdkWkMo2ZTY3uVlaGiwpaQ
+L1:7884dcf0:I9Vx2buFNUkoylMPJIQUxhgLL7GfHsLNIP6v8Fl5MrA__319eLbTn89j6Eht7A3BbQDYSxQWlXuLGQ9gxyepa9E7LbBn5T2WSEJ8KVQipg
+L1:7884dcf0:vt_pZGtm1bR-YoQCWEsPhSi2nWjK05ic4BjvtFXIDzrvxWmn
+L1:7884dcf0:6iuemmoNYwbE2-cex5_5n-hBJJTd76yfEYMCcwvv05mIfXNjDw1YqcvWwbrXNNvHMmyp2U9MWkZrvDilV7fSIbClzTYTkYwEU6M127b6_Cvq0uVZjB2XQ-iy
+L1:7884dcf0:ea_tbDiKN14bnK-cjlvzv8OJD68ve4FjujVqyS4GX31a6ITf6E_T4fP85kLnw0laN_i96aBsLYA7LsY0Qeo
+L1:7884dcf0:nB2B0Rl1rRjyB5Ji5gstE19_epzmW7EUdNlD5u9JOhz-w5ODMMT6W2SeMhvNR9TLXRP5DvmN4Q
+L1:7884dcf0:ZrMg3lkhqOC-SKWCbj43AMILLH82q3bKCc1IQD8JDg8q9kZU9L-CZCWnVekx8m7lU9rz-A7A2vm-535EVsTWHiKL0DO0ZqKO-2KyWSLLtSHATtdzKqUQcBfHpHrFTiSpp-xDCW26SccS1jQFICmtU6wp5LebXZXHdA
+L1:7884dcf0:DAziGgFo-1uHuhzgjx_c_4_in1jLCw0SEcusQCIwUE58f9A6yvGQajA36gHTB80eH-uHI4yiOmKindq2H85cGMp0dVnSnpyX5CdNepiIyxet8v6Ln1UAEEp8c_zHQA
+L1:7884dcf0:FqV8JZoUhH4Lg4F0ea0-bunYETogz8rEGudTclxKffNMzFx47Vc58Ow85c0SNRamWa5_AhZ_z5LB-14XpCIOWg95ihM_t6gBQTyg
+L1:7884dcf0:JhT2E1TQI_VSdKc3JHRPC4MObA08IMzO0G9VBqglpdd__F-HiJ6mn456_3ETywLoJHtVggXeYsRjdT95q4xAda5a5w
+L1:7884dcf0:_1g3XiEdlSp3o2j3kLy7vzq1sqWgI2eDxmgI--SdP1s2cnv4K-g_blPnNSGv9yVxel0ZiidtzwFJZvpWUi47LtyCqCEpX0MxkP3DPy4lF8M3vqKXNZeJklKT9MomQv61ZufmIuaHwS2ryIcvtp6hGZ_d5bkq_mEf
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:x7QchPsnDdaLClfMYeGzFeTUo9Ot3HzooB-Q4qvTXw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:G3sb5OtKAkonrlB1bL_qRWUsoHKGQ6cALPfhhPNjDvfeMn3voj5pONuGy8GdceebrzQ4uTc2tA8kXFiqfvoiyQurGLQIm7ZaR9stjl0XrrIRgoVhsPQeDJp3OHpJNpV6h3r_gvrXE9M-5lRlcjfR9lIJFEm2wU9x_DAbZSwsMk-Ji7rCA630tK9vrnxbwOXVXeBIGW4JqT_fXBE5ASIwVlwNrX5xdLg3WWRy6gfRNTSR5DI
+L1:7884dcf0:xsN74E6n8MUVoFRG8esiIedRyhPc5konX0FYlzF7XyTg3G4vUJkbf40u58TCu_BEmTaIM0iJTWL0LILnB86zb2CCMjHvidxTzHjTQJakMrZQZ8CwVV2NYm2DqCDSDJd033ZuS3Xot5j16EUGbbBh0w
+L1:7884dcf0:nIYmcrE-Qb3-oLQmr-AQkFvSROWK9QbkYmyzSbWLs-xWCtIZuHi2ztRNnp3yxJdvAo-E71YRjNby-ujclC2Lb2odJQQ-g3OUtrNQEWq8AyqDPj08tUlIdJm18WZLOfP6blvz57MEuyNQ1K-GPhQ4U3fKOBydd56N1lHebHg6D_RsQganNyCbqDZRNqT9IrZ8f8ZH2138LKjea4ZEjyg6gQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:piaLXsH0hWKO-aCaRqqkb-9ZT86i26HUeRck8rFzd4iYRL2r
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:1pL4afOFWRwGh4UmqcWkBOlh7k3ba29n8c8UMPk05AgJy_8nUQWGN9JEmJZdQdY47W2cgMmVsjPD5kk4nNM
+L1:7884dcf0:oVQxG7ghea9HrMPRFLe_e42NlPxSS_pS7NrzhQsrUVekTFPHW_akdI4d7qy25dc

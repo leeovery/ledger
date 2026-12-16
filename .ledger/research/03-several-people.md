@@ -1,91 +1,91 @@
-# Several people on one project
-
-What goes wrong when more than one person, or one person on two machines, keeps a project's record with Ledger, and how other tools solved the same problem. Written on 15 Dec 2026 for Q12. Two research agents did the work:
-- One acted out the clashes against Ledger 0.4.1, with a bare remote, three clones and the real binary.
-- One surveyed the prior art from changelogs, docs, issues and source.
-
-Claude re-ran the worst finding, the merge that leaves main stuck, and saw the same result.
-
-Each claim says how it's known: tested, read in code (with the file), or read in a project's own docs, changelog or issues. A claim seen only in a search summary says so.
-
-## What breaks the record today
-
-1. **A merge that skips Ledger's hooks leaves main stuck** (tested twice). Two branches that each added a D1, merged by a clone without hooks, as GitHub's merge button does, put two D1s on main. Then:
-   - `ledger agent`, `add` and `show` all refuse, since the record doesn't replay.
-   - `ledger renumber` refuses too, since it reads what origin/main holds.
-   - Mending the line by hand is refused by the check and the guard.
-
-   The only way out is editing the log by hand and committing with `--no-verify`. No CI check ships with Ledger.
-2. **Renumber misses mentions not yet committed** (tested). After a pull with autostash, it moved the branch's D4 to D5 and asked about neither line citing it. product.md then cited the other person's D4, and the check passed (`internal/renumber/renumber.go`).
-3. **Its questions vanish once the renumbering is committed** (tested). A mention left unfixed then cites the wrong entry for good.
-4. **Built specs and research are never asked about, and can't be fixed** (tested). A spec moved to `specs/built/` on the branch kept citing the old id, and the fix is refused as a change to a frozen file.
-5. **Stacked branches duplicate entries silently** (tested). A branch built on another that landed first replayed its entries. Renumber gave the copy a new id, and the record now holds two decisions in force where it had one (`internal/renumber/plan.go`).
-
-## What needs fixing by hand
-
-- **Every concurrent change on main conflicts** (tested). Both sides append at the end of the log and of today's session file. A plain `git pull`, a merge where pull.rebase is false, is refused by the hook even on main.
-- **A second rebase means squashing the branch** (tested). It replays the renumber commit, which renumber then refuses.
-- **Both sides acting on one entry can only be redone** (tested). Two machines each replacing D5 leave one replacement pointing at an entry no longer in force.
-- **Session text lands under the wrong heading** (tested). Both sides wrote "## Search" on the same day. The practice drops the branch's copy of the heading, so the branch's text and its `said` anchors end up in the other person's section.
-- **A spec edited on a branch while main moves it to built/** follows the rename, and the check then refuses it as a change to a frozen file (tested).
-- **Several sessions in one checkout share one log file** (tested). One session's commit carries the other's lines, and can be refused for the other's half-finished work.
-- **One person's newer Ledger blocks everyone** (tested). Once a migrated format is pushed, an older binary refuses every commit, code-only ones included.
-
-## What is awkward
-
-- **The people model can't tell who is at the keyboard** (read and tested, `internal/agent/practice.go`, `internal/record/decisions.go`, `internal/record/overview.go`):
-  - Sam's Claude is told to take anything new to Lee, and its examples are all by Lee.
-  - Only the owner can agree Claude's calls, answer the owner's questions and sign off a spec.
-  - "Claude" is one person in the record, so nothing says whose session made a call.
-  - Sam's session-start summary said "waiting on Lee" and hid the question that was for Sam.
-- **Commit hashes in sign-offs and scraps stop existing** once a branch is rebased or squashed. Nothing checks them (read).
-- **Nothing tells Claude to pull before recording or to push after** (read, `internal/cli/agent.go`).
-- **Research report numbers can clash,** since two branches can each add `research/03-*.md` (read).
-- **Ids escape the record,** into chat, commit messages and pull requests, where renumber can't follow (read).
-
-## What already works
-
-- **The lock:** 12 `ledger add` calls at once in one checkout got 12 distinct ids (tested).
-- **Renumbering on main** after `git pull --rebase` works, uncommitted lines from an autostash included (tested).
-- **The hooks:**
-  - they refuse a merge commit that breaks the log;
-  - they refuse a push to main before a fetch;
-  - they catch a page citing an entry main has since replaced (tested).
-- **Claude's hooks reach every clone,** since `.claude/settings.json` is committed.
-- **People as authors:** anyone in `.ledger.toml` can make entries, and entries by someone since removed stay valid (D90).
-
-## The prior art
-
-### Beads
-
-Beads, the issue tracker for coding agents, met each of Ledger's problems within weeks of launch (changelog, docs, issues):
-- **Ids:** Beads started with sequential ids and remapped them on collision. It made hash ids the default on 31 Oct 2025, three weeks in: they "dramatically reduce merge conflicts in multi-worker/multi-branch workflows" and are "much simpler and more reliable than sequential remapping". The release deleted over 400 lines of collision handling.
-- **Storage:** its JSONL was a snapshot rewritten whole, one line per issue, not a log. Two branches editing one issue conflicted, and deleted issues came back.
-- **A hidden sync branch,** auto-committed in a worktree under `.git/`, arrived in Nov 2025. Over the next three months the changelog has 76 fixes to it: commits to the wrong branch, data loss and a diverged branch on push.
-- **Dolt:** in Feb 2026 Beads moved to Dolt, a versioned database pushed to its own ref, and deleted the daemon and the sync branch, over 30,000 lines. Its users' "most significant community pain point" followed. Issues no longer follow code branches.
-- **Numbers came back** as an option in Mar 2026, at a contributor's request, with the warning that counters "can diverge on parallel branches".
-
-### Others
-
-- **git-bug** keeps each item as a chain of commits under its own ref, merged by operation, with ids that are hashes (docs).
-- **Fossil's tickets** use random ids "large so that the chance of collision is vanishingly small" (docs).
-- **Architecture decision records** (MADR) have had an open issue since 2020 about two pull requests both taking number 6. The outcome in Aug 2026 was a CI check that catches duplicates, not prevention. log4brains names files by date to avoid the clash (issue, docs).
-- **Backlog.md** keeps numbers by taking each new one above every id on local and remote branches. An id in another clone reserves nothing until it is pushed (docs).
-- **towncrier and changesets** write a file per entry to avoid one file everyone appends to (docs).
-- **git's union merge** takes both sides' lines. GitHub's own merge runs no merge driver, union included (seen only in search summaries, including Kubernetes removing its union driver for this reason).
-- **Claude Code** shares a project's CLAUDE.md through git, while auto memory stays on one machine (docs).
-
-## What recurs
-
-1. Every tool that began with sequential ids on branches either moved to ids needing no coordination, or added coordination and still caught duplicates afterwards.
-2. Automatic renumbering with rewritten references was the first thing Beads deleted.
-3. A hidden branch or worktree for a tool's data cost Beads more than anything else, and took its data off the code branches and out of pull requests.
-4. The tools that merge cleanly make each write its own unit, a line, a file or an operation, and merge them as a set.
-
-## What fits Ledger
-
-- **The record stays on the code branches,** in the working tree, so a decision travels with its branch and pull request. That is what Beads gave up, and why D9 left out old Ledger's state branch.
-- **Ids that need no coordination** remove renumbering, and with it every failure in the first list. The log then merges by union whenever git merges it locally.
-- **Session files by person,** so two people's headings never meet.
-- **The person at the keyboard,** known to Ledger, so the summary and the practice speak to them.
-- **A CI check on pull requests,** since GitHub merges without Ledger's hooks.
+L1:7884dcf0:kXI29Humdk_iJS1F_PMuw8Nizi0HHKuKRvglGFk9JKgsmAHcM-nAL5oT655RGJo
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:JyUABFARdlsxlthF5OXXg4saj-PYt57BEipM8bHE1uuYkcfPiKxg6VXDmpqywlIltsLwawKu-3O0JmoBBpSuxeiqiLmrXcMXhZKOOUs6gpj5rs2JHNvJ950RPZeJ2pB_IFYmuMWa8ZOV91YWCyJ47fNrQikl0wdrLxuhGwqf90R7S1xA9phQr91_DRa98Jmv0xyr7PQX0NghiJZiacuxzDymTIhcGoBh7kLBKTkz60GEbEUeNb4ZlX8HpYCZzh6OTxUUcL0D8XWrJQk8WfbA7V1X69CiYW5Or3DnYi5dLMryPoHQI-fqDlbtpXUv9A
+L1:7884dcf0:O0DFDymcdVpBLprzlbo8mL99wXaGsDgNjeBeV0gB2NeSHa82eEpC2HUGDJCbb-cVW-anwdZpoC2wawlyjG3NasemtuCcilOeOBsEcTJ4aot87NVXeLMSy28CI980psrvdWCwMsGKudl1UkzlsGh7tXsWQAGLaJ0
+L1:7884dcf0:EgARW9wNGUgtloVEvWQ2EacJH7foDj2ilcr8eFrWq7Vji5EmVeENAuW-wyX9nAhhIHNzr-YILBZhkmy3mZgqffuiVfrWqXVZllDrMWy-zBujhzpdZWk
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:rH7M2JxSusHR3guBzoqs-Qo4mt-da0uD3B5T2AyzLs1z_rqdRUmHCrO8Y8Pl4zDtyCfqgDMT3C_B106sAD8RuqzpPVloMG21I9MII0gUzFv5yjBqF4tx3YW2H3WO1n1VgAe3Iw1FM_rKhBQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:M9sCeEw36Gq8iHPM7dPofVeEVL-3FRte2kXYKZoc2R3niOFkzairjvESxtwVR15d4hy08zGrH92cGVp_F1T1u5JmBw5PhasSJWxG-3-cnXPXHYYi_Lcmr9U_Ce7Ie_zt6C394O5Qm1uF0A7g7XKWENE6DqT0j60pHo19YYYvOjKnAuQrFEsYWWM_r4G0xSP_n9xEirf6hpIerZ-3ByRHDPreTPLNSozV040siiHKtDH3AecvDtMhfuxL
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:QUS7Gga0v5DnBdjIP7YD_b5GMnMSY3NIzdlZ-0fv73U-L3ZjON6qw-MuNfn3BG0
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:jrTI4747iXsICuWgz1K273NYXl03_LEuDovBoa-zIqPu090AY-sM0zHLU2oJ1uo_RLYZpplxeLVwRq1a_6EwwrVk60IeXBjFOtZEeZue3nkjOoXHKGlDpwKgU3nxDZCJcsdMv2-3mm9hjQfZWUbF44XA5RLzcrQqgS9hdfrpqwNc4ScY02AXxn_p_idfKUSMZo8_n075VykP7vjUqUECPJGPE9Rr_F1qC1tMv-dHTTHrq-mM1auVLi4FzqxVliGG3niwYoPgKJfZ_01LqrhEcPMDS8LPOiGs
+L1:7884dcf0:CRIZXKEp3FpF2X264IDe7m9HZ5PR-ybAm4WB_5JO_t9odv5GnlTA47w1dy0kQfKuTOdhX-mLFMPsmk5_e4cGlMgWDE3pMt1LFlpp8z6MRMCX8kzU9CkWdGBhzXMMJ2l0RiA
+L1:7884dcf0:lCx8-n6rCvRSbvLBio_14IAHOiQdi2hkNqy2Ql1ScVyEPX0oq7wra7WpLjE_bc3YeDMIkiE_04YsWclNk0UN98aJ1B7Pc8Lm_jykkmTFhq3UOhubKQyPLYJv
+L1:7884dcf0:66LkmGmLFGPUBRRw4VbD-ZYmtbs5ukoIAHVC3KzIiUshJA3PEnC8hRpsIl5A4lARTdObYqco6wbr54ttSx1byTsNB2FRzHo8JT93lI2XctvMbwV6
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:SRGKOjvB2xNq3oaXbJ_dPcWNrVDsTWr1s7F6S_GnfsxGzBl2A23vR4LJ-0V6jG5N9z2UlAi5EZwDkn0LkY5B8UJEXt_ZqH5TH-BFrVnkAyXTPSSgGZQfFwOhENr9R05O9ehGPBKxFAZYR14oL9ZjxUFxHaxFVOZNbSIOFKlprAw
+L1:7884dcf0:Yaku5nMZCrlSxQk1iOWeM9QoiRVCzz9upqLwRlVGlwBWVxXUYQDHuV7Zkw6lmVryoNWK75gWnsnairHPe2w5CdVfWL64m-KNcusnzvUl3VySGlBW-cPCQ49YLbp-acqhO_Li7itQFUtu6H0tiFNNa9Sn729pGeVgGwR8TPOWfiqJX7xucGiha-jvKtm_Dvfb8VP8rXJEQP7Fxz62epqzLjLYFbiO4HgWhUYJ4DQ-8aG-2jN9IcsGD4zf3NkyOcQjETzJPA9fwWAlAJ2w37z0rFmBPFeWL0y-Da8k57Yhn2auo1rBfY32DR8MKjssWeY2RS6sU29G0xpdKxKtCpcPk5qtXbSTOusL_sIKh_khy8w570xL
+L1:7884dcf0:xM9AbJF71JVgWioncIIbiZrq7omrURUOwdwfMkeUDeBRF7Fa3luRnw3Nt1IDB4zM1jH8swsx0pn8ksU9_5UDByRYKQ1dMAJRS37lOL4vxnZQkj93uxumiSOy6NyjdqaMpPVi20IyO3mAggKwxQbiIn4RUN9r-2YP2ZpmU_MZ8cI27nU7Tj3qE9h4YgBJkBbJFr6r
+L1:7884dcf0:X2ombLRWMpiHDhF5LEEO40crOup5ZTq9N-wF0o-mLN9rFiJ4ETPr96ormvwOach3vVoqiwjd8Amv9dhdJFR139oMIcBeFe1qUTEZoIE2G-cV_FIaD6TZmqus-7HFIIIlqcy5HCGQzxOZgaNQy5y9cDHHgr-QYFLrOWXiUtr0tDUJup35oUhaayWfbKIudFbb-G5VjfywIWt2C4NUg8X1MOWhtFMMC-3gtmPvO4WakshTWFlEIFvbKCyPG5hhFUdRqY5xX6o7tEnalcVjB30WW0aBIVW77HFgKr9E6Qk
+L1:7884dcf0:1xKV9yO9w97qmR0Wwh75AfBh0RUcF9rRS1vKhSMsa9FN-3yuwG_pVD6r-9jjmLB2OgGwxixjmrOoPczOoLftPULebruDDQXE_b4PeO9EpeVWEKCPhnhIl36jGYHpTTuiwxwJuLPeuTFMvLH_mluk_moVWhrMZYOQ7F7SP5eZVo1CgxaptxNVXiWJRnpONvoey5TNkF9Tm6OZxFsJ6Fm65k7A2XELn2f0ioh718aDLU5RVKDuuELaSk6CJpB1OXN19NelSVJB4uSYzM1aFAixyegVaaINEmFzKs4TBFyO7FMTjpk4bLztgMeiZ17AoGmmzJQsaPRQcbvIbCM836eCMrhwGM5XQL7Nx6Aax48DGg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:PGdz7bSRXFTmLQCsPXsQfWSArJyAFiJJxPAM2XNPvgStH18F1Uk710roGYY
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:wg9NMrYvG87kQCFxAaGVdSDhbOhyuDH3NURbiuXkuyIPWw7ophJtYPpW13K277Jffx5pJbMInehtW57_C5_pKx4UxisjqqDAUT2rEbA2S4UhlPS-oj7msJc0u4FqT7B5i1E1lLs6JkIrSmo5vwf0VAYgjD0PoFOmErL7MC17a1E7_IGf9yAv4tRh7kGG5sBvR3RK41yQtN014TPbBvwoYOFVgR5XhNRinHRdyHyWeiR-D3PN4gx4b_pB3Jkj_Azc3l8kEYf12k3HFYxvUngi0_mCSjHpys8h6D3IBaVHgXkwwsH8hGFpB2suCw
+L1:7884dcf0:KjnUOFi-QqFCesCS_tYaV5XmplF8vVv5GFHESN4q0JAr4Rh0r3DYpJ8uAJY_03QbiTKhvZ2jCTlKg3ac9dXBk39XTtyXnYXcgP0pYWT3jAogovyzhrNBLHSljiREUgahn35qRUTCYvtKVkxQeuz4zTTIMBsmJqU8KG3wKTwKW46qyafkyDnH
+L1:7884dcf0:LOFD1YhT9sRPrbXNmqzxWe_cyAOr6GfqS8qTuC-tL7Un49L7ujdrLTZytV1Q22zqX7vdQltn0U-vzibkgzjYB6ZrUXsdydsfHarrhc-7tD_FSPC4SXkl0Ye1kL1AV9ybPW1w3dHKGM402odpDZdGfc0QDdwSUs52xocAJ7G-Vyn49pTa0fcpP40aeC6tDGUytp06RPIwSy3_JgddN1FGuKPmj9NlnofQtAPHt0IcJw
+L1:7884dcf0:DHBmbYdAxZGogBtx_X_UkNiOBrLqwRQ3KcIipI96JClHZRtvHQDT0H1ZqCnw8qMuobJcXkJw4FguZrwn8wC2eSQ4q1mI8n3NDxa4Uux74UqZ9XMVQApNxpIGkGGnqJfr3aXOxsDmdoGtPMS1ejV-jjwXfaWqnIB6kvWQBPeOHtUlwCqlnDfhJhB1N-_tNPahc1VEbRaQv3MNJQlR56-hYHQQxoxPMkGK-4W3bQI3K5HjVrOd1OWrzUy12riSTFdflBheGaGcXZGEjp3RJcruOQMER4JnxaSriVu5vULSzUMg05cspRZVpxAoanu6ubP42TvVKKczH_Agw7gsGHfe
+L1:7884dcf0:77Z79sxg9YP-FeGITi_mzhGijBxu25eoci1f1xvc3w_X9Lag9IxLOsb2yqvsCLBtqK1XpJ6h8WTJG5WHKhJOJRzOBlZiVmNU-tys1DARH3S1CLTOjY0CiJNOTo-sQvFK54o-810NK434HXXkl7eNHtQeY5vfkP0RnPoUWNPbjaNsqSKV45rpsHQk_ijieC6B96mmD_FQACiLIJcdxRENEBzIQ3eIIQ
+L1:7884dcf0:cj6M3fF10cv6HrOswyj0-RI_W3rc-t2u0DNJolfShXISCZY6FjzByoTAluFX-UhzO9X6c22Ahfi38itvt2Hsft6cYzZAaOf5aBLhY6g3VBlvWMbaP4AGW66mi2cAR5C1Zyv5ZlPACU_M3_vQPgbnODyvHLpdaLhdHqekA3yWcoTlg7c4zwcJ6q3y-Y2DywzcmPMXAHtGjJwYstXUITepnAuohVNcH75T6hnoQUpKDfj5FS_BGsrU3VXb
+L1:7884dcf0:VbwG1OqLJDIXGvds-FwBtftjvXWo2oUTp_UeXvuKZjwX4NvIrbhxolrIG-1UdAsHg_W37L4nckpUQBd2VCmkENfFF8DzjHuLOuzZF5bqPso3Gt52OcS-vvEeesP6izTNgMCu3vCw5TCjxftxCY40ERcIapwNab6a8RnMsyjEDQpDLGV4K_V3ygKXhOxrahBpHpWr4cckj56nyOui2JDqBmGFVpZFNvsX_LQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:jPAgV-nVB1OkuiJqeHBD0q95uqnde-XMyVS4AuKGpLPW7Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Ur0LZmX6DjnfKawvUiq3h7-puGNMKyDYLz6XZHiqDty5131EfxQ17b_W6S287mykvNQZLyAzZe2PBkKm7a_o5GRQ7wIDl3OIMH2qTArojkPk8zvNt_6Yx37zwBlrGp2Lb5bWzExZppNwVOw3A8NvxMQJnw35_BZk5xqW_W-u3gsd0748gvkRQt24pgV9zDqSQOx0zZLBNkRWsn4LcM9XTCfqUK6kQ7TSZBRJqG2oZIYsaSxTFkhUFQ
+L1:7884dcf0:ShB7eolWY89inuTd2rTDP2HqFNpoz4fGafJfDsnZQhnBV5W7YvQjfM6Z5AogIX_dgOMRg-e_yODbyCGkNKXTRW_R4SZYsFXqFKSa4NsbpinYsnpd6aB77XJGLX4pW-fOpiC7c9jY
+L1:7884dcf0:cQ0BCl_hJw8mut9m7wE45ReipC_p1uFW6kqvZT2xvCS3tGw5lDYVS9yYj85xAcwO6ocAf0dyDrexRubvzcsRJBzLCwSh4hG8L1Ntj6T8e2G_jpF9ds1GsJL0aVLj9zUP3MbvcHxlxvYJGZZ6PHs
+L1:7884dcf0:jAgWTQOWWoOqaUl6OjIUbWmKSDnDGNUYjw4K5T40vo7YFHVYek_CO-v9CdR4oK75-DR1lce5LmP0Y9JPcm29sQxciv3PWoGM1Q7hBokbskHMFccYifoWVmB8Q460jTS6pXxrMQ
+L1:7884dcf0:kc7bRBL7b4UtJ-qH6wzWJYOiQp2ZsX_J__0HEidbE4jyCH-UO21vuD5qrGdfW9vw6syxnIkdqIpDI-QhS3xdmyWs95_nkpYNZdvVU0N2yu4XRTkOu---4E_7WYgN_HUMBoQf75B7NNMKWamb
+L1:7884dcf0:8e2CzPoZKTyS1HBfOVd-ZhszCLjSmcVJxXK3y2GBW0vJMM_b0R3n_Q1p5zex5d86TyrZoNSiYxZ3-svYQAVy21Qcg3nzSfoid82lkgQw6IM51UCeaEbptDWDf1Kv6J8c7aWCiqv75i1sZDrd-7E3ZY0MaYeGm-eCrUWOzEn0Wkw5WFEgkmTiQBunkg
+L1:7884dcf0:dt9F1pRxpIVw1kVlpe-8Vr82AWe5DnnJpBlJdEAWmlsYriM3Ri-opUbW4RlddG2lRv6tGTwHiRfY_TSSNfUA5OCMuTbJr4yeeslX-xQkdRGEuH0AXJibHBS92pL04CfhG3uGP0o58Kn4EZqClLQwwx9q9NTO
+L1:7884dcf0:na5TrmQruwmMOPavnD_JXnC9IGAnSi3SsBxEsZvy1ubFkv_xhqg8r7zmrFkyGuh2bRr1nyZYHD9re5RWaL-Ks6AF9JdUqctyKDnMwpO9v2eoKi42Ap-sZ3_11_LzoVLpmlFRma7FvD7N0khTEhJX8os16Q
+L1:7884dcf0:r5mWyx7KE6o8MDfeZE_j1G3JlS6IpaFFMA_YxTOGQvCqEY87sGqGfkzM1b3zFb4pRaGu3mwHBMwlmPRWZLr0JcH4eHdIRSlz7jL11fiDzr2SDG6VD8jMgEt3FhquzYW4g_ixW15v3a3_jtCOhOKyUBgHL0Go0P2K-Mx2B3dH
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:h8C5OESDhvtCSfgMydcTZ871jcqGwjYcY9HH4WtZRRMq4QJOLQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:-StWojRZEIjqVMz9e1OoY8E4y6Lrjd2PJomRLOVefCQEPKLn2TQI1sS94TBsbXKmui87YjEfl6aq6l0cwk_126YhJxW3Q5f_yTJsa2JXAyYNj4O-gq7azxka6a_KvaYbToTi25m0_4wv_Kw
+L1:7884dcf0:azt26R6OH3dtnMbzL-xM_sTBih0upIa1g2vyPm2OH4f6xIx1Php0gmbtaVfE8J52pIv43PrSLp7ZwocQhzotUjy0aQRtJ9Tn3yFqGVOv9r_QIGROrTTwjMuEpZu9D1HbdhTaWXWD6g-BxQ4kr1kzqSC-1mQH0YViTwmbJMhH_U-_
+L1:7884dcf0:h0ZQhF5Iaze-LTT2DgDhRwqicRT5WAJAy57SCNWxx6w
+L1:7884dcf0:NLhwjlIn0-IAnV_fTOsg1wONozeAngsZ2PLtKHtJKk6OgfIKozTQ5D8f09xz_MaaYhelcq3hCMGGpBqgqab7Qc_ZWA
+L1:7884dcf0:PfXem1WDn1p4RTF9EW-iHTsvYBCKAWdPngCc62iNMdj9MS79fPLjFZmeYG5wDqYEC3uHPKZpgo6snBToivo
+L1:7884dcf0:xxlF4pIoa3O1tOscs9fK0WDkGbkjMZpbxWhv-asz6ep2Mn-z5UNhKD8JxMhC010oYFsmSOBhqKrQBtGMLQqpYhk7uKVyJMH7wXgS_uey1aZy1cLcsPMl
+L1:7884dcf0:67ejxzpUzjoN_WRZGf0UTieYrvVQFFWGILrx1UGtYlT_OG-ERGjDlAV7pAU3vt67ZYT793PdBLtGeSl-V7q6UaiqAOzgqWM-xiousp-M72rf5Bd9v5EovpUO2FsnzdG9IwvK
+L1:7884dcf0:GoPIhLbM_MyIXamQihmE4PHdQta9F1lYTUwaR5qAiqKyQtcmuUfkcXAnCOyRvLyE6E2Sk_ESg24AEPX2gdsy6U1X5iTjzuBVPK1fy97DDwSnLRQvdbRVpCrD5FHS7jOHJoGvyfgbUaYpzsBqJfGca4UUACNJSkNQv5EeUoUFtFJa73ibBkYUElZr
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:yyWnnEmlJ5uSCWZaDc_v6I3q-2HOi4YVGokHZ1EyqJ0
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:A7sFcPRXUoUGhgC4Ts0PtP7Ysxf4S7BT5w
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:shAFsbOABmI1Sn-TilUsXK1GjhBRA6cTE927bnMEBqAPOlsd2j1N3ikR79Ql460UeKCEq3jAzu0ya-BoadBS52QtVAaJfSpBEPwF-kU71haupox_fo7PxK3CnD5cZinDvnjT9Ll0n6M85It5ucNewZz3K3E56alPc2s4Sf_WTCG7qtYrtPaGnNlJKQ
+L1:7884dcf0:zZLaN-zQaTDEcocLel5B1W_mYNXbtrKMFTJkavkAB5bIDGbhDwjTl1_ZivyMjaC2_qqvq9Njofz59K4z9oN1hjy-zvuDBrXT3GcHiiG6akhsZpIwHrD16xnx1axCMFWH87pJGdtdRqJFlTIIvDyZ3ufn38OZ_kRYyrkBMFUy01ROyjOYWnVbpmFHO0xPrkMMdzs_W0hOsOGJeDE37QS8VCLStsTptrgjsAwTZBn0eSVdnS319vp8rFW3KVza_2V073U8XX-en2YjJRy075SnanFm2dC9RQOOxO0pDPSj6HVYo7zNzM7X14iZO5ayJwoe_9IYleQZidM-Z4hLvDZGaLwc3R3aYlMD4BJQIviVKsaga7JiiX3U4WQo9B1rEDbU6t68VYSIeKAmpeLylQ0NIpmCb_MWlqqX9oydb8R_Ueu7Df3a-HH5DizchqIbrNSN6Srk9neDX6rVcd7ZGYBMg6Wgft2GLfCQuA
+L1:7884dcf0:7jqlx3MMzEWMzeQxdgFKQyrgoKsSGhBUZkveA7mm2fQdBvP5aReiSpfyWcDBsfxxZnyXILFVeUYkwyI8fIhmW1T3rQglKMOIwPBRoodXobjVM_zewu6_GchCsN7CQDRsIFCj10EiLUq7YaHPnz0WBIDmcrkzQtoJJWtsCPXl-4QB-mFjz_Kh7VVs71uCbSkisDveFyf-rDa2jDQVaVKdqEDTlmxYrhcJ25ms5WFFz98
+L1:7884dcf0:Q15KgRiwT973vwtIZ2xfbSgCRF8qlWEGDzuCasyAy6NH-bGWbZHoW6KJEINGnl0nKF8rWKdg23TAynNEHC-gtPc3JqMNt3f0bhkxM6z9vg4eGZnbnpAM_6_EJtz9F9wzlnxpLbZml2TFdbKmQG4o-hYunCBNz__PnMmsGPlj5MBUUQBmCfMGPagdFuxNJdEZcXYtcGFkMxv_syaruYKKnByC8iv1gIt6ypq6k1clwb14ClHJfvGdgRTB8jXRnFgRTP7nJKItilvlDr-_K4HePyEz6oQ6-L-TO7A3z9GqPDR1o7kwcT8wHyaVnvqp7aU
+L1:7884dcf0:NxjPFps9GADmuNZXO6mDGjEbDGG0BJ0dpgu_72zk4EdFaSHOIO1kDN_LJgg7X26nMiE_QP8V96TlRbGlv2MUcLKhTxFyWqGC4JRGBgJEw5S97_izV8lDj1VNGclIcCdZwc-9KR8mN2JH-4_qXp-U19awUvscIOjeK-eVMGPoHoWhnU6nihqMVhnhrwOEQg-z5O5UOB6Qf_rntlkwMNb6b-aPSFvrvVjg02VQgfAD4NRdIAzmwlWA9rjRlg8nUAEjvuJm_J_W00NsPMHL3hvUZO80p2eHjTKIPdLBYH4Xy_LTTBog4HDk0LdJnSIFThEUMRu8N9fhJ8REnhMnqx2PNogp9jBYTOcV4ywl
+L1:7884dcf0:u3Kim-3atgjLYX0m_VahHz8VtZkNYZ05Debqr218HVZLZQFH7R6J_K2_MFBahoHZ_Xi47aJR8Dgw5UxWiAO2KqN2dpbJ1Q-0N2Gk1u5MpHLaGnOHajGPXu-qSakZN5zk6oJYdQwUI7G7UQc1svCUFzo0R5EGO4InouyCKpgNqUEj3J2IoQAxjY44F4opz4g8FgvFRnXrpPGzm6tDjIVPWQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:1s7MGwOv95CiYMezJ1E5TGZVlmPi7wXpa3I
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:m1WofC5DjbpIcBuDMnOn5MTtvVtLeNQNxqNX7WnCfUrimOR0jUtkkXl1u83EVuyrV3lQU2PAr0NPLj2X4LMm2LKyG66le78VgC1UqKb4Oc4uGvr79DWH05RYnJIy1H8LT4323gWa9UTJ0WDFMMCkESDX2POet4WQ2_alv4WTp4byDoHepdzVVQAOohE
+L1:7884dcf0:AdmXpoqvsW2awqQLpb1EnXTsqXJp9DUWyWfIXOU0Nlt1Ir7G4rk4IPsVbKLLjJ5j3_hVsxUp9qi6qmiAUg1deHrKXETcJtKRGYZ_Auph-V60fzEBH4mJbXirP1L2Y5P3MOPk3DNjHP4fMiIUM7M9jk-mjBTM72YwzlQ
+L1:7884dcf0:kB-JUqfFZoDf3NBBTfiMiDwP6cJs3HwN-iAInkPXzH4Q80MiYY8i4TipTA-jJOWdyIhmG4wmtzS4CJnh-dKqKsVG4tZJvbHNIRQAssxpoL-iLW9nKgyyqlZctWbTq16LDK8SU7Zr4XKpP7KurhhY9boN5kfPATAQPahZ_b99IBACyr5dNnu4mzo5_LZGYeDLL-oD82x0GOj0E96P4dLl5sAlyj6so8Pje8Q02YO0A3igkeXtKzE70OukM43ExoK2FK8YzGuWyGWwUnIVRGXuKQSiH54QlpQwpy4Vwfa8QH6hmkivZ_kRTDb6Pt0jUjsMWgMoobTN2RVla3hIzYe1o6yqFf9r71H8qj2NpotC3MCu2PSHoPOjly87EA
+L1:7884dcf0:B_D58H--XPUwqImMQ6IPRohKZpXDMJZ57HdBlOf3CAV3tmOWcWFk26zU_wQPhYsSqYJpaqGkxLXSDnTXkQoD8oyDXRTLZf3byl-dj0y6a8HH3fZVTLUB_Fhv1y76ImrH2TSUo7saKYbusN3CdS0EJwoYtMnw8gcezo8-U2GEHfMKKLat5DkULU81kmH9J6yCKUi1Csevn62FtoW6vLRmAtEXieIUYkGFwZIAp0t38psEpOsO4w
+L1:7884dcf0:RdrefAcqm-E8N09wFTny4xvYtnAIueYHJ9r2gzPc8KjztMRvrdrNoDL8cR3shyhHw043wvvoD_qY5xMkqfk-N54bVWqaZLO6odLGuh62BGW87mBsM2srDXq8mcJ5DwZAmx-t9R34P935NRouJ3S0iCfh6w
+L1:7884dcf0:E6xQ9vW0hE-6yq5ypdGspRXC94KJ3yn5W74QvhScvGwZkEveM0KcsrK9lzj84ePtF6E3oTHZDxGM6CGsVPKUwI58qpz9S6sknvdALbVfl2xunXAcYqYOkVA0cE5aLPDPNOcUsV3cgHPJbagDKejHkqSYnxtS8eNQgF41BmyKw7ZVJifla_KAVpL-7brvkL_77KKIKufPyjB5lHGhPhvDlTFB2D9U9UX1oErYbxWaTcIeD67IXJv1PCJGUtJn4h7GAIkYWRkbrKuzpzwp9uftLrKt6_dEqgN5Ig
+L1:7884dcf0:lOqkPn3Q04fSzfOZ_bpMbQXTuKQmMrwVB78reZ-4tF3jfuSksLurtPlL4UZQ4lOBCyXwEvMDNrm5ymqwZaH-LOJq1fF0vdkIrUqsJ9W1CZfrqnbk13Djn4T_yZpwMMRcth-fNkn9q7VfAuiG15JgFlf00ylikiynsiQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:_q-x8U9356luWZfhjiMPArRHn1-aNmk6u7mjcJEN
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:MBf9w6Kl1UfOnRkgtA9x9mZs0lHZsY6Teac8clVJ9WNMQVBBP3ci1D25wel9PMRUTm5vvznLpPbgpItYSbNusppHGRP4s4H9aqVvr88QSCkrAI5SeWsXHGkQBCA5oKlEla0WceeZXqTqDNIfkhzEmjjsSU2bHBEWJ2SiXrNkqc2OG-cVjqCplwYvlIoc8M2t3mB_igxkVgZHJ5OLjtlBgH6bN32HLVBiCmdQ3yVPVrwN4oA
+L1:7884dcf0:CKErbRvqJJdatL16KqwUFUzdKNCE4egjt34dj1SEs2kU5pWbwjoH4cW1hRzZqRlg0AcXG3Kej_2vcA5h2Z3HCsFyH_fmp_9XF4q5SQcrobqqJpGDbdZk3LBulufKwHywF6BEjiI
+L1:7884dcf0:sCl347dwyWF4sUu3_YNbrZrdhAY2PV22iGvy9nv-NnYn7qUls8gmbW2GTBOyxFH8QOdn9aTJoFxY5tA7j6hTwxbkquFM81xeu8ZMzvuWVkIoj88F4cnsHEH2dXKoaukH1N-lPO11tEVFk-9jkFgKo9zZbpEXuNpQp9pd5YdvRgu4gs9AKdTUuLsY4Ne29XB9Iv7lqMwdOcwcCShU9rC_S_0zxzC9PQ
+L1:7884dcf0:_LBMp1ZaV0SoXZbpn3WITn4qmP5V4VUSfzLBMOebUJfu0yw56R0RCcl8EIAVsStuz6XfCS0ty5MzntzaOYkAzDPoMbd2V9U0--LyrlTK4hrdEMLFzLiWCJqqh4DQ0R8YD-eCHplIIoiQjZgmiWE7AD1EZzBVhy-DnaaOHQbFwXowdud7RGM
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:2svJoHrGAusnoGgIsu-RUXHIfozKRF3FrDXb6IZSP0dH1Zk
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:UVfvI0xgdIt6HrTjen8Hg3SIBCNVT1lin3vs8JXirnSBdQT3ehidu0iuPw8FDPwLZT7-OGw6KvlZcDUYzIJwsL3yY81rJDxSuoVWMo0e8dsm528_mHi2AMqPSg0T2U_dXum4xzqnLBJUqZmuWVGWuFqZcdfwYcyIr1fXuY7SM59z7t9aoDirqWkAOQv-BFQArtnDWvU7pRwDzs7lmF8oUNBAVGBU9oLUur59dLa35UEePfYHU6Okf4GwZ1mxtLSRfwfnbvmzinT-InL74r0QQNEKJN0
+L1:7884dcf0:b0l1QKj36SOrS4mGUey9tzWzAeIvFYDCEVGRwaP6Fn9gfgvR0g1Ry3M6Ou4zlApQxfX4cT9NUu9k2OKyvcH3PHRwewxUtIgSRVyB53IXU_Maavp22w-eXAeMp8gRNWZzbs-bIKcDkMT4ibTyj85cPieKy3Q_a8uoyYwgvtqwTafP_ZpgbL7jGZBNIDDK0deQR4xipT3UgvhvJaZ8B8f8R0RthMPOcM70hBGxf7oZa8Ml
+L1:7884dcf0:nwG8Gpb-GRpAaJOvlFslh3T5dsytfF20u7wJdt72zQb2cSJZ5fPLamhdfv6VIkRR9lyk2-L1poF3fAiVRkpM2JMKG2u0TD4hsEWWWULfYZMQQr0
+L1:7884dcf0:nOeH-C1qQD_T7n7blIez_QH6KkTCSi1CrS2K4UroA1MKyGYGfQBEACdxCLj4C_HrXQJ-UxeiJlUWrYxfNhvb69gvy0_VLHIZw1cfT3KHAfppegl5ExZrWXGjiHO4N-rbrofIg5yN1Gpg9TNBbXDA8Es
+L1:7884dcf0:GQ2gMFJex_n7AE3yOW-ayBYHK6c7SV_OJZgLbt_2r2UH_petGN1CmQQ92LQvUzrQ5EnWI4s24lGNTlLs-sQqjjMQFsrw9e1gqPw0sOcI1WI6Qrh_WfXV7kmqg6PdCQ

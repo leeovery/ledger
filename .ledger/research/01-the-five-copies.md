@@ -1,75 +1,75 @@
-# The five copies of the design record
-
-A survey of the projects that keep a copy of the design record, written on 11 Dec 2026 from their code, their records and their CLAUDE.md files. It is the ground the first decisions stand on.
-
-## Where the copies came from
-
-```
-f8x (26 Nov) ─┬─ Nod (28 Nov): a copy of f8x's first day, unchanged since
-              └─ f8x went on alone: who answers, whose decision,
-                 Dalia's one-way doors, stricter checks (to 3 Dec)
-                   └─ Ferry (3 Dec): rewritten, adds experiments
-                        ├─ Tempus (4 Dec): Ferry as it stood that day
-                        └─ Fumi (9 Dec): Ferry plus findings, relies_on,
-                                         frozen history, the import from old Ledger
-```
-
-| Project | Script lines | Tests | Entries | Session files | Kinds beyond decisions and questions |
-|---|---|---|---|---|---|
-| f8x | 723 | 50 | 478 | 11 | one-way doors, outside parties |
-| Ferry | 784 | 70 | 541 | 14 | experiments |
-| Tempus | 744 | 67 | 54 | 1 | experiments, an older version |
-| Nod | 390 | 18 | 79 | 6 | none |
-| Fumi | 1,053 | 95 | 2,503 | 3 | experiments, findings, history |
-
-All five passed their own check and their tests on 11 Dec.
-
-## What they share
-
-- **The folder:** `product.md`, the current picture, rewritten in place and citing ids; `plan.md`, with "where we are" rewritten in place; `glossary.md`; `sessions/<date>.md`, a day's log, only added to; `record/*.jsonl`, only added to; `research/NN-*.md`, cited as R ids; `bin/record` and its tests; `.githooks`.
-- **The rules:** entries are only added. A change of mind is a new decision that replaces or updates the old one. A question closes with an answer naming a decision, or with a reason it was dropped. An area changes by a retag. Every entry's `said` links a heading in a session file.
-- **The check refuses:** committed or pushed text changed in a log or a session file; a `said` that names no heading; a page citing an id that's replaced or answered; id ranges; a missing "(Claude's call)" marker; fields a kind doesn't take.
-- **CLAUDE.md:** the same six sections everywhere, from "Where things are" to "The structure changes with us".
-
-## The drift
-
-**On purpose, as each project made it its own:**
-
-- f8x: Dalia signs off one-way doors; some questions go to counsel, the accountant or Stripe.
-- Ferry: experiments as a kind of their own, since Ferry runs on measurements; the top notes of its history files are checked.
-- Fumi: findings; a frozen `history/` folder; entries that keep where they came from in old Ledger; `affected`.
-- Tempus: everything in the design kept generic.
-
-**By accident, in the engine:**
-
-- Nod is f8x as it was on 26 Nov. Its hook checks the working tree, not what's staged; it has no pre-merge or pre-push hook, no field checks, no rules for whose decision it is, and no Claude's-call marker.
-- Tempus is Ferry as it stood on 4 Dec. Ferry later added notes on experiments and evidence outside `design/`; Tempus never got them.
-- f8x never got Ferry's rewrite: the check for a conflicted index, CLAUDE.md as a checked page, argument checks, `builds_on`.
-- Ferry and Tempus lost f8x's parsing of fenced code. Theirs flips on any line starting with three backticks or tildes, so a nested fence miscounts headings. Fumi put the proper version back.
-
-**One idea, three names.** A decision that leans on others without changing them: prose only in f8x; `builds_on` in Ferry, Claude's calls and decisions only, beside a separate `experiments` field; `relies_on` in Fumi, any entry by anyone, with `affected` listing what rests on something replaced.
-
-**Question letters mean different things.** f8x (L A P I F B) and Nod (P S I T F B) use them for subjects. Ferry, Tempus and Fumi use B for judgement, Lee's, and C for checks, Claude's, which repeats what `for` says. F is a fact to check in f8x and Nod, and a finding in Fumi. Ferry chose C over F because F7 is a key it talks about.
-
-**Smaller:**
-
-- `check --rev` in f8x, `check --commit` everywhere else.
-- `origin/main` is hard-coded in every copy: on another default branch, half the append-only check is skipped without a word.
-- Fumi committed its `__pycache__` file, since the copies bring no `.gitignore`.
-- Every CLAUDE.md restates the format and the check in prose, 40 to 60 lines each, which drifts apart from the code. Ferry's CLAUDE.md runs to 228 lines.
-
-**How the logs are split.** Each project keeps a file per subject, and each file is already a mixed log: questions with their notes, answers and assigns; decisions with their agreements. Ferry and Fumi replay the files in a fixed order, experiments first and questions last, so an answer can name a decision recorded after it in time. Fumi refuses a retag naming two kinds at once, and every retag carries the file it belongs to.
-
-## Signals beyond the code
-
-- **Calls not yet agreed:** Ferry has 85 of Claude's calls Lee hasn't agreed, and Fumi 990, most of them imported from old Ledger. Fumi agrees a section of `product.md` at a time, in one `agree` entry naming every call it cites.
-- **Doors:** across f8x's 478 entries, one decision and one question carry a door, and nothing has waited on Dalia's sign-off.
-- **Size:** Switchboard's `docs/design.md`, written with no record, runs to 13,871 lines with replaced decisions nobody tracked. Fumi's `product.md` already runs to 2,585.
-
-## Old Ledger, still in use
-
-agntc, mint, portal, tick and nod-ledger install old Ledger with agntc from `leeovery/ledger`, pinned to `^0.9`. Folio runs it too, with 540 entries. Portal's log holds 5,095 entries in one file. Old Ledger keeps its state on an orphan branch, `ledger-state`, checked out as a gitignored worktree at `.ledger/`.
-
-## Verdict
-
-The idea held up: five projects and about 3,650 entries, every check passing, and the copies arrived at the same core without coordinating. Drift in what each project added is the system working. Drift in the engine is the problem: every improvement lands in one copy, and the projects copied earlier never see it.
+L1:7884dcf0:iGiqYInr2txBXSrkWUobKY_f1opzYfjC4HpCa2NEiJ8PgwAey4QeVFkKGN4IBk10rcCve996
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:4DWaUamgo2Ia00iXXCeLe24m4zDWcUMLWH60SnWuT31I5mjrCIEkgSGKaZQAUJ_9dv1eCkHP6HmKuskEbe20Qzo8rH11479IVlwM5OZl_uPLBlg6IO6ZhdVwpFSJIEkpM9rzsmBdT5stCK7mtYtYOLLdDDk751LAX-bwuqBIHHo262sgV1dFbq3lGa7x5DoG6OY1t_L-OlB_b7cpLLwSiB70UBIbNrYit4roQ7O08Ip0DvnIEs5eyXvQkDHEaIEvNkWthachLHE8DdQ3lhpr
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:_OObApDU_GQ10DXQMycAgz0RB_IqOKeMZjXvD5kIwX1GtHlvxGioaszzmGAa
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:vcQpF0c70HHeNUIV-Y-ZVw8Lkg
+L1:7884dcf0:MWBwhY0xv4rXRzn3bcBYUcrQc8iXgAmOPuUvpXGVCmVXqxYSyL6-NK7Zz-956UV7MhPpL0if9bsKaNR4lxl9s_YOwpdMKdUFZ8-cX7egL21d-vn4D4ocUnyuoW2djA4
+L1:7884dcf0:5VHV2brUM91U8vBpbf7kh2kCCX8haku1CIH9k3DQJzra966cDSLIIOwTBEZ9EJ6EeMjV0Ir0UQCKVBMwDphuks8F9MbsEqY2ufavLuRymxk2XF-Z
+L1:7884dcf0:UcygBcptCJw9hb0_ei1n2CedRhnDWCoGY_kQLv4xfCo2nHJj-BMTNZVl0eIemtYPkjT0OXfyQGaMMNb0MEDGVXhdkRNjAqtrCk_l1gTvSHmtGQ
+L1:7884dcf0:aZyJlq8oi-ALgZLtH_EvtclSV7mbZzrFM3YMhECkZlG1djpSzy5gauQwcle7qN86vCM3MSOJAQnHPHzpTbQowtpaa8vh8eGzKmG9OEQ5T2WJ6e5t
+L1:7884dcf0:Hi9m4c5JOrxoV7jzdKiTKilKvCVAL7Ti8Xkm0mTaDANIioh8zWzEfx55SX0DkOJZ33V717ILDHb6YvhQ8dTleaEZIjiQY0TzRH5dzPkKqz9Z3S_igvjBElQ
+L1:7884dcf0:LMNsCaWqt2dJKJRE09t5S1zhGjBxHaKCk5gUK8Z8YmC4rNw3TKGCvD5RprwUXoLlFBoodOAHp6B-JoqxBbKiL5zV33e7n8Uwg2dTgwPHQBnvmiRu37N0P9586P0
+L1:7884dcf0:_RxbW_KXU5bG3lkBOFjk5qOFQgG5BE0cqrMlSejJ5h6vpYWVvxU5TDb9EjssLPfnNLiYlQ7eM55hB8qbg1LAtTxPEl7e1vAFDqA3lIrTneH3cHwwmsi9JzSNexC-dfHDLI6R
+L1:7884dcf0:vcQpF0c70HHeNUIV-Y-ZVw8Lkg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:-sf9Uy05iMk6lQ7rZbAvJlsD07eOstSslMms1OtCiqPnDhLzGcOsU-MPwDfCIjJHliDnGLbbpjfojWPRdx65cqI_z4vTNdhxZ9lJ7xetW9vKlRMHp2PTPJdUiQQ5OcJHV15ON5dwwGvu_MInsFN_XHLoBg
+L1:7884dcf0:BkeixkeD12pZNK52QNLMXo8J6DLw0l_faWG-VkOlFlldGibvHYg5i98
+L1:7884dcf0:qfEQicKKgGIfmy9uNeqjI0poFK0llsOetnLV6xqCvpyLzoglE3LaB3V0iL8C3iZnTvSTms83KJQ-kXXdUWulKl7mStbe7v2uJVwqdRx8
+L1:7884dcf0:4uU2AVAHTLX8xBrXzI4_jHVuB-6vly4nYMlbb-gMK5YIOFDhJsHSREg_wAbjpc1Vf2JeM2Pm4D0_rtgnOQ
+L1:7884dcf0:Vs3UKNJQZ4V0a1ylYtHmw3NbttDCnkTxQNK_2bdR10J6_XSfltDBG9SgVcOthTVM67ohWiNrvRgiZhWZsdXOZJ_oWfXs7ykmPV_GtA91
+L1:7884dcf0:Eb5CU4wkymiuJzEYVgqqqhBqmm1LFXgtmxev6g2L5ozk0Z8xYHY4jNi-iwIA4ouK2Uw
+L1:7884dcf0:6_0LS87A3Yk2tJ7fSWxNAIqMph95OFFVc3vhnh8hB7rbyJO05ohw1SHI8qe9pk5mt53eFoxdV_b_SxuGhy1Ol0DtmsBX9tBep65ZruE1zQWEtQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:MRdpTFmZs0C1Nsv6cHldfHdUOMXJ1gX7cN4MvGP98FglG6W_VNHAPdQvChZgvcTwd-4Kx3Bd0rSBMGUq7yi6RZYTdaWTftz3lcw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:vO5wcNdn34jxvNg6A1EU8gqhwqeo1C7EY0OPQqg1Zmm2mg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:vHmr3SF8tdk8bwwi0jc3i1RxsWUX5gxFqPveyOzde1fmGliGMhqBKI_f9FQ35ySFq4mkI6-1W-3Jg13W3SzhqY-yUOjvql5TpDWMZjzBUUZw_YY29B4PSmNRXPIf4oHh1LiQZb5jzHBXeqg_FgCB7vQ1zvafsr1NozCvqcFhFQM_7fV19B2wSAeN-JGevO_zUlEUeXgMieXi1mmI2u_4OvpZRVoBWfP47JNKRRLsOyqm4gNPuzORmI-asYCFST_yGAvZHgkwry0LrvMlefbwUiuJTaJYIhC2afwc_mnM5qouiABGkMwJ1pM5Yg_jQCoWmvCSa7g45jtIMWxBC0yZR0vono_8EoDvh4KPuck_COPrJ6VUtYsQquAoNueARlV8MHfIlQkwpti0WeCltX5PRRxt5sWN1NJy3UPsrfpx_Iao0k4f4oP10go
+L1:7884dcf0:87Ydr4u1LD6_fQENp2d4Xdp3aPwYe0zZ-nBjhL_xYuDm_hOyenqSBogs5fRxtx2nLEE0ewGK71zUKUlvojyn0GUOWoOsNx46u2n6HKkAaRfm0UgXIUEccf3CFx-qmtMxA3C0ntFUFbVDzujIPXOs9-l5huAN9iBaAFdTcrqnwkrGg0ZUoxA9Nn9kqm8IJXCIVAhQf6ymN4X0tEwuYmY3q_Rop782vtUYjffiozvvsAkzDSIE2OxXCHMPRrNaUPpGwdb317CkYY34dqSHugvQJIQbc5OMfAs2iZ8rkgdDQATQZkGP9QNI_o3ztUikYcgQ0Z2TEdVETdP2rl9Rc33ngjnYGXVBg-y9WVhuZ6SUuQ0ZDLSq819A4m47laZFuguMEza_JoUzKHJJkQ
+L1:7884dcf0:qqa3JDnxlM7U9tt2jhCosRYMDxycV7codDN4D35EB-wvcKdsjg-z-igbB_Q2fiNA_WFXelT5CBKyFLTSZaPJapcLS-VKbhHaET_Xlml2uKCwkPW415Y_ypuFPXZ2j-pYo4q4nKyvE2NZ05LORiuELiXeWeUtwZ5PCjFH6eG2Br-fOGV_nxFVl0oNBACwQnQZYA8qX4kyYP8oRJWwZvAIPY-bKg1Q2Pl1rEXfwvbPNSjtsxCo9o2jprSJI2k3HBrzIzupPSdUC2iTQ4X5jw0Gtr3syOJIHDXYGCKyQfjmHqE87Pu687dLoJJZV7OpMyjOLI5XbkuUAq9XkV6shycLvs0
+L1:7884dcf0:8CNt9fqW6PDAVifNeivUh5n7eBsnWt7Q_wwrYQUdxBFB7VLcZG3ajWa4MuHHj39X9SIXN1KSXpBq_1PGBqKZNsRhSs8eXTe-GrNwbJwUBEgD-hhO5jkrMiwjr31nUKteELDPNWT2miYD2QY0go5vnfo6Fl4u7Snr5xz8WC3i
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:kjGThz9Td-hmOVtzs1jpMi-DVsFYgmbSp1pdaQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:DjvRfRUE5Dlijs6Wl_pL6dI2sTHA88iEgr1XDqYgfCbP5iveT1PcHpw4MeYTyG5GaKfdONAS5jjr2oy8ha-dVg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:E1noN7m-Qxj3HSAc8FWp09mZJl3EwqPOYh3gExly-Guiwcjc5Vd3bqUflwS9oSWwMgiTDMbbYAbsvu3GVgCO3Umv_bWLRLH2jGoNIPZphLIRJYOIxiBthqOzgi4ltumEDL5txN-gr34Dix5X7Q
+L1:7884dcf0:6dsyDi73vUh-5GXK76r0iawkeTWFKKou689c2zeS04l8by9mG25ykZ8IM2BplnwThKyH5x1YZsHACqY4Tvu6K2_8eE11-S36MZaiRuZOFh_EmdquZHM55ovLuGLc2c2E8TJm5DyuJ5Sr5JI9e4yGk6mg4Yxahp_QSAFr_c-_08qcM4TqzCFL8QOroqFENQ
+L1:7884dcf0:x_t4a_gMSIF0xamTG-LnjNMH6ZzmYbJil0QJg_EwLYbXCwDNLNDdIVuZgY0-3udCU-lB9IR-3UTSiU2Qj_EALF8Y3icozS7vS4bjSbq8gi5AhwRCaIT1WHOyqr4Gac7jKnB-Qb06Rfn9sppY3V7Ttkz2KxAGBaIpVwB4TJC-sA
+L1:7884dcf0:oHepREJdckQdERI4JypvLXTr453b7KEPHiPXpuMgiR_w1iRWJB0rhGgDahSl-ZE3AsKYjYO3XRNuni33ei-xZg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:RjkFsGysCECbdOJ39toA1o5CGzElb0Xgq2CUYdEJX7Lxy4hyePONvp5s92WywGk
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:rCi4L8KQTZRuhZiub4rdeN1CG9DMCdcJBfdUzdxZ-dkEszt20NU9eMI16ffHFnI5P8zG1YeRnSfENwxGXzENVSbI6r_F92zosUALZYDks1204_CIwrrh1XSf6zClXZhXgl3jFNmjSy4UoQjQT7nLLfOa_uVW3nSzCub2W5ISukIT1tb4BpgWiws-yCZ_18X6B1kemuvW00_bSCH5oRAF-gPU_8oN4vkHNYfnIz6xpYf6kYVGiA9tSN8jXZvHY4tHF1TOdJfoEMd_FAVPgBT1wErHeHX7nxFy1g5-fkg
+L1:7884dcf0:1GlVRImg17e5hjWeixwCjaqPz42pqZpffML-p7vtjgbkompdoocJyUztae3-EcTiPv4blPFodz6R4k5rIumfImTC_H_WglLQ5FunkjRt58-LACbfBnLYDWTeqyAbmf19oYdalC-Y5d956BCLDnMQZ70X05b6UgSfnZkPoyym_ickSXzXmIwBTA211jkFRj_Oo4D4PG4
+L1:7884dcf0:a64DBBDKbMEw7MkV007ttEvQIFy-gzwVfzmAnHd2tIx7rGC9xlr5QxGqohiiAW49MGR3PS18ReMDFDn7VmGXauXKtfcJ-HVpONZrvNpiDdhKqMxkVYfX6PE54nqQXqEYWQFWw2dsosvkHanD4LwlYPoQGr2mW9JB7sFLr4DcOzXXBMpWM8pzVeb1OKn6
+L1:7884dcf0:0NMiSXs_xNT5HqQsK51Qk8y1zM7louZGXPCqicv_mNzzKVqBVjy--iFIjjoxPYHu8Feydq7ykJezan2jRY-cwWlHw0vxUa4Dra8BAyTnM_9C0Q0vhMt-LnrDhVhshdXCbK5nn4y6Q0QtIXiMePGR9PD4k-MFvT5jMvOLyCPDO2YzzKljnZKaVmng4UeOElBzMhNanGkk-ekHo9y0e2ZcgAUaSexgfjSLIEAcNjruXg92laapPzuXacwR4K86KdzRNmKSrZ0ALY4z0CaKaW56
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:zvbd2NfhJd48WTFXZfor_5pLO-J7dziqtn0TLJNyWSHFXNAzrS1IQE4SsuG32_UF9GEqsP442hgVmhVzFTu3vgXsAPiwtw0Esp1_s_4l46UpqvuSgnhvJ4MZU5Avv6Ce5kPeAE44oGJXv0qx5ugZyuT1wWso8jmBTnPD_fwfxj_aMV4t5ahuBiWp0ieE19Jlnp0AhLql45MsOJ-bVMWxDl2lHtPdRo-QU2RXyzhbpvT8TWyVelpeQJdSIZJb5EbVcM5PVhblX5Nhpfn_oMG6qVypEHB5bNw0m8dJ9KYKJ5sf4gq2T7WbGELPKadraqgEw0uO8KApD8uasFhitq6VbSs0sbgNUmJ_-PvIlCGAmIaRwYC8eY9FyMVIB0SkvGRTwiBhgUDTdXITCeLQ0H93Y3rvuKpH72oB
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:rfzYyicuhYAx19fwrJy_w4_kamr0XbrMKz5a1kvHdoAlDbyTx-FcozvXG_iTMQfno9RB_Ebk8OnRj-QJ_PNHI03A68RmffJkbC6Hc-9UgarxPjUu3PkuVK3NNz2JY27MfohsBN8UMTmY9f2hzzGH7TKM2twmVt0xcAjccho2xDM6olHuqODPoNiKC5WwXtE7znLDQQvJ22dukqi6XeKssyq3zePEMWreVfsO2zuTI7xH5dglRpHjDMA3a6C1EjI-KrFNKDlA0bmHnhaGsfLpRcexz9PkRhPUZUPpJOaZoC7koNv1sTRNQ9t2KVycOPvlRrKo2b9t596jXtrQujP4_JT20GwGPT1YFG4xXP0NuPvh9jKOzJv5u6qEhdS_XFWfnJPIGo31IqY110snCqipqX8lHyi4ngM1cq5yTyaU6S5Au55zHdo81N7DfqbyKTvhidvU_R4uO_3rHgB3Sg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:HXL4QJDAs4FNWZBuofnWJvZxQvdR2ydm2EjZKQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:oknv7kXW4Cv-bxXThlDQeDdWvUBjuFLki9_SiRYsFNUIVTsVtlzFSpbGsW3R1Qvfi_YVv6qyjUblIpj-1ZRZPDH8juItdP-n3w
+L1:7884dcf0:gv1jo6pXcXx4StXN2dHHTBkylMcEAWdROWrRHYvaDytnfzgrEDlnxp0z3Zu5_Y5pb9ZNZ12lQhsVj14AIH3ppL90N4slNPFtQBDbusjJ7XVy2jdTKDZ_ZxLCLUPYHapEFkr8b2ceSr65IgQNYtcECeuImpz_LBQZxBvP-kPwGRHgWcuDyUPo8nk9pSD1
+L1:7884dcf0:c2tYrvfXABP-iz7EUNYukjKSo-_MFBdWV4PXINT1oD55RXjWI827PPTkmwycjTyvll44YRaj5a0ypfNvUXyN2ohyDgtdOlpbdqaC6CP3qfKzucSDyUFaeQNdEPZjlRiE
+L1:7884dcf0:BjnnJbjnBv40hA4LhdRGWF5eoggh0g6E8I458KA20TeRo4xdaG02exBvA7JcjqdHIBOmHYy81Hqs1G8YzSlGMOL06PnhcXud0nST-cDvgJOWNGRQfOrQaDJ-1veVfPaYB9SKZFROUeFMbVK_lfiTPHwAQ_2N5-HbGhl1kcosoo3UIOXhfMD_HVCDp9R1RTBMRBMJpLcKpQFcgHTsQIF9IVbDYCWCShmEYQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:W6ZMcQjrmATZLXqjqkj4zpcIblViWRSDJSmJbAFcCb35ODCm6oEyXbXLzJn-NbdKCmHaCbeCdkL-S6D5VIIT0DZ2AcCfMsghsMPvhRaXCj97CmvqUCPW7rJkbJK3n0vsgbYIwzZTu7yM4XSdKRvd5z4G5O3Q9KudW8GaivK4TyW2-e6KPRDSqbq7dygY8kFD8QC7NBi671nEVO47CuTQNbbevQUxm4WDGZYKnVu9WqXnULhRxEjbHdtPZ1g7iG7DFlpXgy7NLyj68ifbhuh3lzHCtoLpN7Qt5TYfyTbBJ0AMFXELcTv5_lHrpY-7XQW8S9BLUkmjroM6tRyNzl8ICu1GY3s8RTae6iph5s7ucZxebYceWFcxFmOuh5RxMWU41pB0Fa-JVwA1SCRMD-tolxLOVAYozT_9ylk_eCxVzAq0EyEl4kGa0CU3rub4QsfahJpa-WyHJUKE4erxscy2dkOodVKYgoVoDl7_Av53lPRqP8PCo7z21VbJMWLYbgumpHgU5X5OES05uLh-je2FoZOkzzkXA6tTno5oXTX2wAiCEzjgkhZ4eKsZL37MUV1gNG_R2m9HW8a6cG0Xvg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Ie4P1jO--lk5Sb6nuiuS8tCZHXOmJrQidsPH4E9ztKSos_HNz1TFRtnd
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:OAf_AANW3kxV13lvq68oXDo5cvq_SYN8IrdTkQtMzsaEzaQykP5loM9rs3SgORMrCNIn3_dMNnsIX26SaFSKr_6tWE2GkMJRUkeoWiD11yrQuVsjMQZPEt_vJjUUPzz4V6qleJPIbX1RTyXBDm9SFSN6OxJQyc60bu7rVlLGl48WWnMrBnQ2YemcLRzgRvEJXKpzY5aA4hrVzjdXzpo3HPn5d3_yH-k7gPIGCgzaHgkMTzMB7GH3NuVYZ6iWrkQwhENORh8cvWD5B4HGUS40qM86nCvoTrP1UH9fKTVg-fPWqkZPChH0feae3Ffb3glkDAzKtw
+L1:7884dcf0:EvugmARhSsGy_eiTL4npFgL2QaR6nbgjGkqZj0Am7YxqnfvszZz7IbDgphl2JFssNfnQ9iDAXD_3GDBV055_aYCen_OANwg2zmzvc2cAZlknW7LiHnuFo1aNUqOJL40yUX0quMG6YLTImQfXPLFli3azQXV0HhKUNH__jyESpfDIpljGc-rCdsZ0lme8EQ
+L1:7884dcf0:EvGjeBXel1Qd6hbkpERfgUbKVme8hEJPW_EMkUZoP2J-8MneJ6xwfXVRGD_IZ1RCHcHDq07PGLj9aJ2X6m0naqfitqBNFtdWc2zYQyOb2nbItFdlYt20Se0VDa76IXePytDCoXN_RhtPG6DgUdqlu4EDfLU7-i3MbYEPsdKZXPdAHKRW-gRsCv_rkr0vGm_kUktWIql8l-wAwRQ5uQx5UInDLmSBYssLo1ByLeAdN9OoLcOUF0DtUb7tDQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:mT9CIbnkceXf1ntFp3YnZ4tmXcvJhXeFK_QtBuqfn8uAWpCvH6fszQMg1w
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:AABD7WCJuDLargeHA8PiQ_mF1LpOvRQCyEf-AM-W2jNVCjHJsl8kyNY6HoyF1akZPYiPvYfUWGIhCuoZHn78IoBEERaHXXsW3sOHqfiioqeR3mhgZFPlkJD-b_EzDWOSLeildOwPGHLFE1LSpVYGUajMh1M_XEvRHh5BU2LDCqJOpQRAtNKjPBTBh-JsUTHSkXKHmMNfzoZC0LfvEV4iEup-kGE3KgQd3a6wGyUL8v08p1oqKM6bk56OXXQ2JsHoRIxDRN7gNyibRZWvv0A-4O0wY8Gu24WL1ahGHlyI3csxDb-rG55FUPr5V31QS-CrcYp2SOICbo00RVWvexRdnfgmHouaRxlrrfpzP7-HpWoOqAP_OqKao9D18EUmyFm8uCGJBNcY6zTe5IMgIaMt6LPgWJ-jGb2F4Oxtnsm2M5Ub_HELEKqC
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:RiA-tX8Vha68UV3G_r0Ns89GK8kgW1B9ELE
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:KeqgsQBNQG9ztkDwwu6k9AjaPgY5ID9iIp_OSo8rZmr_bE10SALYkaaiEotedHqnCe_tiLYf-diWejNvWMitIEethvpii8yllkT8d29o1lckIlPY5_Cwa84jFngzWYaVJw-ovZabi-Xa-gLRpD3ksaSQPfaLkZw3NoGSzndHC6OsQNJcYqajOn_y0FU63uiiri2zqs4IGcB0h8g_Wwvh6Df3y5e-6xjZjcAiOQL7o43n8qxNZ6PHXu7TaXZSEJDrZu1QsVxE5I42JNaXohVgfpV-f970tkvOFG5HndqrEc9UXpcP4As1osXPEi06WRq5p1fEKtSKrGb9_EkK2xC8MZbUXASNvWQJvw42BRFSbFxwHLzsEiTLJRJqgUPWOLlmg5-hMP7E7mtuVfHRbTaCFLxlcQyKswHhlLjWyRMHqEQdjm_jeZUOZCQH

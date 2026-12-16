@@ -1,123 +1,123 @@
-# Encrypting the record
-
-What this builds: a project can keep its record encrypted in git while every machine with a key reads and writes it plain, with nothing to lock or unlock (D100). Each project has its own key, locked for each person who can read it (D101). Removing someone or changing a key works forward (D102). One command turns it on and off (D103), and a machine without a key can't commit plain lines (D104). The research behind it is R2.
-
-Written for Claude and its agents. Build it as `.ledger/specs/built/first-build.md` says the code is built: Lee's Go skills, the repo's gates, the full suite once per pull request.
-
-## What changes
-
-1. Lines are encrypted on their own, under a ring of project keys.
-2. `ledger filter` is the git filter, set once in the global git config.
-3. Each person's keys sit in a keys folder, made with `ledger key`.
-4. `ledger encrypt` turns it on and off; `ledger access` gives, takes and changes keys.
-5. Ledger decrypts what it reads of its own record out of git, and its checks refuse plain lines.
-6. A record a machine can't open is locked, and opens by itself once a key arrives.
-7. Format 5.
-8. The practice and the docs follow.
-
-## What the prototype showed
-
-A prototype on 15 Dec, with git 2.56.1, settled what the design rests on:
-- **The commit in the request finds the key during a checkout.** Git names the commit it is writing (`treeish`) in each smudge request, for a clone, a worktree, a switch, `reset --hard` and a restore from a commit. The access files on disk and the index aren't written yet at that point, and HEAD still names the old branch during a switch. Git sends no commit for a cherry-pick or rebase pick; reading every branch tip covered that.
-- **Unchanged lines keep their ciphertext after a key change** when the clean side reuses the stored version's lines. `touch` on every file, `git add --renormalize` and a rebase across a key change all left nothing changed.
-- **The stored version must be read fresh.** A long-running `git cat-file` caches the index, which goes stale between the steps of a rebase and broke it.
-- **One filter process per git command is required.** It added 0.1 to 0.2 seconds for 400 files; a process per file was 45 to 60 times slower.
-- **Binding the file's name into the encryption breaks renames:** a renamed file's lines no longer decrypt.
-- **`required = true` is needed,** or git stores plain content when the filter fails.
-- **A key that arrives after a clone opens nothing by itself:** git sees no change, so the files stay ciphertext until checked out again.
-
-## 1. Lines and keys
-
-- Every line of every file under `.ledger/` is stored on its own as `L1:<key id>:<base64url>`, blank lines included (D100). A final line with no newline, and any `\r`, come back byte for byte.
-- The cipher is AES-SIV (RFC 5297) with 64-byte keys, from tink-go's `daead/subtle`, which is deterministic: the same line under the same key always gives the same ciphertext.
-- No associated data is bound in. A line's ciphertext depends on its text and the key alone, so moving or renaming a file keeps it. Equal lines anywhere in one project look equal; that is the price of renames.
-- A line already in stored form passes through unchanged.
-- A project's keys form a **ring**: every project key it has had, newest last, each with a short id and when it was made. The ring only grows.
-- **An access file**, `.ledger/access/<name>`, holds a `recipient:` line with one public key, then the ring encrypted with age to that key, armored (D101). One file per key.
-- Keys are age's hybrid post-quantum keys (`age1pq1…`), since a public repository's ciphertext can be kept for years. A public key runs to about 2,000 characters. age v1.4.0 refuses to mix these with classic keys in one file, which one key per file avoids.
-
-## 2. The filter
-
-- `ledger filter` speaks git's long-running process protocol, clean and smudge, one process per git command. It is hidden from help and never takes `--json`, since stdout is git's.
-- The global git config gets `filter.ledger.process = ledger filter`, `filter.ledger.required = true` and `diff.ledger.textconv = cat`. Git hands textconv the decrypted file, so diffs read plain; `cachetextconv` is never set, since it would store plain text in git.
-- `.ledger/.gitattributes` holds `* filter=ledger diff=ledger -text`, `.gitattributes -filter -diff` and `access/** -filter -diff`. `-text` keeps git's line-ending conversion away, so a machine converting line endings never sees ciphertext it can't recognise and seals it twice.
-- **Finding the ring.** The filter keeps every ring this machine has opened in a cache in the repository's shared git folder, `$(git rev-parse --git-common-dir)/ledger/keys`, which every worktree shares. When a line names a key the cache lacks, it opens access files from, in turn: the commit in the request, HEAD, then every branch tip, local and remote. What it opens joins the cache.
-- **Which keys seal** (D108). Keys found anywhere open lines, which is harmless. Only keys on the default branch, local or remote, or made on this machine by `ledger encrypt` or `ledger access`, seal new lines: the cache marks which those are. Anyone who can push a branch can lock a ring to a public key in the repository, so a key found only on another branch never seals. A key made on this machine seals only while an access file in the index locks it, so a key from an `encrypt on` undone or failed never seals. With no remote default set (`origin/HEAD`), only local branches count as the default branch.
-- **Smudge** decrypts each line a key opens and passes the rest through, so a clone without a key still succeeds (D104). Smudge never fails: a problem finding keys, such as a bad `LEDGER_KEY` or a corrupt cache, leaves lines sealed and says so once on stderr, with the fix and how to check them out again once fixed: remove the files still holding sealed lines, then `git checkout -- .ledger`. Git skips a file whose stat matches the index, so a plain checkout leaves them sealed. Section 6 makes this automatic. Clean fails, since it is what stores.
-- **Clean**, for each line:
-  - a line in stored form stays as it is;
-  - a plain line found in the stored version of the path keeps that line's ciphertext, taken in order, so nothing churns (D102);
-  - a stored-form line under a key the machine holds stays only if the stored version holds that same line; otherwise it was typed or pasted in, and is sealed as text;
-  - any other plain line is encrypted with the newest key that seals (D108), so a branch that started before a key change writes under the new one once the default branch has been fetched (D102);
-  - with no usable key, a plain line fails the clean, saying the record is locked, and the commit fails (D104).
-- **The stored version** is, in turn: the blob this process last smudged for the path, the index read fresh (stages 2 and 3 during a merge), then HEAD.
-
-## 3. Keys
-
-- **The keys folder** is `$XDG_CONFIG_HOME/ledger/keys`, by default `~/.config/ledger/keys`: one file per key, readable by its owner alone. Ledger tries each (D101).
-- **`LEDGER_KEY`**, if set, holds one more key, for a cloud session (D104). Only `cmd/ledger` reads the environment.
-- **`ledger key new <name>`** makes a key in the folder, prints its public half to give out, and says a password manager is a good place to keep the key itself (D101).
-- **`ledger key list`** prints each key's name and public half.
-- **The global git config** is written by `ledger key new`, and by any command in an encrypted project that finds the filter missing, with a line saying so (D100, D101).
-
-## 4. On and off, and access
-
-- `.ledger.toml` gains `encrypt`, true or false (D100).
-- **`ledger encrypt on`** refuses on a machine with no key. Otherwise it makes the ring, writes an access file for each key in the folder chosen with `--key`, by default the only one, writes `.ledger/.gitattributes`, sets `encrypt = true` and stores `.ledger/` again encrypted (D101, D103).
-- **`ledger encrypt off`** refuses while any file under `.ledger/` holds a stored-form line on disk, so ciphertext is never committed as plain. Otherwise it removes `.ledger/.gitattributes`, cuts each access file to its `recipient:` line, sets `encrypt = false` and stores `.ledger/` again plain (D103).
-- **Turning it back on** makes a new ring, locked for every recipient kept (D103).
-- **`ledger access add <name> <public key>`** locks the ring for that key (D101).
-- **`ledger access remove <name>`** deletes that file, adds a new key to the ring, and locks the ring again for every file left (D102). Nothing is re-encrypted.
-- **`ledger access rotate`** adds a new key without removing anyone (D102).
-- **`ledger access list`** names each file and its public key.
-- Each refuses on a machine where the record is locked, and leaves its changes for Claude to commit, as `ledger add` does.
-
-## 5. Ledger reading its own record
-
-- Every read of `.ledger/` out of git objects goes through `Repo.blobs` in `internal/git`. In an encrypted project it decrypts with the machine's rings, in process, so the checks, lineage, frozen files and renumber work on plain text.
-- **Checks** refuse a staged or committed file under `.ledger/`, other than `.gitattributes` and `access/`, holding a plain line, in an encrypted project (D104). It joins what blocks a commit (D106).
-- **The guard** refuses an edit to a locked log, as it does to one that loads.
-
-## 6. Locked, and opened
-
-- **Locked:** in an encrypted project, a record file holding a line no key on the machine opens. The session-start summary says the record is locked and that access comes from someone who can read it, naming the keys folder. Writers refuse; readers say so and go on (D104).
-- **Opened:** once a key opens such lines, any command, and the session start, checks those files out again, so the record is plain with nothing to run (D100).
-
-## 7. Format 5
-
-A migration to format 5 brings nothing else, so an older Ledger refuses an encrypted project's settings with the newer-format notice rather than an unknown key.
-
-## 8. The practice and the docs
-
-- `ledger agent` gains a line: in an encrypted project the record is plain on disk and is kept as usual; when the summary says it is locked, Claude says so and records nothing until access is given.
-- A feature doc, `docs/encryption.md`, written as "Writing the docs" says, and entries for the new commands, the setting and the glossary's new words: project key, ring, access file, keys folder, locked.
-
-## Tests
-
-- **Units:** a line round-trips byte for byte; equal lines under one key give equal ciphertext; a wrong key opens nothing; rings merge; an access file round-trips.
-- **Integration, with real git and an isolated global config:**
-  - a clone and a worktree check out plain, with parallel checkout on and off;
-  - a rebase where both sides added lines, and a conflict that reaches the disk plain;
-  - a key change, then `touch`, `--renormalize`, a rebase and a cherry-pick, changing nothing;
-  - a one-line edit stores only that line;
-  - a machine with no key clones, reads ciphertext and can't commit a plain line;
-  - a key arriving opens the record by itself;
-  - off refuses while locked, and off then on keeps the people;
-  - Ledger's checks read an encrypted record's history.
-- **Speed:** checking out 400 files of 40 lines takes under a second.
-
-## Known limits
-
-- A machine that hasn't fetched a key change writes under the old key, and those lines stay readable to anyone removed until they change. A key change made on a branch seals only on the machine that made it until it reaches the default branch.
-- The same edit on two branches either side of a key change conflicts, where plain text would merge.
-- Key changes on two branches at once conflict on the access files. Taking both rings and changing the key again settles it.
-- An access change checks its ring against the record at HEAD and in the index, so it can't see a key change on a branch not yet merged. A ring made stale that way, by a later merge, is mended by someone who holds the newer key changing the key again.
-- A copy of a file's own stored line, pasted whole into that file, reads as the text it seals: it can't be told from a line checked out before its key arrived. A stored line from anywhere else, or one with something before it on the line, reads as typed.
-- A diff writes plain text briefly to the system's temporary folder, as git's textconv does.
-- A machine without Ledger can still commit plain text to `.ledger/` (D104).
-
-## Not in this build
-
-- A history rewrite after a leaked key (Q10).
-- People tied to git identities, and new ids (Q12).
-- Turning it on for Ledger's own record, which follows the release (D105).
+L1:7884dcf0:qEOv34JGO8JRpIMSzvLrqrMPcYx1W1OZ1UHz-lNXYrFeUQNdp2zV
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Um9524Taeozb0jCnwXZ97ao4lnRwTWmUpy-zKvQ7qZvadyzAR8Njnf5-RNhF0H6WkTWXV1On7o8Q8Rsd1_aJGJsGszjE1JRtOWEDgaiarOksmJJth-t5zQ4Zqwtd4a26Pa43IUWutOaoLoZ9i2ygqjSLplEN6eSXGU5IlA6TaeRSsLvIUWcIFG9m34POhfwheYj7lynFdvSEVZALRDjohPTyyryQrOCp8Xf_g3P-XDHMY_oHd4ulRkFGBtkhVwfusnhFG3GXj7buSpIPSlW1ko_5_OMp3lCZzwCD_nDOxQuThPNoMlmJXaaknX--pJaGn5yNq8awtcrRrzRIAVZmn7OK2uyKKjpMotM9OMIsJXYHnbELUevugtwMwGt3VysKGzmg7BgXoKpUPEWC9kgIM46-PzO2TtgG7sbyYbT9t3KlvQRyXyWI8tx10H7G8Iu4OSr2agkDGVYEV-Vid7BPbi2IU33xOTIXB8FE3zyuzQDwKUVzdKtea-8Fbkijl5AV4i-Y6ANx_NQR6yM9-XvG0BolxCCkfFRSxxD2HtJ9MnITjKE01uzkVDFdsgOLOOOIMPjOyDeaOoDwHw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:gru2tmrt6zDvEO8uq1s00lGQpjjwb-hgXeCkWJHDNZKP8c7b4HPuFxINPpgAHgZZAW-d1wCk0XnTN_HhvHUB_X8NSqFaFIXdn7lgXZPvTtY-7wn53xvdusmd1Keveq37eXE2EH72-aB--EoR-XHRQPG2eZpnEEkGd32DDlaMkCRdJNZrwBIWpuax-tPPsagthp7lH2Wtb8yZsk2rA09KQUeFuSrX0R_OtkQxoxWD3YegTtSdoAhRrCxoUJ3OMmBLXJFK9Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:u1S8AxJ1zvEDWW9Yp6xHCb_jRsvPA0r9fP0Me78nOw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ijIe6W5rpPyIewBp71E4VWpkz73p-A0S0YAqGh0qKOEs6o5-KLOtKK3qnSjYOv1aFd_rDe_rvaVgfQJuvKk0kabUsfOHvcr99BBcl9IrhdGC5w
+L1:7884dcf0:Fr-Ttnhdf2ZaIY1N005oce929uVSi1hYzJM13Lu9W9qjwxauEQWA5gaDBX6bCm0-bPZvKrJtJ0TCXqH4O3yqS2uB0cLykNnEdoR92JDm2a_0TKT-8Xl9dQ
+L1:7884dcf0:YLWW1OXJmZd-79lTXi6Sa15sUBhsVZemNgjOl8Ng2ziF5yLRfp_-OazR24r-NDVnzKXogfkZWSTAExUii4FgIE_ORgCfiJxmKGUOhT18qiH57zg
+L1:7884dcf0:mgL0GDMyVkvXEmH2eJiew2xmfZnLfYBaaWhKe_J_0R4p7O4yc8ySzUoMTfHOyWvOrH_fwunUwZ3pyRAv2_JiCLpax7uRvgWbApl_ou0kQh9OD2Cs0Zd-H0VPzB-_8vyMpkNp2r50-Q
+L1:7884dcf0:nbOSKpRrxY91WK4okMNCgcL1dXS8qASODKWwC8Mn_GMIoKao1uJV-CgENjvQOb5-a26Bp63OxKJrky5xQUvpSs1SbgOfit6mUXMFpC0i5AiNpTS2HGTE8vOqmez_9f3krWd8q5rK3EeL4gdTwrfkmtc
+L1:7884dcf0:JiyebxMaXs2VPwmfAYiw4YAQu9gkZYsQj2h-RC-aNSC2kpBOxkI-Zj9LsygF-jdcTQHljC_PLsciww-xFSBOL4YsPNvxspfOc3mtDB1fD9q7ZgJQqGjcWkgfWHaydopPNfVL
+L1:7884dcf0:qkdr6T77HHYRvXH5goy1UhnOxx6zb-1b8cr4yw
+L1:7884dcf0:wz-Bdg-hdn4qYvQk1X_DQlGqE57QTXdNmK9anTF36CmCjue1u_ejg8LDXdqCrtd68cbPhg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Xt4APZoalYGC1-Hfa10f41hg6EnLDTTHIDQH3j6khuDwiNAQ9mzZkHNm53A
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:EloviAc1VCIxrhMP_nF0irBahMjHnZj1_kLMyaqjwJ2nZfcoJKMsSsI1iCvq9WeL4I-jd7Y8iZx7bROy35Z7dNnWI42GpkpxwuwklLndeCp_g35IlgKYvSk
+L1:7884dcf0:D2cErtyCqLNv9K3HAJ3lLqkdf4xNpm0Ch833Tg9hdzL6nersXvi1vrayEqQdmEqtR2DCXyv0SU_3os5JVSdNPUTl_NZYw-mhfd-f1ASKReOT6mw4VCkGiIUB_L6J4ovTqFaTPHUNUJurHbVvHesFDs4p0WXORDbeIBIEaGfiZGUlx3Ywj2z7d2cCXB1MAD1H53DQ9Jjdn065zoU4LLBvAlFhNrtvRqOv-36FY5AraoS7tZWw519iEhwQn3RI9YqBlfAqFqTdiIq3PLDBznKloTe7mHQy5qS0KuUWJtYMhNeGjN6mmwSw35NhHLJVUpUDddP3MD7kSdH44TEJyEO2QyRVzr2nMWaMdHd_Sm9GYpIxUO5lw2cqP6uOdaY3cF33tqfRZpkhuQoRkwJJaWQ60CbBC4qtGOGsKjPHYIu2EjiefbQOL-gtvYRfqXrwXurvgRadF51HnxP55YFdDq_2bjsX_dTbo7mASeKVz_VE-5FPjlBrq5uu6T5S9821NoqqekyzTBuNqZ99_IyxiIIsxWF1TBDVr1KZKhhgmwSu_9H7XQCX9DgRavd1hx2ZhV34EXYKzvFqrTzCrTzM7KRYpP0
+L1:7884dcf0:GN4hTKFwjpdqlEBZIfa2idQPYvGoGbkBSUcjUI4sUFLrnEwGI6AQTo1YXl3I9U9bRnEMZBZZxRkz_rQE78S6UBh6q1wjHAHTg-q9onW4Aj8pVgXpiYqv3ZkOgcd8XVMUDCGxttC0EUFRciNCBap-M_lvp_zDJgubaa7Ifh8kJhx4AUIytxixFNB0Y0sIiGaYrZjfwKrr1f1aunUUkHwG7sxAbKxiD6rTLXQpT25fFS60BShDsZZWCoknogwKs6TFy-1iiTgxNFBUq23OBbGU-XYnp4C7njvs1btzJxdxt7zZ1kgwuJzOFhuU8mC5DPs
+L1:7884dcf0:yJ9RsbENWwh0AQc2vSgBqm9Tdm3LKBou3zt_GMPzUuMqbDOj4SpOrAItxEU5_iP3LiBjfO8llcCEEk0nrx0rGs4_P7ZLgRATSmq7hMHI3UPaokFdtb5z5Jk9CdTsxq21zMCLal3zgjGL5ZrTGhim1tFx1dizYzOfIo3b3SFJgx5K3y-c2llPUFHKO1dVoBzQ5ox4vKZJ12hRZqqsupH_oNYr61YXBWjimQ
+L1:7884dcf0:QGR2Mi3q_VTDUoTCIyVRu0WiQsRz306rhr53Q8n3E96fCbSlnn8sPjRLCJghaZmjYCWSKrsAwIfh_6YRNQz019Iv1XYi4LAqHe-7DiraIThhLrKhZQPgPeGy65tTzreariGtQDj4jvBAFILctQ54gGyNsFhwKsk_S2X-jB1lfo7PSKrvwfpIVadilm9gWbBDNDLiuN2KsJF9mSkdH5g
+L1:7884dcf0:TLuto7IzM8GOPWVlgSy6nC-Ni_yXVCZeeel367FilrhJLixy8icZU9LviQpLZ-DPhoyDF-x6Q_65wtzPBP6rYvQFt1pb0pXbRies01JkjiV7Hz8tlNQT_U7RolTeGPgbu5lQvjJhjlIilZtnIoFlDZtMVncfgRQtedp7
+L1:7884dcf0:YdTQsyT81mO-hYLGdkgvkSP28dtH9q9rS13klo9H5MDrinKkJyp_ppPjSgflEG8syshMIlkeZhAiCc9r5Xuty5VBq28UcgM_3Dh0tixx-xecDFngpmgcSuQ_c_pKG4GMJy4i4mc
+L1:7884dcf0:vvhf6giHTTBs41DMg00ER9x3dCLZS4Ujqj7rWl3CFGZ9CiQN3O_gTmy_dOUuD-t_PLxPqDPFL8O1tsU9ljw5J4JCKQGe0WaCaqdNAgOgF5KyfTufhcgGLkmV0VDJUWL3-NOICg2c-HqQ2hiKYbeQ9rWD22y0Zhkv7Jn97FMlgEhWIOJFPQO4KQHvkOT7wZWg2eWR2FN9ALHr
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:KAdnPtUqfnGP6Hkt7ycNryBD-z52NrAdrHwSSMAKPM8DgYkO
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:hfdi0yG-67IWYVH27WxJ2YIOP7w61tOLUz8FvOXeisMXMZ7wtJjq_U502eUx2wsubyNPpgr4ss4-NASUAjWdSDjM0bUtUIiCfFejz0jcooPRzFfWaLYuD5WrMcoxqfkV9ID0TfJlCX73d6Mf9jkATT1fHWvuyUozPwtDNpfIdKWyoyV1f5cF0AzIgvfahnby6NsPiNppQPkWPdmZzS5MENpWfsL7Lb6knY7_9kqjYElJHgqjw0H7UbkMYmmHy0SSbPEBKgrhvSnbV_WCNLiGcQ
+L1:7884dcf0:muXJAvSFTvheEHHnuJmx4kdclI_Z2J5LHu-9_3rkIpiZr1wsM9SP36e3opnbRVVctyCkww2SF2PT_LFOkC1AVMUmdPOziDI4Y0Ti3jl0t_L85DikFok4XVlefjySpFsttqwf4hdyati7BoCyRjC0IWUFSSmVJ-m7GcgLODw8qJppKsdXyOlNW6NpvJFNSHkp5Pz3aqkcoNH-jP7N0z8Djk6N9qhe1ski6gKUiE6r4LlXHQqUOqCMWaONVD4C7MM
+L1:7884dcf0:TV3rR52U7MBAoKSRpzpJYNquGdFL6aW5GiCSfgTZ7L7WUlt6bZvCgUjZRC_j7HyUqMUvVaa1VXcxXN2kaOuM_qvZ9ZNEywAEIlCgwJ3KiqbQWHzwW967khoFVl1i_pW96L7M-WRKtaBA7sDa4KbV7lzBqOVRxnZNlkJ9HWsMCjHE2LuTlWENm00c6vW8PZ7mzuExzLNSI5PdcZ7fOFM2ECCCSxGUgOzRp9aREKXHpag8YhhmbDswnvl2I9beW43a3PKNsXPGHfflIqygZhk8iGwUZlM7s4P63noFkqYtftew
+L1:7884dcf0:r__fEcNTWP2LR-TqGgygvIMDN03abADq8CbAaa5Lx2XmP206U6l2KKPe3YhMsjVaanZIOlG5WIYjD6lLXUPsV-1W9fv3jwxifA
+L1:7884dcf0:PKYNSio8puw9h-EJi18-KCdHzFjV5sxQWxeEdzISO9oE822jQ_vlOzro6QiK41DiYv1vGl2FXXjf-ETJB1-ddHcvIHWAMNsQNyr2lV8tRQhwMHgUM_AZ64a4fqFY_nHLE5DXXCUjeNw8vJ0O0SQ4sA0LFSZpOwCJtGlmQsJwScQ6hYExelReMvkhH3786gmtuXp6FcrgXER9rbj_8yE
+L1:7884dcf0:gLqzVh3fTRHnyZg1Qj8EQ8v-5eUMbb3uYYv0ic4o5Y2CjyDthLny2w8JGCJOpIPcpXsMVDjziJ2QBsfvvefOnffx73S-vu6uCD42f-q8MJqvxuWW3AQuRbiXXDdga7B4LbLMVrSMMFPxKMn1-QYTIui8sBnZkZeag5at_Wfx0H9WkM0JZsBUxjMkUdz20uRIEBUr6kKrm3jifeFKJe4srTaRFDdnfC-Znpz8vm3Rr3jN_gTDNCyWWKf_CB7i
+L1:7884dcf0:WKkxTo_NtI322p7I2K2NqQvPTTuNTWJb61ZCyW8_4uP-E3uSKgy3GS_9ld1V7H1raxR67uXXDeOweSb4B66Iy6JJacL5WrQ5stayWr5jkA6WP7O-_0JPAvvrUq-H0CTob-1b0k2ABNs8NmsT6FPw1BSWWAK6TUwOL25gIG6sHzeSUHgOmBIW1xkh0aXC4QQAlC9MzNpdfaLN4Z6W6v8oOppnXMzdf5gRe_uHyD2CR7Z0PluxY7E7qn4A0y2ViWWSU4a8p_-2bUo4TLQyGoTJ7FM31L4CujgIanBhXcLCY-w-j9IKK2fwGCrnbE8DFJXKHfxhSc5CyPNt71YRbMjXzqpZA0uY2736B_m6ejPg6w7k0Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Bufpd5V1t6poOOfIgQ1oLKll70ypIr7w2n65ZH4lgfk
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:WS3tRKKBrFYeX8uwp3ZA7PgaHQCDLroGvcWlcgvBADVpUsPTplTYSJM5fILT_aeJ7PaDqttTtkZ3Bo9X4N4WCSeCug0eYgscaGQIucCmRnGgXHWEEQdtYNPdvcy8Sq5nSky_m24poM_6fOU6melIIygCPjJvDkbrZzUktT6vQ2xhQCtth9xDtjpbc0wGrXJXSId8oM4YDB35m54xMIlW3AbaJpodRPF16macdySQj78wvvCA2KWZlSHLFkaTF0jgmeCpFA
+L1:7884dcf0:EMl6HwCXHHxoK2lBLngG46DXUu95YiFdvs6PsFU57U_HvKDuP2LYTPHK6YY1Anres8mq0o9lQrUdJ_7dBK377MsiZq7jVrRHvCMUuZnMjZWjuk92-LVIjWmYeP6_L6zKxMwxuTq1oFZf4AubNvVQEfGfMqzKqRf_hmiosLC9VVJ4rggTDpPtwg_bbHYxC6JSD9cznyWQmAajW2wBlDw5H1JW9yHGYLzoFxJshF-nOdIPQS1_mIP9G8rg40v_-Dr6rhX7Qn136AKIlOlm-tSN-v3FrOs1D0hxIITXotEi-zEhuZgCFcphLw_UAhwG7u6m3Cw47-cw_Zkrv8oK9XkJluZ_BZ7d2ixIj9QX_z_fFd_3VZONRZi5gnQ
+L1:7884dcf0:CcUOiEkPRuJwLxNIrxw69BDGCQfSRxf6WWb-dHBrZA7yeZEr1A2QUK79-ufEDjCGn5CPhVc0bc54dkbSemNuc6d-dkX7jLrCRdUJmK1KitlGyOqGsmKSH5CUlHOow3-jIG7ggYhUUv4DkIpEe_D8P-5X-eDgbZ1oGx6nF3AOTCpTJkW3CVgMFwUpD06BVNm5Mw77hGX1mT3Lly1qA4B0BI8VcWjtz8r7we5lP2vsRCo3lEc65Bf-hgGYoTS_nXB7uTD8bEOHJ5PvaZLI0kcBvRglRrl-WSTc3oK97tlurDNSc3_u7AVlBWIRg4mWQTMlZvWPu-NFRpa15by0ox_DZUoBo5gJ_ttEUJF2Ua-Nc8s7BT1W7hVKRPlyS06hDhfaKpd3ftGa
+L1:7884dcf0:-8A553FfGh4EFhIKMMYEKFnZPRDXyi8x351wV66cjrefNwIP5ol0IltnmElf3BD1hmlSgV3OwRshjp_hpBLfbVzXMdI7oYaj9lpCxgN4OrZ5k7gNdmMdk0fcV05YpxUaZ2bg18TfV3bRtADmFb0jGKCO-3WdfT37VWfXgpXftbBOFckXxPX4H4HDM4L6JHtLDUmAmmX0WeiHvcZnkYV_cG9VMEa1AXA8-4a2cuPAYf5CRBloSkk4RnbXX0wPz0i1DCKmwpiVFewjVAe1r-d-iQm0mpDlEyPC6BplW0j_pJgpnkVcmaPJW5hTupOV8obDD3SlxK_hRRW0lcvYAJLEhOl33NWca86ojcqi90SK6HU6DcuK3zcgK7KJo07ZYSo3JFWsK8hnQhpzI34p-8jgcpBT3Mpk9ala43DUjCiJYtD5BUxwfAdkz5mohbe2XW7zzdjOPcCQ712X9p7u8fQbgHcA4wgLF4yuEvyVAg9MYdc52nGnBNZitRRD_clAI_BHSO1vI5PmlZzKM_AIMtpwJbfk
+L1:7884dcf0:SZCXnRt3qaQXvapDTXdWLVBhuAXJWPrO3IjhOVRRQWdsgxvOJVP42PHOgGJ0dYKOgmVYMz-yDSOyVg4vqjVCeGWVpbcJwZ_-rEQu8zQoiyhahr3oI3sFnYJfiFxzaQKNsuiqn7WX8rwg7TEvOT0aSjOhCw8kpaiJjn1zcNpbIihRxbxyXBhjnIvLw2kBA_IoiVx9UTWhc-RHTnjbOcsxIbcg5labo2xKlylFs6BBSI4q5G2MMCf-ePrHtZ40W-SEArJ7NUFGNb-uqgdnZ53BMmLRuLhADN9aD-huupwejP8CjPt7eO5IPXrBck21kdO-w1bIckXvixY7dD7xK1TTynqUtPDEetGi58_Ww3v6oSjEfjTNabAP_w_-IzwSTc0MzuYKYhntzUdTd2LLc1i2cOZo5OizKHZt33yddx7Pq95-3CxbD1V40jit94JoI4G2jCJmKKRU2jAuEM39JwKWdp8t6CSVulftnY3Onj9JwRZjStM-2DgxAL5iIcuDgbZ31BAgxH2qPhZ9nOvq7rLKCEyGKS430ZB6ekyciFg_YVSabMRV00wT49PlNb5Sjam7gyiCnppH_eeb8xC7Qw0G4ZusiQpXdXSheUR2PCMI3WuIg0At1uuyuTTo-3pRt7LpTrG25yIIkIQam_WrYGmfOOeRs39OZlZZf5cjB5EM4QPtp_NE18p1bhnu6X15p6aLhN2hwchwk4hhikAGwlE-aYLq_R02MruIgrJFVHltgcOHYRtzaf8vvBi_SeJRATnjZecXeWKspeSBsNdRjFG1cK-diS7o1Ai4CeJHOw-sYqRppiCdxwXMzhIDWXn8TnEoag
+L1:7884dcf0:hgr--h807OSs775NG3-nch-fqPm4whnNdURHyxgyIHDx7Imcjt7CYmB9UzYI4HbOWSEDHLbiPOOFw7P0Xb7sJV-jr9Hu715YhLPhT-M3ERwbSIad3wr4sK_kBsp7QiU3_PaxtDpEeN9ljT6rj9BwVmcItDarsRJ2LF7b_Gx2Oy5rNbGVOD4Wu5O9ssRHJfxDf5BIc_lFseI7e8ebmzl9KWb8dxXnb_rDnDdg9qFCwa8CfY4pSTEQq1IFCtG92RJF4kmCo2WirEo1FdVt2MQllfETeWpNyxZG0CnW7OURTF3r_fBzwJMRiyv0rITReSBwzQkJp1bodNeR937hbsFbWDlG2NCbV9l6MQ_5pWbFhS0pZPfY6i4QdLlUgwcicxOXp-c8U3azPkuhSTChR9INs8Jvp3DHzBnoeKXGlvk6K-QndljjB6L64XMEcXnsLJFrSm15o8bFAPVfz56LYSrNucyGFj88FMjiX0Hr97LMQx9QpX8zBXyEK-n8cs1Q39Z_0prr_C2eKwE_ICSgNwAnqR5n-lPiNwIuzDx6Ffx-2xoZ3ACSF21kz2zXilZTUkfMwcw_LIz8MxwuCp-dj7FYhYIGBNz4zHtBpl6SVU_T89Q5yjxPkrLeNwq3y3wUvpfcGl34vEizhee1AYra2xYzFaY-udBOUyCkhAM6Amam0dtX1xli3UcIpWu5tDHLEBUWgY-TroBgvos5lxaF9CE7e4iG5NICd6l_O3aonfT0CQMBvMsLiic
+L1:7884dcf0:E8dUNoJgzxk-daJoaw38pzQDg8bquCCQEqNd2JtVStTm1bHpoYAbSzAjJQ
+L1:7884dcf0:Tmk07Tcg4k2xEGGqMu8bTz5EBBdqss6zFOQQUxmBYROoyr1_M-MqFMlRXWpPq8Tg-_iJBIezrITR
+L1:7884dcf0:yRmW-84e52-AdNkGYwtB43p_cDfiE8ez_RQ6nGlw5pRRBqvCQU9E8uTUkDkHWERiEyV9c4uls3cnyyHhFDUyl6Axtnts6-8QhqDTY4qDYlqFmcBfXdQPo6-ebx5m9OjuPosX95brDE-ODH4Wuwc4QWw6R6-4Vp46yWIM-QUI-_Qr0ai6flOsqvTSOpKqa7ir
+L1:7884dcf0:7dkDTHR7gZUILGkHHARHNNjAFugQFAZ0E0xu-sCeEBwSv-l6kRv5iopp7VYTKzp_-VlbCKUrKzIzYy14uxwmrEhex-SwMnBmzsONiH7X-qzWJ1hYKf-vKvCcWgAeQmAA6ARDtIt-k6eXFXPChkUWZ_E9ZOn7SS9H52D_LBrZF9LKTkf5H7-cd7N68v3zo5ELOKPSTm7LTFHxLKuBa8aT6i4mBKD0_NpsO3EN10xI0GZ7S4slNPyl
+L1:7884dcf0:n-VJOA_qvI1RRrZ55YC4REZA025JCVBTsKVebdI-qR4ymGWnXYx2an7qxYBoq330ulMLbdwcft538vCeMc1QNPGUlWgC3slTiJkSoDYwymOBMYngCQBJAXx6ekn5yX-JcqYaXKZPjSg31jLN6LMEgLvLL8G7Nfq1Obiha3oXLoUPEgiXlFOkG-O6BMLayWZOywCN_Gq2cwYq5CRqwbqXJ81J_-iDDEFfxn3r0rrVs0WMJiQDNTcUXAKcrwyrpmq8XKnUU1UIjO1yJrAmrkG124R2vA
+L1:7884dcf0:XNF3SlHpt09hPSEgFCZsy5Ydy-bVliugA7UlsyLqKrmr_U6Kd6TuyGiz9Vbqz0TFT_0Obttr_-71a53Mb8gjzdogUBny2ASLKUhzKosPgpBz7pghqXk7Fo7zyKem_WnOF6Z3GelT-o1R5cYJSvwASzxSDNg3LICn6kNu4kbPUA
+L1:7884dcf0:D9uCpeEvtuAETiO-5xbiokCQmmQ0LHNEFctlbMVv9iAcNVVbkRtgb84mY6HuuqgUxCSSDOObB6qXwfBlRbnfY3Illr6-KtjuCoApWvP6yIlYhGSmyMcfUJJOfGdnblxSo5zOnwEd3xcTKC4lmw7M1RMZiGbEEuGPpu6T8EwmL6L6ibCNPN1o-TQnFEzZy0mNbsJJKcB1xBEhQXOdhtSLZ1aZKcho54M
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:OKjDEVpS0LiMy0RhJQ0qbRfxsBWVXwVr1rA
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:SK306Y7dw426FziJyO7ePFs-k7WN2tHH3Cp4MXI6FyRnulzJXqDXEiwXmpb2kAzuexPappfQOquxQVWx_Sm3A5R-yZMAuNM7dRziva8mArViNxsBHOk8GxK9v-RdVWGYE3Us-KhsY5Fm6JAf1VIn4hfq5egFZA0w9c9rEvdQRNqAz1K1DVfOqvatlWRjprR7sE7IfWQD8HRanSGQrkTwX6bZBIN0JG1hp0IJGhyV-3KaT7EesQ
+L1:7884dcf0:pfLjdef91UueEyVHcsLmntHkcEXETlU7Gl7OTCSVBNu0AVy2YsMG_uCg3hIQab9MDk3yB7SjZTz4dzvroPmCrb2VaPJg5UG7oRTlBS5axaHwMJQbLWIiiNq8vkv0tJAp8AXF39EFbkF8qJ4sp-3h8xGmj9yLMnJ2y1JT62loVIzCJnDH
+L1:7884dcf0:HxlaB71cJuiYvnlImXawN0obHOfBc277UoTjrgO1vWtCxY_kuGIrdsPeREosu9fUbjIf59eqtMCPVDJSy4wOBZuhZ3lf9blCplfiseUBJcr5AUCG8CEo0Zi0PXzsHbSnUE7NCLO6cqDhuW_g65pfrziUOhnfROe9XMWTHidCeQyU9aLtaP_Rj0kpExlfCWgm5hjP-OXrTcBKB28mFMskmjC9-Ui-yfL-8aJ2Fwoq4wQOrZhyU4mx
+L1:7884dcf0:Q2CgqxwrN-CXcfVX8agdJbLy68gUnq5LZoRWi7z_tJvJj_SU6Owrv_XNnTPvDjGGIdwF1jtuA1XImGxinoVcs82WuXAs4aYjf0hfwvvM0Q
+L1:7884dcf0:ZzpjUoTkpYIAYD0_k4kzaDQRi-DV1_-ToORsUhH-zOxLPashyioMd9BuskBxaxtN3YkzFYQUOSqSFJ-gVj631lOnOd0oWtIoCMbbKC3S8UdJIYIQ_c5ZDOlbg2mSb7uu4xdsUdfIQkB382eQyS2LRTD63nIYDQ3TufbkP63kpSnd4b5k3LAxrbi3xOj8A_5UToHl7Da5Z4eUUgn91l1OqATWmiot8A5uqrmEFdswl6MWHv6p97s-q0g
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:QZcGj45FV_EZ7LHzWIrTZ1jQ_ZtyfNbF55jVN4HaYafCNb3V1xb4T7mj58E
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:bCYYGt6HCkojtyHVk5GwXnEdfKLRHx1_dhLqcGarCMdoLoYzGZr4yAMK9-BieYI7RV6bjXkq8PfUrB1SHlJolyoCNTdjfcg
+L1:7884dcf0:-DABzVeOyoOLHGFDteNrWhfAltxhMpheXOvOeWUZRQmzez9XiFYWCR_8K8t7oq05MdXnYI2mQiPx6iMUwehdv9WecBAKf03hdivFOkHkfJJy7tOUZS5wLQOdLH-nNvSoIhetVNi1XO0Lpaxh-8PQgSwhe--bjyUSKHW4WfEST-zreFWqqTdUD03xleMQ5piDEORnwnli_Rb7OMoQaK3IRy6knjYbX6jcYFCiHJJSLZy93vUa0VYqLXSa9m_xXH6a8C6Muei5VU6-IVoyIl_dsAItS_iKTtjCohVuHTTIpmPlfO_Z0A2LByPw7b49k3EDGxniEoTPVY9TxrkCQ6VnjDg1Cr2JC4YJb6IZNg15uWC1M1e1X21gFB3InpMYFQgMhl6elUywNd2jeis0Rux83gjS
+L1:7884dcf0:b6isshqSw3VCFXrgyAU1uzJx1pTCcIinGvlEApnHpoY5MZPP6AtFMlDUbeg5CvgzrdJ1QaOHZm_AgZc1eQk7p2_HuUzh705JIR4MiSozZ9hHyrURvGTZJEnEb15wIKK-fX8-05TwH9_6Ba8rGaViE26yrDbhUKm7yYutqBkkZnwTlEmI8pDYhPccht0Rb0_Ps4YlE-j6pcSfqwnOmZs5ubA9XtLiTwg8iADkVNHaTwLVOgLci7FElcgPXTD2Q4TvWc5i7i-NFlzXGFCECOJ7nnPUxu_GMZp7wxpw29Ec_jtpBumS54438g6UMTYRDWmlHXdbaITMLo8zgoSN9jCqSJIjgr3ur728HTWiaFT-H9l-skO3_BkarpOhSndzG7qhmbOWLpYX23uHi1TeX0XXw_l-ONSAyp2TMFAmJmwfMQ
+L1:7884dcf0:3a9xJb-vI1_1J7HcaGKey1CAVrzSosJbUyygWGY87MOVhkP1lDC3ma3u-LZMHMhgjcYstDO4JFgyNomboDWE9h6e4dJy0YWQLdXcSIAUoj0vIghv6e0leNITJuC2Ba7h9pQ
+L1:7884dcf0:gjgoQtnssZ65kB70-X2gV86rONXn3fcP8li1Go_gAEdJTHdp23ecSkDd0dRTXSh5oXN318NcZbtvtj4qHPz6emdslwdB3DtG7LTN1Mg2TDx8xjYJ4bMXDYbbaKe3rZGNpw
+L1:7884dcf0:wgsRttCMdRUzvKpdfAjc1XpwOfWWS1Xl1_GBgbK5MkVqHjUbQbCfE4EoDazbS-MZRGoQEwQjH85_h8l4bP1Rk3Rj4BsofPtZjGNI1ckc6eIC5Q97pUnNIPE5sHdstdOBGitbvTy3GV708Oh88cOw7z4MCDlRx5LEhD_xx4X0QUjNRn71XMnNWMVYw6ibvxVN7VJRUe0xjMjrHICKBIUfDMbXynUBvKIZuNDlrGhy6q4
+L1:7884dcf0:7rzrQHtepKuI5vnuepVmOROGTBn_eLTWvfOM1JHcMTxQfkX9hhg289kqFIH4hpr2sR98mDxH-VKGbQN_jWiUSj8D6GVoaqg239-PBFG-vxfAlPuRt_ZWSPrSog
+L1:7884dcf0:HAQTvmXmQ6_HqRffDE78PAR-6rpgfP9sLbZEAwtETJumrXxJiFAEUQTDc1bC-h71ntY5VyeLkJeO-h5qMJ8k5tp2el4BkMItMPKiE8pu
+L1:7884dcf0:XJ7eZEDkKK3dtBibaHgIgveUb5_ryp630O8Vd41wvoCKkOG_kTnqgjL4nd6lX9f3phln5EKVB6dLrHdFNhQKkWHLXXxjHHNq5uY5AmUPnMI60FeUgGwnkenSsoI6Ycind8nawJC6O7EPbOnF7dKwU684bCfuCKknpkZPcljyUGzetSQpGbPccQ23
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:aApjuKGJ8YDn6nr8RAMIboJoqwH-s7nd0ALHQoWkSr0jz5UCAx4Y0Ls4_XPZjONYYPR8
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:4rq-OREZhb4SEid66whDDTPM5u33S4nSWOsCb4p7EWsKelmXLRo5fbZg3lWLCsir8Kckk6UgU1ir4KKC_taOoAW4RNalGV4GicHU8sY7X1jlHJRqL1wASVCIxJv-eEoXkCGMu1x86IfGKTxl0e8Q9Idg1p8t75zMF-k_uc7Q1oBrbkcjFrKIkd-mdK7h_55kzuEK00BygXPBNaRaLzHL_EvJnaUlXT7RemnsAG6yk3nAozwc87qR4I81EvMfQiZIAtkq8zQ34ySKHcd7RTOthrC-WLl6SqVdz-PqVG5cT6JorsjkjHVDfrnvZkzqFKT_SgaiOD_36ntCAg
+L1:7884dcf0:_pK5if7SGquabs8GrHvqfEWtvh0C37JfZmbqPd6fvFH9rK9IZAE-8kpUsczk3RRI2sZA_fMYVFzCcKunawY5IPQkqSVgNIW6W3jDP1LOzDO3ND0ys6-M8li-ep86dDcEGkIRik3FQ2m4zc4aE04jPdmJRbKwQ24ehiIQ9put0mN9FG_plCBN7dj6wrGB9oEa2jq3SGD9EMOT_wJIruOE5NP1m-2zDCKt4NqSQ2_ZFJAy31IXERGPsL-gc_nOQ_MjqqW-CGN0LCeuKNIUEnRHSZ_o2A4du-8
+L1:7884dcf0:zvbVUna-6ZUK9-3zW39e-bD_G7LYt8kXS2umDd0m3jtufi90qIBtWn3G5KPEmE_EZSmcvwhvQxvWt3hqLlocv1dOMW5FOBDuhvX3_kSaWaWSBizI6slynIqGVdCE5w
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:8ERbpo3zXhSwloHpDsSigUwhQYGoUGEG0XGMhADZ-HiWc7-ADwAIXQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:8PB8sx67S2dhtdTv24AfzdXwiR3_D81FMHSpI9nBEJfZXqwaAPeEYlHYZLWnQ2fqccw9s4nrzlgafNvDq4NRohTmCbAUn14-71_J9dE1zoIQ-Ka7Cq4NYyd0N6NEkMCWGnN_CH6QDt9xUnfsFEay1UlQILzI8I9Ge0_zyjOmk8dKtZoJqhVT305GuzytJqrOmmttv5KvJHUgaHdM8oAPOI2XWk7vq-IR_Ogr-tpud6HffqJQ-D_qfTRwiV5YTKiUK8vfIQnlc0s_9FJr6YgxdRV1ooNkODBOxF9pquXE1iXWgx3EWFlYp_GW4Ujw8mNSOCJYavjx76Ra1NrCU9ts1q2xeziXTG1q2GbCDiyxo_6a5HzTS7n7VBDidMdwrOgf9g
+L1:7884dcf0:T9d5ir-jtdQGvcLYci1oGvqP2Wp9lSh8rgiwAx12rr0BegOZvpI0dF9rgahWZ4LH3EJBdlC20223y3HzFnHIAd4G2eWJPiiWEH98U6MXZMo-ULFiTOVhg6Ntn3o84ViIfWecHzJUAHrHrZJ0H_8UU9aDmE0SXiXZ0i844XVNslktqUwlUEe1YRnmhEyYdsbN3UoBwxO21mMnN9yMgugYsThKsuFIkpYfC6ieQ2nc6A
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:K1BeRv6Dpr4Ko8YTJJBut_td3wcWVr63c3gD9HQ6
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:yMBQHBIAvz8gqg-tohAGNuYQEmjqAWkpZypLt8UPlLagfs2MFLcR_BUgKhs-j20GaGtNOflsuEnDHfxzFkPCSZ9xGN4RE4x3_DfKR7m1h_1lDWZwssZI9BC8Sq8yCLyr099NA9Sl9h-ddEYFQ-aFw0SK7nEShw0yDK0J5JqDA_ARxYnkeP766Jv-vQfr057PTAF2VYUgL5UMxLkm5X-iftgjveYBqWFVJYv2HFBcMbU
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:UV7up8e8EWdqfrUTYtX8AIbXhoFDcMyQsMwYDvgK7ak1nzYLVjJ2GLXz3S_ELz8
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:7Q5SNXFbpFrfVsorTXI350as3y8ZQaH7XRF2Ms5SzmBS9QwgmXcstTc6i08xbjccenIuao8JPw0EGpT0_CBNCEQJAm3QBSwdLEuW8q9TlvwQpTfYaEm8xDlHYZvl2GbMjNkPxW2CZfNhYPjingxH3Qx3N0x5m8V1tvGyju2l7-vwRGrD6aEcFxp7QsCyEGRQc2lHQVfP7qwDABFoDV3o0uBvli6SmStMuIrpC-kvXSvkukXLK0bTqZHYWZM6mMaE2HPa81K15TnUdsZ8ibbwIoq7alyPYg
+L1:7884dcf0:cJezsIgewF7rDrK_OVi255J6Qu7MAwIWSIl7OE2UWzQPFqHdpCn0MIzD0-e-ngn1c7WBGX-7FyTySsi9QWN7efe1mplwungHPoUh_Qs0CSMMmkKuqao9oJRrXLrqHQQG4jBCKkuPY1LZCJXjtTTHc0WdBUqZf9VLWQn3bmJSAcjsB9t4d6988RbWasQQ7WWV4Bf81MSDAxkLmXIfBsiWm8_DpxdRCMCLJzztow6T_AnEsUe4sB6ASUNFJvtphqBO4whczG7ls3TbabsEgq6LW-yyWNLtTcp4dXi-
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:x-isvI5lRyPTCFWnvxjVTScFgd9oFNXE
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:8AuOsjNCbJOYAK7Vok2GyrRhF7byp16v0nj2Ixgl9ZH2D4yMlbMImpnIdOICsmvj-fRSjiU5WXxBYA0E2c39ESqKkMxIAEW2Vs4igkQXjmAwrIhcbPLG9aw6_lz6xITICk39CQ1635TgAu8i5vHelrP7BSsAstAVMC9YoH8OXIWbIqCjK_yZvFJQJ-zPnXx38ULGxLRPL_yseZZCkFwu1kG-YtyoRRn5RRKEIorrfZ7mg20
+L1:7884dcf0:EZjtGjCRHaymMF24p6AHiIQF5xby0xBjT2qHFaxo9rZvgyAvj020YMb9VwJW1VJLz5JsxzonEvKgkIFQhW2eP2YLANSD7zeQR9qosIO5Yw
+L1:7884dcf0:KismfAl8XePISuKm3fIXgylvtoBkAPuIe6bLdWrRMbdQEO0Rq7Tk1AGRcfwXZh0AI8QaTr4RmK7lK_EKkpDatoYkNXNGRjH47P9pOedyqIO_hNg8Xab3VpxxHZgM1g
+L1:7884dcf0:wyLatSO_Ymf0cQaU836uJuaMIQW02qX1EA7pFeSJE7eLmIXpRoCcangDXINFTqCjfq9gR1vXetSQ2hjst0zX2t_tXHQ1oCg418u5ahe8spg0XJhQIHzBWzWAl9G8P2vdmoBVSAhd
+L1:7884dcf0:IxAh5tjUtZeACF9ZtVG0suMnk02RYvbtj7S2stvG1QZaws61vDHyKiTZMntCyLGcyrcqdRzQb59_pfwJQ-bgLv5ggPguroEWSwmUybcOveMP8NjPrzU1uQkCx8ZN7k7HFy9WlyKGNYJnhqSUOic
+L1:7884dcf0:9fmzjEUxnY4xTuml9qqtZTkkaOPuoAgz8cyeczNfjLkwm7M8Mzp9gA-03i1My47wzm_D0XKCGoBGWA
+L1:7884dcf0:Cqhngl-cqAUPNLc-nCRlKFSLJlkp4vIlqoabHvPDS-hvu0bGHuFQii6leNUnpTK4tjyAevl5ptyy0ISzgFFygQgNKQBHFmgESxRBWA_1clkjfzVmGc8XlmaxSBd6yMfDQw
+L1:7884dcf0:PnUmgI4O0TVgu3RJf7dAjVz2mx5T_sD5Q-gYr_LDAb1rHaiyReYENy2CyzdL6cQ4HQpn7A5RvdP5UeX_EvE
+L1:7884dcf0:x4APm7_SxLm5frkX9HD3ZKZgU-35kuNGEroiPJns4xZAbvF6NL-3okPY-RNRVMC_uDT0HmZYlz2Lk0bNPq7bZe9bNwRGQxhkf1Zna_5dgQ
+L1:7884dcf0:WJm5eVVT95KrfR5r0YTl4u8CoTQZ5EnAhQeHbyN7eZoj1QaYV_B3CwvHxTqOl8JaecDB8Zk3E05S-wKnc1HadRr_ZupQfcA
+L1:7884dcf0:zajWKPSfoRO7guWRempszBfnL8bx-PAH4vNduNkIbHWaDUMvWnMlXPTN0jLivXPlf-K1_uQYGIAlxJsG7Z1n89YAgo8Wh5dl-uBGI0lY84TY6-pavg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:x7QchPsnDdaLClfMYeGzFeTUo9Ot3HzooB-Q4qvTXw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:DJXtQG8uiHJUN_KowJU7Kn9koynu2iambWEnAZsUaYm_o0XKGILYTSw3XcMXFDVRMcogn3JAdHkVor1GYzlz5kj7yfTkLUWbllw6Ot4ravtZefiLtsSJMHdZbpANE5kHWzYb8u1DCuAIUf6ps2LIIiMhmWEd3_7Emp-PCSYisr4GzWlSAx7ljg5mFqtCjb1pcvZxSHlrFd_hNlG6tINlix-ahD-zUEK2Hv-7GUBZgMPCxcZHBOJlpGhrrKHxEbbDMPiQXXYW2sAV8p4LydEacpp9kh4NKx2jfo648eRi7_2FWOIRAhmve6CHYkuhb-4JuGqBHHZFUPWYZlQB7RRdlrlUcQ
+L1:7884dcf0:JskPlbs8yrc2qG0G9iLkQlnHt4KcolbhVm-qtsnYivXPtEyaJAG1TMy7dgIMy59xNbe9rcWNfttqJdrOtaSO5jLqaZqYAN80XnxR17g4M_lCUKxbVYgIXX-iVfxVPsW5cmqUmbwGM60OZ2zFCIH7HLxMDCA
+L1:7884dcf0:sMa18id5KtxcDrp84m0m30JTUbIQWr5YXrU2SCKCJtJfiPB734N6qFAZO-0HJ3HUjY5xk-wVicWgJgrhzNA5m7H92HJj-ZRwQGtsVe2lNoe5fmieWs-hJVqtqk0ZXuVOMIAlVD4wdSbUmgZHY3Gre98Iyr_85eFnEl6xQ40o0gr5x9nFWdIwGmryKTQ
+L1:7884dcf0:avmaIC1pVy9bFK7uYaYd3gmTVQLhZoTuFNMqzcOQEa1_2pz85crJqfntuRFgAmG8lVMJlLPLj8Ah2bkBHGWbrMN9YQUThg2iHU0JNt-jEOaXGLSINz57KZ8h_DQ6kCLklZLiyXnbEGWzmIjxzXiJ4iA3fpUPMdw5X7seI_L_vfRuDLL_zGpnUycy8LAvN9OYVRQMmsRTqRhTRntI4JuZZHvv58Svyr9lh6WvVkFFGMesSmgEgrbLrsoWMvQSR0sRF-gq9JY3jq_asLHChrGgaCNK5_lfzBf6W5BmDO3koQSDkBm3NzXHZFiSOPXhiVU-z727JTepe8tDdMq4pMD6hF_rsXARzDteQw35
+L1:7884dcf0:QvsWIl4uobhgjEw8vfRZpdw3EY3veCBFVZJhTQuw9dbs7ILmuJAi2tdeUuy7CAD5SBgSs36OXVv21A4hdPYbFVZskns-4prBkcIzZei4WiOZx1K9xswk5lSf-pTUKN70-7nHp0Md5KGPrrjqNtRQNzCBU12DWGLtbFcT2MLyZLcEj2ssjJK9oEOgMAKgk_BM1ZWxOrd21NIsggXLohab9oWJi4eSW4okm-ddlzZd6JdnNjqB1A2R0Q6QOWFMCHYlWg-m3GxzHprn4-Vt1GXinR_4voAtPWOLIAzgMFH8wDoUehnoZFa_fG0Bky1P5TXEkPiWraUBwiBdxJuHGFSehfBeDXiste-5yVnTFyok
+L1:7884dcf0:XjLEu_I-dY8HLXB-3DgzN1UB6gd-YpJw5zXNNaIL0Wxy_mohpshE2xw3HO9qEqRqIpd87XaoyJs-9yIKvJj5qiqTAclTsnTrDuZfbBYvQoLTPNCp6duSBH6whr6KV6rirzsWbKKlEogvdYVK
+L1:7884dcf0:_UUzvo3OqBPzgsA2s-EJIvWCDT76WzBHjDBuMG_vvb2BNlu1IuZvrojiAzKg1nlTQoF6NeU-Wd4KG3SshSL0vNs7aQFFXNhj-L2tKqRPrgmouhQMjaLaTedL3pU
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:piaLXsH0hWKO-aCaRqqkb-9ZT86i26HUeRck8rFzd4iYRL2r
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:6WlwjdNG53aUv29CdoFES0b6QipGxed_hxOtbsbJzuR4eC_n7uJFNuitrAChg_4woP51BJJ7vDpsI0sIJw
+L1:7884dcf0:Qp7mBZvpRfFvDJTqnPUOnCDmnR8ifq4ACzqeHb5jZEz_5JCNGk9xVrvTl3qAyCdJ0ZksxcwLr4zMI0k2ZtZDzxohdg
+L1:7884dcf0:LkoZUdP6T0VtGj8v0Bc2n35x4M8gT19x2FIac9H0V0jHlRx6VB-2KNNLGJNvJoWTyCrjSit1qFl1KgkaNtaxapE8VoWxdm7pJiPFMK51dx_tqCOcdUqKFuc8

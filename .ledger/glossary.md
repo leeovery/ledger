@@ -1,23 +1,23 @@
-# Glossary
-
-Ledger's own words, one meaning each.
-
-- **The record:** every entry, in one log, only ever added to (D10).
-- **Entry:** one line of the record: a decision, a question or one of its notes, answers or assigns, a finding, an experiment or its progress, an agreement, or a retag (D7).
-- **Decision:** a choice, and whose it is. A change of mind is a new decision that replaces or updates the old one (D7).
-- **Withdrawn:** taken out of force by a withdraw entry, as if never recorded, with nothing in its place (D98).
-- **Question:** something open, with who answers it and what became of it (D7).
-- **Finding:** a fact the design rests on, not a choice, saying how it's known: read, documented, measured or seen in a spike (D7).
-- **Experiment:** a measurement designed before it runs, with a prediction and a decision rule (D8).
-- **Project key:** the key that encrypts a project's record, one per project; the repository holds a copy of it locked for each person who can read it (D101).
-- **Keys folder:** where a person's private keys sit on each machine; Ledger tries each (D101).
-- **Locked:** an encrypted record on a machine without its key: the files stay ciphertext, and no plain line can be committed (D104).
-- **Session file:** one file per day of talk, only added to at its end (D7).
-- **The current picture:** `product.md`, `now.md` and the glossary, rewritten as things change, citing only what's in force or open (D62).
-- **Claude's call:** a decision of Claude's that Lee hasn't agreed, marked wherever a page cites it (D9).
-- **The practice:** what `ledger agent` prints for Claude: how to keep the record, when to record, whose decision it is, and the entry formats (D65).
-- **The setup guide:** what `ledger setup` prints for Claude: how to set a project up for the owner, check it and put faults right.
-- **The owner:** the person whose agreement Claude's calls wait on, named in `.ledger.toml` (D25).
-- **Pow:** short for piece of work; either means the same (D80).
-- **Spec:** what Claude builds from, for one piece of work, citing the decisions it rests on; what Ledger hands off once it's signed off (D45, D46).
-- **Sign-off:** the decision that names a spec and the commit it was agreed at; the owner's whenever the owner says to go ahead, read or not, Claude's call only with no word (D56).
+L1:7884dcf0:9bEwiA3PeJUBuinCPhbQR1dQZgyDJaDMxKE
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:RV3z93jvHfeE9RGgKb1XxHHG1XyYaX9-sX9AgHopxMOfe6-CTmynfyLZPDPqqvs86q_MxlI
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:2LYsW4KycRpFONirHsdmUhjQIy7F1jMupqXIuGNM1jbTmKenI8M_Vo0abg9PJ9RSF4QqaQBOzJFP0Oa-6N4qzYpJsSxJFUHAbISVahh4vouK3QFG
+L1:7884dcf0:5kO_-36lnENN7DXe6gYW4c7cc5BMT40uwdncaBAB2fUQ1QWOUXjypuqbpU1K2e5X4qsB54LY8br8j8EWiqqZ5zw58o7et0DXn26gVtkjBHwprGKH0vJl8KOV4MktvZoPF_Nwph3JZnKFccAJTqGvY_3UahZStePLkK_SMrxfKcnj0rsUTLq-UfYjW1US2QFEV2yRyPkzFYYiADhY-60pkj_LJvGyXJYV99agOPKtj_BOxvCkAlznjlwLYEY1
+L1:7884dcf0:6FkLUHcEYRXISmk4XxqxfTKPqNTydCpvjd-8cKn6qHRGTASUGHnjfzJaTj7H9S_ertKQNtCuhKSOvSCbCsNFGR76OjrUduFPt7JBW1EOxz8-NtNsfroI-_ZYj2Fc0dXrTXhunl3jqcMWczhA047aU75100MfkAdnZvhtV46rPlMizZxjYi_3HQ
+L1:7884dcf0:HQezxVEgsLT3clbsWH6mXjdBtJbu5DKeUnQVF81YNPfSLvHz7Y6MnPC1ZIOXCiR00v1o9joJk3z1I0Ktc7tgnI43j5MIDRdV7JmwJmyECE4eo553cpZA-hCVSL15TO35ayxh2Wp7dvm8hZKB90XKdEeK2RWwIxSuzI38AOlI_A
+L1:7884dcf0:fUv4DJ8i40rzr09ArOdetQmjzN-S-mRuUEDG5FA_aNhemCPlH36EGAUVRB02hSBreenBEVkG3FyJqP3QCWHL64gnQRLMa2eF_8P7LSSnOBo9YpvNRsn1lgVZh6BRCkk
+L1:7884dcf0:wjvRZWdFaf2GHm-8bq_Vatsi3NG-XSEATHoGKaHapj9uLfxfFhs6_xNxnMVJ-DEpsBbrd7GgRdyAmy2_ARwFG7DYMDb7x2wTRvc4Y7i8USw5MWetdKxvZ-YGLKCk3iDjlLAoO6WuchVtUZaXMP13c0GhHEd2E03SLB-0725jkvQAXthrTp_AE0DUyqa5NCQluGnm
+L1:7884dcf0:1M75Q2GYCTo4HXFaOuveplIVLVicKj0tUPn6aHN37XdXcF4l07EroNPofMMFmtUrBMugFcxp3g1OZXhX0SRML552zE2f6Hr-zo250uEw-TDlh1iRqHsMtnyazyCJzlowLByjhANsK0TCu_clpyPYI5N53_Y
+L1:7884dcf0:oKBQKEj2m5YSe5TX6WWCk17cPEtlTD8guDRUla6hPoJkcpbpSr1A01xkTXVpntQqpehRjmjlrDJuHyvcTH2l8mZckvDJSeUmsOf9t1Y2BiRloN1S4rHSj2abUc_C6VDZZV3hBL4tvwRdgtsCNEhZzstgk3O6cpuIW3uMbvOmTyuWFjgrS-KkMnTHshQXv2fQfD_qABuDS7BkP6iXPcBLyKr6Oh1UwH5u8eqSHj5J
+L1:7884dcf0:bxFJ1D1oBjWXzyiPQv-2CpX-nUaatdSZ1r6wzxilFPBJJioK9kRwHwCeSnolt_XBNR8-vrIw_QztuGJmcZBsAaEUqji0D6FVM8r_eR_jagqrzbqX4I94Uv2N9xoSZZC_LffuykSzrTl8zc7n9wc-
+L1:7884dcf0:yFBm1OLcNexRXU_DhZIZkmY5MV96215hb_ROLJm_Jgv7L55Kn7iwJqtu8RelHn3kuF7E32fp2qCOrZ9aEmFr8k4pzadNNDATNNzVqIptaSJZmWWMbEOC47651N2f9C1Stm70sR4sa0LtZEAGhi4P6p1pk7lMK3u0BFDSuksO9vMOFrX_IORLiUSR2QxaHSCrERh83Lc
+L1:7884dcf0:oZDm2jrrfdxvZRyLA1CwOh4agTusms3KqSu4zo5ZUBrJKAcqWiMifuBhojbHaxB5qGfzyDrAj0Dwpyf4G5bdLSVNz4YDGOqED9poP5Lm_FXw8itslZHGaMHjBnc
+L1:7884dcf0:PVixmsbVCAStOE6NRBQMC4v2GxERh9KXHus2-QTkJVb24UW7mo8yQLxx1yftMRKW7srjsoSm9FZ3MNQmYPqF7zWBQwqNDgEAwr_eQC8zxNTp26ufzhLSv6YbOBtbSNEBhmVlMgsQAhlUf26QMkerhjev8_AuQ-_a-B-SC4FjIZGzc5V2GpQ2VkPV8xuVNfCU4fjMfX2be8kTjw
+L1:7884dcf0:x1urUifso3c04PsbO14jg7WHuxCoWBDH1w-43aBQNkyc6j4ieyKaPyxohP11foLm8KehAX_MX_FvNn-v6doArdDO4kLGsfhVLatYJPEY30WE7Vb0v3lj1g1LHnMxDXgseoX3vkplc0_AxgloDLmUgb1q3_CkVqVr8Q
+L1:7884dcf0:Pp_8qPLSekDMVly_ALJyo3E45S4NhZCGn2N67wx3uwLGst3Y2rs7u5HrAPtJ6RrhpFWyesavJNiMOro8WnmpSwOdAppxhQFuui0u_VMj2tr4fTaCqrgBR2s98ScWuNFFMYD9-pzDDRpagjoGN3ikxwj9s38JNPKAR51pk01e4iup0e2LAsws7iggXi1m-fZj84A6aJq-iTN6j6-_FbZBPT84uxxF
+L1:7884dcf0:2ktLixYoZ7HE_nX6_rwLq4O1jBquLJCUyh3F5HhVBgNEauWLhREcCg2F9ZoqXQXd_3PyT8pHFitqVPYW9todh40uX4_GGOjkMjwQHmyMhDwZWbnsczGhw2Jw2UF4aTYrPfaBRxK1i4VVsV8PjkKuDF0RkjzTZLwJxzD_ce-yKI8I7SXmAmeCneyv_rNtWqcEeJuU
+L1:7884dcf0:rFWaE9eZOZKsklK6s2seFMbptHxqyK6SKpmWHTFRwic3HJjqtG-9H_7yVEEz1icRtHuWe8Mz2lty1M9Zm36pf91McQVNAi2GWSUxzDjvH5mIMYGLN-rmPx32uPflZXCJeSjNaDzSLGghgGsQEzY9XszZ
+L1:7884dcf0:k4iPR61fhYzveSG6tsHt_IS9dY7tBRvKEzmQIJRYYG45V8rghS0cHyA49CXSVMlNJkDWB8pmK5qYD1CFrb5ygQMghR7Uq7ufejK1PbdhX2U
+L1:7884dcf0:r_b1nYOnyhVrvZckZgJBceRd2xxmiPKGyEFbWPddVvvxcIiTzpZfo1Ftra7sGnd8Wtzp5k1lm-LAsoLirdxJNY-GtrKvcf1yiq4iUiLgWnSWbN8D57El95iFrnkIYNVhAPucNu_4GcM41D9Kn5_C1qQh7nhVyf9n6OpXp__tphIH7uF-aVjLSe1zlqA59p-wXnRd2Lz4F9eHE_rbb9gUOoAC_-U
+L1:7884dcf0:LiBfMV0dbQyWA6vQeWKlDiS8GZJTL3ZBQgeZ2itKcjzTUhb-bWYPf9_mnb6kaxHqojLJ1-W8Fgu5_5KV_CnLOQgFqVrT_UG6V6P1yzJO-Mvooz5uEmr73afvaBzN9Lg-_WBELliDKMgmZ4ea-jYcNDJ1xou3i6KikvRbxldwjK1Zd__9QVJwqtH4fGMY7l9IprXF_RpFJaSxp2IEHpW-0P9f6jhCPTSMI-FNpD_Sjw75MY9JDps6x3_VDY-JBPmOMpxgYQ

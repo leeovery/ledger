@@ -1,0 +1,3 @@
+* filter=ledger diff=ledger -text
+.gitattributes -filter -diff
+access/** -filter -diff

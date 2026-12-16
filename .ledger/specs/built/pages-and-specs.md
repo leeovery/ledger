@@ -1,113 +1,113 @@
-# Pages and specs
-
-What this builds: Ledger's side of handing off a signed-off spec, and pages that each keep to one job and stay small. Ledger hands off the spec and stops there; cutting it into tasks and building it are the owner's choice (D45). A piece of work lives in Ledger only as its spec, which cites the decisions it draws on; no entry names a piece of work (D54).
-
-Written for Claude and its agents. Build it as `.ledger/specs/built/first-build.md` says the code is built: Lee's Go skills, the repo's gates, the full suite once per pull request.
-
-## What changes
-
-1. Spec and area folders are pages, and built specs frozen, by default (D60).
-2. `now.md` replaces `plan.md` as a page every project has (D55).
-3. Format 2: a migration renames `plan.md` and moves `page_limit` (D60, D59).
-4. Each page has its own size limit, reported to Claude alone (D59).
-5. The session-start summary lists live specs (D46, D56).
-6. `ledger show` and `ledger area` name the specs citing each entry (D57).
-7. `ledger agent` teaches the pages, sizes and when a spec is written (D67), and a new `ledger agent spec` teaches specs, the audit before one and sign-off (D66).
-8. The views draw the tree of questions (D21).
-9. The docs follow.
-
-## 1. Default pages and frozen folders
-
-- The pages every project has, by path from the repository's root: `.ledger/product.md`, `.ledger/now.md`, `.ledger/glossary.md`, and the patterns `.ledger/product/*.md` and `.ledger/specs/*.md` (D48, D60).
-- A default pattern that matches no file is fine. Only a settings `pages` entry that matches nothing is refused, as now.
-- `.ledger/specs/built/` is frozen in every project, beside the settings' `frozen` (D46). A file under it is not a page, so its citations aren't checked; a change to it once committed is refused, as for any frozen file.
-- A project whose settings also name these is not refused, even once a pattern matches nothing: each file is checked once, as now.
-- A path in `evidence` or `cites` naming `specs/<name>.md` finds the file at `specs/built/<name>.md` once it has moved, so a sign-off still points at its spec (D69 (Claude's call)).
-- `init` creates no `product/` or `specs/` folder. Each appears with its first file.
-
-## 2. now.md
-
-- `now.md` replaces `plan.md` among the pages every project has. `init` writes `.ledger/now.md`, holding `# Now`, where it wrote `plan.md` (D55).
-- `ledger agent`'s summary names `now.md` first in "read first", then the latest session file.
-- Everything in the code, the help and the practice that names `plan.md` names `now.md`.
-
-## 3. Format 2
-
-The first migration moves a project from format 1 to format 2.
-
-- It renames `.ledger/plan.md` to `.ledger/now.md`, its text unchanged. With no `plan.md`, there's nothing to rename. With both files, it stops and names them, writing nothing.
-- It moves an explicit `page_limit = N` in `.ledger.toml` into `page_limits = { ".ledger/product.md" = N }` (D59).
-- Its line says what it did, and tells Claude to trim `now.md` to what's in flight and to fix any page or `CLAUDE.md` line that names `plan.md`. It rewrites no prose itself.
-- The migration framework gains what this needs: a migration may read and rewrite `.ledger.toml` beyond its format line, and may remove a file it was given. Everything is still written together under the log's lock, or nothing.
-- After it, format 2 settings refuse `page_limit`, with a fix naming `page_limits`.
-
-## 4. Page size limits
-
-- `page_limits` in `.ledger.toml` is a table: a page's path from the repository's root, then its limit in lines, 1 or more. A limit on a path that isn't a page does nothing.
-- The defaults: `.ledger/now.md` 40 lines; a spec in `.ledger/specs/` none; every other page 300 lines, `product.md`, the glossary and `product/*.md` among them (D59).
-- A page past its limit never refuses a commit. `check` reports it, as now, and `ledger agent`'s summary gives it a line: `pages past their limit: .ledger/product.md (340 lines, limit 300)`.
-- These reports are for Claude alone. The practice tells Claude to act on them without raising them with the owner (D59, D27).
-
-## 5. Live specs in the summary
-
-- `ledger agent`'s summary lists each spec in `.ledger/specs/`, not `specs/built/`, one line each: its path from `.ledger/`, whether it's signed off and by which decision, and the open questions it cites. For example: `specs/pages-and-specs.md: signed off by D61` or `specs/billing.md: not signed off; cites open Q7`.
-- Signed off means a decision in force names the spec in its `evidence`. The decision's own words give the commit and whether the owner read it (D56); Ledger reads neither.
-- At most ten specs, then a count of the rest, as the open questions are. With none, the line says so.
-
-## 6. Reads name the specs citing an entry
-
-- `ledger show ID` adds a line naming every spec, live or built, that cites the id: `cited by specs: specs/pages-and-specs.md, specs/built/first-build.md`. With none, the line is left out.
-- `ledger area NAME` adds the same to each entry it lists.
-- Their JSON gains a `specs` list on each entry, empty when none.
-- A spec cites an id as a page does: the same rules for fenced code and code spans (D57).
-
-## 7. The practice
-
-`ledger agent` is as long as it needs to be for Ledger to be used correctly (D66). Its top level keeps what every session uses; what's used at one moment sits behind a sub-verb the top level names where it applies: `ledger agent close`, as now, and a new `ledger agent spec`. Each part keeps its own plain style.
-
-The top level gains:
-
-- **When a spec is written (D67):** only when the build needs a document tying several decisions together: an order, what mustn't break, or more than one pull request or session. A bug that breaks what a decision says, or a small tweak one or two decisions describe, is built from its decisions. Say in a line which way you're taking it; the owner can overrule.
-- **The pages, each with one job (D55):** `product.md` is the whole product as decided, an index, one line a point by area, each citing its ids; an area that outgrows it gets `product/<area>.md` and leaves one line (D48). `now.md` holds one line per thread being talked about or built: where it stands, what's next, its spec; a line goes when its thread is done, and it never holds history. The glossary keeps one meaning a word.
-- **Pages follow decisions as they settle, not the build (D58).** A change that contradicts a decision in force records a new decision the same day, however small, a quick fix outside any design included (D49). Neither is taught today.
-- **Sizes (D59):** a page past its limit is yours to tidy: move an area out, move detail into a spec, delete finished threads, or, if the page is right, raise its limit in `page_limits` a little above its size, with the reason in today's session file. Never raise it with the owner.
-- **A line on specs:** when the owner agrees to build, or a spec is live, read `ledger agent spec`.
-
-`ledger agent spec` prints:
-
-- **Specs (D46):** write `specs/<name>.md` when the owner agrees to build, or start it earlier as a draft when the piece of work is plain. It cites the decisions it draws on.
-- **The audit first (D50):** before writing a spec, a fresh agent reads the decisions in force in the areas it touches against the code and reports where they disagree; each disagreement is settled, by a new decision or a fix, before the spec is written. Then the brief to give that agent, as `close` gives the closing read's: read only, the areas, the commands to read them, report only disagreements with file and line, confirmed in the code.
-- **Sign-off (D56):** a decision naming the spec in `evidence` and the commit it was agreed at; the owner's whenever the owner says to go ahead, having read it or not, saying which; Claude's call only when Claude goes ahead with no word.
-- **Building and built:** a call made while building is recorded the same day and the spec follows it. Once built, `git mv` the spec into `specs/built/` and delete its `now.md` line. A decision found built but cited by no spec gets a note saying where it was built (D57).
-- **Scrapping (D58):** one decision replaces the work's decisions; the check then names each page line to take out; open questions are answered dropped; the `now.md` line goes. A live spec's sign-off is replaced with the rest, and the spec is removed with `git rm`, and the scrapping decision names the last commit that held it; a built spec stays (D70, D72). `ledger check` looks for the files an entry's evidence names only while the entry is in force, so the replaced sign-off's evidence goes unchecked (D71).
-- **A decision built but cited by no spec (D57):** it gets a note naming where it was built. `ledger add` accepts a note on a decision, and `ledger show` lists a decision's notes.
-
-## 8. The tree of questions
-
-A question that is part of another names it in `part_of`, and the views draw the tree (D21):
-
-- `ledger show Q` names the question's parts, as `parts: Q8, Q9`, beside the `part_of` it shows now.
-- `ledger area NAME` lists each part under its parent, indented, in the order made. A part whose parent is in another area, or answered, is listed at the top level.
-- Their JSON gains a `parts` list on each question.
-
-## 9. The docs
-
-- Every doc that names `plan.md`, `page_limit`, the pages, `show` or `area` follows the change. `docs/glossary.md` defines `now.md`, spec, built spec and sign-off.
-- A new feature doc, `docs/specs.md`, on handing off a signed-off spec, written as `CLAUDE.md`'s "Writing the docs" says, linked from `docs/README.md`.
-
-## Tests
-
-- Each behaviour above tested as the repo tests its neighbours: the defaults, both halves of the migration and its refusal, the limits and their defaults, the summary's lines, the reads' text and JSON, the tree, and `ledger agent spec`'s text.
-- The migration on a copy of a real format 1 record, `page_limit` set and not.
-
-## Not in this build
-
-- Tasks, phases and building, which live outside Ledger (D45).
-- Audits beyond the one before each spec, still open (Q7).
-- Any field or entry naming a piece of work (D54).
-- Checking the commit a sign-off names, or comparing a spec with it.
-
-## This record, by Claude, not the build
-
-- `spec.md` moved to `specs/built/first-build.md`, and `.ledger.toml` lists `specs/*.md` and freezes `specs/built/` until the defaults land.
-- Once released and installed, `ledger migrate` here and in each project on Ledger, then `now.md` trimmed and the settings entries the defaults make needless removed.
+L1:7884dcf0:zOmD0qY2pXR6oyo6OkdD2bCaEvO52rSFfh85EH_hrcz4
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:4L-Ede24GayBJdIJobYVa6GOtiCi8uwEPwb4VWX4p8_HrFATX9-pk_NYWNZBtJ2JUkS3yL2Kom58UW0Zxcsj4PGI1isoftlc8ioaKTIH5l6zFIvqgGlOG7cWD_F7-7WPE5_Xx9auXgFCvY_DsysbByAnLCnJtKb6CV5s6Os5cTV-ezUY-mrqZs-eloUHieUFjDIr95hrxApGPTJwmO4isBGxM2Z0V1rUlIW77AQsj7srpQvvQLddL86oUGomEHSXwY4l8rntZl8bW3M4ZbdZZungky35VDb75qBFw5mb_hXkdsXSxYVGT06bHas1osklw0uj9N8IDZUsPptrF3Fy5j8kw9-uKvPIAd_6NLMCgcDJWkiSV34O1s1O-OrUJz3OtKQ3ezPPaAeYQHiHyfONpAgXAfW3ipnZupQ3fAFLFHLdbG76IwZL4aT55JGHK1V42AsOTG34CfeeXlOHBCJTPfhjjHKCbsy_fvCaYGylfiwQfU0
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:gru2tmrt6zDvEO8uq1s00lGQpjjwb-hgXeCkWJHDNZKP8c7b4HPuFxINPpgAHgZZAW-d1wCk0XnTN_HhvHUB_X8NSqFaFIXdn7lgXZPvTtY-7wn53xvdusmd1Keveq37eXE2EH72-aB--EoR-XHRQPG2eZpnEEkGd32DDlaMkCRdJNZrwBIWpuax-tPPsagthp7lH2Wtb8yZsk2rA09KQUeFuSrX0R_OtkQxoxWD3YegTtSdoAhRrCxoUJ3OMmBLXJFK9Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:u1S8AxJ1zvEDWW9Yp6xHCb_jRsvPA0r9fP0Me78nOw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ZHrlob-HT9DgxZ5A0EA9rtkfocSI83sHHl8UQXJ5r5GeyRjkl2PzvOAQhFaiCUzmyGk5J8klUz9vEmsKQz_yXQSMIZFJveqPpAshLAxEidh-P5U66IBWFrSaHSvx
+L1:7884dcf0:idvk-VhTOl2o1Bwk2n03AUkTudwmCdAn2K39e9Ua6_dDP5T9eBIRAfRPn725gWMZiSA526bpHvsWRZTHzXEaenveUcAboi9kzwVA5Gc8g9N5
+L1:7884dcf0:4fvKFAb5m47-cADet3qfZ8Fge95TpVjk2UNViUT4SGALVbtSyISWx0ofJcJoxakmRVfSWdAsi4tBRmDVgZqYRuCIgYUgtfHv8Dr01tlyYEd39-jeY5RV_orjLTPq
+L1:7884dcf0:3BEnf8CD7JhKpcPhcicOFI5n5ekIxu2inIAlIlkGL0Tg2Q6l7LQlhS2hD2QZN0eFs9Zs95IMdzrzL6KfzVdJcDGD8i3Xde9RCTaYF8YEKQQpGkNK
+L1:7884dcf0:3yDQSfyWwClLpcbwQ8YFEdV1vCR6WRZ2iwypApJNgRt-EzWg3rlxRkdDPuNTpbBenCcIIYDCPhegI7tG0he8sZg4DG4MMsyZ3A
+L1:7884dcf0:lhwGv9i1Zo_8sLW1zT81s5TxinmyDI6CUvCpN-dJ9JFBTjTUDaynsTY431-5Cc08fsbseuf5Bf6KxpRibbIN5BisXuveSG0jrDxA7Mf2M9MfNMUV9zPXZNus
+L1:7884dcf0:jLf0pqHBLw3iZmcnjt2M3D48Opzab6p_lEn0ZqYFmXTe8DlxQiIfchYXn00U79koZIjjFkVPy-C_NbURo-QBTKa-cETh3cOnm5EE3D6sjeo6uaHPHc5OkeoB0GfSgMdokYx1O57r-DYchTiv8MXH1jGKtFudHkae9a6VMX4U_j1Q_mBOCvDqTHRO9XP6r-vK9soxD6gySC99hSQQ-y575CT5RSAN2LGJ06N0Smy9m0jdaw
+L1:7884dcf0:ht76YF6InjUvwEMmHGDqELE-MRYzvMuZSGHXZeqkZmvusOCAL-qvHW4NuO2GNr33in2OuFXD-sj7tW0cG80
+L1:7884dcf0:Bs5F7LqlpFsjTvF35LUtQBvLv5u042rISvTz2GSe2SlaOAs
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:dyBcdrTuIVbyAoIzrQYSE5ArIY_HUq82TeQ8HDDO72nkGqw9Zit4XefQ-MTKFc8khcSiOFH9
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:GgUEbEcv_WoFQa5EXw93OEhBvW2pNLDBpCQ9kJjarZqmMyUchmn8mg3tagsUjk7HiIyuspNFpLJwD-c-Mislagmllr8cxYUI-sI8yKMvcAGhyabJKEFpdEjH6LHR-Wf-SacEcpB4_Vvf8jipo604-bVD5YmYT0deIQJb7ywBm_axNUhWCG1qBpW8S6AUfHcUyfalPuaITeJWoIZyosJVXPg3bpHhovNw6bhZPUGQR_Qfbi8YVxaFTv6TAJCqhAD4erIl93qOq9ki3xNKchgdM7-jDrc7oSWGOMAVq6_P
+L1:7884dcf0:YkEg_utv994QjOQQXt9QK1Yp22pET1-_f__u_04zbg34Sx-u9w_pm3QMNZkAvWDsnTD7CYXP307C4MQz_t2pLr8QfOSF7AfrjWdjRsKC1ZeJGziNcowA0ZJrFKu0hS3y-CELb6Jqe9bsAZ7P-8qPV83j0UH8YPyn3_eJL5mTNUK6-Qa3lsCHZA
+L1:7884dcf0:zKMy04iv31zEB6JpwWI9iZa6L2xtTtnGwXcw3hIb2mjjTPHR-FqfMOxHIASdLDiTOvZ38Rb9cFOMPLxHAYge_a9tIcUs4lv2GXni9ZE59I_24qygi4Z7lIvuPyAg_9YKM5JD9udypnwfFMoq4C6_CDdSdV_cWB_5oO5Yr_AHvvTJu32gwmZhZKqccGvvGL1ABSWreyD84r45VImxorbf_bgs352uPAd64sZcxOR78aQFVKtcBvCeqyh3AZC92GW03UnRrLwSSvn7K81PbxohmiSWxZFSEoYvrs4nqEaw_MEAVhh2jc7J5wAOsQ
+L1:7884dcf0:sEcsBlrc2SEhvBbYtEsc2HRV4P65Fw63UdY-4eDtx2s836IDHB5n77CXLoTUA8o2R-SkglgpYYrTyJIRz9iSpp-CZZ5j4GCfhYJbEfEBUzf5XXJNGurACquKsBxShiX_8_lQeV9vtB4N9kHYw6KJBWlfL6OgN8Y6MVt_ng20g0tFGMkLd-kjuWhJ0QJ6ciMERf4
+L1:7884dcf0:oscqVWLPjVwzFwlMSxr2f1uUuIICAAtN6jwKBqgNvG-WufrDJQIEr8J_TAQ7hsGPiEyKnFlXfftawG6StQlgz5lcT-F2NYAvmv5Vzye5jqYxrE-v9DJQlHa-K16JkP94eCyE7NDm4bvUofqiqKghmVwfgwMRGto-Xyb0MTEAqWUMgaSqUpSoUDhd4AQgw6kgs69T0D1zbFgoiZ3JXJGcAvzccCfBZOd_3m8rsicNaVhpX-xAoq0E-Ays09lWF-pcxRoz1_Q
+L1:7884dcf0:pcoxSwc56ufyy2w7QqimXFiLHtdTlqGLG1nXwRk7b0ZVBjwUoKNw_60kwGOVFp32q08cb3ISoef8MQueUP9FKC7nmYA2II6ALfHG9CiyJV1tRIjJVzjL_lXfcLj68WUVSsl4ig
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:htSGLc5OuOAX6bLlZnmqwdE4KXjaKTMa7qE7Xw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:SavC0p8J28EWmcxnPjtAyJ-QSzgrbYUbjuMKpuwX3VFEBo27eEUE6THJdKqfe3noBmE0sZEuu0DeEgNBqhDpPutcVerAzNzJVa0Y4wZD9DWawzB6FwWSxD237OcV3zBhHFPWsvKua5vnW7HWXoUSzOxjGqw3V12-m4BQ4Ub3C4wZZQ18FppIqno9ogeXi7keG5DPwuD9b5R0b7ZWLUvF10Y
+L1:7884dcf0:Td3fO_HvliOYWEFSVDXArNXwRs3UsGrcmTOAXHmeb02MFWoaMzeP4sK1K8kMpRU92ZMnh774OEIIN8blo0HuP8nd2Y-gOMcjGAsUq7d9f7xoBSIr3Z-iiUzx6eiCuZmsJgS37xVDbNB5ZjLs7fM
+L1:7884dcf0:ovsGpBSs9NmL_oJiDdM47TKpSBpIHLtwG6Q7l0NfnXn7LNlqYTP3uaV_Dge3-BcmvuZf52fZT5iWtXlcwL3YxoVGv9YmiQNkdPQsS500XRg3nFVNGDCl86RYDs7QThgf0tvWuAItmb8
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:GZWjpx5GHizEIRZBRKMp9kmnKO1OSWYeVae4ysUX
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:YXGXCCO9z-TNHQcBqU8zP403OI-z-O6WQrs5vSuMcO98Lz-O7CKS-BeBzrIxMXUTA7qzhrbr-EHp4hUgG2K6GaMosuaF6PMnkX3SQIf8
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:FtEJUI167ORfwVmJyxA5z7BaS6F4lwPRWPyxSwDjedk0hrFj4THbM2dwIjnIjOSnsQz30brWwHVaAH_cC_bWDSiIP6ZgI0z3AGuD19KNw7__oH4qAdhTh5iIlirR2tFB6SSrDaKf-SDZTn7iFV5vyGxH_z8id8H7nEVgeGL59-1V_PRqyyWIxbWLYTpGR-O2qPDxlioa5JFoxwUNTS5vKQOh_KrYZ1Y_aKn8MgqTJcj7V3XjzL4eaSp_nUC6a0kj
+L1:7884dcf0:Dkg4nipqXpyN4CvsEa72qqryprasxfljI0dmvC0iJSLoALe_CukqPk0QU2xNjMkjRGfXpeUyrtIMxf0zEO4Ht7Jp5IvJRShCBQQn17weS_5rJuL3DZODZ6RB40mR2f-03njRTMxQ2QsXP8yKVXHaZGjwBv5hwpgZaXi_5efgSf2Ixg
+L1:7884dcf0:i-VOLKUFhvAC-Cd0eN4H144AEDQ6eQ_d3kaw5GnwIr2y-AX3ORtsHxmf60uiJ_4LM5l0R8PVG09tfgP3-KqjZSqtbrFPnhdFs4F071HAezpAnRM2qCOm1sAIg25ooT4TTWivUxZP9BQSpwGRfq3uQrgAyeA2huP6Q-x0ZQxJpfFTspPC2B3z5I4ZD8SqCAfCjeVijOhIht8hoPbxuLKRUs4___Zi9vMLYJt67vRW4kLkGBEDwXogBPPZto5v
+L1:7884dcf0:2cX0Ro3sQvLzE_2FQIb2vDR8e9mw1O1zCmQf-b5OJwm1U-Lj3CmrzmB3_k3kuY_hgNRVK5B2ILqXHN6c-u_fNt-r_2H1zsZI54c53Ld5D9uc2tWs811aX5CXlmMTpFUgT6Y7v6-d2Ks6mgsDqbaMruT5pk17-E3Emhnd1UmtLH6JG1iVDohVwryTaL0mZRfRdkTbUuJAH1hymNohBpujJVhreEQDVFFmMinRoNF_TrNValGNvBuKozuBH9ZjDuwZVFpNqTYHQ2uXMook7TTm5s88NKKxCcUD-iLOE2UBVxj3PzU5KV2cwwFarTpbvvo5wSEL
+L1:7884dcf0:GGTlZJ7DN2zoQliEG2P1AaF3FXmOvldgEE-8OIFDajKXbOLpJD1b0Ootf6cqzI6Cua4H1y70AbuLc9DoNc-K35MZcwlZm7oDVRDoz0e9dmFo4uRWA_xdTjCX9h3cdbj--QuZ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Zqbl-kxALfAgZmD2rltDw7Mt6jc1kCnD4ltYZ5JNmBThFmddsVU
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:1WeXliOk8he35aGX1JKOvTtdl8eyWBvywpVyNaPrDBIy27z0x0VDARdYJ8bIxNcely3EAo7_LS9AuGm6l2os59LKSw_UinQhfIScB34HdT6xZz8bhj1jbZBXiMK9zbsJg9vfvm_5Cm3YblAYbMx2_n2UK4sbyCPHcMePi8df38s0HF1bGRYbDYp7QR2mrwB93DhJQU6X_LLO2Du656OtOa709lkVxbX1Y_tGZEkdWmMWldhUMdfTNtrqZzsO
+L1:7884dcf0:GHY7BtY1TrUvv0ceCKokcUhYXQHFVZfOZK7bp6HHO3iTUdZpLPp1IGyUZ6QbibZPG1QcUA1_5aJD8zy0bM6Aw-EumWw5cj7O-VNhGE1H7eiFlII6HdYVG1xnjdDwPTNryUGjvRHouLs7UKxBamWS5I2DYOmBagGxeiK5Gn39UD7TYPLiR_y_s8YZd3NBj44ikcuhGxHO6xaUkIbDn3eExorp08kyh4dgCIApHrhHKx3ZRHqiZzoS
+L1:7884dcf0:XpPw9bJIC-aBkmSs5nwaoBSpMUpyiK8Ui1t8I7DMpE7aKRZyCkot2dJpmpXAwI44L9PLrO1b7EvnIi8X4z79CcMoJO4CkHbiHyXyRsZtyWjhejYrcydqLhq-qv6Wu-KGXQ0dwoVWINtMNWtRHZ2iksBx69rlDAM77d1eP3bAah4jHUtEpuRGcOssLN8y2DjUEee9fSvWjExchFpRV45Ne267fNNxDjdjs33qZsiOFRDd0f3jkF79uF2C7t1Or08FSf1rLBpF8ZzgQYHfQTY
+L1:7884dcf0:W51b1Xxem4bc4qOBBOiGsOlE0j4d-7VuBi_1Pr3kID1EC4v_xZ_2UwGEdvQA-RGNCktzGLBcQlNgKZKkG0Tjzc_PxuiqZNwEa75tmK-Ya1VpIAeL2_hHhWrKLt4ib-NWtyaSdCVaug8A1jYxjj2Rrd9Aiaqk5w55FnxQ_URhHNjwxlOZlpJglSnsghfISA
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:6_7M3NTTE22l4mZxlErjxFGhFZC23XgVdE4P0hh3cCx7WDhEPMLkalASFpksloA
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:fd1e57J3N1b8grRGfyjyJf17f2n79zCAHmHrclwEbXu4-cLBlVyGVtmKgoeJdfZOvQNld15-rOd8isAk7PLXha5DBYFTOGH2NxJGpgC1NYBvtNRgUU8FSx0xQn2YQ6wbk58mhm-lvebKXgLAdmTGvR7VhR0jDvfe0lRjJDmbhReuCS_cDIrXhKGOESnYg_QN3aC_nL2l_62zD_91zBx8fm3x7bG846dYs0LWa7WvpQOB83YJzeCyHF09XF04xWvSVJ-YlvAL6WwxT4tGeq6WhJs_vuRAUjtK-cZNzaGvnhMd30HscFOToKNp5OX7IMfLn0daZewX56OwVItOqmQVp2uq316gvIVW1JKnL5HB57qFsMD3Is9d5Vp7sDK7FQwaWKCIRvpeKF1G_RTWO1OQCjQbH_TLXN9TNMt_kkSMzwZwgulXlC-sOS5ZrXRM
+L1:7884dcf0:JB_EHJ5EPAzFjULYgyyyaW2m1KrVGQqBaj-8d3O5Bh5Omb1nmyfdjOfmZfiIqEbpXYiUMreCqPxuZlN3zpWYTSJfZ1rylf5hL33Ou7kNpFq2Y62x4zYmSPAAXuvVASpkBx45a9mKlAG5Wr6NIRM9hQQt2RaDbnsn_V-v8pUjdGwCoCH0iGkmI24CZo2_CHIf2cFXPZ-KJy1aHRKZAUQpPwpCNQbwUFZuX_2NdYFfh4Rt2oo3bkrA2CYWfs0
+L1:7884dcf0:eaqT_X_NNNnyo5skU3TuMrRnNTmbkGvgDbiJ9obdSO99dJbp_Bj5N1NHGnr_OR38_C1qoK4igqfy3MSyuhdl0SplwdtTcPo1rc6pxJSTSPOgtrWUl5dONfICmHDhVqhtvFBSuVPyURsgpMKW3lhzerm20a4Mmw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:sEPVW1-meAACkvQuYDGgSGWwiKxZkWL7xafTqkQvPM-Y3Zt2384_xBkNhh4yp1av99k_pdAmlAdCvQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:-DfTqyChU2aW4AjC7RM9hJABlXpR9rRJantrAHoD8bsLQCkyDj8_HGDU9bfBNlQlLmTaiBHa5OCpdhRL7Wlvzp_amwbZgA7Bjap4vTidnINbVG5hCFJA2Vpien-jVqBtqeaFXdzpP38BJMhcDWudGBMPbXaYmeoilWND2jlB_gNWRFK11Z4NWYPaQePf-7aNq_b7y2JV3sz24UpFcWUs65PoFHrChdczvb2lqkDkIkuwfLn1gp3WQ94N7_dPDAK7Wl5Mwa2iiJVP4f63
+L1:7884dcf0:CRYQn-QfUGtnegNN3Kv1qdMBgko-WRJEh9zibuc8f6J7WGHlFhBhXbhDvHHiW51Z3pt7UH6mHGZ4CHlP2BQQiorweNLEPkz2tsQ
+L1:7884dcf0:OoYilVHfL77OW2ErQOlVS7VgIi-jqWm2RlAqEJ2DVoSd2WNr7wyBTTs_jOS__QzweZ0w9JMmcxDZnU8xBUrxh2S1XlmgoNc0D9lzgzd_fNeT
+L1:7884dcf0:hORNBn8HH3EQT-WrL3aoRS-ojLuNKcGNqm5sjrpPsgixfe_jEd4V6t5F7PRa8lRXSp7qVPlogH5WsK8BcY8IenqmGB5dNs1GWbHx7z8cPkG8pC5fQS6yBonU57ccRoXijtmpkl9Lg6J9
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:-ibVn-Teo7ZILHL5Kgli3klPForqnX8dHD82rxWipuNd4Q
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ucEcthBLGlpIyiYRUXrHkRdZ3Vgu38Z1mcdbaS26U5lqZGbhn7AnYnOt8ZaIvbxcxb4cMLaCF1wQ40GNZTzV8iPB2rkCMBIE5r1N6uyK-X6IMpNf7g2Z6noDwGuPgo_WRokCCEzK6VKdaZIiGiawmCuOFGQFdiWF_yrx73soKd-45NVt8zd-BZNsvg1cE9QWOwnTaDSkXw0wAIal_YqU7QtAyEwFH-sTAY2iEOkj3mGafGTswHFKvohIpwzTJN6-IVMpksypR_AVqAOVIj_LoHyyYemVyoREBiqF2kKagOzVPkYC0dK45-a-E4LMrnQGThWsZPlbWhznTY-DyKj1pVfYiB_yu8rNNG-hMwBNm_SFaZMhEX7uoPaQbJZdaCEywa4rvFdV7-xRvvjKON9dec7WIHbYnmCWUJPOFJcnBhOXCc9GTY4TCw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:OnsZkKEjgKQxX965qtSPe04DQGtWC8Gx9etmK9sVEtvMVX6X
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:hh-rSXuoC6kzZPIiKcrq_ks56Bx0jztmG8EzlJm7QhJ5ZUKIZcpnNUiZSUNknlXPzvbB-aP4h-0JNAu5cI9bHFlDPPVT55RvgpKNMkqntH5jR6fUbn038ZY5g-JIfCviTJraELrW7zhXyU9CWAFj4ohOz5IeYxtHW1U1IDwYpw4XlX0QVijVriswY0dSyKyg7jfpsdNgkB-D8AIwMvC3IUpduznKAl-EpSfPmpizaSVGNkswsXTo4QRDCljDAXGvEFPb7w1oUsAmYbGnmWNl8_65fPG9Pd5N7CrT9uwfI0jy6mnWtdyoaKG1qPGVuTYxX_aYUrtSqF5TsdYhuPif-XTgG6NjLTcEHwbW6MabBXWQfz1u79a0vv4LIYdFuRb2fmHQB2YAq5_oMYydr1HhesYJb-ekvb8LZcsJ9mjKoYxs1AIklKJiNTCaXWZrg8Rcm29oWgdmAwMULakxXCAlKLCZct19UWYQaom2jg_ea23CSGZKQI8dl-8
+L1:7884dcf0:YVg07_rcYSXFb4FKK3l60TlpjcYT29MZl65y7_XHQpFBCLhhrrGr5fuFmNJLgPQ0WEaLTsbB2up6MK8z999gCml86rYrYM7AG3lL1eWg7uT9DImZI_xmQbgIKe4UXpyDgDctWAJa26dszhx8JUzwtNQOHDhvQhQPu6ZYIgfQmRsFC9uDoA98Tr2VGAIQeRVczhjKIBg96ZfxKHbQjn6SvfXG6yGsUDzAsV5-pzXvZtnfmNcUt2xkFMUxYWFapfvphwvvncdUx1xWS1rEEAQvXWkPQzTzoLXF4dEN6mTB-FvJOx6Kw3DJJQ7V2Iwl_Q_XJ4aWbE3jaPJCb9DUZ54ZVCc2eoH62avfyWKNCav_IdfT1GLEpFMS0sYxaJ_X0XZLanJQoMyO4OvekQluUoSK9ltgsfthm8aEchdl6lJO-X51eiuOjoVqVFVAw95Ng8RRsz-LmFvEffNcc2oN0dQJ5IPwikiulqrVmG6bHA2xpIuRjYFkaynUCoADZMXrqoF7nOmXBPjo89y4fXxBrxyMRSodAhva0uYe7zs67k6PjEECe1oyYyqyFlKAn9ktauf6QQtOuSPmjxb8rgqTVA
+L1:7884dcf0:UEq_BIRwf1xCiMJVRYG-WEzMhChWNE6IVQ9BO9klfMfFKDRi-gt_mCSCNMw_5xMt4xrskhSPe9T3JemX2bYzRUvyuIcwnsi5NqHbSC5Y3TgJ06VDittwEX5wxmklvfKG86h_eSM8OG0RYJ6ucl2rMKM3AWHFfvPnqcCALlKBNaDY6XTdvmqZsWC_9DLKqDtV4V14zPZMpGfhDKyeXiKQLr66zSDiVRPQF-eQPdUQlXFeDZuzoSrchOhs1M5pfOmcuv7jNbdG69dp_DFi9FLhrhPlB_EQNlAKX7SKvooNq7xHXhGSNENs6GThvZ4Hni0cUMaZE4kMY6Q0n4U
+L1:7884dcf0:1Zigenx6j3J74wAQsZoz5Topo-yNdB6G0X6bM9MSE3xdz57C4VCozM5xewhDnkq7TS00jAoyVnC8xXwx1yI7BlN44b_qjJ8r1GQVqCCr9OP1294vbT0etFIg6rXoeIWWaYkEc734U-SdMxWgE7BniSicz6MFws9rTKcNyaP-KpWRH-8mG9mzN5kRH1BQyNVqOyLHRNnGTJd0suJ2PHe4N33Y0EfiSvmrwsqCxBv1dyMAz5o3BAQ2agg_1hxdtnHoTEElguvDfn6x9Xt_nqA13au1ZZZpOsGdntYqKaBAlX8OLvcQiz2D_s0lK7nb02ADu4JIJuSQERnZzd0mLSJRkyzFWabrE6O6A3gqdUoaarLymP1o3FASUpy7roXng4jw-z4HJvJ5r29irA
+L1:7884dcf0:MT5S1muYN-ym7fONSbxBX1LHdU2P3HFwCQQlZHZi7Jr8qNp0pCNkMz8tZ_Q60ecOKG9bGN42oydFIHgdCxRq5c2MHv-IrYD5zzkaEVr0i0tvLjfKMjkqCzjYoSMGXVjFd_HungMmi2poU_FzU_8I27ghqw
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:FekGUqa-GEIeed78pdJ0pHV5_3oowZtuZP_JflWK17RDPRrXGKhf0J9kFA
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Qb3618raLK_q4yFzPBoKnDV5WwagpAHczL4PhwpOlxNWl09WI-vUf19XXtDWPR-VXyAsYCazSbXqZwC7lk7XdsCvI4Oaq3FwvGZ7qhyEy94idomQ_lBXZez89IeO5LorrMm98Hxf322V8lixmOQc30UYk3C6k384cl_trJVAqpeldvUwlOO15FcTQlyzaICPp2KkoudFT7F177oOkWsA3jvAlJj-lb3uQV5KtfB7SpFR3GdpiwQT6jIG-_lPrA
+L1:7884dcf0:ZjZ1qi4xEgTnVZKigzb22GWoQb8GwmWO-fNzmiJqYAtAAYMinHrns7FCPSOyC8L0OGw0NFERcM3NHFSJ5bEYQtU-k952VWtReevC9uo52Dr_qxcmejXXYm6eYP3VJx8Va0ZGjPBjp-NXec5jeD8EI2qdM4GQdWtc5Wc-xeHL6Py3xQseNmFISyxDdKCjjU_5uEOkaUChnDpEr2zr98EX26aWISzky-FRRC9Kcnc5e7L5aZGd32wloXo_tRLSMZ50Ltbxvgs00nU5EafnVJNxKJXe1R2CAssMxxqyT5oJn2efPIzU_4pKmp0hvY3X9l4Dc7lGTrNWNL-w-eyR1FTS_lkwuCSFAt6jdmWNrVZtQQ1R7IXXCvHFlgDy9Y71kf9QfpBwtOVkckb9p0hrr9sbvwMijLLyHnTe6BUfKg4Uz6MSmDyFICcsXKqyYJr5RS-LMaAFLDCz9i-coSuNSPoDM4ihjFbE4LVKaXyUcASkvQwyydG5AQsYJpsOsu0-7WvkeHQrVgBrVCSc8b4R5FiK4_kVdWxRt9L6P3x84wv0TWUuXYqyJ44-Mk2SLBF08Wvh25OlWeLjXhWNqV-_kKA-6QVYMnF-dqgqLZZl3w
+L1:7884dcf0:I_BXHyQMj1hHY_T7khzzHtK1Xaf-Jvm5NnR0N4zRxi9ZRteRYajyWdgmiy30RUirePIU9CR6VN-1m_F5Q5BKqBcDmtm7OldVJJQSRKj-cR4CUFteHlvhjhkixr6MRb5f68IMyhnKPadR8AqrikT5G-H63s_xKYV702iGRWZFZM6lrtwOjWvr2Z8yF_RVL9brMqUarOtwXQVZfUV7bS-ZEsHMly377SZVFeo8gojQu4U8WHTP3bcev5GK4tL7RbvInVbydQ4lGgPK3IGQ_G99FLSdvEq1wUSSu4-bbKTjS8l0bw_NwpILahlhK8rT0vDItajx2RXqxZ0wkgQ7IQ
+L1:7884dcf0:0aDc94J1cECSHU_t8Lv6OEV1Dy9TdCFDqsnXGx4VUCAodpS4q0jr63xnRoFKSwdMa4sgCZPKD_f5jc5uqvXTSIGhaVWnNv4fvOXqdXtOhFD1lKdD6eS-ihbBMkd0yue9mj0CfTUxPK4cRTfJxrf68uzfH-0h5DXKco6W42aCqsdoPw_BG6l5XnIqY0Paer6pF5OGCfiIt-t3spDUyUHgrSfW6ywIluXsAPib7v9S2XYQ_J58RbQN30kIAPRR_e_6aB9zT9Yn_mkTB8yksst0Iss-ymdWzwxr2_fqHNiQrpayFGdrJCgzezLUF9BdG7Q5z6ZBdolTEA4jzheZh2VxWBSucFvBt_ZsSpnkDfYpaI5R4WZhlqT1rIt0mAhjAXs
+L1:7884dcf0:A9iJcovEGXQo_ky-n2Ad8pCMS4gTtonW1oZA92Qxkq3ZfE_4hcMPa-NVcz1Y51zJvndwHauhFa0ogk3kGcO1upnO2vu1KfXKn-YlmSmuVa0WzD8TCHC0jkpVo5dqAhEoEdhfqGGxXxvKeE7oz1TKfw5lPNKy0a-QZo4Pt930KjyPen6cgpQnAG4uGVmZVXmfjmRfbkmfrOxIdRX-kLj7uVL0np0N2cn7LgtM9YmhowAK9MxpWyCTclmRtrwwTaO7zsyG4yt2ZMkEAs8J8Hd2eMHeOwhAH8pbmLuSmSx3yQ35gylaHExpZBsC6pQOkvWUJU9TBNHVYfwLZSy2xFsj0q1n6MsgLiWqmIM_olxJMW9koHLhhNOypon1r826SPwT3AhXV47VQL1UFsQC_CTGwyzpKNvcE550S2L5-MyQZwzkTQkKdNe1-C1RW85eU-mXSx78KaucyKnBKep1O9s_bKmKatzU_-ea8770qiQHp2otEDbQL0H_hhI1uQ53e70ERd14pt4ti01apzpHHrX8sO5YZOdQ3-447aPGgLFbh697QrC_dJaPJ-2-yI5kDbVTPlYJYQiAPAcTS4OIpdc32HzUvQj9Y5059k0lAtZeE-oMu2kdNVTtzPyLkT_jilTR6YsJKw6cChwGCC9SpfwgDN9uCpav1E51wPjOGvFIjMg4jS0ZOmuCmp5WJtW-R6dm
+L1:7884dcf0:tumQ6d99KhQ7RRvmMY_FMU-FwXcUAYW3RcrIRZiRSeH3I3tALJCE1UUeHOatSbppQpAECzMAUjWYOUycWzPVuQg60BhR047OXbrhrgNILHHo0ib5ge_ZBwCw2HN66UJq6HNg4CWuWA5qdHLf41zZmr_Xeg-SJLQOcgnt8UKba97sPAkarLD05Np3eLR8E3sNbwSBx_objEtS6iZy4TijntdeYRp7Kx4w0jZtRHXjV573e5sURacC7mnmDJFFNFD2EXPe
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:ssea3TWVoGSNRyTns2y1y24YdKJy9bOwZMsCNYOv9MRLDrpYJLl2u3yfRg
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:HEq-LRER24VrjKITUc0I3A7ZVgk6qTPyVZn-6ixIth94DzwiJXElBniBHUxOz_FIglanndmmJpF4eRuN2Vdkc6zAG96LCcjou8ug9Gbwv0fKNNhHKmPg4QsH-AnF_I_2uNa0Yr1We4aFwCi_
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:v4utkf79-6qkATc6ZU8OKFEe2efFJSa5WYGBC9JN8Orh7lAytMdfKWIYaotFx656_cKMNKOgJl9Nmco-sJnjCyuyuCoLUQ1zjWStbON5AOaXqrhMAmLoY1QvYMAk120rv0tv1H1kUKI_m9CQxlYktJTxQdM
+L1:7884dcf0:HWGy7cyRbKoWQMwOwMchZmcePBwMzZj0GjfXV4PcDKMX2nX3pGkcolMMySrz9uZVOm8LvG2OgETEfWZ5fnXw3giUQ8j9CRv7_wOc531-_tZtLSQzK1v2BOHNtzQT__iAzYln2UOvpLuy45Xq8MgfDO_ITQR6sMmxNeT96HMChfkT5FogoCod38pqhekJw6t95qRS2LaU17Vt2fGdcjayEIhSTd1iSHWgjKB7vJZDUZxDlZpd
+L1:7884dcf0:ubsK_dqf4sTvEkryI9o0--YYOWfIGpQJYZPnTLCVlHVc6SRzYCC00OjaieGbtsyMWor7991TAmP8R8VoblJ-LuSbgQ
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:RuJUYqld9QcpIkQoxbkctrWkNrXyfrG8bG4GRU_0
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:WMycVeD-cCPTElragV60cjf5eWk99nVMa72aC486pSU_JziXWb1G0UiJjr9EJ3pzRNZqtOMqUBagl2eWxHe_ExgSQkTjM6IfzYAd2bo4nzdclP7Ixai-sRNkviY767_v3fRalyqootUGqi4CJVcXfQQTEXNvwsgYd1qAwrisEMQ9SVNjaXz2QGvkzwTjOM8uTTAbuPnjrxgtfCgXy-IiUUrmt_W-aeA6GYy_uMbqKrrAAcw
+L1:7884dcf0:-YI2e7hikSQdBLAnKzRjTNaJ2a4O3o8LiyJtFVuVwK9KxBdfR7ctTiDhF3fq4mojFxVv5Nl2iOm6Iurp3sWVZHg4EHFRnWPM2502jb0eFUgCZTeGCh7gnulgFmjdZzpXlBFqgPs5yMnl_SSLgBRWkzYEmbCyePmGtiTPp38qUCAIdNMGnH9Ou7vcKj9xkaFIBDCLrmmejiGYiG-u32lFWZVmVoiYGD8
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:x-isvI5lRyPTCFWnvxjVTScFgd9oFNXE
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:tyLptW8tANWZQiFzfS-cm04ZAWKJFjztQHyLOES9DuISDercbCQKJOjlAK8lkLUyMropOiJX-_B5pSyPNzT96waUn-01zJVBFlc_bZPZmFuwAeZRdRsAqqeR4VAnk9YcNRSyxtZ4BTG0nI_vf__q1OJb7zZA-jUrSyjW1_dsBIffWftWVUoI8bY1PpF768cn2ESyRrD3SsA5f_LOyTvXOFnUDtUVsn-r-fn_Sa5yuj4wYE11zilJtgFVL24yKQSXznJzjnjj_oaubRkTsDThficjFa29ZYorFjLC3B7F8lwdj40X16Qd06q1seXO_XvekyJCsARA2DF3kAJAlpxKWX6SvQ
+L1:7884dcf0:qeetM_XI9PfHzvLzhFy-d355pO5FptKwoEZx619QUTo3FOduf8fR3F0YEYKaKLkZBfaj_SwjfnUPVeaehWogZ3lqexUb6bwIS8KHzmn6PwY1QWvfN7HWINlkzNFM5g
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:piaLXsH0hWKO-aCaRqqkb-9ZT86i26HUeRck8rFzd4iYRL2r
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:Re4PuSB43T9qtQc0WK73gv655FyihV9YQNKEqFYymH4E9nyG_eUMnkMXHBM5v7PqItXNSSgO0dQT1qMP-2uMVGtK6x4ji85qKe4AEsrE
+L1:7884dcf0:IkL2s1IsMo33Myy0_78thWh4tMC70nJ8WONu6TALnYJ-jE2J10mj3EfLs38C2OIfUvfDb3QUvmkDqGs3h-wfXtRA-1z5KnOd26E
+L1:7884dcf0:i3gttWp7Zmi8CntjKwaSG9bYY-GaBOVYEZ2DweFsga9J1T5s8O_RifRuQDJA_bu-hyxCjojk0McuyRVK45vHpC7c
+L1:7884dcf0:B7VEKKPD9pO695r8hSd7D6130KWbTcPx0TCMJxVZO1ReZsrKviQrrExvMtIT-0cxfSzpR1CR9tMcJ0SkKR44E0gLHPIIhT3kx6ZNHEdWxIGtUOrb
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:uUkcXeT43eHxY-TyjKkD5BKnBbWGmysIznjw_j9QyEk3Ir5VPzJ-n5zI9KtngbNO_pHQOfTTlUE
+L1:7884dcf0:V-n3ZH3sjSe5bzeODi2Jdw
+L1:7884dcf0:VulIiIG-NOFE8oXkz7hxjB7NmwKIR779wQJ43-NhRYsTq-RTrZGPqaXlimqj7yU7M3LLc6rNY4roHbUs_6DYqciv2_wi-x66GTtOoiWzQlcbsVyYdA2_K10idE2RjdBvS-FGQGRIeHBKH-Lxhb6Zdt3lhordlwgY-8k6jrL7RawLM5rrd98h2l2i6fEtTkKmylcVSmIA20T5w_xO
+L1:7884dcf0:lUpk0PIPK8MkaUtb5i36iJRjvXN-0dPjMoCzCyYTL1Sktrq28uxL1lm9EJF30wBy1-9IfYV2C3TzP3wugjjbCA2kDCUeBtiMBm51WOSU98bD3R9oJoE2wYPOEps35IOGQrETH3QwhR_dUwzrkbokW0-0p4_4PdsBhrDIdxdkJEhP0mP9VG3uwGXtvaDpzirQipzMG-YvCrl0MvaaCBxYRc61aJyu1R9o1Qc19VrfLoeQJdj9w3g
