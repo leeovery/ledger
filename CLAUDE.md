@@ -19,7 +19,7 @@ This file is re-read after every compaction, and the session-start hook prints `
 - **`.ledger/research/`**: research reports, R1 up, numbered `01-` up. R1 is the survey of the five copies.
 - **`docs/`**: the user docs, written as "Writing the docs" says; `docs/glossary.md` defines their terms.
 - **`.claude/skills/go-*`**: Lee's Go skills, installed with agntc. Every implementer and reviewer reads and follows them.
-- **The git hooks** are Ledger's own, in `.git/hooks`, written by `ledger init`.
+- **The git hooks** are Ledger's own, entries in the repository's git config (`hook.ledger-*`), written by `ledger init`.
 
 ## The areas
 
