@@ -13,6 +13,7 @@ import (
 const openedNotice = "ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/record.jsonl, .ledger/sessions/2026-12-01.md\n"
 
 func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
+	t.Parallel()
 	p := newPeople(t)
 	clone := p.samsClone()
 	p.giveSam()
@@ -20,12 +21,12 @@ func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
 	var code int
 	var stderr string
 	p.asSam(func() {
-		gitAt(t, clone, "pull", "-q", "--ff-only")
+		p.gitAt(clone, "pull", "-q", "--ff-only")
 		if got := read(t, filepath.Join(clone, logFile)); !allStored(got) {
 			t.Fatalf("Sam's log after the pull alone reads %q, want it sealed still: git checks out no file that didn't change", got)
 		}
-		t.Chdir(clone)
-		code, _, stderr = ledger(t, "", "list")
+		p.cd(clone)
+		code, _, stderr = p.ledger("", "list")
 	})
 
 	if code != 0 || stderr != openedNotice {
@@ -36,11 +37,11 @@ func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
 			t.Errorf("Sam's %s after the command reads %q, want it plain, %q", f, got, want)
 		}
 	}
-	if status := gitAt(t, clone, "status", "--porcelain"); status != "" {
+	if status := p.gitAt(clone, "status", "--porcelain"); status != "" {
 		t.Errorf("git status in Sam's clone after = %q, want nothing changed", status)
 	}
 	p.asSam(func() {
-		if code, _, stderr := ledger(t, "", "list"); code != 0 || stderr != "" {
+		if code, _, stderr := p.ledger("", "list"); code != 0 || stderr != "" {
 			t.Errorf("ledger list in Sam's clone again = %d, stderr %q; want 0 and nothing more checked out", code, stderr)
 		}
 	})
@@ -49,14 +50,15 @@ func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
 // TestACloneLeftSealedByABadLEDGER_KEYOpensAtTheNextSessionStartOnceItsMended
 // opens it with the session start, as any ledger command does.
 func TestACloneLeftSealedByABadLEDGER_KEYOpensAtTheNextSessionStartOnceItsMended(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	write(t, filepath.Join(f.root, "main.go"), "package main\n")
 	f.commit("code")
 	f.git("push", "-q", "origin", "main")
-	t.Setenv("LEDGER_KEY", "garbage")
+	f.setenv("LEDGER_KEY", "garbage")
 	clone := filepath.Join(t.TempDir(), "clone")
 
-	_, stderr, err := gitMay(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	_, stderr, err := f.gitMayAt(f.root, "clone", "-q", "-b", "main", f.remote, clone)
 
 	if err != nil {
 		t.Fatalf("git clone with a bad LEDGER_KEY: %v, stderr %q; want it to succeed", err, stderr)
@@ -73,14 +75,14 @@ func TestACloneLeftSealedByABadLEDGER_KEYOpensAtTheNextSessionStartOnceItsMended
 	}
 
 	f.setUp(clone)
-	t.Chdir(clone)
+	f.cd(clone)
 	draft := filepath.Join(clone, ".ledger", "draft.md")
 	write(t, draft, "a draft, not yet staged\n")
-	if _, _, stderr := ledger(t, "", "list"); !strings.HasPrefix(stderr, "ledger: lines a checkout left sealed stay sealed: ") {
+	if _, _, stderr := f.ledger("", "list"); !strings.HasPrefix(stderr, "ledger: lines a checkout left sealed stay sealed: ") {
 		t.Errorf("ledger list, LEDGER_KEY still bad, said %q; want why the lines stay sealed first", stderr)
 	}
-	t.Setenv("LEDGER_KEY", "")
-	code, _, stderr := ledger(t, "", "hook", "session-start")
+	f.setenv("LEDGER_KEY", "")
+	code, _, stderr := f.ledger("", "hook", "session-start")
 
 	if code != 0 || stderr != openedNotice {
 		t.Errorf("ledger hook session-start, LEDGER_KEY mended = %d, stderr %q; want 0, saying %q", code, stderr, openedNotice)
@@ -88,7 +90,7 @@ func TestACloneLeftSealedByABadLEDGER_KEYOpensAtTheNextSessionStartOnceItsMended
 	if got, want := read(t, filepath.Join(clone, logFile)), f.read(logFile); got != want {
 		t.Errorf("the clone's log after reads %q, want it plain, %q", got, want)
 	}
-	if status := gitAt(t, clone, "status", "--porcelain"); status != "?? .ledger/draft.md\n" {
+	if status := f.gitAt(clone, "status", "--porcelain"); status != "?? .ledger/draft.md\n" {
 		t.Errorf("git status in the clone after = %q, want only the draft, untracked", status)
 	}
 	if got := read(t, draft); got != "a draft, not yet staged\n" {
@@ -97,14 +99,15 @@ func TestACloneLeftSealedByABadLEDGER_KEYOpensAtTheNextSessionStartOnceItsMended
 }
 
 func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
+	t.Parallel()
 	p := newPeople(t)
 	clone := p.samsClone()
 
 	var code int
 	var stdout, stderr string
 	p.asSam(func() {
-		t.Chdir(clone)
-		code, stdout, stderr = ledger(t, "", "encrypt", "off")
+		p.cd(clone)
+		code, stdout, stderr = p.ledger("", "encrypt", "off")
 	})
 
 	want := "ledger: the record is locked on this machine: no key here opens lines a checkout left sealed in .ledger/record.jsonl, .ledger/sessions/2026-12-01.md, " +
@@ -113,7 +116,7 @@ func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger encrypt off in Sam's clone, locked = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
-	if status := gitAt(t, clone, "status", "--porcelain"); status != "" {
+	if status := p.gitAt(clone, "status", "--porcelain"); status != "" {
 		t.Errorf("git status after the refusal = %q, want nothing changed", status)
 	}
 }
@@ -121,12 +124,13 @@ func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 // TestEncryptOffThenOnKeepsThePeople commits what each stages as it is,
 // through the hooks, with nothing staged by hand.
 func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
+	t.Parallel()
 	p := newPeople(t)
 	p.giveSam()
 	p.turnEncryptionOff()
 	p.git("commit", "-q", "-m", "encryption off")
 
-	stdout := mustLedger(t, "encrypt", "on")
+	stdout := p.mustLedger("encrypt", "on")
 	p.git("commit", "-q", "-m", "encrypted again")
 	p.git("push", "-q", "origin", "main")
 	clone := p.samsClone()
@@ -142,7 +146,7 @@ func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
 			t.Errorf("Sam's clone reads %s as %q once encryption is on again, want it plain, %q", f, got, want)
 		}
 	}
-	if status := gitAt(t, clone, "status", "--porcelain"); status != "" {
+	if status := p.gitAt(clone, "status", "--porcelain"); status != "" {
 		t.Errorf("git status in Sam's clone = %q, want nothing changed", status)
 	}
 	if status := p.git("status", "--porcelain"); status != "" {
@@ -155,11 +159,12 @@ func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
 // project key, which the new access files don't lock, and a fresh clone
 // would be locked for good.
 func TestEncryptOnRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
+	t.Parallel()
 	f := encryptedAndPushed(t)
 	f.turnEncryptionOff()
 	staged := f.git("status", "--porcelain")
 
-	code, stdout, stderr := ledger(t, "", "encrypt", "on")
+	code, stdout, stderr := f.ledger("", "encrypt", "on")
 
 	want := "ledger: turning encryption off isn't committed: HEAD's .ledger.toml sets encrypt = true\n" +
 		"fix: commit what ledger encrypt off staged, then ledger encrypt on; or put encryption back as it was: " +
@@ -176,6 +181,7 @@ func TestEncryptOnRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
 }
 
 func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testing.T) {
+	t.Parallel()
 	p := newPeople(t)
 	clone := p.samsClone()
 	session := filepath.Join(clone, sessionFile)
@@ -185,9 +191,9 @@ func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testin
 	var code int
 	var stderr string
 	p.asSam(func() {
-		gitAt(t, clone, "pull", "-q", "--ff-only")
-		t.Chdir(clone)
-		code, _, stderr = ledger(t, "", "encrypt", "off")
+		p.gitAt(clone, "pull", "-q", "--ff-only")
+		p.cd(clone)
+		code, _, stderr = p.ledger("", "encrypt", "off")
 	})
 
 	// The log, left sealed beside it with no edit, is checked out again

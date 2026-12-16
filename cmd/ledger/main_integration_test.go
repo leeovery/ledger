@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -22,18 +21,19 @@ const claudeThere = "skipped .claude/settings.json: Ledger's hooks are already t
 	"skipped CLAUDE.md: its section on the design record is already there\n"
 
 func TestAddThenShowInARealRepository(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
+	m.gitAt(root, "init", "--quiet")
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
-	t.Chdir(filepath.Join(root, ".ledger", "sessions"))
+	m.cd(filepath.Join(root, ".ledger", "sessions"))
 
 	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`
-	if code, stdout, stderr := ledger(t, input, "add"); code != 0 || stdout != "D1\n" {
+	if code, stdout, stderr := m.ledger(input, "add"); code != 0 || stdout != "D1\n" {
 		t.Fatalf("ledger add = %d, stdout %q, stderr %q; want 0 and D1", code, stdout, stderr)
 	}
-	code, stdout, stderr := ledger(t, "", "show", "D1")
+	code, stdout, stderr := m.ledger("", "show", "D1")
 
 	if code != 0 || !strings.HasPrefix(stdout, "D1 decision, ") || stderr != "" {
 		t.Errorf("ledger show D1 = %d, stdout %q, stderr %q; want 0 and D1's history", code, stdout, stderr)
@@ -44,15 +44,16 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 }
 
 func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
+	m.gitAt(root, "init", "--quiet")
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\npage_limit = 3000\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "plan.md"), "# Plan\n\n## Where we are\n")
-	t.Chdir(root)
+	m.cd(root)
 
-	code, stdout, stderr := ledger(t, "", "migrate")
+	code, stdout, stderr := m.ledger("", "migrate")
 
 	if want := "migrated the record from format 1 to format 5\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
@@ -69,39 +70,41 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 }
 
 func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
+	m.gitAt(root, "init", "--quiet")
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
-	t.Chdir(root)
+	m.cd(root)
 	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`
 
-	code, stdout, stderr := ledger(t, "", "list", "--json")
+	code, stdout, stderr := m.ledger("", "list", "--json")
 
 	notice := "ledger: the record is format 2, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
 		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
 	}
-	if code, _, stderr := ledger(t, input, "add"); code != 1 || !strings.HasSuffix(stderr, "then run this command again\n") {
+	if code, _, stderr := m.ledger(input, "add"); code != 1 || !strings.HasSuffix(stderr, "then run this command again\n") {
 		t.Fatalf("ledger add = %d, stderr %q; want 1, saying to migrate then run it again", code, stderr)
 	}
-	if code, _, stderr := ledger(t, "", "migrate"); code != 0 || stderr != "" {
+	if code, _, stderr := m.ledger("", "migrate"); code != 0 || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stderr %q; want 0 and nothing", code, stderr)
 	}
-	if code, stdout, stderr := ledger(t, input, "add"); code != 0 || stdout != "D1\n" || stderr != "" {
+	if code, stdout, stderr := m.ledger(input, "add"); code != 0 || stdout != "D1\n" || stderr != "" {
 		t.Errorf("ledger add after migrating = %d, stdout %q, stderr %q; want 0, D1 and nothing", code, stdout, stderr)
 	}
 }
 
 func TestRunOutsideARealRepository(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	dir := t.TempDir()
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
-	t.Chdir(dir)
+	m.setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+	m.cd(dir)
 
-	code, stdout, stderr := ledger(t, "", "show", "D1")
+	code, stdout, stderr := m.ledger("", "show", "D1")
 
 	want := "ledger: this project isn't set up for Ledger: the folder is in no git repository\nfix: git init, then ledger setup\n"
 	if code != 1 || stdout != "" || stderr != want {
@@ -109,106 +112,52 @@ func TestRunOutsideARealRepository(t *testing.T) {
 	}
 }
 
-func ledger(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	code = run(t.Context(), args, strings.NewReader(stdin), &out, &errOut)
-	return code, out.String(), errOut.String()
-}
-
-// isolate keeps the person's git settings and their ledger out of the
-// test: the ledger first on the PATH, which init finds and git's hooks
-// call, is a link to this test binary, at the path it gives.
-func isolate(t *testing.T) string {
-	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	link := filepath.Join(bin, "ledger")
-	if err := os.Symlink(self, link); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return link
-}
-
-func gitIn(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", args...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-}
-
-func write(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func read(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 func TestInitThenCheckInARealRepository(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	gitIn(t, root, "config", "user.name", "Lee Overy")
-	t.Chdir(root)
+	m.gitAt(root, "init", "--quiet")
+	m.gitAt(root, "config", "user.name", "Lee Overy")
+	m.cd(root)
 
-	if code, stdout, stderr := ledger(t, "", "init"); code != 0 || !strings.HasPrefix(stdout, "set up Ledger, owned by Lee\n") {
+	if code, stdout, stderr := m.ledger("", "init"); code != 0 || !strings.HasPrefix(stdout, "set up Ledger, owned by Lee\n") {
 		t.Fatalf("ledger init = %d, stdout %q, stderr %q; want it set up", code, stdout, stderr)
 	}
-	code, stdout, stderr := ledger(t, "", "check")
+	code, stdout, stderr := m.ledger("", "check")
 
 	if code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check after init = %d, stdout %q, stderr %q; want 0 and nothing to report", code, stdout, stderr)
 	}
-	gitIn(t, root, "add", "-A")
-	if code, stdout, stderr := ledger(t, "", "check", "--staged"); code != 0 || stdout != "" {
+	m.gitAt(root, "add", "-A")
+	if code, stdout, stderr := m.ledger("", "check", "--staged"); code != 0 || stdout != "" {
 		t.Errorf("ledger check --staged after init = %d, stdout %q, stderr %q; want 0 and nothing to report", code, stdout, stderr)
 	}
-	if code, stdout, _ := ledger(t, "", "agent"); code != 0 || !strings.HasPrefix(stdout, "# Where the record stands\n") {
+	if code, stdout, _ := m.ledger("", "agent"); code != 0 || !strings.HasPrefix(stdout, "# Where the record stands\n") {
 		t.Errorf("ledger agent after init = %d, stdout %q; want the summary", code, stdout)
 	}
-	if out, err := exec.CommandContext(t.Context(), "git", "-C", root, "config", "--get", "core.hooksPath").CombinedOutput(); err == nil {
+	if out, _, err := m.gitMayAt(root, "config", "--get", "core.hooksPath"); err == nil {
 		t.Errorf("core.hooksPath after init = %q, want it never set", out)
 	}
 }
 
 // freshRepo is a repository set up for no one, in the working folder, whose
 // .gitignore holds ignore.
-func freshRepo(t *testing.T, ignore string) string {
+func freshRepo(t *testing.T, ignore string) (*machine, string) {
 	t.Helper()
-	isolate(t)
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	gitIn(t, root, "config", "user.name", "Lee Overy")
+	m.gitAt(root, "init", "--quiet")
+	m.gitAt(root, "config", "user.name", "Lee Overy")
 	write(t, filepath.Join(root, ".gitignore"), ignore)
-	t.Chdir(root)
-	return root
+	m.cd(root)
+	return m, root
 }
 
 func TestInitStopsWhereGitWouldIgnoreAFileItWrites(t *testing.T) {
-	root := freshRepo(t, "*.jsonl\n")
+	t.Parallel()
+	m, root := freshRepo(t, "*.jsonl\n")
 
-	code, stdout, stderr := ledger(t, "", "init")
+	code, stdout, stderr := m.ledger("", "init")
 
 	want := "ledger: git ignores .ledger/record.jsonl by the rule *.jsonl at .gitignore:1, so no commit holds it\n" +
 		"fix: remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml, then ledger init\n"
@@ -221,19 +170,20 @@ func TestInitStopsWhereGitWouldIgnoreAFileItWrites(t *testing.T) {
 }
 
 func TestInitInARepositorySetUpStopsWhereGitWouldIgnoreAFolderItMakes(t *testing.T) {
-	root := freshRepo(t, "")
-	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+	t.Parallel()
+	m, root := freshRepo(t, "")
+	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "set up")
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "set up")
 	sessions := filepath.Join(root, ".ledger", "sessions")
 	if err := os.Remove(sessions); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, ".gitignore"), "sessions/\n")
 
-	code, stdout, stderr := ledger(t, "", "init")
+	code, stdout, stderr := m.ledger("", "init")
 
 	want := "ledger: git ignores .ledger/sessions/ by the rule sessions/ at .gitignore:1, so no commit holds a file added there\n" +
 		"fix: remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml, then ledger init\n"
@@ -246,25 +196,27 @@ func TestInitInARepositorySetUpStopsWhereGitWouldIgnoreAFolderItMakes(t *testing
 }
 
 func TestAFileOfTheProjectsOwnIgnoredInTheRecordsFolderIsNoneOfLedgersBusiness(t *testing.T) {
-	root := freshRepo(t, ".DS_Store\n")
-	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+	t.Parallel()
+	m, root := freshRepo(t, ".DS_Store\n")
+	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	write(t, filepath.Join(root, ".ledger", ".DS_Store"), "finder\n")
 
-	code, stdout, stderr := ledger(t, "", "check")
+	code, stdout, stderr := m.ledger("", "check")
 
 	if code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check, a .DS_Store ignored in .ledger/ = %d, stdout %q, stderr %q; want 0 and nothing to report", code, stdout, stderr)
 	}
-	if code, stdout, stderr := ledger(t, "", "init"); code != 0 || !strings.HasPrefix(stdout, "already set up: ") {
+	if code, stdout, stderr := m.ledger("", "init"); code != 0 || !strings.HasPrefix(stdout, "already set up: ") {
 		t.Errorf("ledger init again, a .DS_Store ignored in .ledger/ = %d, stdout %q, stderr %q; want it set up already", code, stdout, stderr)
 	}
 }
 
 func TestOneRuleIgnoringManySessionFilesIsReportedOnce(t *testing.T) {
-	root := freshRepo(t, "")
-	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+	t.Parallel()
+	m, root := freshRepo(t, "")
+	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	write(t, filepath.Join(root, ".gitignore"), "# notes\nsessions/\n")
@@ -272,7 +224,7 @@ func TestOneRuleIgnoringManySessionFilesIsReportedOnce(t *testing.T) {
 		write(t, filepath.Join(root, ".ledger", "sessions", day+".md"), "# A day\n")
 	}
 
-	code, stdout, stderr := ledger(t, "", "check")
+	code, stdout, stderr := m.ledger("", "check")
 
 	want := "report: git ignores 3 files of the record by the rule sessions/ at .gitignore:2, .ledger/sessions/2026-12-01.md among them, " +
 		"so no commit holds them; remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml\n"
@@ -282,15 +234,16 @@ func TestOneRuleIgnoringManySessionFilesIsReportedOnce(t *testing.T) {
 }
 
 func TestInitRefusesInALinkedWorktree(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "x")
+	m.gitAt(root, "init", "--quiet")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "x")
 	worktree := filepath.Join(t.TempDir(), "wt")
-	gitIn(t, root, "worktree", "add", "--quiet", worktree)
-	t.Chdir(worktree)
+	m.gitAt(root, "worktree", "add", "--quiet", worktree)
+	m.cd(worktree)
 
-	code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee")
+	code, stdout, stderr := m.ledger("", "init", "--owner", "Lee")
 
 	want := "ledger: this is a linked worktree, and ledger init sets up the repository from its main checkout\n" +
 		"fix: run ledger init in the repository's main checkout\n"
@@ -303,16 +256,17 @@ func TestInitRefusesInALinkedWorktree(t *testing.T) {
 }
 
 func TestTheGuardLetsTheLogBeMendedOnlyWhileItMustBe(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "init", "--quiet")
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	edit := `{"cwd":"` + root + `","tool_name":"Edit","tool_input":{"file_path":".ledger/record.jsonl"}}`
 	guard := func() int {
-		code, _, _ := ledger(t, edit, "hook", "guard")
+		code, _, _ := m.ledger(edit, "hook", "guard")
 		return code
 	}
 
@@ -340,25 +294,26 @@ func TestTheGuardLetsTheLogBeMendedOnlyWhileItMustBe(t *testing.T) {
 }
 
 func TestInitInAFreshCloneWritesLedgersHooks(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	origin := t.TempDir()
-	gitIn(t, origin, "init", "--quiet")
-	t.Chdir(origin)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(origin, "init", "--quiet")
+	m.cd(origin)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	gitIn(t, origin, "add", "-A")
-	gitIn(t, origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--no-verify", "-m", "set up")
+	m.gitAt(origin, "add", "-A")
+	m.gitAt(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--no-verify", "-m", "set up")
 	clone := filepath.Join(t.TempDir(), "clone")
-	gitIn(t, origin, "clone", "--quiet", origin, clone)
-	t.Chdir(clone)
+	m.gitAt(origin, "clone", "--quiet", origin, clone)
+	m.cd(clone)
 	off := "\ngit hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, " +
 		".git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init\n"
-	if _, stdout, _ := ledger(t, "", "agent"); !strings.Contains(stdout, off) {
+	if _, stdout, _ := m.ledger("", "agent"); !strings.Contains(stdout, off) {
 		t.Errorf("ledger agent in a fresh clone:\n%s\nwant it to say %q", stdout, off)
 	}
 
-	code, stdout, stderr := ledger(t, "", "init")
+	code, stdout, stderr := m.ledger("", "init")
 
 	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
 		"created .ledger/sessions/\ncreated .ledger/research/\n" +
@@ -366,62 +321,64 @@ func TestInitInAFreshCloneWritesLedgersHooks(t *testing.T) {
 	if code != 0 || stdout != want {
 		t.Errorf("ledger init in a fresh clone = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
 	}
-	if code, stdout, _ := ledger(t, "", "check"); code != 0 || stdout != "" {
+	if code, stdout, _ := m.ledger("", "check"); code != 0 || stdout != "" {
 		t.Errorf("ledger check in the clone = %d, stdout %q; want 0 and the hooks on", code, stdout)
 	}
 }
 
 func TestInitFoldsGitLFSsPrePushIntoLedgersAndAPushStillSendsItsObjects(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git-lfs"); err != nil {
 		t.Skip("git-lfs isn't installed")
 	}
-	isolate(t)
+	m := newMachine(t)
 	origin := filepath.Join(t.TempDir(), "origin.git")
-	gitIn(t, t.TempDir(), "init", "--quiet", "--bare", "-b", "main", origin)
+	m.gitAt(t.TempDir(), "init", "--quiet", "--bare", "-b", "main", origin)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet", "-b", "main")
-	gitIn(t, root, "remote", "add", "origin", origin)
-	gitIn(t, root, "lfs", "install", "--local")
-	t.Chdir(root)
+	m.gitAt(root, "init", "--quiet", "-b", "main")
+	m.gitAt(root, "remote", "add", "origin", origin)
+	m.gitAt(root, "lfs", "install", "--local")
+	m.cd(root)
 
-	code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee")
+	code, stdout, stderr := m.ledger("", "init", "--owner", "Lee")
 
 	replaced := "replaced .git/hooks/pre-push: Git LFS's, with Ledger's, which runs Git LFS's once its check passes; " +
 		"git lfs install will now say the pre-push hook already exists, which is expected\n"
 	if code != 0 || !strings.Contains(stdout, replaced) || strings.Contains(stdout, "report:") {
 		t.Fatalf("ledger init beside Git LFS's pre-push = %d, stdout %q, stderr %q; want it to say %q, and the hooks on", code, stdout, stderr, replaced)
 	}
-	gitIn(t, root, "lfs", "track", "*.bin")
+	m.gitAt(root, "lfs", "track", "*.bin")
 	const object = "a large object\n"
 	write(t, filepath.Join(root, "model.bin"), object)
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up, with a large object")
-	gitIn(t, root, "push", "--quiet", "origin", "main")
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up, with a large object")
+	m.gitAt(root, "push", "--quiet", "origin", "main")
 
 	clone := filepath.Join(t.TempDir(), "clone")
-	gitIn(t, t.TempDir(), "clone", "--quiet", origin, clone)
-	gitIn(t, clone, "lfs", "install", "--local")
-	gitIn(t, clone, "lfs", "pull")
+	m.gitAt(t.TempDir(), "clone", "--quiet", origin, clone)
+	m.gitAt(clone, "lfs", "install", "--local")
+	m.gitAt(clone, "lfs", "pull")
 	if data, err := os.ReadFile(filepath.Join(clone, "model.bin")); err != nil || string(data) != object {
 		t.Errorf("model.bin in a fresh clone = %q, %v; want the object Git LFS's pre-push sent, %q", data, err, object)
 	}
 }
 
 func TestOnABranchFromBeforeLedgerEachCommandSaysSoAndInitRefuses(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet", "-b", "main")
+	m.gitAt(root, "init", "--quiet", "-b", "main")
 	write(t, filepath.Join(root, "README.md"), "# Shop\n")
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "code")
-	gitIn(t, root, "branch", "old")
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "code")
+	m.gitAt(root, "branch", "old")
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up")
-	gitIn(t, root, "checkout", "--quiet", "old")
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up")
+	m.gitAt(root, "checkout", "--quiet", "old")
 	if _, err := os.Stat(filepath.Join(root, ".ledger", "research")); err != nil {
 		t.Fatalf(".ledger/research/ after checking out a branch from before Ledger: %v, want the empty folder left, as git leaves it", err)
 	}
@@ -429,7 +386,7 @@ func TestOnABranchFromBeforeLedgerEachCommandSaysSoAndInitRefuses(t *testing.T) 
 		"fix: rebase onto main, or merge it, rather than start a second record\n"
 
 	for _, args := range [][]string{{"overview"}, {"check"}, {"init"}} {
-		code, stdout, stderr := ledger(t, "", args...)
+		code, stdout, stderr := m.ledger("", args...)
 
 		if code != 1 || stdout != "" || stderr != want {
 			t.Errorf("ledger %s on a branch from before Ledger = %d, stdout %q, stderr %q; want 1 and %q", args, code, stdout, stderr, want)
@@ -441,16 +398,17 @@ func TestOnABranchFromBeforeLedgerEachCommandSaysSoAndInitRefuses(t *testing.T) 
 }
 
 func TestAnEmptyCoreHooksPathIsSaidToRunNoHooks(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "init", "--quiet")
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	gitIn(t, root, "config", "core.hooksPath", "")
+	m.gitAt(root, "config", "core.hooksPath", "")
 
-	code, stdout, stderr := ledger(t, "", "check")
+	code, stdout, stderr := m.ledger("", "check")
 
 	want := "report: git hooks are off, so nothing checks the record before a commit or a push: core.hooksPath is empty, so git runs no hooks; " +
 		"unset it with git config --unset core.hooksPath, then run ledger init\n"
@@ -460,11 +418,12 @@ func TestAnEmptyCoreHooksPathIsSaidToRunNoHooks(t *testing.T) {
 }
 
 func TestInitAgainWritesBackLedgersHooksOnceDeleted(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "init", "--quiet")
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	for _, name := range []string{"pre-commit", "pre-push"} {
@@ -472,30 +431,31 @@ func TestInitAgainWritesBackLedgersHooksOnceDeleted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, stdout, _ := ledger(t, "", "check"); !strings.HasSuffix(stdout, "; run ledger init\n") {
+	if _, stdout, _ := m.ledger("", "check"); !strings.HasSuffix(stdout, "; run ledger init\n") {
 		t.Errorf("ledger check with Ledger's hooks deleted = %q, want the hooks off, and to run ledger init", stdout)
 	}
 
-	code, stdout, _ := ledger(t, "", "init")
+	code, stdout, _ := m.ledger("", "init")
 
 	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
 		"created .git/hooks/pre-commit\nskipped .git/hooks/pre-merge-commit: Ledger's hook is already there\ncreated .git/hooks/pre-push\n" + claudeThere + hooksOn
 	if code != 0 || stdout != want {
 		t.Errorf("ledger init again = %d, stdout %q; want 0 and %q", code, stdout, want)
 	}
-	if _, stdout, _ := ledger(t, "", "check"); stdout != "" {
+	if _, stdout, _ := m.ledger("", "check"); stdout != "" {
 		t.Errorf("ledger check once init wrote the hooks back = %q, want nothing to report", stdout)
 	}
 }
 
 func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	t.Chdir(root)
+	m.gitAt(root, "init", "--quiet")
+	m.cd(root)
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
-	if code, _, stderr := ledger(t, "", "init"); code != 0 {
+	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init to write the git hooks = %d, stderr %q", code, stderr)
 	}
 	// init wrote Ledger's Claude Code setup too: put back the project's own, as where the record was copied across without init
@@ -505,11 +465,11 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 		"and nothing stops an edit of the log: .claude/settings.json lacks Ledger's SessionStart and PreToolUse hooks; run ledger init\n" +
 		"report: Ledger's section of CLAUDE.md is missing, so nothing there points Claude to ledger agent or says only ledger add writes the record: " +
 		"neither CLAUDE.md nor .claude/CLAUDE.md holds ## The design record; run ledger init\n"
-	if code, stdout, _ := ledger(t, "", "check"); code != 0 || stdout != missing {
+	if code, stdout, _ := m.ledger("", "check"); code != 0 || stdout != missing {
 		t.Errorf("ledger check without Ledger's Claude Code setup = %d, stdout %q; want 0 and %q", code, stdout, missing)
 	}
 
-	code, stdout, _ := ledger(t, "", "init")
+	code, stdout, _ := m.ledger("", "init")
 
 	added := "merged into .claude/settings.json: added Ledger's SessionStart and PreToolUse hooks\n" +
 		"appended to CLAUDE.md: Ledger's section on the design record\n" + hooksOn
@@ -519,35 +479,36 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 	if settings, err := os.ReadFile(filepath.Join(root, ".claude", "settings.json")); err != nil || !strings.Contains(string(settings), `"model": "opus"`) {
 		t.Errorf(".claude/settings.json = %q, %v; want its own keys kept", settings, err)
 	}
-	if code, stdout, _ := ledger(t, "", "check"); code != 0 || stdout != "" {
+	if code, stdout, _ := m.ledger("", "check"); code != 0 || stdout != "" {
 		t.Errorf("ledger check once init added the setup = %d, stdout %q; want 0 and nothing to report", code, stdout)
 	}
 }
 
 func TestOnABranchFromBeforeLedgerWhoseDefaultBranchIsDevelopInitRefuses(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	origin := filepath.Join(t.TempDir(), "origin.git")
-	gitIn(t, t.TempDir(), "init", "--quiet", "--bare", "-b", "develop", origin)
+	m.gitAt(t.TempDir(), "init", "--quiet", "--bare", "-b", "develop", origin)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet", "-b", "develop")
-	gitIn(t, root, "remote", "add", "origin", origin)
+	m.gitAt(root, "init", "--quiet", "-b", "develop")
+	m.gitAt(root, "remote", "add", "origin", origin)
 	write(t, filepath.Join(root, "README.md"), "# Shop\n")
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "code")
-	gitIn(t, root, "branch", "old")
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "code")
+	m.gitAt(root, "branch", "old")
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up")
-	gitIn(t, root, "push", "--quiet", "origin", "develop")
-	if code, stdout, stderr := ledger(t, "", "check"); code != 0 || stdout != "" || stderr != "" {
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up")
+	m.gitAt(root, "push", "--quiet", "origin", "develop")
+	if code, stdout, stderr := m.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check with origin's HEAD unset = %d, stdout %q, stderr %q; want 0 and nothing said", code, stdout, stderr)
 	}
-	gitIn(t, root, "checkout", "--quiet", "old")
+	m.gitAt(root, "checkout", "--quiet", "old")
 
-	code, stdout, stderr := ledger(t, "", "init")
+	code, stdout, stderr := m.ledger("", "init")
 
 	want := "ledger: this branch is from before Ledger was set up: develop holds .ledger.toml, and this checkout doesn't\n" +
 		"fix: rebase onto develop, or merge it, rather than start a second record\n"
@@ -557,40 +518,42 @@ func TestOnABranchFromBeforeLedgerWhoseDefaultBranchIsDevelopInitRefuses(t *test
 }
 
 func TestWithTheSettingsDeletedEachCommandSaysToRestoreThem(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "init", "--quiet")
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up")
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up")
 	if err := os.Remove(filepath.Join(root, ".ledger.toml")); err != nil {
 		t.Fatal(err)
 	}
 	const want = "ledger: .ledger.toml is gone from the working tree, though HEAD holds it\nfix: restore it with git restore .ledger.toml\n"
 
 	for _, args := range [][]string{{"overview"}, {"init"}} {
-		if code, stdout, stderr := ledger(t, "", args...); code != 1 || stdout != "" || stderr != want {
+		if code, stdout, stderr := m.ledger("", args...); code != 1 || stdout != "" || stderr != want {
 			t.Errorf("ledger %s with .ledger.toml deleted = %d, stdout %q, stderr %q; want 1 and %q", args, code, stdout, stderr, want)
 		}
 	}
 }
 
 func TestInitWritesNoHookWhereAnotherLedgerIsFirstOnThePath(t *testing.T) {
-	isolate(t)
+	t.Parallel()
+	m := newMachine(t)
 	other := filepath.Join(t.TempDir(), "ledger")
 	write(t, other, "#!/bin/sh\nexit 0\n")
 	if err := os.Chmod(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", filepath.Dir(other)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	m.setenv("PATH", filepath.Dir(other)+string(os.PathListSeparator)+m.getenv("PATH"))
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet")
-	t.Chdir(root)
+	m.gitAt(root, "init", "--quiet")
+	m.cd(root)
 
-	code, stdout, stderr := ledger(t, "", "init", "--owner", "Lee")
+	code, stdout, stderr := m.ledger("", "init", "--owner", "Lee")
 
 	if want := "ledger: the ledger first on the PATH is " + other + ", not this one, "; code != 1 || stdout != "" || !strings.HasPrefix(stderr, want) {
 		t.Errorf("ledger init with another ledger first on the PATH = %d, stdout %q, stderr %q; want 1 and it to open %q", code, stdout, stderr, want)
@@ -601,27 +564,28 @@ func TestInitWritesNoHookWhereAnotherLedgerIsFirstOnThePath(t *testing.T) {
 }
 
 func TestGitLFSInstalledAfterLedgerIsNamedAndFoldedInByInit(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git-lfs"); err != nil {
 		t.Skip("git-lfs isn't installed")
 	}
-	isolate(t)
+	m := newMachine(t)
 	origin := filepath.Join(t.TempDir(), "origin.git")
-	gitIn(t, t.TempDir(), "init", "--quiet", "--bare", "-b", "main", origin)
+	m.gitAt(t.TempDir(), "init", "--quiet", "--bare", "-b", "main", origin)
 	root := t.TempDir()
-	gitIn(t, root, "init", "--quiet", "-b", "main")
-	gitIn(t, root, "remote", "add", "origin", origin)
-	t.Chdir(root)
-	if code, _, stderr := ledger(t, "", "init", "--owner", "Lee"); code != 0 {
+	m.gitAt(root, "init", "--quiet", "-b", "main")
+	m.gitAt(root, "remote", "add", "origin", origin)
+	m.cd(root)
+	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
-	_ = exec.CommandContext(t.Context(), "git", "-C", root, "lfs", "install", "--local").Run() // says pre-push already exists, and leaves it
-	gitIn(t, root, "lfs", "track", "*.bin")
+	_, _, _ = m.gitMayAt(root, "lfs", "install", "--local") // says pre-push already exists, and leaves it
+	m.gitAt(root, "lfs", "track", "*.bin")
 	skipped := "report: Git LFS is used here, but .git/hooks/pre-push doesn't run it, so a push sends no LFS objects; run ledger init\n"
-	if _, stdout, _ := ledger(t, "", "check"); stdout != skipped {
+	if _, stdout, _ := m.ledger("", "check"); stdout != skipped {
 		t.Errorf("ledger check with Git LFS installed after Ledger = %q, want %q", stdout, skipped)
 	}
 
-	code, stdout, _ := ledger(t, "", "init")
+	code, stdout, _ := m.ledger("", "init")
 
 	rewrote := "rewrote .git/hooks/pre-push: Ledger's, to run Git LFS's too; git lfs install will now say the pre-push hook already exists, which is expected\n"
 	if code != 0 || !strings.Contains(stdout, rewrote) || strings.Contains(stdout, "report:") {
@@ -629,13 +593,13 @@ func TestGitLFSInstalledAfterLedgerIsNamedAndFoldedInByInit(t *testing.T) {
 	}
 	const object = "a large object\n"
 	write(t, filepath.Join(root, "model.bin"), object)
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up, with a large object")
-	gitIn(t, root, "push", "--quiet", "origin", "main")
+	m.gitAt(root, "add", "-A")
+	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "set up, with a large object")
+	m.gitAt(root, "push", "--quiet", "origin", "main")
 	clone := filepath.Join(t.TempDir(), "clone")
-	gitIn(t, t.TempDir(), "clone", "--quiet", origin, clone)
-	gitIn(t, clone, "lfs", "install", "--local")
-	gitIn(t, clone, "lfs", "pull")
+	m.gitAt(t.TempDir(), "clone", "--quiet", origin, clone)
+	m.gitAt(clone, "lfs", "install", "--local")
+	m.gitAt(clone, "lfs", "pull")
 	if data, err := os.ReadFile(filepath.Join(clone, "model.bin")); err != nil || string(data) != object {
 		t.Errorf("model.bin in a fresh clone = %q, %v; want the object pushed, %q", data, err, object)
 	}
