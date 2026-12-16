@@ -821,3 +821,73 @@ func TestTipsHoldingInARealRepositoryReadsEachDifferentFolderOnce(t *testing.T) 
 		t.Errorf("TipsHolding(.ledger/access) = %q, %v; want main's and side's tips, %q", got, err, want)
 	}
 }
+
+func TestChangesSentAreTheCommitsTheRemoteLacksAndTheFilesEachChanged(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	writeFile(t, filepath.Join(repo, ".ledger", "record.jsonl"), "a\n")
+	commitAll(t, repo, "pushed")
+	runGit(t, repo, "push", "-q", "origin", "main")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	held := commitOf(t, r, "HEAD")
+	writeFile(t, filepath.Join(repo, ".ledger", "sessions", "a day.md"), "b\n")
+	writeFile(t, filepath.Join(repo, "README.md"), "c\n")
+	commitAll(t, repo, "a session")
+	session := commitOf(t, r, "HEAD")
+	writeFile(t, filepath.Join(repo, "README.md"), "d\n")
+	commitAll(t, repo, "beyond the record")
+	runGit(t, repo, "rm", "-q", ".ledger/record.jsonl")
+	writeFile(t, filepath.Join(repo, ".ledger", "now.md"), "e\n")
+	commitAll(t, repo, "a deletion")
+	tip := commitOf(t, r, "HEAD")
+	const zeros = "0000000000000000000000000000000000000000"
+
+	want := []git.Change{
+		{Commit: session, Files: []string{".ledger/sessions/a day.md"}},
+		{Commit: tip, Files: []string{".ledger/now.md"}},
+	}
+	for name, from := range map[string]string{"the ref the remote holds": held, "a ref the remote lacks": zeros} {
+		got, err := r.ChangesSent(t.Context(), tip, from, "origin", []string{".ledger"})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("ChangesSent() pushing to %s = %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+}
+
+func TestChangesSentListsAMergesFilesByWhatItResolved(t *testing.T) {
+	repo := realRepo(t)
+	runGit(t, repo, "remote", "add", "origin", t.TempDir())
+	writeFile(t, filepath.Join(repo, ".ledger", "a.md"), "a\n")
+	commitAll(t, repo, "root")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	runGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(repo, ".ledger", "a.md"), "a\nfeature\n")
+	commitAll(t, repo, "feature")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(repo, ".ledger", "a.md"), "a\nmain\n")
+	writeFile(t, filepath.Join(repo, ".ledger", "c.md"), "c\n")
+	commitAll(t, repo, "main")
+	main := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "feature")
+	if res, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"merge", "-q", "main"}}); err == nil {
+		t.Fatalf("git merge main = nil, %s; want the conflict in a.md", res.Stdout)
+	}
+	writeFile(t, filepath.Join(repo, ".ledger", "a.md"), "a\nfeature\nmain\n")
+	commitAll(t, repo, "merge")
+	merge := commitOf(t, r, "HEAD")
+
+	got, err := r.ChangesSent(t.Context(), merge, "0000000000000000000000000000000000000000", "origin", []string{".ledger"})
+
+	byCommit := make(map[string][]string)
+	for _, c := range got {
+		byCommit[c.Commit] = c.Files
+	}
+	want := map[string][]string{feature: {".ledger/a.md"}, main: {".ledger/a.md", ".ledger/c.md"}, merge: {".ledger/a.md"}}
+	if err != nil || len(got) != 3 || !reflect.DeepEqual(byCommit, want) {
+		t.Errorf("ChangesSent() of a merge resolving a.md and carrying c.md whole = %+v, %v; want %+v", got, err, want)
+	}
+}

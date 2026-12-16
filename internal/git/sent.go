@@ -1,0 +1,81 @@
+package git
+
+import (
+	"context"
+	"strings"
+)
+
+// Change is a commit, and the files it changes.
+type Change struct {
+	Commit string
+	Files  []string // from the repository's root
+}
+
+// commitMark starts a commit's line in what ChangesSent reads from git log,
+// so a commit's id is never taken for a file's name.
+const commitMark = "\x01"
+
+// ChangesSent are the commits a push of local, a commit, sends to a remote,
+// oldest first, each with the files under paths, from the repository's
+// root, that it adds or changes; a commit that changes none of them is left
+// out. They are the commits local holds that no ref of remote, by its name,
+// holds as fetched, nor held, the commit the remote holds at the ref, where
+// this repository holds it. A commit's files are those it changes against
+// its parent; a merge's, those that differ from every parent, as a
+// resolution does, so a file a merge carries whole from a parent is judged
+// in the commit that made it, or not at all where the remote holds that.
+func (r Repo) ChangesSent(ctx context.Context, local, held, remote string, paths []string) ([]Change, error) {
+	args := []string{"log", "--reverse", "--full-history", "--diff-merges=combined", "--diff-filter=d",
+		"-z", "--name-only", "--format=%x01%H", local, "--not", "--remotes=" + remote}
+	known, err := r.holdsCommit(ctx, held)
+	if err != nil {
+		return nil, err
+	}
+	if known {
+		args = append(args, held)
+	}
+	out, err := r.git(ctx, append(append(args, "--"), pathspecs(paths)...)...)
+	if err != nil {
+		return nil, err
+	}
+	return changes(string(out)), nil
+}
+
+// holdsCommit reports whether id names a commit this repository holds: not
+// where it is zeros.
+func (r Repo) holdsCommit(ctx context.Context, id string) (bool, error) {
+	if strings.Trim(id, "0") == "" {
+		return false, nil
+	}
+	_, ok, err := r.Commit(ctx, id)
+	return ok, err
+}
+
+// changes reads git log's -z --name-only output, each commit's line marked
+// with commitMark.
+func changes(out string) []Change {
+	var all []Change
+	for field := range strings.SplitSeq(out, "\x00") {
+		field = strings.TrimPrefix(field, "\n")
+		if id, ok := strings.CutPrefix(field, commitMark); ok {
+			all = append(all, Change{Commit: id})
+			continue
+		}
+		if field != "" && len(all) > 0 {
+			all[len(all)-1].Files = append(all[len(all)-1].Files, field)
+		}
+	}
+	return all
+}
+
+// CheckedOut is the branch the checkout is on, as a full ref such as
+// refs/heads/main; "" where HEAD names a commit alone, as during a rebase.
+func (r Repo) CheckedOut(ctx context.Context) (string, error) {
+	return r.checkedOut(ctx)
+}
+
+// MergesBetween reports whether to holds a merge that from doesn't.
+func (r Repo) MergesBetween(ctx context.Context, from, to string) (bool, error) {
+	out, err := r.git(ctx, "rev-list", "--min-parents=2", "--max-count=1", to, "^"+from)
+	return len(strings.TrimSpace(string(out))) > 0, err
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -76,12 +77,12 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, repo, append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
+	st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
 	if err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		writeStanding(out, st, record.DateOf(deps.Now()))
+		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
 	writeFormat(out, p)
 	writePractice(out, p.Settings.Owner, p.Rules().Kinds)
@@ -131,11 +132,13 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 	}
 }
 
-// standingView is what the summary shows: the record replayed, the days
-// with a session file, the live specs, the pages past their limits, and
-// what's wrong with git's hooks, Ledger's Claude Code setup or the default
-// branch, a line each.
+// standingView is what the summary shows: where the record is locked on
+// this machine, if it is, the record replayed as far as the machine can read
+// it, the days with a session file, the live specs, the pages past their
+// limits, and what's wrong with git's hooks, Ledger's Claude Code setup or
+// the default branch, a line each.
 type standingView struct {
+	lock      project.Lock
 	state     *record.State
 	days      []record.Date
 	specs     project.Specs
@@ -144,11 +147,17 @@ type standingView struct {
 	reports   []string
 }
 
-// readStanding replays the project's record, and finds the days with a
-// session file, the live specs and the pages past their limits; reports are
-// what's wrong with git's hooks, Ledger's Claude Code setup or the default
-// branch.
-func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports []string) (standingView, error) {
+// readStanding finds where the project's record is locked on this machine,
+// whose keys open as opener does, if it is; then, as far as those keys open
+// the record, replays it and reads the live specs; and finds the days with a
+// session file and the pages past their limits. Reports are what's wrong
+// with git's hooks, Ledger's Claude Code setup or the default branch.
+func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener project.Opener, reports []string) (standingView, error) {
+	lock, err := p.LockOnDisk(ctx, opener)
+	if err != nil {
+		return standingView{}, err
+	}
+	p = p.WithKeys(opener)
 	state, err := p.Loader().Load(ctx)
 	if err != nil {
 		return standingView{}, err
@@ -157,7 +166,7 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports
 	if err != nil {
 		return standingView{}, err
 	}
-	specs, err := p.Specs()
+	specs, err := p.Specs(ctx)
 	if err != nil {
 		return standingView{}, err
 	}
@@ -165,7 +174,7 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
+	return standingView{lock: lock, state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
 }
 
 // writeUnreadable says, where the summary would be, that the record or one
@@ -187,9 +196,13 @@ func writePractice(out *lines, owner string, kinds record.Kinds) {
 }
 
 // writeStanding shows where the record stands for a session starting on
-// today.
-func writeStanding(out *lines, st standingView, today record.Date) {
+// today, first saying where it is locked on this machine, if it is, and how
+// access comes, naming the keys folder.
+func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.say("# Where the record stands")
+	if st.lock.Locked() {
+		writeLocked(out, st.lock, folder)
+	}
 	if len(st.days) == 0 {
 		out.say("read first: %s; there's no session file yet", st.inFlight)
 	} else {

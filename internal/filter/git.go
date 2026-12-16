@@ -29,9 +29,10 @@ func Attributes() []byte {
 
 // Seals reports whether the filter seals the file at p, from the
 // repository's root, as Attributes send it through: a file under .ledger/,
-// but the attributes and the access files.
+// but the access files and any .gitattributes, at any depth, as a pattern
+// with no slash matches a name in every folder.
 func Seals(p string) bool {
-	return strings.HasPrefix(p, record.Dir+"/") && p != AttributesFile && !strings.HasPrefix(p, access.Dir+"/")
+	return strings.HasPrefix(p, record.Dir+"/") && path.Base(p) != path.Base(AttributesFile) && !strings.HasPrefix(p, access.Dir+"/")
 }
 
 // ProcessKey is the setting in git's config naming the ledger git runs as

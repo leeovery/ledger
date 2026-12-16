@@ -31,7 +31,7 @@ func TestFilterKeepsGitsStdoutToTheProtocolAndSaysWhyItRefusesOnStderr(t *testin
 
 	wantOut := packets("git-filter-server", "version=2") + packets("capability=clean", "capability=smudge") + packets("status=error")
 	wantErr := "ledger: can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored\n" +
-		"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
+		"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
 	if code != 0 || stdout != wantOut || stderr != wantErr {
 		t.Errorf("ledger filter with no key, cleaning a plain line = %d, stdout %q, stderr %q; want 0, %q and %q", code, stdout, stderr, wantOut, wantErr)
 	}
@@ -63,8 +63,15 @@ func TestFilterChecksOutWhatItCanWhereLEDGER_KEYIsntAKeyAndSaysHowToMendIt(t *te
 func encryptedLedger(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 4\nencrypt = true\nowner = \"Lee\"\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 5\nencrypt = true\nowner = \"Lee\"\n")
 	return l
+}
+
+// filterSetUp is the machine with Ledger's filter set up in the global git
+// config.
+func (l *ledger) filterSetUp() *gittest.Runner {
+	l.t.Helper()
+	return l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00")
 }
 
 func TestACommandInAnEncryptedProjectSetsUpAMissingFilterAndSaysSo(t *testing.T) {
@@ -122,20 +129,25 @@ func TestACommandInAProjectNotEncryptedAsksNothingOfTheGlobalConfig(t *testing.T
 	}
 }
 
+// nowLocked is what a reader says of now.md left sealed under 0badc0de, a
+// key no machine here holds.
+const nowLocked = "ledger: the record is locked on this machine, so only what it can read is shown: " +
+	".ledger/now.md:1 is sealed with key 0badc0de, which no key here opens\n"
+
 func TestACommandInAnEncryptedProjectThatCantOpenWhatACheckoutLeftSealedSaysWhyAndGoesOn(t *testing.T) {
 	l := encryptedLedger(t)
 	l.given = "not a key"
 	sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), sealed)
-	l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00").
+	l.filterSetUp().
 		Index(map[string]string{".ledger/now.md": sealed})
 
 	code, stdout, stderr := l.run(t.Context(), "", "list")
 
 	want := "ledger: lines a checkout left sealed stay sealed: open .ledger/now.md: LEDGER_KEY isn't a key Ledger can use: "
-	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it\n"
-	if code != 0 || stdout != "no entries match\n" || !strings.HasPrefix(stderr, want) || !strings.HasSuffix(stderr, wantFix) {
-		t.Errorf("ledger list, now.md left sealed and LEDGER_KEY not a key = %d, stdout %q, stderr %q; want 0, the list, and %q…%q", code, stdout, stderr, want, wantFix)
+	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it\n" + nowLocked
+	if code != 0 || stdout != "no entries match\n" || !strings.HasPrefix(stderr, want) || !strings.HasSuffix(stderr, wantFix) || strings.Count(stderr, "LEDGER_KEY isn't") != 1 {
+		t.Errorf("ledger list, now.md left sealed and LEDGER_KEY not a key = %d, stdout %q, stderr %q; want 0, the list, and %q…%q, once", code, stdout, stderr, want, wantFix)
 	}
 }
 
@@ -144,7 +156,7 @@ func TestACommandWhileAnotherReopensTheRecordLeavesItToThatOne(t *testing.T) {
 	l.given = "not a key" // reopening would say it can't read the keys
 	sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), sealed)
-	l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00").
+	l.filterSetUp().
 		Index(map[string]string{".ledger/now.md": sealed})
 	unlock, err := filelock.Take(t.Context(), filepath.Join(l.root, ".git", "ledger.reopen.lock"), 0)
 	if err != nil {
@@ -154,7 +166,37 @@ func TestACommandWhileAnotherReopensTheRecordLeavesItToThatOne(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "list")
 
-	if code != 0 || stdout != "no entries match\n" || stderr != "" {
-		t.Errorf("ledger list while another command reopens the record = %d, stdout %q, stderr %q; want 0, the list, and nothing said", code, stdout, stderr)
+	if code != 0 || stdout != "no entries match\n" || stderr != nowLocked {
+		t.Errorf("ledger list while another command reopens the record = %d, stdout %q, stderr %q; want 0, the list, and only %q", code, stdout, stderr, nowLocked)
+	}
+}
+
+func TestAReaderWhoseKeysCantBeReadReadsTheLogUpToItsFirstStoredLine(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		for _, args := range [][]string{{"list"}, {"search", "globe"}, {"overview"}} {
+			t.Run(fmt.Sprintf("%s, reopening busy %t", strings.Join(args, " "), busy), func(t *testing.T) {
+				_, wantStdout, _ := newLedger(t).run(t.Context(), "", args...)
+				l := encryptedLedger(t)
+				l.given = "not a key"
+				sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+				write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), sealed)
+				l.filterSetUp().Index(map[string]string{".ledger/record.jsonl": sealed})
+				if busy {
+					unlock, err := filelock.Take(t.Context(), filepath.Join(l.root, ".git", "ledger.reopen.lock"), 0)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = unlock() }()
+				}
+
+				code, stdout, stderr := l.run(t.Context(), "", args...)
+
+				want := "ledger: the record is locked on this machine, so only what it can read is shown: " +
+					".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens\n"
+				if code != 0 || stdout != wantStdout || !strings.HasSuffix(stderr, want) || strings.Contains(stderr, "JSON") {
+					t.Errorf("ledger %q, the log sealed and LEDGER_KEY not a key = %d, stdout %q, stderr %q; want 0, %q, and the lock named, %q", args, code, stdout, stderr, wantStdout, want)
+				}
+			})
+		}
 	}
 }

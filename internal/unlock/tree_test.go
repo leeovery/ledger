@@ -10,6 +10,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/unlock"
 )
 
@@ -54,10 +55,10 @@ func TestOpenTreeOpensTheRecordsFilesWithTheRingThatOpensThem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+	opened, lock, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
 
-	if err != nil || locked {
-		t.Fatalf("OpenTree() = locked %v, %v; want it opened", locked, err)
+	if err != nil || lock.Locked() {
+		t.Fatalf("OpenTree() = locked at %+v, %v; want it opened", lock, err)
 	}
 	for name, want := range map[string]string{".ledger/record.jsonl": "{}\n", ".ledger/now.md": "# Now\n\n- a thread"} {
 		if got := readTree(t, opened, name); got != want {
@@ -66,19 +67,23 @@ func TestOpenTreeOpensTheRecordsFilesWithTheRingThatOpensThem(t *testing.T) {
 	}
 }
 
-func TestOpenTreeLeavesLinesNoKeyOpensAndSaysOneStayedSealed(t *testing.T) {
+func TestOpenTreeLeavesLinesNoKeyOpensAndNamesTheFirst(t *testing.T) {
 	ours, theirs := ringMadeAt(t, made), ringMadeAt(t, made)
 	stored := string(sealed(t, ours, "ours\n")) + string(sealed(t, theirs, "theirs\n"))
-	fake := withBranches(gittest.New().Tree(headTip, map[string]string{".ledger/now.md": stored}).Exit(verify(headTip), 1).Exit(verify("HEAD"), 1))
+	fake := withBranches(gittest.New().Tree(headTip, map[string]string{
+		".ledger/now.md":     stored,
+		".ledger/product.md": string(sealed(t, theirs, "theirs\n")),
+	}).Exit(verify(headTip), 1).Exit(verify("HEAD"), 1))
 	f := finder(t, fake, newIdentity(t))
 	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ours)); err != nil {
 		t.Fatal(err)
 	}
 
-	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+	opened, lock, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
 
-	if err != nil || !locked {
-		t.Fatalf("OpenTree() = locked %v, %v; want a line left sealed", locked, err)
+	want := project.Lock{File: ".ledger/now.md", Line: 2, Key: newestID(theirs)}
+	if err != nil || lock != want {
+		t.Fatalf("OpenTree() = locked at %+v, %v; want %+v, the first line left sealed", lock, err, want)
 	}
 	if got, want := readTree(t, opened, ".ledger/now.md"), "ours\n"+string(sealed(t, theirs, "theirs\n")); got != want {
 		t.Errorf("the opened now.md = %q, want %q: the line under our key opened, the other as it was", got, want)
@@ -95,10 +100,10 @@ func TestOpenTreeLeavesFilesOutsideTheRecordAsTheyAre(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+	opened, lock, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
 
-	if got := readTree(t, opened, "docs/ciphertext.md"); err != nil || locked || got != quoted {
-		t.Errorf("OpenTree() = docs/ciphertext.md %q, locked %v, %v; want it as git holds it, and nothing locked", got, locked, err)
+	if got := readTree(t, opened, "docs/ciphertext.md"); err != nil || lock.Locked() || got != quoted {
+		t.Errorf("OpenTree() = docs/ciphertext.md %q, locked at %+v, %v; want it as git holds it, and nothing locked", got, lock, err)
 	}
 }
 
@@ -112,10 +117,10 @@ func TestOpenTreeOfPlainFilesReadsNoKeysAndAsksGitNothingMore(t *testing.T) {
 	}
 	keyring := unlock.Finder{Repo: git.Repo{Runner: fake}, Cache: unlock.Cache(cache), Keys: noKeys(t)}.Keyring()
 
-	opened, locked, err := keyring.OpenTree(t.Context(), headTip, tree)
+	opened, lock, err := keyring.OpenTree(t.Context(), headTip, tree)
 
-	if err != nil || locked || readTree(t, opened, ".ledger/record.jsonl") != "{}\n" {
-		t.Errorf("OpenTree() of plain files = locked %v, %v; want them as they are, the cache, a folder, never read", locked, err)
+	if err != nil || lock.Locked() || readTree(t, opened, ".ledger/record.jsonl") != "{}\n" {
+		t.Errorf("OpenTree() of plain files = locked at %+v, %v; want them as they are, the cache, a folder, never read", lock, err)
 	}
 	if ran := len(fake.Ran()); ran != listed {
 		t.Errorf("OpenTree() of plain files ran %d git commands, want none", ran-listed)
@@ -133,12 +138,44 @@ func TestOpenTreeTakesAPastedStoredLineAsTextNotLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+	opened, lock, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
 
-	if err != nil || locked {
-		t.Fatalf("OpenTree() of a pasted stored line = locked %v, %v; want it open", locked, err)
+	if err != nil || lock.Locked() {
+		t.Fatalf("OpenTree() of a pasted stored line = locked at %+v, %v; want it open", lock, err)
 	}
 	if got := readTree(t, opened, ".ledger/now.md"); got != pasted {
 		t.Errorf("the opened now.md = %q, want the pasted line as it was typed, %q", got, pasted)
+	}
+}
+
+func TestOpenFileOpensWhatTheKeysOpenAndNamesTheLineLeftSealed(t *testing.T) {
+	ours, theirs := ringMadeAt(t, made), ringMadeAt(t, made)
+	stored := string(sealed(t, ours, "ours\n")) + string(sealed(t, theirs, "theirs\n"))
+	fake := withBranches(gittest.New().Index(map[string]string{}).Exit(verify("HEAD"), 1).
+		Exit(verify("MERGE_HEAD"), 1).Exit(verify("CHERRY_PICK_HEAD"), 1).Exit(verify("REBASE_HEAD"), 1))
+	f := finder(t, fake, newIdentity(t))
+	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ours)); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, lock, err := f.Keyring().OpenFile(t.Context(), ".ledger/now.md", []byte(stored))
+
+	want := project.Lock{File: ".ledger/now.md", Line: 2, Key: newestID(theirs)}
+	if err != nil || lock != want {
+		t.Fatalf("OpenFile() = locked at %+v, %v; want %+v", lock, err, want)
+	}
+	if got, want := string(opened), "ours\n"+string(sealed(t, theirs, "theirs\n")); got != want {
+		t.Errorf("OpenFile() = %q, want %q: the line under our key opened, the other as it was", got, want)
+	}
+}
+
+func TestOpenFileOfAPlainFileReadsNoKeys(t *testing.T) {
+	f := finder(t, gittest.New())
+	f.Keys = noKeys(t)
+
+	opened, lock, err := f.Keyring().OpenFile(t.Context(), ".ledger/now.md", []byte("# Now\n"))
+
+	if err != nil || lock.Locked() || string(opened) != "# Now\n" {
+		t.Errorf("OpenFile() of a plain file = %q, locked at %+v, %v; want it as it is", opened, lock, err)
 	}
 }

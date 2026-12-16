@@ -10,9 +10,9 @@ ledger migrate
 ```
 
 ```text
-format 4: nothing to rewrite
-migrated the record from format 3 to format 4
-format 4 brings the withdraw entry: an entry recorded too soon, or saying what wasn't said, leaves force with nothing in its place, and a question it answered opens again
+format 5: nothing to rewrite
+migrated the record from format 4 to format 5
+format 5 brings the encrypt setting: a project may keep its record encrypted in git, each line on its own, and plain on disk on every machine with a key
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
@@ -26,7 +26,7 @@ The output comes in five parts:
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 4, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 5, the format this Ledger writes`.
 
 ## Usage
 
@@ -39,9 +39,13 @@ ledger migrate [--json]
 | `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 5
+
+The migration to format 5 changes only the `format` line. Format 5 adds the `encrypt` setting, which a Ledger from before it doesn't know. So that Ledger now asks you to upgrade, instead of refusing a setting it doesn't know.
+
 ## The move to format 4
 
-The migration to format 4 changes only the `format` line. Format 4 adds the withdraw entry, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
+A record at format 3 moves to format 4 first. The migration to format 4 changes only the `format` line. Format 4 adds the withdraw entry, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
 
 ## The move to format 3
 

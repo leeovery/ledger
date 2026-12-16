@@ -266,7 +266,7 @@ func leftSealed(disk, stored []byte) []byte {
 // and whether it leaves one sealed.
 func opens(ring crypt.Ring, left []byte) (opened, sealed bool) {
 	for line := range bytes.Lines(left) {
-		if _, still := ring.Opened(line); still {
+		if _, _, still := ring.Opened(line); still {
 			sealed = true
 		} else {
 			opened = true

@@ -148,7 +148,7 @@ func TestHookCommitHooksCheckWhatTheNextCommitHolds(t *testing.T) {
 		t.Run(hook, func(t *testing.T) {
 			l := newLedger(t)
 			noDefaultBranch(l.git.Index(map[string]string{
-				".ledger.toml":         "format = 4\nowner = \"Lee\"\n",
+				".ledger.toml":         "format = 5\nowner = \"Lee\"\n",
 				".ledger/record.jsonl": "",
 				".ledger/product.md":   "- A point (D8).\n",
 			}))
@@ -198,7 +198,7 @@ func pushed(t *testing.T) (l *ledger, good, bad string) {
 	good, bad = "1111111111111111111111111111111111111111", "bad0000000000000000000000000000000000000"
 	tree := func(cites string) map[string]string {
 		return map[string]string{
-			".ledger.toml":         "format = 4\nowner = \"Lee\"\n",
+			".ledger.toml":         "format = 5\nowner = \"Lee\"\n",
 			".ledger/record.jsonl": line("D1"),
 			sessionPath:            session,
 			".ledger/product.md":   "- A point (" + cites + ").\n",
@@ -383,7 +383,7 @@ func committing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l := newLedger(t)
 	noDefaultBranch(l.git.Index(map[string]string{
-		".ledger.toml":         "format = 4\nowner = \"Lee\"\n",
+		".ledger.toml":         "format = 5\nowner = \"Lee\"\n",
 		".ledger/record.jsonl": "",
 		".ledger/product.md":   "- A point (D8).\n",
 	}))
@@ -415,7 +415,7 @@ func beforeLedger(t *testing.T) (*ledger, string) {
 func passing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l, good, _ := pushed(t)
-	l.git.Index(map[string]string{".ledger.toml": "format = 4\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
+	l.git.Index(map[string]string{".ledger.toml": "format = 5\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
@@ -501,12 +501,12 @@ func pushingBoth(t *testing.T) (*ledger, string) {
 func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
 	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
 	// The hook's commit or push goes on, so there's no command to run again.
-	const hookNotice = "ledger: the record is format 4, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit\n"
+	const hookNotice = "ledger: the record is format 5, older than this Ledger, which writes format 6: run ledger migrate now, do the steps it prints, and commit\n"
 	tests := []struct {
 		name    string
 		args    []string
 		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
-		notice  string                                       // what the hook says, of format 4 to a Ledger writing format 5
+		notice  string                                       // what the hook says, of format 5 to a Ledger writing format 6
 	}{
 		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, hookNotice},
 		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, hookNotice},
@@ -521,7 +521,7 @@ func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l, stdin := tt.arrange(t)
 			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
-			l.writes = 5
+			l.writes = 6
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 

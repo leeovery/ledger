@@ -25,7 +25,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	gitIn(t, root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	t.Chdir(filepath.Join(root, ".ledger", "sessions"))
 
@@ -54,10 +54,10 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 
 	code, stdout, stderr := ledger(t, "", "migrate")
 
-	if want := "migrated the record from format 1 to format 4\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 1 to format 5\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
-	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 4\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 5\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {
@@ -80,7 +80,7 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 
 	code, stdout, stderr := ledger(t, "", "list", "--json")
 
-	notice := "ledger: the record is format 2, older than this Ledger, which writes format 4: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
+	notice := "ledger: the record is format 2, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
 		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
 	}
@@ -493,7 +493,7 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 	root := t.TempDir()
 	gitIn(t, root, "init", "--quiet")
 	t.Chdir(root)
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	if code, _, stderr := ledger(t, "", "init"); code != 0 {
 		t.Fatalf("ledger init to write the git hooks = %d, stderr %q", code, stderr)

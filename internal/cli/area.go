@@ -31,7 +31,7 @@ func newAreaCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			specs, err := p.Specs()
+			specs, err := p.Specs(cmd.Context())
 			if err != nil {
 				return err
 			}
