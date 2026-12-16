@@ -60,9 +60,10 @@ func (ks Kinds) Scanner() Scanner {
 	return Scanner{id: id}
 }
 
-// spans are where text names an id, each its start and end. A match the
-// search passes over starts after a letter or a digit of the one before it,
-// so it could stand as no id either.
+// spans are where text names an id, each its start and end. A match that
+// doesn't stand as a word is dropped, and the search goes on after it: every
+// character of a match is a word character, so no id standing as a word can
+// start inside it.
 func (sc Scanner) spans(text string) [][]int {
 	var found [][]int
 	for _, at := range sc.id.FindAllStringIndex(text, -1) {

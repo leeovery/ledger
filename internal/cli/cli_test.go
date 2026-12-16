@@ -109,7 +109,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
 		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
 		Now:         func() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) },
-		NewID:       recordtest.Numbered(),
+		NewID:       recordtest.Numbered(l.t, filepath.Join(l.root, ".ledger", record.LogFile)),
 		Out:         &out,
 		Err:         &errOut,
 		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },

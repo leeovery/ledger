@@ -1,17 +1,19 @@
 package record
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ID names an entry or a research report: its kind's prefix, then either a
 // number, as D12, or a digit from 2 to 9 and four characters drawn at
-// random, as D7k2mx. Ledger gives new entries random ids; numbered ids,
+// random, not all digits, as D7k2mx. Ledger gives new entries random ids; numbered ids,
 // made before, stay valid, and a research report's is always numbered.
 type ID string
 
@@ -70,8 +72,7 @@ func (id ID) Prefix() Prefix {
 }
 
 // Number is the number of a numbered id, as a research report's; 0 for a
-// random id, which has none, or an id never parsed. A random id of digits
-// alone, such as D23456, is a numbered id too, and reads as its number.
+// random id, which has none, or an id never parsed.
 func (id ID) Number() int {
 	n, _ := strconv.Atoi(strings.TrimLeft(string(id), "ABCDEFGHIJKLMNOPQRSTUVWXYZ")) // 0 for none, as documented
 	return n
@@ -83,27 +84,43 @@ func newID(p Prefix, n int) ID {
 
 // RandomID is a new id for an entry of the kind with prefix p, drawn from
 // the system's secure source of randomness: p, a digit from 2 to 9, then
-// four of randomChars.
+// four of randomChars, not all digits.
 func RandomID(p Prefix) ID {
-	b := []byte(p)
-	b = append(b, draw(randomFirst))
-	for range randomRest {
-		b = append(b, draw(randomChars))
-	}
-	return ID(b)
+	return randomID(p, secureByte)
 }
 
-// draw is one of chars, each as likely as another: a random byte is taken
-// only below the highest multiple of len(chars) a byte holds.
-func draw(chars string) byte {
-	limit := 256 - 256%len(chars)
-	var b [1]byte
+// randomID is a new id for prefix p, its characters drawn from next's
+// bytes. One of digits alone, such as D23456, is drawn again: it would read
+// as a numbered id.
+func randomID(p Prefix, next func() byte) ID {
 	for {
-		_, _ = rand.Read(b[:]) // crypto/rand's Read never fails: it crashes the program instead
-		if int(b[0]) < limit {
-			return chars[int(b[0])%len(chars)]
+		tail := make([]byte, 0, 1+randomRest)
+		tail = append(tail, draw(randomFirst, next))
+		for range randomRest {
+			tail = append(tail, draw(randomChars, next))
+		}
+		if bytes.IndexFunc(tail, unicode.IsLetter) >= 0 {
+			return ID(string(p) + string(tail))
 		}
 	}
+}
+
+// draw is one of chars, each as likely as another: a byte from next is
+// taken only below the highest multiple of len(chars) a byte holds.
+func draw(chars string, next func() byte) byte {
+	limit := 256 - 256%len(chars)
+	for {
+		if b := int(next()); b < limit {
+			return chars[b%len(chars)]
+		}
+	}
+}
+
+// secureByte is a byte from the system's secure source of randomness.
+func secureByte() byte {
+	var b [1]byte
+	_, _ = rand.Read(b[:]) // crypto/rand's Read never fails: it crashes the program instead
+	return b[0]
 }
 
 // parseIDs reads each of a field's ids.

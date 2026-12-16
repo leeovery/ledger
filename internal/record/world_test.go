@@ -42,17 +42,24 @@ func newWorld(t *testing.T) *world {
 }
 
 func (w *world) adder() Adder {
-	return Adder{Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today }, NewID: numbered()}
+	return Adder{Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today }, NewID: numbered(w.log, w.rules.Kinds)}
 }
 
-// numbered is a source of new ids that counts up from 1 for each prefix, so
-// add gives the lowest id the log doesn't hold and a test's record stays
-// numbered; recordtest.Numbered is the same for other packages' tests.
-func numbered() func(Prefix) ID {
-	counts := make(map[Prefix]int)
+// numbered is a source of new ids that gives the number after the highest
+// of its kind the log holds, as Ledger did before ids were random, so a
+// test's record stays numbered; recordtest.Numbered is the same for other
+// packages' tests. It reads the log at each draw, which add makes under the
+// log's lock.
+func numbered(log *memoryLog, ks Kinds) func(Prefix) ID {
 	return func(p Prefix) ID {
-		counts[p]++
-		return newID(p, counts[p])
+		lines, _ := ParseLog(log.text, ks) // add refuses a log that doesn't parse before it draws
+		highest := 0
+		for _, l := range lines {
+			if l.Entry.ID.Prefix() == p {
+				highest = max(highest, l.Entry.ID.Number())
+			}
+		}
+		return newID(p, highest+1)
 	}
 }
 

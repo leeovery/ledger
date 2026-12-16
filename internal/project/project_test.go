@@ -237,7 +237,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, session := range []Project{p, other, p, other} {
-		adder := session.Adder(gittest.New(), fixedNow, recordtest.Numbered())
+		adder := session.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)))
 		wg.Go(func() {
 			if _, err := adder.Add(t.Context(), []byte(decision)); err != nil {
 				t.Errorf("Add() error = %v", err)
@@ -267,7 +267,7 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 	input := `{"type":"decision","by":"Lee","said":"history/old.md#old/decision","area":"a","title":"t","text":"x",` +
 		`"sources":["R6","R7"],"evidence":["../src/main.go","src/main.go"],"cites":["sessions/2026-12-01.md#nowhere"]}`
 
-	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered()).Add(t.Context(), []byte(input))
+	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile))).Add(t.Context(), []byte(input))
 
 	want := `new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
 		"new entry: evidence src/main.go is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/src/main.go; " +
@@ -287,7 +287,7 @@ func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered()).Add(t.Context(), []byte(decision))
+	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile))).Add(t.Context(), []byte(decision))
 
 	want := ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated"
 	if fix := fixOf(err); err == nil || err.Error() != want || fix != migrateFix {

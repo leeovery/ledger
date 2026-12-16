@@ -106,6 +106,9 @@ func TestRandomIDHasItsKindsPrefixADigitThenFourOfTheSet(t *testing.T) {
 		if _, err := ParseID(string(id)); err != nil {
 			t.Fatalf("ParseID(RandomID(D) = %s) error = %v", id, err)
 		}
+		if id.Number() != 0 {
+			t.Fatalf("RandomID(D) = %s, which reads as number %d; want a letter among its characters", id, id.Number())
+		}
 		firsts[rune(rest[0])] = true
 		for _, r := range rest[1:] {
 			rests[r] = true
@@ -116,6 +119,23 @@ func TestRandomIDHasItsKindsPrefixADigitThenFourOfTheSet(t *testing.T) {
 	// once in 10^50 runs.
 	if len(firsts) != 8 || len(rests) != 31 {
 		t.Errorf("a thousand RandomID(D) drew %d first characters and %d others, want all 8 and all 31", len(firsts), len(rests))
+	}
+}
+
+// A byte below 248 picks the character at its place in the set, modulo
+// the set's length: 0 is 2, 1 is 3, 8 is a.
+func TestRandomIDDrawsAgainWhereEveryCharacterIsADigit(t *testing.T) {
+	drawn := []byte{0, 1, 2, 3, 4, 5, 8, 9, 10, 11}
+	next := func() byte {
+		b := drawn[0]
+		drawn = drawn[1:]
+		return b
+	}
+
+	got := randomID("D", next)
+
+	if got != "D7abcd" {
+		t.Errorf("randomID(D) drawing D23456 then D7abcd = %s, want D7abcd: an id of digits alone reads as a numbered one", got)
 	}
 }
 

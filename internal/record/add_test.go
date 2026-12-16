@@ -27,6 +27,22 @@ func TestAddGivesEachEntryAnIDOfItsKindAndTodaysDate(t *testing.T) {
 	}
 }
 
+// The test source starts past the log's highest, so a test record of any
+// size never walks the held ids, nor meets add's limit on draws.
+func TestAddInATestGivesTheNumberPastTheHighestOfItsKind(t *testing.T) {
+	w := newWorld(t)
+	for n := range 150 {
+		w.raw(dec("id", string(newID("D", n+1)), "date", "2026-12-01"))
+	}
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-01"))
+
+	e, err := w.add(dec())
+
+	if err != nil || e.ID != "D151" {
+		t.Errorf("add() after D1 to D150 and D7k2mx = %s, %v; want D151", e.ID, err)
+	}
+}
+
 func TestAddPassesOverAnIDTheLogHolds(t *testing.T) {
 	w := newWorld(t)
 	w.raw(dec("id", "D7k2mx", "date", "2026-12-01"))
