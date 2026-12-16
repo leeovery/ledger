@@ -100,12 +100,14 @@ func greeting(capabilities ...string) []string {
 
 // fakeKeyring gives ring to open and seal with, and found to open alone, as
 // keys found on another branch, and notes each commit it was asked to open
-// a file of.
+// a file of. Opening fails with openErr, after finding what it gives, and
+// Sealing with sealErr. It holds keys where either ring does.
 type fakeKeyring struct {
 	ring     crypt.Ring
 	found    crypt.Ring
 	commits  []string
-	err      error
+	openErr  error
+	sealErr  error
 	unstaged bool
 }
 
@@ -114,13 +116,17 @@ func (k *fakeKeyring) Unstaged() bool { return k.unstaged }
 func (k *fakeKeyring) Opening(_ context.Context, commit string, _ []byte) (crypt.Ring, error) {
 	k.commits = append(k.commits, commit)
 	opening, err := k.ring.Merge(k.found)
-	return opening, errors.Join(err, k.err)
+	return opening, errors.Join(err, k.openErr)
 }
 
-func (k *fakeKeyring) Sealing(context.Context) (crypt.Ring, error) { return k.ring, k.err }
+func (k *fakeKeyring) Sealing(context.Context) (crypt.Ring, error) { return k.ring, k.sealErr }
+
+func (k *fakeKeyring) HoldsKeys() (bool, error) {
+	return len(k.ring.Keys())+len(k.found.Keys()) > 0, nil
+}
 
 // fakeStored is what git last stored of each file, by path, as Versions
-// gives it.
+// gives it. No file is gone from the work tree.
 type fakeStored map[string][]string
 
 func (s fakeStored) Versions(_ context.Context, path string) ([][]byte, error) {
@@ -130,6 +136,8 @@ func (s fakeStored) Versions(_ context.Context, path string) ([][]byte, error) {
 	}
 	return versions, nil
 }
+
+func (fakeStored) Gone(context.Context) ([][]byte, error) { return nil, nil }
 
 // newRecord is the filter of a record keys opens and seals, git storing
 // nothing of it yet.
@@ -292,7 +300,7 @@ func TestASmudgeWhoseKeyringFailsChecksOutWhatItCanAndWarnsOnce(t *testing.T) {
 	broken := errors.New("LEDGER_KEY isn't a key")
 	g := new(gitSide).greet("smudge").ask("smudge", ".ledger/now.md", opened+other).ask("smudge", ".ledger/record.jsonl", other)
 	var warned []error
-	record := &filter.Record{Keys: &fakeKeyring{ring: ring, err: broken}, Stored: fakeStored{}, Warn: func(err error) { warned = append(warned, err) }}
+	record := &filter.Record{Keys: &fakeKeyring{ring: ring, openErr: broken}, Stored: fakeStored{}, Warn: func(err error) { warned = append(warned, err) }}
 
 	got, failed, err := serve(t, g, record)
 
@@ -312,7 +320,7 @@ func TestASmudgeWhoseKeyringFailsChecksOutWhatItCanAndWarnsOnce(t *testing.T) {
 
 func TestACleanWhoseKeyringFailsAnswersStatusError(t *testing.T) {
 	broken := errors.New("the keys cache can't be read")
-	record := &filter.Record{Keys: &fakeKeyring{err: broken}, Stored: fakeStored{}, Warn: func(error) { t.Error("a clean warned, want it to fail") }}
+	record := &filter.Record{Keys: &fakeKeyring{sealErr: broken}, Stored: fakeStored{}, Warn: func(error) { t.Error("a clean warned, want it to fail") }}
 
 	got, failed, err := serve(t, new(gitSide).greet("clean").ask("clean", ".ledger/now.md", "x\n"), record)
 

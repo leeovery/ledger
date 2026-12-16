@@ -141,6 +141,33 @@ func TestStoredReadsOnlyTheFolderItIsFor(t *testing.T) {
 	}
 }
 
+// TestStoredGoneIsWhatGitStoresOfFilesGoneFromTheWorkTree is a file moved
+// with plain mv, before git add: the index still holds it where it was.
+func TestStoredGoneIsWhatGitStoresOfFilesGoneFromTheWorkTree(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{".ledger/now.md", ".ledger/specs/built/spec.md"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), []byte("on disk\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := withHEAD(gittest.New().Index(map[string]string{
+		".ledger/now.md":        "now\n",
+		".ledger/specs/spec.md": "staged spec\n",
+		".ledger/specs/old.md":  "now\n",
+		".ledger/specs/also.md": "now\n",
+	}), map[string]string{".ledger/specs/spec.md": "committed spec\n", ".ledger/specs/gone.md": "deleted\n"})
+	indexFile(t, fake)
+
+	got, err := git.Repo{Runner: fake, Dir: root}.StoredUnder(".ledger").Gone(t.Context())
+
+	if want := []string{"now\n", "deleted\n", "staged spec\n", "committed spec\n"}; err != nil || !slices.Equal(texts(got), want) {
+		t.Errorf("Gone() = %q, %v; want %q: each gone path's versions, in the paths' order, each once", texts(got), err, want)
+	}
+}
+
 func TestTipsHoldingGivesOneTipForEachDifferentThingHeld(t *testing.T) {
 	const refs = "for-each-ref --format=%(objectname) %(refname) %(symref) refs/heads refs/remotes"
 	listed := "aaaa refs/heads/main \n" +

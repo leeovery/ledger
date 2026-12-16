@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -48,6 +50,33 @@ func (s *Stored) Versions(ctx context.Context, p string) ([][]byte, error) {
 		versions[i] = s.blobs[id]
 	}
 	return versions, nil
+}
+
+// Gone are what git last stored of each file under the folder that is gone
+// from the work tree, as a file moved there leaves it: each path's versions,
+// as Versions gives them, the paths in order, each version once.
+func (s *Stored) Gone(ctx context.Context) ([][]byte, error) {
+	if err := s.refresh(ctx); err != nil {
+		return nil, err
+	}
+	var gone [][]byte
+	seen := make(map[string]bool)
+	for _, p := range slices.Sorted(maps.Keys(s.ids)) {
+		_, err := os.Lstat(filepath.Join(s.repo.Dir, filepath.FromSlash(p)))
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		for _, id := range s.ids[p] {
+			if !seen[id] {
+				seen[id] = true
+				gone = append(gone, s.blobs[id])
+			}
+		}
+	}
+	return gone, nil
 }
 
 // refresh reads the versions again where the index file has changed since

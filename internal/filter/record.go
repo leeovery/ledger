@@ -16,11 +16,12 @@ import (
 type Keyring interface {
 	// Opening is the ring that opens what it can of stored, lines git
 	// stores in commit, "" where git names none, as for a file it cleans.
-	// Where finding a key fails, it gives the ring found so far with the
-	// error.
+	// Where finding a key fails, it gives the ring found with the error.
 	Opening(ctx context.Context, commit string, stored []byte) (crypt.Ring, error)
 	// Sealing is the ring whose newest key seals new lines.
 	Sealing(ctx context.Context) (crypt.Ring, error)
+	// HoldsKeys reports whether the machine holds a key at all.
+	HoldsKeys() (bool, error)
 }
 
 // Stored reads what git last stored of a file, for clean to keep the
@@ -30,6 +31,9 @@ type Stored interface {
 	// keep lines from first: what the index holds of it, read as the index
 	// is now, or during a merge what each side holds; then what HEAD holds.
 	Versions(ctx context.Context, path string) ([][]byte, error)
+	// Gone are what git last stored of each file of the record gone from
+	// the work tree, as a file moved with plain mv leaves it.
+	Gone(ctx context.Context) ([][]byte, error)
 }
 
 // Record is the filter of an encrypted record, each line on its own: it
@@ -38,8 +42,9 @@ type Stored interface {
 type Record struct {
 	Keys   Keyring
 	Stored Stored
-	// Warn is told, once a process, of lines a checkout left sealed, as a
-	// *LeftSealedError.
+	// Warn is told, once a process, that finding the keys failed: of lines
+	// a checkout left sealed, as a *LeftSealedError, or of lines a clean
+	// couldn't open, as an *UnopenedError.
 	Warn func(error)
 	// warned is whether Warn has been told.
 	warned bool
@@ -60,35 +65,44 @@ func (r *Record) Smudge(ctx context.Context, f File) ([]byte, error) {
 	}
 	r.smudged[f.Path] = f.Content
 	ring, err := r.Keys.Opening(ctx, f.Treeish, f.Content)
-	if err != nil && !r.warned {
-		r.warned = true
-		r.Warn(&LeftSealedError{Err: err})
+	if err != nil {
+		r.warn(&LeftSealedError{Err: err})
 	}
 	return ring.Open(f.Content), nil
 }
 
+// warn tells Warn of err, the first time finding the keys fails.
+func (r *Record) warn(err error) {
+	if !r.warned {
+		r.warned = true
+		r.Warn(err)
+	}
+}
+
 // Clean is the file as git stores it, as crypt's SealWith says: each line
-// the stored version holds keeps its ciphertext, so nothing changes that
-// nobody changed, whichever key sealed it (D102); each other plain line is
+// git last stored keeps its ciphertext, so nothing changes that nobody
+// changed, whichever key sealed it (D102), and a file moved with plain mv
+// keeps the ciphertext git holds where it was; each other plain line is
 // sealed with the newest key that may seal (D108); and a line already
-// sealed stays as it is, unless a key here opens it and the stored version
-// doesn't hold it, as one pasted in. With no key to seal with, a plain line
-// is refused, so no plain line is ever stored (D104): the error is a
-// *LockedError.
+// sealed stays as it is, unless a key here opens it and git doesn't hold
+// it, as one pasted in. With no key to seal with, a plain line is refused,
+// so no plain line is ever stored (D104): the error is a *LockedError.
+// Where finding the keys that open what git stored fails, it seals with
+// those found, and warns.
 func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	sealing, err := r.Keys.Sealing(ctx)
 	if err != nil {
 		return nil, err
 	}
-	prior, err := r.prior(ctx, f.Path)
+	file, err := r.toSeal(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	held, err := r.Keys.Opening(ctx, "", slices.Concat(prior, f.Content))
+	held, err := r.Keys.Opening(ctx, "", bytes.Join(slices.Concat(file.Prior, file.Moved, [][]byte{file.Plain}), []byte("\n")))
 	if err != nil {
-		return nil, err
+		r.warn(&UnopenedError{Err: err})
 	}
-	stored, err := held.SealWith(sealing, crypt.File{Plain: f.Content, Prior: prior})
+	stored, err := held.SealWith(sealing, file)
 	if errors.Is(err, crypt.ErrLocked) {
 		u, ok := r.Keys.(unstagedKeys)
 		return nil, &LockedError{Unstaged: ok && u.Unstaged()}
@@ -96,29 +110,36 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	return stored, err
 }
 
-// prior is the stored version of the file at path, each version once, the
-// one to keep lines from first: what the process last checked out of it,
-// then what git last stored of it, as Stored reads it. Each version ends in
-// a newline, so no two lines run together.
-func (r *Record) prior(ctx context.Context, path string) ([]byte, error) {
-	versions, err := r.Stored.Versions(ctx, path)
-	if err != nil {
-		return nil, fmt.Errorf("read what git last stored of it: %w", err)
+// toSeal is f to seal, with what git last stored that its lines may keep
+// the ciphertext of, each version once, the one to keep lines from first:
+// what the process last checked out of it, then what git last stored of
+// it, as Stored reads it; or where git stores nothing of it, what it stored
+// of the files gone from the work tree. With no key on the machine, no line
+// git stored opens, so nothing is read.
+func (r *Record) toSeal(ctx context.Context, f File) (crypt.File, error) {
+	file := crypt.File{Plain: f.Content}
+	holds, err := r.Keys.HoldsKeys()
+	if err != nil || !holds {
+		return file, err
 	}
-	if last, ok := r.smudged[path]; ok {
+	versions, err := r.Stored.Versions(ctx, f.Path)
+	if err != nil {
+		return file, fmt.Errorf("read what git last stored of it: %w", err)
+	}
+	if last, ok := r.smudged[f.Path]; ok {
 		versions = slices.Insert(versions, 0, last)
 	}
-	var prior []byte
 	for i, v := range versions {
-		if slices.ContainsFunc(versions[:i], func(w []byte) bool { return bytes.Equal(v, w) }) {
-			continue
-		}
-		prior = append(prior, v...)
-		if len(v) > 0 && !bytes.HasSuffix(v, []byte("\n")) {
-			prior = append(prior, '\n')
+		if !slices.ContainsFunc(versions[:i], func(w []byte) bool { return bytes.Equal(v, w) }) {
+			file.Prior = append(file.Prior, v)
 		}
 	}
-	return prior, nil
+	if len(file.Prior) == 0 {
+		if file.Moved, err = r.Stored.Gone(ctx); err != nil {
+			return file, fmt.Errorf("read what git last stored of files gone from the work tree: %w", err)
+		}
+	}
+	return file, nil
 }
 
 // unstagedKeys is a Keyring that knows when a key made on the machine
@@ -157,6 +178,19 @@ type fixer interface {
 	error
 	Fix() string
 }
+
+// UnopenedError is a clean that carried on though finding the keys that
+// open what git stored failed: a line under a key not found can't keep its
+// ciphertext, and is sealed again.
+type UnopenedError struct {
+	Err error
+}
+
+func (e *UnopenedError) Error() string {
+	return fmt.Sprintf("lines of %s under a key that wasn't found may be sealed again, as finding the keys to open them failed: %v", record.Dir, e.Err)
+}
+
+func (e *UnopenedError) Unwrap() error { return e.Err }
 
 // LeftSealedError is a checkout that left lines sealed, as finding the keys
 // to open them failed.
