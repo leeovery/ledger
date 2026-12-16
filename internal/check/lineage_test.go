@@ -261,15 +261,14 @@ func TestKeepsRefusesAMergeThatDropsOrChangesASidesLine(t *testing.T) {
 	}
 }
 
-// mending is l with the lines a mend of a clash may change, as freeLines
-// gives them.
+// mending is l with what a mend of a clash may change, as mendOf gives it.
 func mending(t *testing.T, l lineage) lineage {
 	t.Helper()
-	free, err := freeLines(l.refs, record.DefaultKinds(), l.sc)
+	m, err := mendOf(l.refs, record.DefaultKinds(), l.sc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.free = free
+	l.mend = m
 	return l
 }
 
@@ -285,6 +284,9 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 	relies := dec("D8abcd", "title", q("relies"), "relies_on", `["D7k2mx"]`)
 	mended, reliesMended := dec("D3pqrs", "title", q("the branch's")), dec("D8abcd", "title", q("relies"), "relies_on", `["D3pqrs"]`)
 	mainHolds, branchHolds := files(logPath, shared+mains), files(logPath, shared+other+branchs+relies)
+	note := entry("note", "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	notedHolds := files(logPath, shared+branchs+note)
+	headKept := "changes what HEAD holds: " + lines + "; put HEAD's text back"
 	tests := []struct {
 		name string
 		l    lineage
@@ -297,7 +299,27 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 		{"merging main into the branch, a line of the branch's own changed too",
 			holding(mergingHeadRef(branchHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
 			shared + strings.Replace(other, "other", "rewritten", 1) + mended + reliesMended + mains,
-			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
+			[]Finding{{File: logPath, Line: 2, Text: headKept}}},
+		{"merging main into the branch, a line of the branch's own after the mend changed too, named",
+			holding(mergingHeadRef(files(logPath, shared+branchs+other)), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + mended + strings.Replace(other, "other", "rewritten", 1) + mains,
+			[]Finding{{File: logPath, Line: 3, Text: headKept}}},
+		{"merging main into the branch, the entry's mention taken out, not renamed",
+			holding(mergingHeadRef(branchHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + other + mended + mains,
+			[]Finding{{File: logPath, Line: 4, Text: headKept}}},
+		{"merging main into the branch, the entry renamed and retitled",
+			holding(mergingHeadRef(branchHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + other + dec("D3pqrs", "title", q("retitled")) + reliesMended + mains,
+			[]Finding{{File: logPath, Line: 3, Text: headKept}}},
+		{"merging main into the branch, a note on D1 rewritten while D7k2mx clashes",
+			holding(mergingHeadRef(notedHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + mended + strings.Replace(note, "refunds pro-rate", "refunds never pro-rate", 1) + mains,
+			[]Finding{{File: logPath, Line: 3, Text: headKept}}},
+		{"merging main into the branch, a note on D1 moved to the mended id while D7k2mx clashes",
+			holding(mergingHeadRef(notedHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + mended + strings.Replace(note, `"id":"D1"`, `"id":"D3pqrs"`, 1) + mains,
+			[]Finding{{File: logPath, Line: 3, Text: headKept}}},
 		{"merging the branch into main, with no remote, the branch's entry mended",
 			holding(heldByDefault(mergingHeadRef(mainHolds)), mergeRef(branchHolds)),
 			shared + mains + other + mended + reliesMended, nil},
@@ -308,6 +330,10 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 		{"on main after a pull, its own entry mended",
 			holding(head(files(logPath, shared+mains+branchs)), onMain(files(logPath, shared+mains))),
 			shared + mains + mended, nil},
+		{"on main after a pull, its own entry taken out, not renamed",
+			holding(head(files(logPath, shared+mains+branchs)), onMain(files(logPath, shared+mains))),
+			shared + mains,
+			[]Finding{{File: logPath, Line: 3, Text: "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"}}},
 		{"on main after a pull, its own entry mended and an older line of its own taken out",
 			holding(head(files(logPath, shared+other+mains+branchs)), onMain(files(logPath, shared+mains))),
 			shared + mains + mended,
@@ -344,6 +370,9 @@ func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) 
 		{"a line the default branch holds, never", []ref{
 			head(files(logPath, shared+mains+branchs)), onMain(files(logPath, shared+mains)),
 		}, []string{bare(branchs)}},
+		{"while D7k2mx clashes, a note on D1 the branch made, never", []ref{
+			mergingHeadRef(files(logPath, shared+branchs+dec("D9mnpq", "relies_on", `["D1"]`))), heldByDefault(mergeRef(files(logPath, shared+mains))), onMain(files(logPath, shared)),
+		}, []string{bare(branchs)}},
 		{"two sides neither the default branch holds, both entries", []ref{
 			mergingHeadRef(files(logPath, shared+branchs)), mergeRef(files(logPath, shared+mains)), onMain(files(logPath, shared)),
 		}, []string{bare(branchs), bare(mains)}},
@@ -351,10 +380,10 @@ func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := freeLines(tt.refs, record.DefaultKinds(), record.DefaultKinds().Scanner())
+			got, err := mendOf(tt.refs, record.DefaultKinds(), record.DefaultKinds().Scanner())
 
-			if want := toSet(tt.want); err != nil || !maps.Equal(got, want) {
-				t.Errorf("freeLines() = %v, %v; want %v", got, err, want)
+			if free := slices.Sorted(maps.Keys(got.free)); err != nil || !slices.Equal(free, slices.Sorted(slices.Values(tt.want))) {
+				t.Errorf("mendOf() frees %q, %v; want %q", free, err, tt.want)
 			}
 		})
 	}
@@ -392,15 +421,6 @@ func TestKeepsHoldsEveryLineWhereNoIDClashes(t *testing.T) {
 			}
 		})
 	}
-}
-
-// toSet is a set of lines.
-func toSet(lines []string) map[string]bool {
-	set := make(map[string]bool)
-	for _, l := range lines {
-		set[l] = true
-	}
-	return set
 }
 
 // TestKeepsRefusesACopyOfAHeldLineBeforeALineNamingItsID retags D1 to b,
@@ -572,20 +592,18 @@ func TestKeepsIgnoresFilesThatAreNeitherTheRecordsNorFrozen(t *testing.T) {
 func TestDefaultTipsAreWhereTheDefaultBranchIs(t *testing.T) {
 	remote := git.Branch{Name: "origin/main", Commit: "c1"}
 	tests := []struct {
-		name    string
-		d       git.DefaultBranch
-		subject Subject
-		want    []string
+		name string
+		d    git.DefaultBranch
+		want []string
 	}{
-		{"its refs, on another branch", git.DefaultBranch{Refs: []git.Branch{remote, {Name: "main", Commit: "c2"}}}, WorkingTree(), []string{"c1", "c2"}},
-		{"its local branch, where no remote holds it", git.DefaultBranch{Unshared: git.Branch{Name: "main", Commit: "c2"}}, Index(), []string{"c2"}},
-		{"HEAD's tip, where it's checked out", git.DefaultBranch{Refs: []git.Branch{remote}, CheckedOut: true}, Index(), []string{"c1", "tip"}},
-		{"not a commit's, where it's checked out", git.DefaultBranch{Refs: []git.Branch{remote}, CheckedOut: true}, Commit("tip"), []string{"c1"}},
-		{"each once", git.DefaultBranch{Refs: []git.Branch{remote, {Name: "origin/trunk", Commit: "c1"}}, CheckedOut: true}, Merge(), []string{"c1", "tip"}},
+		{"its remote and local branches, on another branch", git.DefaultBranch{Refs: []git.Branch{remote, {Name: "main", Commit: "c2"}}}, []string{"c1", "c2"}},
+		{"its remote branch alone, where its local branch is checked out", git.DefaultBranch{Refs: []git.Branch{remote}}, []string{"c1"}},
+		{"its local branch, where no remote holds it", git.DefaultBranch{Unshared: git.Branch{Name: "main", Commit: "c2"}}, []string{"c2"}},
+		{"each once", git.DefaultBranch{Refs: []git.Branch{remote, {Name: "main", Commit: "c1"}}}, []string{"c1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := defaultTips(tt.d, tt.subject, "tip"); !slices.Equal(got, tt.want) {
+			if got := defaultTips(tt.d); !slices.Equal(got, tt.want) {
 				t.Errorf("defaultTips() = %v, want %v", got, tt.want)
 			}
 		})

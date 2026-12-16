@@ -813,6 +813,68 @@ func TestALineMentioningAnotherIDIsHeldWhereNoIDClashes(t *testing.T) {
 	}
 }
 
+// TestAMergingPullOnMainNamesAndFreesTheLocalLine has local main make
+// D7k2mx, unpushed, while origin/main makes it by another line, then merges
+// origin/main, as git pull with no rebase does: with a remote, the remote
+// is the default branch, so main's own line is the one to rename.
+func TestAMergingPullOnMainNamesAndFreesTheLocalLine(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(logPath, dec("D1"))
+	r.commit()
+	r.git("checkout", "-q", "-b", "upstream")
+	r.write(logPath, r.read(logPath)+dec("D7k2mx", "title", q("theirs")))
+	r.commit()
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	r.git("checkout", "-q", "main")
+	r.git("branch", "-q", "-D", "upstream")
+	mine := dec("D7k2mx", "title", q("mine"))
+	r.write(logPath, r.read(logPath)+mine)
+	r.commit()
+	r.git("merge", "-q", "-s", "ours", "--no-commit", "origin/main")
+	merged := r.read(logPath) + dec("D7k2mx", "title", q("theirs"))
+	r.stage(logPath, merged)
+
+	got := r.problems(Index())
+
+	refused := "D7k2mx is the id of line 3 too, which the default branch holds: two entries have one id; mend the log by hand"
+	if len(got) != 1 || got[0].Line != 2 || !strings.HasPrefix(got[0].Text, refused) {
+		t.Errorf("Check(index) of the pull = %+v, want main's own line 2 refused, %q", got, refused)
+	}
+	r.stage(logPath, strings.Replace(merged, mine, dec("D9mnpq", "title", q("mine")), 1))
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) once main's own line is renamed = %+v, want no problems", got)
+	}
+	r.stage(logPath, strings.Replace(merged, dec("D7k2mx", "title", q("theirs")), dec("D9mnpq", "title", q("theirs")), 1))
+	want := []Finding{{File: logPath, Line: 3, Text: "changes what the branch being merged holds: " + logKept + "; put the merged branch's text back"}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) once origin's line is renamed instead = %+v, want %+v", got, want)
+	}
+}
+
+// TestAClashTheDefaultBranchHoldsIsHeldAtCommit has main make D7k2mx twice
+// and push it, as only a commit past the hooks can: HEAD is at origin/main,
+// which holds both lines, so neither is free, and the refusal says the mend
+// skips the hooks too.
+func TestAClashTheDefaultBranchHoldsIsHeldAtCommit(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	first, second := dec("D7k2mx", "title", q("first")), dec("D7k2mx", "title", q("second"))
+	r.write(logPath, dec("D1")+first+second)
+	r.commit()
+	r.shareAsMain()
+
+	got := r.problems(WorkingTree())
+
+	refused := "D7k2mx is already the id of line 2: two entries have one id, and the default branch holds both; mend the log by hand: give one of the two"
+	if len(got) != 1 || got[0].Line != 3 || !strings.HasPrefix(got[0].Text, refused) || !strings.Contains(got[0].Text, "--no-verify") {
+		t.Errorf("Check() of the pushed clash = %+v, want line 3 refused, %q, saying to skip the hooks", got, refused)
+	}
+	r.stage(logPath, dec("D1")+dec("D9mnpq", "title", q("first"))+second)
+	if got := r.problems(Index()); len(got) == 0 || got[0].Line != 2 || got[0].Text != headBroke {
+		t.Errorf("Check(index) renaming the pushed first line = %+v, want line 2 refused, %q", got, headBroke)
+	}
+}
+
 // TestAMendOnMainHoldsEveryOtherLine merges into main, whose own D2abcd and
 // D7k2mx aren't pushed, a branch whose entry takes D7k2mx too.
 func TestAMendOnMainHoldsEveryOtherLine(t *testing.T) {

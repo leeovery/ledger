@@ -91,7 +91,7 @@ func TestDefaultBranch(t *testing.T) {
 		{
 			"not the local main where it's what's checked out",
 			origin().Stdout(verify("refs/heads/main"), localTip+"\n").Stdout(checkedOut, "refs/heads/main\n"),
-			git.DefaultBranch{Name: "origin/main", Refs: []git.Branch{remote}, CheckedOut: true},
+			git.DefaultBranch{Name: "origin/main", Refs: []git.Branch{remote}},
 		},
 		{
 			"the local main where HEAD is detached, as in a rebase",
@@ -126,7 +126,7 @@ func TestDefaultBranch(t *testing.T) {
 			"the local main unshared where it's what's checked out and the remote has none",
 			gittest.New().Stdout(remotes, "origin\n").Exit(originHEAD, 1).Exit(verify("refs/remotes/origin/main"), 1).
 				Stdout(verify("refs/heads/main"), localTip+"\n").Stdout(checkedOut, "refs/heads/main\n"),
-			git.DefaultBranch{Name: "main", Unshared: local, CheckedOut: true},
+			git.DefaultBranch{Name: "main", Unshared: local},
 		},
 		{
 			"none where there is neither",

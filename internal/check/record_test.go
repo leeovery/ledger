@@ -99,6 +99,10 @@ func TestJudgeNamesTheEntryOfTwoWithOneIDTheDefaultBranchDoesntHold(t *testing.T
 		{"the default branch holding the later", shared + mains, "D7k2mx is the id of line 3 too, which the default branch holds: two entries have one id; " + fix, 2},
 		{"the default branch holding the earlier", shared + branchs, "D7k2mx is already the id of line 2: two entries have one id; " + fix, 3},
 		{"the default branch holding neither", shared, "D7k2mx is already the id of line 2: two entries have one id; " + fix, 3},
+		{"the default branch holding both", shared + branchs + mains, "D7k2mx is already the id of line 2: two entries have one id, and the default branch holds both; " +
+			"mend the log by hand: give one of the two an id the log doesn't hold, its kind's letter, a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, " +
+			"change its mentions in the log and the pages to match, leaving each session file's lines as they are, " +
+			"and commit and push the mend with --no-verify, because it changes what the default branch holds", 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

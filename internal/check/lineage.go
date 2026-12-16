@@ -37,11 +37,12 @@ type ref struct {
 	tree   fs.FS
 	role   role
 	advice string // what a finding says to do, where the subject doesn't keep it
-	// onDefault is whether the ref is the default branch's, to a mend of a
-	// clash: a default branch's ref, or a side of a merge the default branch
-	// holds, checked out or held by one of its refs. HEAD with no merge
-	// under way never is: a clash it holds came in by a rebase or a pull,
-	// whose replayed line is the one to change.
+	// onDefault is whether the default branch holds the ref's commit, to a
+	// mend of a clash: a default branch's ref, or HEAD or the branch being
+	// merged where onDefault says the default branch holds it. HEAD on the
+	// local branch of the default branch's name is its only where no remote
+	// holds it: with a remote, the remote is the default branch, and HEAD's
+	// commits beyond it are its own.
 	onDefault bool
 }
 
@@ -81,11 +82,11 @@ func defaultRef(tree fs.FS, branch string) ref {
 // lineage is what the subject keeps: the text its refs hold.
 type lineage struct {
 	refs      []ref
-	onDefault bool            // a commit the default branch holds, which adds nothing of its own
-	free      map[string]bool // the log's lines a mend of a clash may change, as freeLines gives them
-	sc        record.Scanner  // reads the ids a line of the log names
-	// tips are the default branch's tips, HEAD's where it's checked out,
-	// each read by readTip only where a clash asks which line they hold.
+	onDefault bool           // a commit the default branch holds, which adds nothing of its own
+	mend      mend           // what a mend of a clash may change of the log
+	sc        record.Scanner // reads the ids a line of the log names
+	// tips are the default branch's tips, each read by readTip only where a
+	// clash asks which line they hold.
 	tips    []string
 	readTip func(commit string) (fs.FS, error)
 }
@@ -111,17 +112,13 @@ func (l lineage) defaultLines() (map[string]bool, error) {
 }
 
 // defaultTips are the commits the default branch, d, is at: each of its
-// refs, its local branch where no remote holds it, and the subject's tip
-// where the default branch is checked out and the subject isn't a commit.
-func defaultTips(d git.DefaultBranch, s Subject, tip string) []string {
+// refs, and its local branch, checked out or not, where no remote holds it.
+func defaultTips(d git.DefaultBranch) []string {
 	var tips []string
 	for _, b := range append(slices.Clone(d.Refs), d.Unshared) {
 		if b.Commit != "" {
 			tips = append(tips, b.Commit)
 		}
-	}
-	if d.CheckedOut && !s.isCommit() {
-		tips = append(tips, tip)
 	}
 	slices.Sort(tips)
 	return slices.Compact(tips)
@@ -168,7 +165,7 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 	if err != nil {
 		return lineage{}, err
 	}
-	l := lineage{tips: defaultTips(d, subject, tip), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) }}
+	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) }}
 	if subject.isCommit() {
 		if l.onDefault, err = onDefault(ctx, repo, d, bases, tip); err != nil {
 			return lineage{}, err
@@ -189,7 +186,7 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 	}
 	l.refs = slices.Concat(l.refs, defaults, pushed)
 	l.sc = p.Rules().Kinds.Scanner()
-	if l.free, err = freeLines(l.refs, p.Rules().Kinds, l.sc); err != nil {
+	if l.mend, err = mendOf(l.refs, p.Rules().Kinds, l.sc); err != nil {
 		return lineage{}, err
 	}
 	return l, nil
@@ -221,10 +218,8 @@ func (h heads) refs(ctx context.Context, s Subject, tip string, bases []git.Bran
 			return nil, err
 		}
 	}
-	if head.role == atMergeHead {
-		if head.onDefault, err = h.holds(ctx, bases, tip); err != nil {
-			return nil, err
-		}
+	if head.onDefault, err = onDefault(ctx, h.repo, h.d, bases, tip); err != nil {
+		return nil, err
 	}
 	if !merging {
 		return []ref{head}, nil
@@ -234,15 +229,6 @@ func (h heads) refs(ctx context.Context, s Subject, tip string, bases []git.Bran
 		return nil, err
 	}
 	return []ref{head, m}, nil
-}
-
-// holds reports whether the default branch holds HEAD, at tip: it is
-// checked out, or holds tip as onDefault says.
-func (h heads) holds(ctx context.Context, bases []git.Branch, tip string) (bool, error) {
-	if h.d.CheckedOut {
-		return true, nil
-	}
-	return onDefault(ctx, h.repo, h.d, bases, tip)
 }
 
 // mergedRef is the branch a merge under way joins, at commit, marked where
@@ -320,49 +306,30 @@ func onDefault(ctx context.Context, repo git.Repo, d git.DefaultBranch, bases []
 	return repo.IsAncestor(ctx, tip, d.Unshared.Commit)
 }
 
-// freeLines are the lines of the logs refs hold that a mend of a clash may
-// change (D121): of each id clashes finds, each line no ref of the default
-// branch's holds that makes or mentions it. Every other line stays, and
-// with no clash nothing is free.
-func freeLines(refs []ref, ks record.Kinds, sc record.Scanner) (map[string]bool, error) {
-	clashing, err := clashes(refs, ks)
-	if err != nil || len(clashing) == 0 {
-		return nil, err
-	}
-	logs := make([][]byte, len(refs))
-	held := make(map[string]bool)
-	for i, rf := range refs {
-		log, err := read(rf.tree, project.LogPath)
-		if err != nil {
-			return nil, err
-		}
-		logs[i] = log.data
-		if rf.onDefault {
-			for _, l := range record.LineTexts(log.data) {
-				held[l] = true
-			}
-		}
-	}
-	free := make(map[string]bool)
-	for _, log := range logs {
-		for _, l := range record.LineTexts(log) {
-			if !held[l] && slices.ContainsFunc(sc.Mentions(l), func(m record.Mention) bool { return clashing[m.ID] }) {
-				free[l] = true
-			}
-		}
-	}
-	return free, nil
+// mend is what a mend of a clash may change of the log (D121): the ids two
+// different lines make clash, and each line making or mentioning one that
+// no ref of the default branch's holds is free to be renamed, changing the
+// clashing ids it names alone. With no clash, nothing is free.
+type mend struct {
+	clashing map[record.ID]bool
+	free     map[string]line // by its text
+	held     map[string]bool // every line a ref holds
 }
 
-// clashes are the ids two different lines make, across the logs refs hold:
-// two entries with one id. A log that doesn't parse makes nothing.
-func clashes(refs []ref, ks record.Kinds) (map[record.ID]bool, error) {
+// mendOf is the mend of the logs refs hold, as sc reads the ids each line
+// names. A log that doesn't parse makes nothing.
+func mendOf(refs []ref, ks record.Kinds, sc record.Scanner) (mend, error) {
+	m := mend{clashing: make(map[record.ID]bool), free: make(map[string]line), held: make(map[string]bool)}
+	byDefault := make(map[string]bool)
 	makers := make(map[record.ID]string)
-	clashing := make(map[record.ID]bool)
 	for _, rf := range refs {
 		log, err := read(rf.tree, project.LogPath)
 		if err != nil {
-			return nil, err
+			return mend{}, err
+		}
+		for _, l := range record.LineTexts(log.data) {
+			m.held[l] = true
+			byDefault[l] = byDefault[l] || rf.onDefault
 		}
 		made, err := record.Makers(log.data, ks)
 		if err != nil {
@@ -371,13 +338,65 @@ func clashes(refs []ref, ks record.Kinds) (map[record.ID]bool, error) {
 		for id, lines := range made {
 			for _, l := range lines {
 				if first, ok := makers[id]; ok && first != l {
-					clashing[id] = true
+					m.clashing[id] = true
 				}
 				makers[id] = l
 			}
 		}
 	}
-	return clashing, nil
+	if len(m.clashing) == 0 {
+		return m, nil
+	}
+	for l := range m.held {
+		mentions := sc.Mentions(l)
+		if !byDefault[l] && slices.ContainsFunc(mentions, func(mn record.Mention) bool { return m.clashing[mn.ID] }) {
+			m.free[l] = line{bare: l, mentions: mentions}
+		}
+	}
+	return m, nil
+}
+
+// frees reports whether the mend frees the line l.
+func (m mend) frees(l line) bool {
+	_, ok := m.free[l.bare]
+	return ok
+}
+
+// renames reports whether c is the line o, renamed by the mend: o is free,
+// and c is o with only the clashing ids it names changed.
+func (m mend) renames(o, c line) bool {
+	if !m.frees(o) || len(o.mentions) != len(c.mentions) {
+		return false
+	}
+	at, cat := 0, 0
+	for i, om := range o.mentions {
+		cm := c.mentions[i]
+		if o.bare[at:om.Start] != c.bare[cat:cm.Start] || om.ID != cm.ID && !m.clashing[om.ID] {
+			return false
+		}
+		at, cat = om.End, cm.End
+	}
+	return o.bare[at:] == c.bare[cat:]
+}
+
+// changed is the index in now of the line a change took the place of, where
+// a line of old isn't found from from: the first line from there that no
+// ref holds and the mend didn't rename, else from itself, within now.
+func (m mend) changed(now []line, from int) int {
+	if at := slices.IndexFunc(now[from:], func(c line) bool { return !m.held[c.bare] && !m.renamed(c) }); at >= 0 {
+		return from + at
+	}
+	return min(from, max(len(now)-1, 0))
+}
+
+// renamed reports whether c is a line the mend frees, renamed.
+func (m mend) renamed(c line) bool {
+	for _, o := range m.free {
+		if m.renames(o, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // heldLines are the lines of the subject's log, in tree, by number from 1,
@@ -424,8 +443,9 @@ type rule struct {
 // log and a session file are only ever added to: at their end, where rf is
 // HEAD with no merge under way; anywhere, each line of rf's kept in order,
 // where rf is a side of a merge or the default branch's text, as git's
-// union rule merges them (D121). A line of the log that l frees may change,
-// to mend a clash, and a session file's later copy of a section may go.
+// union rule merges them (D121). A line of the log that l's mend frees may
+// be renamed, to mend a clash, and a session file's later copy of a section
+// may go.
 func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 	switch {
 	case project.Freezes(s, f):
@@ -434,9 +454,9 @@ func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 		return rule{kept: func(_, _ []byte) (bool, int) { return true, 0 }, says: "a project set up for Ledger stays set up"}
 	case f == project.LogPath:
 		lines := logLines(l.sc)
-		return addedTo("the log", rf, byLines(addedAtEnd, lines, l.free), byLines(firstsKept, lines, l.free))
+		return addedTo("the log", rf, byLines(addedAtEnd, lines, l.mend), byLines(firstsKept, lines, l.mend))
 	}
-	return addedTo("a session file", rf, byLines(addedAtEnd, withoutCopies, nil), byLines(sectionsKept, sessionLines, nil))
+	return addedTo("a session file", rf, byLines(addedAtEnd, withoutCopies, mend{}), byLines(sectionsKept, sessionLines, mend{}))
 }
 
 // addedTo is the rule of what, a file only ever added to: atEnd where rf is
@@ -460,7 +480,7 @@ func unchanged(now, old []byte) (bool, int) {
 type line struct {
 	raw, bare string
 	num       int
-	ids       []record.ID
+	mentions  []record.Mention
 	heading   bool
 	slug      string
 }
@@ -482,9 +502,7 @@ func logLines(sc record.Scanner) func([]byte) []line {
 	return func(text []byte) []line {
 		lines := numbered(text)
 		for i, l := range lines {
-			for _, m := range sc.Mentions(l.bare) {
-				lines[i].ids = append(lines[i].ids, m.ID)
-			}
+			lines[i].mentions = sc.Mentions(l.bare)
 		}
 		return lines
 	}
@@ -550,17 +568,17 @@ func withoutCopies(text []byte) []line {
 	return kept
 }
 
-// keep reports whether now's lines keep old's, a line of old that free
-// holds free to change; and where they don't, the index in now where they
+// keep reports whether now's lines keep old's, a line of old that m frees
+// renamed as it says; and where they don't, the index in now where they
 // part.
-type keep func(now, old []line, free map[string]bool) (bool, int)
+type keep func(now, old []line, m mend) (bool, int)
 
 // byLines is k over the lines read gives of each text: where they part, the
 // line of now, from 1, or the one after its last.
-func byLines(k keep, read func([]byte) []line, free map[string]bool) func(now, old []byte) (bool, int) {
+func byLines(k keep, read func([]byte) []line, m mend) func(now, old []byte) (bool, int) {
 	return func(now, old []byte) (bool, int) {
 		have := read(now)
-		ok, at := k(have, read(old), free)
+		ok, at := k(have, read(old), m)
 		switch {
 		case ok:
 			return true, 0
@@ -575,13 +593,13 @@ func byLines(k keep, read func([]byte) []line, free map[string]bool) func(now, o
 
 // addedAtEnd reports whether now is old, added to only at its end: after its
 // last line, so where old's last line has no line break, now is old or adds
-// one first. A line of old that free holds may be another line in now.
-func addedAtEnd(now, old []line, free map[string]bool) (bool, int) {
+// one first. A line of old that m frees may be renamed in place.
+func addedAtEnd(now, old []line, m mend) (bool, int) {
 	for i, o := range old {
 		switch {
 		case i >= len(now):
 			return false, i
-		case now[i].raw == o.raw, free[o.bare]:
+		case now[i].raw == o.raw, m.renames(o, now[i]):
 		case i == len(old)-1 && !strings.HasSuffix(o.raw, "\n") && now[i].raw == o.raw+"\n":
 		default:
 			return false, i
@@ -595,9 +613,9 @@ func addedAtEnd(now, old []line, free map[string]bool) (bool, int) {
 // line once, at its first copy, as git's union rule may leave a line twice
 // (D121), so of two of old's lines naming one id, the first copy of each
 // comes in old's order: a copy may follow its line, but never come before
-// one it follows. A line of old that free holds needn't be there, and
-// old's own later copy of a line needn't stay.
-func firstsKept(now, old []line, free map[string]bool) (bool, int) {
+// one it follows. A line of old that m frees may be renamed, but not go,
+// and old's own later copy of a line needn't stay.
+func firstsKept(now, old []line, m mend) (bool, int) {
 	first := make(map[string]int)
 	for i, l := range now {
 		if _, seen := first[l.bare]; !seen {
@@ -608,20 +626,23 @@ func firstsKept(now, old []line, free map[string]bool) (bool, int) {
 	seen := make(map[string]bool)
 	read := make(map[record.ID]int) // where now first reads the last of old's lines naming each id
 	for _, o := range old {
-		if seen[o.bare] || free[o.bare] {
+		if seen[o.bare] {
 			continue
 		}
 		seen[o.bare] = true
-		at, ok := inOrder(now, found, []line{o})
-		if !ok {
-			return false, min(at, max(len(now)-1, 0))
+		at := slices.IndexFunc(now[found:], func(c line) bool { return c.bare == o.bare || m.renames(o, c) })
+		if at < 0 {
+			return false, m.changed(now, found)
 		}
-		found = at
-		for _, id := range o.ids {
-			if before, named := read[id]; named && first[o.bare] < before {
+		found += at + 1
+		if m.frees(o) {
+			continue
+		}
+		for _, mn := range o.mentions {
+			if before, named := read[mn.ID]; named && first[o.bare] < before {
 				return false, first[o.bare]
 			}
-			read[id] = first[o.bare]
+			read[mn.ID] = first[o.bare]
 		}
 	}
 	return true, 0
@@ -632,7 +653,7 @@ func firstsKept(now, old []line, free map[string]bool) (bool, int) {
 // sections gives them, may be held instead by an earlier section of now, of
 // which it is a copy, as copyOf says: where union repeated a section, and
 // the later copy was taken out.
-func sectionsKept(now, old []line, _ map[string]bool) (bool, int) {
+func sectionsKept(now, old []line, _ mend) (bool, int) {
 	found := 0
 	for _, section := range sections(old) {
 		at, ok := inOrder(now, found, section)

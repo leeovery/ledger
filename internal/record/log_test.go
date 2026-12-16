@@ -152,6 +152,12 @@ func TestAClashSaysHowToMendItByHand(t *testing.T) {
 	if !ok || dup.Fix() != want {
 		t.Errorf("Replay() of a clash = %v; want a *DuplicateIDError whose fix is %q", err, want)
 	}
+	held := "mend the log by hand: give one of the two an id the log doesn't hold, its kind's letter, " +
+		"a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, change its mentions in the log and the pages to match, " +
+		"leaving each session file's lines as they are, and commit and push the mend with --no-verify, because it changes what the default branch holds"
+	if ok && dup.HeldFix() != held {
+		t.Errorf("HeldFix() = %q, want %q", dup.HeldFix(), held)
+	}
 }
 
 func TestReplayRefuses(t *testing.T) {

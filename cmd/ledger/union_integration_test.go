@@ -347,6 +347,45 @@ func TestANoteOnAPushedBranchIsHeldWithNoClash(t *testing.T) {
 	}
 }
 
+// TestAMergingPullOnMainIsMendedByRenamingTheLocalLine has local main make
+// D7k2mx while the remote's main makes it by another line, then pulls with
+// no rebase: the refusal names main's own, unpushed line, and renaming it
+// mends the merge, which then pushes.
+func TestAMergingPullOnMainIsMendedByRenamingTheLocalLine(t *testing.T) {
+	t.Parallel()
+	f := plainAndPushed(t)
+	f.git("checkout", "-q", "-b", "other")
+	f.decideAs("D7k2mx", "theirs", "the-ipad-key", "")
+	f.commit("theirs")
+	f.git("push", "-q", "origin", "other:main")
+	f.git("checkout", "-q", "main")
+	f.git("branch", "-q", "-D", "other")
+	f.decideAs("D7k2mx", "mine", "the-ipad-key", "")
+	f.commit("mine")
+
+	out, err := f.gitMay("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+
+	refused := ".ledger/record.jsonl:2: D7k2mx is the id of line 3 too, which the default branch holds"
+	if err == nil || !strings.Contains(out, refused) {
+		t.Fatalf("git pull of a main making D7k2mx by another line = %v, %q; want the pre-merge-commit check to refuse it, %q", err, out, refused)
+	}
+	var mended strings.Builder
+	for line := range strings.Lines(f.read(logFile)) {
+		if strings.Contains(line, `"title":"mine"`) {
+			line = strings.Replace(line, `"id":"D7k2mx"`, `"id":"D9mnpq"`, 1)
+		}
+		mended.WriteString(line)
+	}
+	write(t, filepath.Join(f.root, logFile), mended.String())
+	f.git("add", logFile)
+	if out, err := f.gitMay("commit", "-q", "--no-edit"); err != nil {
+		t.Fatalf("git commit of the pull, main's line renamed = %v, %q; want the pre-commit check to pass", err, out)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Errorf("git push of the mended main = %v, %q; want the pre-push check to pass", err, out)
+	}
+}
+
 // TestAMendOnMainCantTakeOutAnotherLineOfMains merges into main a branch
 // whose entry takes the id of main's own, unpushed: the mend may change the
 // branch's entry alone, so an older line of main's taken out with it is

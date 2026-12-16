@@ -110,7 +110,8 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 // unreplayed is why the log, text, doesn't replay, on its line, with how to
 // mend two entries with one id where that's why. Of two such entries, it
 // names the one to change: the later, unless the default branch, as l
-// reads it, holds the later and not the first.
+// reads it, holds the later and not the first. Where it holds both, a
+// clash that reached it past the hooks, the mend skips them too.
 func unreplayed(err error, text []byte, l lineage) (Finding, error) {
 	found := logProblems(err)[0]
 	dup, ok := errors.AsType[*record.DuplicateIDError](err)
@@ -122,7 +123,12 @@ func unreplayed(err error, text []byte, l lineage) (Finding, error) {
 		return Finding{}, err
 	}
 	lines := record.LineTexts(text)
-	if held[lines[found.Line-1]] && !held[lines[dup.First-1]] {
+	later, first := held[lines[found.Line-1]], held[lines[dup.First-1]]
+	switch {
+	case later && first:
+		found.Text += ", and the default branch holds both; " + dup.HeldFix()
+		return found, nil
+	case later:
 		found.Line, found.Text = dup.First, fmt.Sprintf("%s is the id of line %d too, which the default branch holds: two entries have one id", dup.ID, found.Line)
 	}
 	found.Text += "; " + dup.Fix()

@@ -134,7 +134,7 @@ func TestHistoryInARealRepository(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
 	commitAll(t, repo, "one")
 	head := commitOf(t, r, "HEAD")
-	if got, err := r.DefaultBranch(ctx); err != nil || !reflect.DeepEqual(got, git.DefaultBranch{Name: "main", Unshared: git.Branch{Name: "main", Commit: head}, CheckedOut: true}) {
+	if got, err := r.DefaultBranch(ctx); err != nil || !reflect.DeepEqual(got, git.DefaultBranch{Name: "main", Unshared: git.Branch{Name: "main", Commit: head}}) {
 		t.Errorf("DefaultBranch() on main, with no remote = %+v, %v; want no refs, the local main being what's checked out, and main unshared", got, err)
 	}
 	runGit(t, repo, "remote", "add", "origin", t.TempDir())
@@ -402,7 +402,7 @@ func TestTheDefaultBranchIsMasterOrTheOnlyRemotesInARealRepository(t *testing.T)
 
 	got, err := r.DefaultBranch(t.Context())
 
-	want := git.DefaultBranch{Name: "upstream/master", Refs: []git.Branch{{Name: "upstream/master", Commit: commitOf(t, r, "HEAD")}}, CheckedOut: true}
+	want := git.DefaultBranch{Name: "upstream/master", Refs: []git.Branch{{Name: "upstream/master", Commit: commitOf(t, r, "HEAD")}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("DefaultBranch() with master on a remote named upstream, no HEAD set = %+v, %v; want %+v", got, err, want)
 	}
