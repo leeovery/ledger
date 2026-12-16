@@ -67,3 +67,77 @@ func TestSetEncryptOnRefusesTextWithNoOneFormatLineToAddItAfter(t *testing.T) {
 		})
 	}
 }
+
+func TestSetEncryptOff(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "rewrites its line in place, keeping its comment",
+			text: "format = 4\nencrypt = true   # on since December\nowner = \"Lee\"\n",
+			want: "format = 4\nencrypt = false   # on since December\nowner = \"Lee\"\n",
+		},
+		{
+			name: "rewrites a last line with no newline",
+			text: "format = 4\nowner = \"Lee\"\nencrypt = true",
+			want: "format = 4\nowner = \"Lee\"\nencrypt = false",
+		},
+		{
+			name: "leaves it off",
+			text: "format = 4\nencrypt = false\n",
+			want: "format = 4\nencrypt = false\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SetEncryptOff([]byte(tt.text))
+
+			if err != nil || string(got) != tt.want {
+				t.Errorf("SetEncryptOff(%q) = %q, %v; want %q", tt.text, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetEncryptOffRefusesTextWithNoOneLineSettingIt(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"no encrypt", "format = 4\nowner = \"Lee\"\n"},
+		{"encrypt given twice", "format = 4\nencrypt = true\nencrypt = true\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := SetEncryptOff([]byte(tt.text)); err == nil {
+				t.Errorf("SetEncryptOff(%q) = %q, want refused", tt.text, got)
+			}
+		})
+	}
+}
+
+func TestEncryptOf(t *testing.T) {
+	tests := []struct {
+		name     string
+		text     string
+		on, set  bool
+		parseErr bool
+	}{
+		{name: "on", text: "format = 4\nencrypt = true\n", on: true, set: true},
+		{name: "off", text: "format = 4\nencrypt = false\n", set: true},
+		{name: "not set", text: "format = 4\n"},
+		{name: "set in a table, not alone", text: "format = 4\n[pages]\nencrypt = true\n"},
+		{name: "text that doesn't parse", text: "format = 4\nencrypt = true\nencrypt = true\n", parseErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			on, set, err := EncryptOf([]byte(tt.text))
+
+			if on != tt.on || set != tt.set || (err != nil) != tt.parseErr {
+				t.Errorf("EncryptOf(%q) = %t, %t, %v; want %t, %t, and an error %t", tt.text, on, set, err, tt.on, tt.set, tt.parseErr)
+			}
+		})
+	}
+}

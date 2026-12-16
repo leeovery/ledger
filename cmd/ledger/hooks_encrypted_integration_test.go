@@ -85,28 +85,46 @@ func TestAnEncryptedRecordCommitsAndPushesThroughTheHooks(t *testing.T) {
 	}
 }
 
-// turnEncryptionOff turns encryption off by hand, as ledger encrypt off
-// will: the setting false, the attributes gone, and .ledger/ staged again,
-// plain.
-func (f *flow) turnEncryptionOff() {
+// turnEncryptionOff turns encryption off with ledger encrypt off, which
+// stages it, in the working folder.
+func (f *flow) turnEncryptionOff() string {
 	f.t.Helper()
-	write(f.t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "encrypt = true", "encrypt = false", 1))
-	f.git("rm", "-q", ".ledger/.gitattributes")
-	f.git("add", "--renormalize", ".ledger")
-	f.git("add", "-A")
+	return mustLedger(f.t, "encrypt", "off")
 }
 
-func TestTurningEncryptionOffCommitsThroughTheHooks(t *testing.T) {
+func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *testing.T) {
 	f := encryptedAndPushed(t)
-	f.turnEncryptionOff()
+	stdout := f.turnEncryptionOff()
 
 	out, err := f.gitMay("commit", "-q", "-m", "encryption off")
 
+	want := "removed .ledger/.gitattributes, so git stores .ledger/ as it is on disk\n" +
+		"cut each access file to its public key, kept for when encryption is turned on again: lee\n" +
+		"set encrypt = false in .ledger.toml\n" +
+		"staged .ledger/ again, plain, and .ledger.toml\n" +
+		"next: commit .ledger.toml and .ledger/; the record's history keeps its ciphertext\n"
+	if stdout != want {
+		t.Errorf("ledger encrypt off = %q, want %q", stdout, want)
+	}
 	if err != nil || out != "" {
 		t.Errorf("git commit of encryption turned off = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
 	}
-	if blob := f.git("cat-file", "blob", "HEAD:"+logFile); !strings.Contains(blob, `"title":"first"`) {
-		t.Errorf("git stores the log as %q once encryption is off, want it plain", blob)
+	for _, path := range []string{logFile, sessionFile} {
+		if blob := f.git("cat-file", "blob", "HEAD:"+path); blob != f.read(path) || strings.Contains(blob, "L1:") {
+			t.Errorf("git stores %s as %q once encryption is off, want it plain, as on disk", path, blob)
+		}
+	}
+	if blob := f.git("cat-file", "blob", "HEAD:.ledger/access/lee"); !strings.HasPrefix(blob, "recipient: age1pq1") || strings.Count(blob, "\n") != 1 {
+		t.Errorf("git stores access/lee as %q once encryption is off, want its recipient line alone", blob)
+	}
+	if tree := f.git("ls-tree", "-r", "--name-only", "HEAD", ".ledger"); strings.Contains(tree, ".gitattributes") {
+		t.Errorf("HEAD holds %q once encryption is off, want no .ledger/.gitattributes", tree)
+	}
+	if blob := f.git("cat-file", "blob", "HEAD:.ledger.toml"); !strings.Contains(blob, "encrypt = false\n") {
+		t.Errorf("git stores .ledger.toml as %q, want encrypt = false", blob)
+	}
+	if status := f.git("status", "--porcelain"); status != "" {
+		t.Errorf("git status after the commit = %q, want nothing changed", status)
 	}
 }
 
@@ -225,17 +243,24 @@ func keylessClone(t *testing.T, f *flow) string {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	clone := filepath.Join(t.TempDir(), "clone")
 	gitAt(t, f.root, "clone", "-q", "-b", "main", f.remote, clone)
+	f.setUp(clone)
+	return clone
+}
+
+// setUp sets the clone of f's remote at clone up as f is: a git user, and
+// Ledger's hooks, as f's run them.
+func (f *flow) setUp(clone string) {
+	f.t.Helper()
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@t"}} {
-		gitAt(t, clone, "config", kv[0], kv[1])
+		gitAt(f.t, clone, "config", kv[0], kv[1])
 	}
 	for _, name := range githooks.Names() {
 		hook := filepath.Join(clone, ".git", "hooks", name)
-		write(t, hook, f.read(filepath.Join(".git", "hooks", name)))
+		write(f.t, hook, f.read(filepath.Join(".git", "hooks", name)))
 		if err := os.Chmod(hook, githooks.Perm); err != nil {
-			t.Fatal(err)
+			f.t.Fatal(err)
 		}
 	}
-	return clone
 }
 
 func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testing.T) {

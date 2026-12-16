@@ -121,6 +121,11 @@ func (f File) Recipient() string {
 	return f.recipient.String()
 }
 
+// Cut is the file cut to its recipient line, as encryption turned off
+// leaves it: its public key alone, locking no ring, kept so turning
+// encryption on again locks the new ring for the same key (D103).
+func (f File) Cut() File { return File{recipient: f.recipient} }
+
 // HasRing reports whether the file locks a ring. One that doesn't keeps only
 // its recipient, as encryption turned off leaves it.
 func (f File) HasRing() bool { return f.locked != nil }

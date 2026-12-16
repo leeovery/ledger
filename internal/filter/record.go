@@ -204,15 +204,10 @@ func (e *LeftSealedError) Error() string {
 
 func (e *LeftSealedError) Unwrap() error { return e.Err }
 
-// Fix is the fix of why, where it has one, then how to check the lines out
-// again.
+// Fix is the fix of why, where it has one, then that the lines are
+// checked out again, opened, by the next ledger command once it is fixed.
 func (e *LeftSealedError) Fix() string {
-	// git checkout alone passes over a file left sealed: its stat matches
-	// the index, and cleaning it again gives the blob the index holds. So
-	// the files holding sealed lines go first, and only they, which keeps
-	// what is staged and every other file's edits.
-	again := "this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' " + record.Dir +
-		" | xargs rm -f -- && git checkout -- " + record.Dir
+	again := "any ledger command checks them out again, opened"
 	if f, ok := errors.AsType[fixer](e.Err); ok {
 		return f.Fix() + "; then " + again
 	}

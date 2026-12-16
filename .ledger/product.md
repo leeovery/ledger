@@ -48,11 +48,9 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 
 - A check blocks a commit only for the record's own integrity, for the pages citing only what's in force or open, and for a repeated session heading, a session file changed before its end, or a changed frozen file (D106). Everything else it reports, a missing heading, report or evidence file among it (D62), evidence only while its entry is in force (D71), such as a page grown past a set size (D26).
 - Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it, for the files Ledger reads only (D89), with the rule and where it's set, `init` stops on it, and `migrate` says so (D87).
-- A `core.hooksPath` naming git's own hooks folder counts as unset: init writes Ledger's hooks there (D88).
-- Where git runs the project's own hooks, Ledger can't confirm they check the record, and says so in the summary and in `ledger check` run by hand, never judging the hooks by their text; a git hook's own run leaves the line out, since it proves that hook calls Ledger (D111).
-- Where `core.hooksPath` names a folder that isn't there, `check`, the summary and init say plainly that git runs no hooks at all, so nothing checks the record, and to put the folder back or unset it and run `ledger init` (D113).
-- Each git hook passes with a warning where Ledger is no longer installed; Ledger has no uninstall command (D91).
-- Hooks an older Ledger wrote, in git's own hooks folder, are rewritten in the current form by the next commit or push; where they can't be, the commit goes on and the report stays (D92).
+- Ledger's git hooks are entries in the repository's own git config, `hook.ledger-pre-commit`, `hook.ledger-pre-merge-commit` and `hook.ledger-pre-push`, never files: init writes them, removes Ledger's old hook files, never sets `core.hooksPath` and leaves other tools' hooks alone, so the checks run beside any hook manager and in every worktree. On a git without config-based hooks, init refuses and `check` and the summary say so; there's no fallback to files. Missing or outdated entries are reported, naming `ledger init` (D114).
+- Each git hook passes with a warning where Ledger is no longer installed; Ledger has no uninstall command (D91, D114).
+- Ledger's old hook files, of any form a Ledger wrote, move themselves into the config when they next run, saying so in one line; init does the same (D92, D114).
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
 
 ## Commands

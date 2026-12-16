@@ -1,6 +1,7 @@
 package encryption
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -73,17 +74,40 @@ func (w *writing) writeNew(f file) error {
 	return w.write(f)
 }
 
-// remove removes the file at path, from the repository's root.
+// remove removes the file at path, from the repository's root. A file
+// gone already is left to whoever removed it: the run never puts it back.
 func (w *writing) remove(path string) error {
 	before, err := w.before(path)
+	if err != nil || !before.there {
+		return err
+	}
+	_, err = w.removeAt(before)
+	return err
+}
+
+// removeIfStill removes the file at path, from the repository's root, only
+// where its text is still judged, as read before, and reports whether it
+// did. A file changed or gone since is left as it is.
+func (w *writing) removeIfStill(path string, judged []byte) (bool, error) {
+	before, err := w.before(path)
+	if err != nil || !before.there || !bytes.Equal(before.data, judged) {
+		return false, err
+	}
+	return w.removeAt(before)
+}
+
+// removeAt removes the file f is as it was, noting it, and reports whether
+// it was there to remove.
+func (w *writing) removeAt(f was) (bool, error) {
+	err := os.Remove(w.onDisk(f.path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	if err := os.Remove(w.onDisk(path)); err != nil {
-		return err
-	}
-	w.changed(before)
-	return nil
+	w.changed(f)
+	return true, nil
 }
 
 // before is the file at path as it is now.

@@ -46,6 +46,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	binary, at := onPath(), self()
 	folder := keysFolder()
 	machine := setup.Machine{Git: git.Exec{}, Binary: binary, Self: at}
+	reopener := encryption.Reopener{Git: git.Exec{}}
 	deps := cli.Deps{
 		Version:     version,
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
@@ -65,7 +66,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),
 		Machine:     machine,
 		Enabler:     encryption.Enabler{Git: git.Exec{}, Keys: folder, Machine: machine, Now: time.Now},
+		Disabler:    encryption.Disabler{Git: git.Exec{}, Reopener: reopener},
 		Access:      encryption.Access{Git: git.Exec{}, Now: time.Now},
+		Reopener:    reopener,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)

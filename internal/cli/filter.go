@@ -16,7 +16,8 @@ func newFilterCommand(deps Deps) *cobra.Command {
 		Short: "Seal and open an encrypted record's lines as git stores and checks them out: what git's filter runs",
 		Long: "Speak git's long-running filter protocol on stdin and stdout, one process for each git command, as " +
 			"filter.ledger.process runs it. Smudge opens each line a key on this machine opens, and leaves the rest as they are, " +
-			"never failing: where finding a key fails, it says so once, and how to check the lines out again. " +
+			"never failing: where finding a key fails, it says so once, with the fix, after which any ledger command checks " +
+			"the lines out again. " +
 			"Clean keeps the ciphertext of each line git already stores, and seals each other plain line with the newest key " +
 			"that may seal, refusing a plain line where there is none, so git fails rather than store it.",
 		Hidden: true,

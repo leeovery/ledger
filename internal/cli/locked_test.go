@@ -36,14 +36,17 @@ func sealedBy(t *testing.T, ring crypt.Ring, text string) string {
 }
 
 // sealedLedger is an encrypted project, Ledger's filter in the global git
-// config, whose log holds D1, then D2, sealed under ours and theirs: the
-// machine holds ours, in the repository's cache.
+// config, whose index holds a log of D1, then D2, sealed under ours and
+// theirs: the machine holds ours, in the repository's cache, and the log on
+// disk is as a checkout gives it, each line ours opens plain.
 func sealedLedger(t *testing.T, ours, theirs crypt.Ring) *ledger {
 	t.Helper()
 	l := newLedger(t)
 	l.add(dec("title", q("first")), dec("title", q("second")))
 	d1, d2, _ := strings.Cut(read(t, l.root, ".ledger/record.jsonl"), "\n")
-	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), sealedBy(t, ours, d1+"\n")+sealedBy(t, theirs, d2))
+	stored := sealedBy(t, ours, d1+"\n") + sealedBy(t, theirs, d2)
+	l.git.Index(map[string]string{".ledger/record.jsonl": stored})
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), string(ours.Open([]byte(stored))))
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 5\nencrypt = true\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	if _, err := unlock.CacheIn(filepath.Join(l.root, ".git")).Add(t.Context(), unlock.Opens(ours)); err != nil {
 		t.Fatal(err)
