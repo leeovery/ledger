@@ -77,7 +77,7 @@ If `.ledger.toml` is there already, `ledger init` says the repository is set up.
 - the section in `CLAUDE.md`, if neither `CLAUDE.md` nor `.claude/CLAUDE.md` holds it;
 - the record's folders that git dropped as empty.
 
-It writes nothing else. If `.claude/settings.json` won't parse, or a Claude Code file can't be read, `ledger init` skips that file and says how to mend it. It still writes the rest. Commit the files it says it created, merged into or appended to.
+It writes nothing else. If `.claude/settings.json` won't parse, or a Claude Code file can't be read or written, `ledger init` skips that file and says how to mend it. It still writes the rest, the git hooks first. Commit the files it says it created, merged into or appended to.
 
 `ledger init` writes no git hook in these cases:
 

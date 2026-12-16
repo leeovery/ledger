@@ -1105,15 +1105,22 @@ func wantLeft(t *testing.T, got setup.Report, err error, path, cause string) {
 	}
 }
 
-func TestInitInARepositoryAlreadySetUpWritesGitsHooksWhereDotClaudeLeadsNowhere(t *testing.T) {
+func TestInitInARepositoryAlreadySetUpWritesGitsHooksAndCLAUDEmdWhereDotClaudeLeadsNowhere(t *testing.T) {
 	r := newRepo(t)
 	r.recordSetUp(t)
-	r.write(t, "CLAUDE.md", claudesetup.Section)
+	r.write(t, "CLAUDE.md", "# Shop\n")
 	linkTo(t, "gone", filepath.Join(r.root, ".claude"))
 
 	got, err := r.init(t, "")
 
 	wantUnwritten(t, got, err, "no such file or directory; nothing was changed")
+	appended := setup.Step{Path: "CLAUDE.md", Action: setup.ActionAppended, Detail: "Ledger's section on the design record"}
+	if !slices.Contains(got.Steps, appended) {
+		t.Errorf("Init() steps = %+v, want %+v", got.Steps, appended)
+	}
+	if text := r.read(t, "CLAUDE.md"); text != "# Shop\n\n"+claudesetup.Section {
+		t.Errorf("CLAUDE.md = %q, want Ledger's section after what was there", text)
+	}
 }
 
 func TestInitInARepositoryAlreadySetUpWritesGitsHooksWhereDotClaudeCantBeWrittenIn(t *testing.T) {
