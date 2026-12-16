@@ -17,6 +17,7 @@ import (
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
@@ -24,6 +25,7 @@ import (
 )
 
 const (
+	listAccess  = "ls-files --stage --full-name -z -- :(top,literal).ledger/access"
 	stageAccess = "add -- :(top,literal).ledger/access"
 	stageSam    = "add -- :(top,literal).ledger/access/sam"
 	// classicRecipient is an age public key that isn't post-quantum.
@@ -57,7 +59,23 @@ func newEncryptedWorld(t *testing.T) *encryptedWorld {
 	e := &encryptedWorld{world: w, lee: w.newKey(t, "lee"), ring: ring}
 	e.keys = []age.Identity{e.lee.Identity()}
 	e.lock(t, "lee", e.lee.Recipient())
+	committed := map[string]string{".ledger/now.md": sealed(t, ring, "# Now\n"), ".ledger/access/lee": e.read(t, ".ledger/access/lee")}
+	w.git.Stdout(headCommit, "head\n").Tree("head", committed)
+	w.setIndex(committed)
 	return e
+}
+
+// headCommit asks git for the commit HEAD names.
+const headCommit = "rev-parse --verify --quiet --end-of-options HEAD^{commit}"
+
+// sealed is text sealed under ring, as git stores it.
+func sealed(t *testing.T, ring crypt.Ring, text string) string {
+	t.Helper()
+	out, err := ring.Seal(crypt.File{Plain: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 // lock writes the access file name, locking the ring for recipient.
@@ -223,6 +241,112 @@ func TestAChangeOfAccessLocksTheRingForAFileKeepingOnlyItsPublicKey(t *testing.T
 	}
 }
 
+func TestRemoveSealsWithTheNewKeyWhereTheRingHoldsAKeyDatedAhead(t *testing.T) {
+	e := newEncryptedWorld(t)
+	ahead, err := crypt.NewKey(made.AddDate(10, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ring, err = e.ring.Add(ahead); err != nil {
+		t.Fatal(err)
+	}
+	e.lock(t, "lee", e.lee.Recipient())
+	e.lock(t, "sam", newIdentity(t).Recipient().String())
+
+	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "sam")
+	if err != nil {
+		t.Fatalf("Remove(sam) error = %v", err)
+	}
+
+	newest, _ := e.opens(t, "lee", e.lee.Identity()).Newest()
+	if newest.ID() != got.Key || !newest.Made().Equal(ahead.Made().Add(time.Nanosecond)) {
+		t.Errorf("the newest key lee's file locks after Remove(sam) is %s, made %v; want the new key, %s, made just after the key dated ahead, %v", newest.ID(), newest.Made(), got.Key, ahead.Made())
+	}
+}
+
+func TestAddWritesNothingWhereAFileIsAtItsPathWhenItWrites(t *testing.T) {
+	e := newEncryptedWorld(t)
+	a := e.access()
+	a.Git = appearing{next: a.Git, at: listAccess, file: filepath.Join(e.root, ".ledger", "access", "sam")}
+
+	_, err := a.Add(t.Context(), e.project(t), e.held(), "sam", newIdentity(t).Recipient().String())
+
+	if !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), "so access stays as it was") {
+		t.Errorf("Add(sam), a file appearing at its path = %v; want it refused, access as it was", err)
+	}
+	if got := e.read(t, ".ledger/access/sam"); got != "someone else's\n" {
+		t.Errorf("access/sam after Add(sam) reads %q, want the file that appeared left as it was", got)
+	}
+	if adds(e.git) {
+		t.Errorf("Add(sam), a file appearing at its path, ran %q; want nothing staged", ran(e.git))
+	}
+}
+
+// appearing is git as next runs it, where a file appears as it is asked
+// to run at, as one another program writes would.
+type appearing struct {
+	next git.Runner
+	at   string
+	file string
+}
+
+func (r appearing) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	if strings.Join(cmd.Args, " ") == r.at {
+		if err := os.WriteFile(r.file, []byte("someone else's\n"), 0o644); err != nil {
+			return git.Result{}, err
+		}
+	}
+	return r.next.Run(ctx, cmd)
+}
+
+func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testing.T) {
+	tests := []struct {
+		name  string
+		where string // "HEAD" or "the index"
+		act   act
+	}{
+		{"adding, a key the index seals with", "the index", add("sam", newIdentity(t).Recipient().String())},
+		{"removing, a key HEAD seals with", "HEAD", remove("lee")},
+		{"rotating, a key HEAD seals with", "HEAD", rotate},
+		{"rotating, a key the index seals with", "the index", rotate},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.lock(t, "desk", newIdentity(t).Recipient().String())
+			later, err := crypt.NewKey(made)
+			if err != nil {
+				t.Fatal(err)
+			}
+			laterOnly, err := crypt.NewRing(later)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{".ledger/now.md": sealed(t, e.ring, "# Now\n"), ".ledger/later.md": sealed(t, laterOnly, "written after a key change\n")}
+			if tt.where == "HEAD" {
+				e.git.Tree("head", files)
+			} else {
+				e.setIndex(files)
+			}
+			before := e.accessFiles(t)
+
+			err = tt.act(t.Context(), e.access(), e.project(t), e.held())
+
+			want := "the ring your key opens lacks the project keys " + string(later.ID()) + ", which lines of the record are sealed with, so locking it again would lock everyone out of those lines"
+			fixer, ok := errors.AsType[interface {
+				error
+				Fix() string
+			}](err)
+			if !ok || err.Error() != want || fixer.Fix() != "ask someone whose access file holds "+string(later.ID())+" to make this change" {
+				t.Errorf("%s = %v; want %q, and to ask someone holding it", tt.name, err, want)
+			}
+			if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {
+				t.Errorf("%s, refused, changed .ledger/access or staged, ran %q", tt.name, ran(e.git))
+			}
+		})
+	}
+}
+
 func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 	other := newIdentity(t)
 	tests := []struct {
@@ -242,6 +366,12 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 		{
 			name:    "adding a name an access file has already",
 			act:     add("lee", other.Recipient().String()),
+			want:    "there's an access file named lee already",
+			wantFix: "give the key another name, or take lee's away first with ledger access remove lee",
+		},
+		{
+			name:    "adding a name an access file has in another case",
+			act:     add("LEE", other.Recipient().String()),
 			want:    "there's an access file named lee already",
 			wantFix: "give the key another name, or take lee's away first with ledger access remove lee",
 		},
@@ -390,7 +520,7 @@ func TestAChangeOfAccessThatFailsPutsBackWhatItWrote(t *testing.T) {
 	stageDesk := "add -- :(top,literal).ledger/access/desk"
 	tests := []struct {
 		name    string
-		fail    string // the git command that fails, if one does
+		fail    string // the git add that changes the index, then fails, if one does
 		locked  bool   // whether .ledger/access can't be written
 		act     act
 		command string
@@ -406,15 +536,16 @@ func TestAChangeOfAccessThatFailsPutsBackWhatItWrote(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
 			e.lock(t, "sam", newIdentity(t).Recipient().String())
-			before := e.accessFiles(t)
+			before, indexed := e.accessFiles(t), e.listing(t, listAccess)
+			a := e.access()
 			if tt.fail != "" {
-				e.git.Seed(tt.fail, indexLocked, &gittest.ExitError{Code: 128})
+				a.Git = stagesThenFails{e.world, tt.fail}
 			}
 			if tt.locked {
 				lockFolder(t, filepath.Join(e.root, ".ledger", "access"))
 			}
 
-			err := tt.act(t.Context(), e.access(), e.project(t), e.held())
+			err := tt.act(t.Context(), a, e.project(t), e.held())
 
 			fixer, ok := errors.AsType[interface {
 				error
@@ -426,11 +557,31 @@ func TestAChangeOfAccessThatFailsPutsBackWhatItWrote(t *testing.T) {
 			if got := e.accessFiles(t); !maps.Equal(got, before) {
 				t.Errorf("%s failing left .ledger/access holding %d files, want the %d before, each as it was", tt.name, len(got), len(before))
 			}
+			if got, ok := putBackWith(e.git); ok != (tt.fail != "") || ok && !strings.HasSuffix(got, indexed) {
+				t.Errorf("%s failing put the index back with %q, %t; want %t, ending in what it held before, %q", tt.name, got, ok, tt.fail != "", indexed)
+			}
 			if cached := e.cached(t); len(cached.Opening().Keys()) != 0 {
 				t.Errorf("%s failing left %v in the cache, want the key it made taken out", tt.name, cached.Opening())
 			}
 		})
 	}
+}
+
+// stagesThenFails is git as w fakes it, but for the add at, which changes
+// the index, then fails, as a git add stopped once it wrote the index
+// would.
+type stagesThenFails struct {
+	w  *world
+	at string
+}
+
+func (s stagesThenFails) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	if strings.Join(cmd.Args, " ") != s.at {
+		return staging{s.w}.Run(ctx, cmd)
+	}
+	s.w.index[".ledger/access/staged"] = "staged\n"
+	s.w.git.Index(s.w.index)
+	return indexLocked, &gittest.ExitError{Code: 128}
 }
 
 // lockFolder takes writing away from dir, so no file can be made or

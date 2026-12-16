@@ -179,3 +179,39 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 		t.Errorf("git status after the refusals = %q, want nothing changed", status)
 	}
 }
+
+// TestAStaleRingIsRefusedRatherThanLockedForEveryone: on one branch Lee
+// rotates and writes a line under the new key; on main Lee gives Sam
+// access with the ring before it. Once they merge, Sam's file locks the
+// older ring, and Sam's rotation, which would lock it for Lee too and lose
+// the newer key, is refused.
+func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
+	p := newPeople(t)
+	p.git("switch", "-q", "-c", "rotated")
+	key := newestKey(t, mustLedger(t, "access", "rotate"))
+	p.commit("rotated")
+	p.decide("second", "the-ipad-key", "")
+	p.commit("D2")
+	p.git("switch", "-q", "main")
+	mustLedger(t, "access", "add", "sam", p.samKey)
+	p.commit("sam given access")
+	p.git("merge", "-q", "--no-edit", "rotated")
+	p.git("push", "-q", "origin", "main")
+	clone := p.samsClone()
+
+	var code int
+	var stdout, stderr string
+	p.asSam(func() {
+		t.Chdir(clone)
+		code, stdout, stderr = ledger(t, "", "access", "rotate")
+	})
+
+	want := "ledger: the ring your key opens lacks the project keys " + key + ", which lines of the record are sealed with, so locking it again would lock everyone out of those lines\n" +
+		"fix: ask someone whose access file holds " + key + " to make this change\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("Sam's ledger access rotate, Sam's ring lacking %s = %d, stdout %q, stderr %q; want 1 and %q", key, code, stdout, stderr, want)
+	}
+	if status := gitAt(t, clone, "status", "--porcelain", "--", ".ledger/access"); status != "" {
+		t.Errorf("git status of .ledger/access in Sam's clone after the refusal = %q, want nothing changed", status)
+	}
+}

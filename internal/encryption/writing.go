@@ -60,6 +60,19 @@ func (w *writing) write(f file) error {
 	return nil
 }
 
+// writeNew writes f as write does, refusing where a file is at its path
+// already. On a filesystem that ignores case, a file whose name differs
+// from it only in case is there.
+func (w *writing) writeNew(f file) error {
+	if _, err := os.Lstat(w.onDisk(f.path)); !errors.Is(err, fs.ErrNotExist) {
+		if err == nil {
+			err = fmt.Errorf("a file is there already, by that name or one differing only in case: %w", fs.ErrExist)
+		}
+		return err
+	}
+	return w.write(f)
+}
+
 // remove removes the file at path, from the repository's root.
 func (w *writing) remove(path string) error {
 	before, err := w.before(path)
@@ -104,15 +117,13 @@ func (w *writing) makeDirs(dir string) error {
 		}
 		missing = append(missing, at)
 	}
+	slices.Reverse(missing)
+	// Noted first: a MkdirAll that fails part way leaves those it made.
+	w.dirs = append(w.dirs, missing...)
 	if len(missing) == 0 {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	slices.Reverse(missing)
-	w.dirs = append(w.dirs, missing...)
-	return nil
+	return os.MkdirAll(dir, 0o755)
 }
 
 // undo puts back what w changed: each file as it was, then the folders it

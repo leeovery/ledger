@@ -211,7 +211,13 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOn(t *testi
 // Enable runs.
 func (w *world) indexBefore(t *testing.T) string {
 	t.Helper()
-	res, err := w.git.Run(t.Context(), git.Command{Args: strings.Fields(listRecord)})
+	return w.listing(t, listRecord)
+}
+
+// listing is what git prints for list, a listing of the index.
+func (w *world) listing(t *testing.T, list string) string {
+	t.Helper()
+	res, err := w.git.Run(t.Context(), git.Command{Args: strings.Fields(list)})
 	if err != nil {
 		t.Fatal(err)
 	}
