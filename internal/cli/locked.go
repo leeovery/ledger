@@ -63,12 +63,10 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 	return nil
 }
 
-// summaryLocked is what the summary says of a record locked on this machine,
-// two lines: where, and how access comes, naming the keys folder.
-func summaryLocked(lock project.Lock, folder keys.Folder) [2]string {
-	return [2]string{
-		project.LockedHere + ", so what follows is only what it can read: " + lock.Where(),
-		fmt.Sprintf("fix: ask someone who can read the record to give your key access; your keys are in %s, "+
-			"where ledger key new makes one, and ledger key list prints its public key", folder),
-	}
+// writeLocked says, in the summary, that the record is locked on this
+// machine, and where, then how access comes, naming the keys folder.
+func writeLocked(out *lines, lock project.Lock, folder keys.Folder) {
+	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, lock.Where())
+	out.say("fix: ask someone who can read the record to give your key access; your keys are in %s, "+
+		"where ledger key new makes one, and ledger key list prints its public key", folder)
 }

@@ -201,9 +201,7 @@ func writePractice(out *lines, owner string, kinds record.Kinds) {
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.say("# Where the record stands")
 	if st.lock.Locked() {
-		for _, line := range summaryLocked(st.lock, folder) {
-			out.say("%s", line)
-		}
+		writeLocked(out, st.lock, folder)
 	}
 	if len(st.days) == 0 {
 		out.say("read first: %s; there's no session file yet", st.inFlight)
