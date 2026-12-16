@@ -44,7 +44,7 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := deps.Checker.Check(cmd.Context(), p, subject)
+			result, err := checker(deps, p).Check(cmd.Context(), p, subject)
 			if err != nil {
 				return err
 			}
@@ -52,6 +52,9 @@ func newCheckCommand(deps Deps) *cobra.Command {
 				// Located, not opened, so the format is known only from the
 				// settings the subject holds.
 				sayNotice(deps.Err, project.OlderNotice(result.Format, p.Writes()))
+			}
+			if result.Locked {
+				sayNotice(deps.Err, lockedNotice)
 			}
 			if asJSON {
 				err = writeJSON(deps.Out, checkResult(result))
@@ -72,6 +75,17 @@ func newCheckCommand(deps Deps) *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the problems and reports as JSON")
 	return cmd
 }
+
+// checker is the check of p's record for this process, opening what it reads
+// of an encrypted record with the machine's keys.
+func checker(deps Deps, p project.Project) check.Checker {
+	c := deps.Checker
+	c.Keys = keyring(deps, p)
+	return c
+}
+
+// lockedNotice is what a check says of a record locked on this machine.
+const lockedNotice = "the record is locked on this machine, so its content wasn't checked"
 
 // checkFlags are check's flags as given.
 type checkFlags struct {

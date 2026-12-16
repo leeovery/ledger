@@ -4,6 +4,8 @@ package renumber_test
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -474,5 +476,53 @@ func TestRenumberRefuses(t *testing.T) {
 				t.Errorf("Renumber() refused, but changed the log")
 			}
 		})
+	}
+}
+
+// lockedWhere opens nothing, and says a line stayed sealed in each tree that
+// read the file at path.
+type lockedWhere struct {
+	path string
+}
+
+func (k lockedWhere) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, bool, error) {
+	_, err := t.ReadFile(k.path)
+	return t, err == nil, nil
+}
+
+const encrypts = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
+
+func TestRenumberRefusesARecordLockedOnThisMachineAndWritesNothing(t *testing.T) {
+	r, _ := rebased(t)
+	r.write(".ledger.toml", encrypts)
+	log := r.read(project.LogPath)
+
+	_, err := renumber.Renumberer{Git: git.Exec{}, Keys: lockedWhere{project.LogPath}}.Renumber(t.Context(), r.project())
+
+	if _, ok := errors.AsType[*renumber.LockedError](err); !ok || r.read(project.LogPath) != log {
+		t.Errorf("Renumber() of a record locked here = %v; want a *LockedError, and the log as it was", err)
+	}
+}
+
+// TestACheckWhoseRenumberingTextIsLockedSaysSoAndReportsNoRenumbering locks
+// only the product page, which renumbering reads and the lineage doesn't.
+func TestACheckWhoseRenumberingTextIsLockedSaysSoAndReportsNoRenumbering(t *testing.T) {
+	r, _ := rebased(t)
+	r.write(".ledger.toml", encrypts)
+	p := r.project()
+	if _, err := (renumber.Renumberer{Git: git.Exec{}, Keys: lockedWhere{"nothing"}}).Renumber(t.Context(), p); err != nil {
+		t.Fatalf("Renumber() error = %v", err)
+	}
+	renumbered := func(r check.Result) bool {
+		return slices.ContainsFunc(r.Reports, func(f check.Finding) bool { return strings.Contains(f.Text, "renumbered") })
+	}
+	if open, err := (check.Checker{Git: git.Exec{}, Keys: lockedWhere{"nothing"}}).Check(t.Context(), p, check.WorkingTree()); err != nil || open.Locked || !renumbered(open) {
+		t.Fatalf("Check(working tree) with nothing locked = %+v, %v; want the renumbering reported", open, err)
+	}
+
+	got, err := check.Checker{Git: git.Exec{}, Keys: lockedWhere{productFile}}.Check(t.Context(), p, check.WorkingTree())
+
+	if err != nil || !got.Locked || renumbered(got) {
+		t.Errorf("Check(working tree) with the page locked = %+v, %v; want it locked, reporting no renumbering", got, err)
 	}
 }

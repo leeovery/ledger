@@ -20,6 +20,10 @@ import (
 // root: one file for each key the ring is locked for, named for it.
 const Dir = record.Dir + "/access"
 
+// GetAccess is what a person does whose machine can't read a record: has
+// their key given access by someone who can.
+const GetAccess = "ask someone who can read the record to give your key access; ledger key list prints its public key"
+
 // ErrNotOpened is returned, wrapped, when no key given opens an access file.
 var ErrNotOpened = errors.New("no key here opens it")
 

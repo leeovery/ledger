@@ -124,6 +124,61 @@ func TestOpeningOpensTheAccessFilesInTheCommitGitIsCheckingOut(t *testing.T) {
 	}
 }
 
+// noAccess is a record holding no access file.
+var noAccess = map[string]string{".ledger/now.md": "x\n"}
+
+// TestOpeningTheIndexReadsItsOwnAccessFilesFirst is a merge git commits
+// itself, of a branch from before encryption: only the index, which the
+// merge wrote, locks the key.
+func TestOpeningTheIndexReadsItsOwnAccessFilesFirst(t *testing.T) {
+	lee := newIdentity(t)
+	ring := ringMadeAt(t, made)
+	fake := gittest.New().Index(map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	stored := sealed(t, ring, "a line\n")
+
+	got, err := finder(t, fake, lee).Keyring().Opening(t.Context(), "", stored)
+
+	if err != nil || string(got.Open(stored)) != "a line\n" || len(fake.Ran()) != 2 {
+		t.Errorf("Opening(the index) = %v, %v, running %d git commands; want the ring the index's access file locks, read alone", got, err, len(fake.Ran()))
+	}
+}
+
+func TestOpeningTheIndexTurnsToTheCommitAMergeCherryPickOrRebaseJoins(t *testing.T) {
+	joining := []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"}
+	for _, under := range joining {
+		t.Run(under, func(t *testing.T) {
+			lee := newIdentity(t)
+			ring := ringMadeAt(t, made)
+			fake := withCommit(gittest.New().Index(noAccess), "HEAD", headTip, noAccess)
+			for _, rev := range joining {
+				fake = fake.Exit(verify(rev), 1)
+			}
+			fake = withCommit(fake, under, branchTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+			stored := sealed(t, ring, "a line\n")
+
+			got, err := finder(t, fake, lee).Keyring().Opening(t.Context(), "", stored)
+
+			if err != nil || string(got.Open(stored)) != "a line\n" {
+				t.Errorf("Opening(the index) with %s under way = %v, %v; want the ring its access file locks", under, got, err)
+			}
+		})
+	}
+}
+
+func TestOpeningTheIndexWithNothingUnderWayFindsOnlyWhatHEADLocks(t *testing.T) {
+	fake := withCommit(gittest.New().Index(noAccess), "HEAD", headTip, noAccess)
+	for _, rev := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
+		fake = fake.Exit(verify(rev), 1)
+	}
+	stored := sealed(t, ringMadeAt(t, made), "a line\n")
+
+	got, err := finder(t, fake, newIdentity(t)).Keyring().Opening(t.Context(), "", stored)
+
+	if err != nil || len(got.Keys()) != 0 {
+		t.Errorf("Opening(the index) with nothing under way = %v, %v; want no ring, and no error", got, err)
+	}
+}
+
 func TestOpeningTurnsToHEADWhereTheCommitGivenLocksNoKeyItNeeds(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)
@@ -254,6 +309,47 @@ func TestAKeyFoundOnlyOnAnotherBranchOpensButNeverSeals(t *testing.T) {
 
 	if err != nil || newestID(sealing) != newestID(ours) {
 		t.Errorf("Sealing() after the branch was opened = %v, %v; want the default branch's %v, never the key made later", sealing, err, ours)
+	}
+}
+
+// TestAKeyFoundWithNoCommitNamedOpensButNeverSeals plants, at each place
+// the index's keys are found, a ring holding a key newer than the default
+// branch's, locked to lee's key: it opens what it sealed, but never seals
+// (D108).
+func TestAKeyFoundWithNoCommitNamedOpensButNeverSeals(t *testing.T) {
+	joining := []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"}
+	for _, at := range append([]string{"the index"}, joining...) {
+		t.Run(at, func(t *testing.T) {
+			lee := newIdentity(t)
+			ours := ringMadeAt(t, made)
+			planted, err := ours.Merge(ringMadeAt(t, made.AddDate(10, 0, 0)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			plantedHere := map[string]string{".ledger/access/lee": accessFile(t, planted, lee)}
+			fake := withCommit(onlyMain(), mainTip, mainTip, map[string]string{".ledger/access/lee": accessFile(t, ours, lee)})
+			fake = withCommit(fake, "HEAD", headTip, noAccess)
+			for _, rev := range joining {
+				fake = fake.Exit(verify(rev), 1)
+			}
+			if at == "the index" {
+				fake = fake.Index(plantedHere)
+			} else {
+				fake = withCommit(fake.Index(noAccess), at, branchTip, plantedHere)
+			}
+			keyring := finder(t, fake, lee).Keyring()
+			underPlanted := sealed(t, planted, "a planted line\n")
+
+			opening, err := keyring.Opening(t.Context(), "", underPlanted)
+			if err != nil || string(opening.Open(underPlanted)) != "a planted line\n" {
+				t.Fatalf("Opening(the index) with the key planted in %s = %v, %v; want its lines opened", at, opening, err)
+			}
+			sealing, err := keyring.Sealing(t.Context())
+
+			if err != nil || newestID(sealing) != newestID(ours) {
+				t.Errorf("Sealing() after a key planted in %s was opened = %v, %v; want the default branch's %v, never the key made later", at, sealing, err, ours)
+			}
+		})
 	}
 }
 
@@ -527,7 +623,7 @@ func TestCacheAddsFromManyAtOnceLoseNone(t *testing.T) {
 func TestAKeyringWarnsOfACacheThatWontDecodeAndOpensAllTheSame(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)
-	fake := withCommit(gittest.New(), "HEAD", headTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	fake := withCommit(gittest.New().Index(noAccess), "HEAD", headTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
 	var warned []error
 	f := finder(t, fake, lee)
 	f.Warn = func(err error) { warned = append(warned, err) }
@@ -557,7 +653,7 @@ func TestAKeyringWarnsOfACacheThatWontDecodeAndOpensAllTheSame(t *testing.T) {
 func TestAKeyringThatCantWriteTheCacheKeepsWhatItOpenedAndWarnsOnce(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)
-	fake := withCommit(gittest.New(), "HEAD", headTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
+	fake := withCommit(gittest.New().Index(noAccess), "HEAD", headTip, map[string]string{".ledger/access/lee": accessFile(t, ring, lee)})
 	var warned []error
 	f := finder(t, fake, lee)
 	f.Warn = func(err error) { warned = append(warned, err) }

@@ -30,7 +30,7 @@ func SetEncryptOn(text []byte) ([]byte, error) {
 	if !one {
 		return nil, fmt.Errorf("%s: there's no one line that sets format alone, as format = 1, to set encrypt after", File)
 	}
-	if on, ok := encryptOf(out); !ok || !on {
+	if on, ok := EncryptOf(out); !ok || !on {
 		return nil, fmt.Errorf("%s: setting encrypt didn't set it to true", File)
 	}
 	return out, nil
@@ -44,9 +44,9 @@ func withNewline(line []byte) []byte {
 	return append(slices.Clip(line), '\n')
 }
 
-// encryptOf is the value of encrypt the text of .ledger.toml sets, read
+// EncryptOf is the value of encrypt the text of .ledger.toml sets, read
 // alone, and whether it sets one.
-func encryptOf(text []byte) (bool, bool) {
+func EncryptOf(text []byte) (bool, bool) {
 	var w struct {
 		Encrypt bool `toml:"encrypt"`
 	}

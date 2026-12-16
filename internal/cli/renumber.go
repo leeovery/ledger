@@ -28,7 +28,9 @@ func newRenumberCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := deps.Renumberer.Renumber(cmd.Context(), p)
+			renumberer := deps.Renumberer
+			renumberer.Keys = keyring(deps, p)
+			result, err := renumberer.Renumber(cmd.Context(), p)
 			if err != nil {
 				return err
 			}

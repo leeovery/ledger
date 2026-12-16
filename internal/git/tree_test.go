@@ -107,6 +107,50 @@ func TestTreeLeavesOutLinks(t *testing.T) {
 	}
 }
 
+func TestMapGivesEachFileReadWhatTheFunctionMakesOfIt(t *testing.T) {
+	for name, make := range trees(t) {
+		t.Run(name, func(t *testing.T) {
+			tree, _, err := make()
+			if err != nil {
+				t.Fatalf("tree error = %v", err)
+			}
+			var given []string
+
+			mapped, err := tree.Map(func(p string, data []byte) ([]byte, error) {
+				given = append(given, p)
+				return []byte(strings.ToUpper(string(data))), nil
+			})
+
+			if want := []string{".ledger/record.jsonl", ".ledger/sessions/2026-12-01.md"}; err != nil || !slices.Equal(given, want) {
+				t.Fatalf("Map() = %v, giving %q; want the files read, %q", err, given, want)
+			}
+			if got, err := fs.ReadFile(mapped, ".ledger/record.jsonl"); err != nil || string(got) != strings.ToUpper(logText) {
+				t.Errorf("the mapped log = %q, %v; want %q", got, err, strings.ToUpper(logText))
+			}
+			if got, err := fs.ReadFile(tree, ".ledger/record.jsonl"); err != nil || string(got) != logText {
+				t.Errorf("the tree mapped, after Map = %q, %v; want it as it was, %q", got, err, logText)
+			}
+			if _, err := fs.ReadFile(mapped, "run.sh"); err == nil {
+				t.Errorf("ReadFile(run.sh) of the mapped tree succeeded; want a file the tree didn't read still unread")
+			}
+		})
+	}
+}
+
+func TestMapStopsAtTheFunctionsFirstError(t *testing.T) {
+	tree, _, err := trees(t)["a commit"]()
+	if err != nil {
+		t.Fatalf("tree error = %v", err)
+	}
+	refused := errors.New("refused")
+
+	_, err = tree.Map(func(string, []byte) ([]byte, error) { return nil, refused })
+
+	if !errors.Is(err, refused) {
+		t.Errorf("Map() error = %v, want the function's", err)
+	}
+}
+
 func TestTreeListsItsFolders(t *testing.T) {
 	for name, make := range trees(t) {
 		t.Run(name, func(t *testing.T) {

@@ -91,7 +91,7 @@ func (e *LockedError) Fix() string {
 	if e.Unstaged {
 		return "stage the access file ledger encrypt on wrote first, with git add " + access.Dir + ", then add again"
 	}
-	return "ask someone who can read the record to give your key access; ledger key list prints its public key"
+	return access.GetAccess
 }
 
 // fixer is an error that says how to fix it.

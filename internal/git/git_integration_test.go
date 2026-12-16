@@ -578,6 +578,50 @@ func TestTreesFollowLinksToAFileInTheRepositoryAndSayWhereOthersLead(t *testing.
 	}
 }
 
+func TestMapGivesALinkListedAsAFileAsTheFileItLeadsToAndNeverALinksTarget(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, ".ledger", "spec.md"), "# Spec\n")
+	writeFile(t, filepath.Join(repo, "docs", "plain.md"), "# Plain\n")
+	links := map[string]string{
+		"docs/page.md":     "../.ledger/spec.md",
+		".ledger/out.md":   "../docs/plain.md",
+		".ledger/gone.md":  "nowhere.md",
+		".ledger/inner.md": "spec.md",
+	}
+	for link, target := range links {
+		if err := os.Symlink(target, filepath.Join(repo, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(t, repo, "add", "-A")
+	commitAll(t, repo, "links")
+	tree, err := r.CommitTree(t.Context(), "HEAD", []string{".ledger", "docs"}, func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := make(map[string]string)
+
+	mapped, err := tree.Map(func(p string, data []byte) ([]byte, error) {
+		given[p] += string(data)
+		return append([]byte("mapped "), data...), nil
+	})
+
+	want := map[string]string{".ledger/spec.md": "# Spec\n# Spec\n# Spec\n", "docs/plain.md": "# Plain\n# Plain\n"}
+	if err != nil || !reflect.DeepEqual(given, want) {
+		t.Errorf("Map() = %v, giving %q; want each file by the path of the file it holds, %q, and no link's target", err, given, want)
+	}
+	for p, text := range map[string]string{"docs/page.md": "mapped # Spec\n", ".ledger/out.md": "mapped # Plain\n"} {
+		if got, err := fs.ReadFile(mapped, p); err != nil || string(got) != text {
+			t.Errorf("the mapped %s = %q, %v; want %q", p, got, err, text)
+		}
+	}
+	if !reflect.DeepEqual(mapped.Links(), tree.Links()) || mapped.Target("docs/page.md") != ".ledger/spec.md" {
+		t.Errorf("the mapped tree's links = %+v, docs/page.md leading to %q; want them as the tree's, %+v, and .ledger/spec.md",
+			mapped.Links(), mapped.Target("docs/page.md"), tree.Links())
+	}
+}
+
 func TestLFSInstalledIsGitFindingGitLFS(t *testing.T) {
 	r := git.Repo{Runner: git.Exec{}, Dir: realRepo(t)}
 	gitAt, err := exec.LookPath("git")

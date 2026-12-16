@@ -304,3 +304,26 @@ func TestLacksNothingWhereTheRingHoldsEveryKey(t *testing.T) {
 		t.Errorf("Lacks(%q) under a ring of both keys = %v, want none", stored, got)
 	}
 }
+
+func TestSealedFindsALineStillInStoredForm(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	stored := seal(t, ringOf(t, newer), "secret\n")
+	tests := []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"plain lines", "# Now\n\n- one\n", false},
+		{"an empty file", "", false},
+		{"a line that only looks stored", "L1:7a7b2a85:not base64!\n", false},
+		{"a stored line among plain ones", "before\n" + stored + "after", true},
+		{"a stored last line with no newline", strings.TrimSuffix(stored, "\n"), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := crypt.Sealed([]byte(tt.text)); got != tt.want {
+				t.Errorf("Sealed(%q) = %v, want %v", tt.text, got, tt.want)
+			}
+		})
+	}
+}

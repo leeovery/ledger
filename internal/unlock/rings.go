@@ -1,7 +1,8 @@
 // Package unlock finds the project keys a machine can open for a
 // repository: those it opened before, kept in a cache every worktree
 // shares, and those the access files in the repository's commits lock for
-// the machine's own keys. It knows which of them may seal new lines.
+// the machine's own keys. It knows which of them may seal new lines, and
+// opens with them what Ledger reads of its record out of git.
 package unlock
 
 import (

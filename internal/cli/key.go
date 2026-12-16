@@ -4,9 +4,12 @@ import (
 	"errors"
 	"path/filepath"
 
+	"filippo.io/age"
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/keys"
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/unlock"
 )
 
 // givenKeyName is what a key given beside the keys folder goes by.
@@ -95,6 +98,24 @@ func keyName(k keys.Key) string {
 		return givenKeyName
 	}
 	return k.Name()
+}
+
+// keyring is the keyring a process opens p's record with, finding keys in
+// the repository's cache, then its access files, with the machine's keys.
+// It reads the keys, saying which files in the keys folder it skipped, and
+// asks git, only when a line it opens needs them; what it carries on past
+// it says on stderr.
+func keyring(deps Deps, p project.Project) *unlock.Keyring {
+	finder := unlock.Finder{
+		Repo:  p.Git(deps.Git),
+		Cache: unlock.CacheIn(p.GitDir()),
+		Keys: func() ([]age.Identity, error) {
+			held, err := readKeys(deps)
+			return held.Identities(), err
+		},
+		Warn: func(err error) { showText(deps.Err, err) },
+	}
+	return finder.Keyring()
 }
 
 // readKeys reads the machine's keys, the keys folder's and the one

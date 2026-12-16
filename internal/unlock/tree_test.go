@@ -1,0 +1,123 @@
+package unlock_test
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"filippo.io/age"
+
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/unlock"
+)
+
+// treeAt is the tree of the files under .ledger and docs that fake holds in
+// the commit headTip, read whole.
+func treeAt(t *testing.T, fake *gittest.Runner) git.Tree {
+	t.Helper()
+	tree, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headTip, []string{".ledger", "docs"}, func(string) bool { return true })
+	if err != nil {
+		t.Fatalf("CommitTree() error = %v", err)
+	}
+	return tree
+}
+
+// noKeys is a Finder's Keys that fails the test where it is asked.
+func noKeys(t *testing.T) func() ([]age.Identity, error) {
+	t.Helper()
+	return func() ([]age.Identity, error) {
+		t.Errorf("the machine's keys were read")
+		return nil, nil
+	}
+}
+
+func readTree(t *testing.T, tree fs.FS, name string) string {
+	t.Helper()
+	data, err := fs.ReadFile(tree, name)
+	if err != nil {
+		t.Fatalf("ReadFile(%s) error = %v", name, err)
+	}
+	return string(data)
+}
+
+func TestOpenTreeOpensTheRecordsFilesWithTheRingThatOpensThem(t *testing.T) {
+	ring := ringMadeAt(t, made)
+	fake := gittest.New().Tree(headTip, map[string]string{
+		".ledger/record.jsonl": string(sealed(t, ring, "{}\n")),
+		".ledger/now.md":       string(sealed(t, ring, "# Now\n\n- a thread")),
+	})
+	f := finder(t, fake)
+	f.Keys = noKeys(t)
+	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ring)); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+
+	if err != nil || locked {
+		t.Fatalf("OpenTree() = locked %v, %v; want it opened", locked, err)
+	}
+	for name, want := range map[string]string{".ledger/record.jsonl": "{}\n", ".ledger/now.md": "# Now\n\n- a thread"} {
+		if got := readTree(t, opened, name); got != want {
+			t.Errorf("the opened %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestOpenTreeLeavesLinesNoKeyOpensAndSaysOneStayedSealed(t *testing.T) {
+	ours, theirs := ringMadeAt(t, made), ringMadeAt(t, made)
+	stored := string(sealed(t, ours, "ours\n")) + string(sealed(t, theirs, "theirs\n"))
+	fake := gittest.New().Tree(headTip, map[string]string{".ledger/now.md": stored}).Exit(verify(headTip), 1).Exit(verify("HEAD"), 1)
+	f := finder(t, fake, newIdentity(t))
+	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ours)); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+
+	if err != nil || !locked {
+		t.Fatalf("OpenTree() = locked %v, %v; want a line left sealed", locked, err)
+	}
+	if got, want := readTree(t, opened, ".ledger/now.md"), "ours\n"+string(sealed(t, theirs, "theirs\n")); got != want {
+		t.Errorf("the opened now.md = %q, want %q: the line under our key opened, the other as it was", got, want)
+	}
+}
+
+func TestOpenTreeLeavesFilesOutsideTheRecordAsTheyAre(t *testing.T) {
+	ring := ringMadeAt(t, made)
+	quoted := string(sealed(t, ring, "quoted\n"))
+	fake := gittest.New().Tree(headTip, map[string]string{"docs/ciphertext.md": quoted})
+	f := finder(t, fake)
+	f.Keys = noKeys(t)
+	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ring)); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+
+	if got := readTree(t, opened, "docs/ciphertext.md"); err != nil || locked || got != quoted {
+		t.Errorf("OpenTree() = docs/ciphertext.md %q, locked %v, %v; want it as git holds it, and nothing locked", got, locked, err)
+	}
+}
+
+func TestOpenTreeOfPlainFilesReadsNoKeysAndAsksGitNothingMore(t *testing.T) {
+	fake := gittest.New().Tree(headTip, map[string]string{".ledger/record.jsonl": "{}\n", "docs/a.md": "# A\n"})
+	tree := treeAt(t, fake)
+	listed := len(fake.Ran())
+	cache := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keyring := unlock.Finder{Repo: git.Repo{Runner: fake}, Cache: unlock.Cache(cache), Keys: noKeys(t)}.Keyring()
+
+	opened, locked, err := keyring.OpenTree(t.Context(), headTip, tree)
+
+	if err != nil || locked || readTree(t, opened, ".ledger/record.jsonl") != "{}\n" {
+		t.Errorf("OpenTree() of plain files = locked %v, %v; want them as they are, the cache, a folder, never read", locked, err)
+	}
+	if ran := len(fake.Ran()); ran != listed {
+		t.Errorf("OpenTree() of plain files ran %d git commands, want none", ran-listed)
+	}
+}

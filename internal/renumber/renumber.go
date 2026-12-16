@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // errRebasing is renumber asked for while a rebase is under way, when the
@@ -27,7 +29,22 @@ var errRebasing = errors.New("a rebase is under way: resolve a conflict in the l
 // Renumberer renumbers a branch's own entries.
 type Renumberer struct {
 	Git git.Runner
+	// Keys opens what the machine's keys open of a record kept encrypted, as
+	// it is read out of git: one keyring for the process, given once the
+	// project is open. A record kept plain never asks it.
+	Keys project.Opener
 }
+
+// LockedError is a record renumber can't read: what git holds of it keeps a
+// line that no key on this machine opens, so the record is locked here.
+type LockedError struct{}
+
+func (*LockedError) Error() string {
+	return "the record is locked on this machine, so renumber can't read what git holds of it"
+}
+
+// Fix is how the machine gets a key that opens the record.
+func (*LockedError) Fix() string { return access.GetAccess }
 
 // Renumber renumbers the log, as Plan does, against the default branch's
 // text HEAD holds, at the newest of the merge bases HEAD has with its refs,
@@ -43,7 +60,9 @@ type Renumberer struct {
 // where the record's format isn't the one this Ledger writes; where nothing
 // moves, it writes nothing. On the default branch with no remote, nothing
 // is a branch's own, so it moves nothing; where git names no default
-// branch, it refuses.
+// branch, it refuses. What it reads out of git of a record kept encrypted
+// is opened with r.Keys, and where a line of it stays sealed, it refuses,
+// its error a *LockedError.
 func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, error) {
 	if err := p.Writable(); err != nil {
 		return Result{}, err
@@ -63,7 +82,7 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 	if !ok {
 		return Result{}, errors.New("nothing is committed yet, so there is nothing to renumber")
 	}
-	base, baseTree, ok, err := defaultText(ctx, repo, p, head)
+	base, baseTree, ok, err := defaultText(ctx, repo, r.Keys, p, head)
 	if err != nil || !ok {
 		return Result{}, err
 	}
@@ -71,7 +90,7 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 	if err != nil {
 		return Result{}, err
 	}
-	headLog, err := committedLog(ctx, repo, head)
+	headLog, err := committedLog(ctx, repo, r.Keys, p, head)
 	if err != nil {
 		return Result{}, err
 	}
@@ -92,7 +111,7 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 	if err != nil || len(result.Moved) == 0 {
 		return Result{}, err
 	}
-	headText, err := TextAt(ctx, repo, p, head)
+	headText, err := TextAt(ctx, repo, r.Keys, p, head)
 	if err != nil {
 		return Result{}, err
 	}
@@ -101,13 +120,29 @@ func (r Renumberer) Renumber(ctx context.Context, p project.Project) (Result, er
 }
 
 // TextAt is the text renumbering reports on as the commit holds it: the
-// log, the session files and the pages, reading no other file it lists.
-func TextAt(ctx context.Context, repo git.Repo, p project.Project, commit string) (git.Tree, error) {
+// log, the session files and the pages, reading no other file it lists but
+// the settings, opened with keys as p and those settings say. Where a line
+// of it stays sealed, it refuses, its error a *LockedError.
+func TextAt(ctx context.Context, repo git.Repo, keys project.Opener, p project.Project, commit string) (git.Tree, error) {
 	pages := p.Pages()
 	reported := func(f string) bool {
-		return f == project.LogPath || strings.HasPrefix(f, project.SessionsDir+"/") || pages.Holds(f)
+		return f == settings.File || f == project.LogPath || strings.HasPrefix(f, project.SessionsDir+"/") || pages.Holds(f)
 	}
-	return repo.CommitTree(ctx, commit, append([]string{project.LogPath, project.SessionsDir}, pages.Under()...), reported)
+	t, err := repo.CommitTree(ctx, commit, append([]string{settings.File, project.LogPath, project.SessionsDir}, pages.Under()...), reported)
+	if err != nil {
+		return git.Tree{}, err
+	}
+	return opened(ctx, keys, p, commit, t)
+}
+
+// opened is t, read out of git at commit, as p reads it with keys,
+// refusing it where p is locked.
+func opened(ctx context.Context, keys project.Opener, p project.Project, commit string, t git.Tree) (git.Tree, error) {
+	t, locked, err := p.Opened(ctx, keys, commit, t)
+	if err == nil && locked {
+		return git.Tree{}, &LockedError{}
+	}
+	return t, err
 }
 
 // defaultText is the default branch's text renumbering reads, where HEAD,
@@ -116,7 +151,7 @@ func TextAt(ctx context.Context, repo git.Repo, p project.Project, commit string
 // what's checked out, as on it with no remote: no entry is a branch's own.
 // Where git names no default branch, it refuses, as EnsureDefaultBranch
 // does, rather than find nothing to renumber.
-func defaultText(ctx context.Context, repo git.Repo, p project.Project, head string) (git.Branch, git.Tree, bool, error) {
+func defaultText(ctx context.Context, repo git.Repo, keys project.Opener, p project.Project, head string) (git.Branch, git.Tree, bool, error) {
 	d, err := repo.DefaultBranch(ctx)
 	if err != nil {
 		return git.Branch{}, git.Tree{}, false, err
@@ -135,14 +170,18 @@ func defaultText(ctx context.Context, repo git.Repo, p project.Project, head str
 	if !ok {
 		return git.Branch{}, git.Tree{}, false, fmt.Errorf("HEAD shares no history with the default branch, %s, so there is nothing to renumber against", d.Name)
 	}
-	tree, err := TextAt(ctx, repo, p, base.Commit)
+	tree, err := TextAt(ctx, repo, keys, p, base.Commit)
 	return base, tree, true, err
 }
 
-// committedLog is the log as the commit holds it.
-func committedLog(ctx context.Context, repo git.Repo, commit string) ([]byte, error) {
-	tree, err := repo.CommitTree(ctx, commit, []string{project.LogPath}, all)
+// committedLog is the log as the commit holds it, opened with keys as p and
+// the commit's settings say.
+func committedLog(ctx context.Context, repo git.Repo, keys project.Opener, p project.Project, commit string) ([]byte, error) {
+	tree, err := repo.CommitTree(ctx, commit, []string{settings.File, project.LogPath}, all)
 	if err != nil {
+		return nil, err
+	}
+	if tree, err = opened(ctx, keys, p, commit, tree); err != nil {
 		return nil, err
 	}
 	return readOptional(tree, project.LogPath)

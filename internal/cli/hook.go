@@ -39,7 +39,7 @@ func newCommitHookCommand(deps Deps, name string) *cobra.Command {
 				return err
 			}
 			rewriteOlderHooks(cmd, p.Git(deps.Git))
-			h := hookCheck{cmd: cmd, deps: deps, p: p}
+			h := newHookCheck(cmd, deps, p)
 			refused, err := h.check(check.Index())
 			if err != nil {
 				return err
@@ -114,7 +114,7 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 	if err != nil {
 		return err
 	}
-	c := pushCheck{hook: hookCheck{cmd: cmd, deps: deps, p: p}, remote: remote, held: held, alone: make(map[string]bool)}
+	c := pushCheck{hook: newHookCheck(cmd, deps, p), remote: remote, held: held, alone: make(map[string]bool)}
 	failed := false
 	for _, tip := range tips {
 		refused, err := c.refuses(tip)
@@ -139,7 +139,7 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 // each commit whose check doesn't depend on the ref it's pushed to checked
 // once, however many refs push it.
 type pushCheck struct {
-	hook         hookCheck
+	hook         *hookCheck
 	remote, held string
 	alone        map[string]bool // whether each commit checked alone was refused, by its id
 }
@@ -193,29 +193,39 @@ func runLFSPrePush(cmd *cobra.Command, deps Deps, repo git.Repo, args []string, 
 	return nil
 }
 
-// hookCheck checks what a git hook runs on in the project p, located.
+// hookCheck checks what a git hook runs on in the project p, located, with
+// the check of p's record for the process.
 type hookCheck struct {
 	cmd     *cobra.Command
-	deps    Deps
+	checker check.Checker
 	p       project.Project
 	noticed bool // whether it has said the record is at an older format
+	locked  bool // whether it has said the record is locked on this machine
+}
+
+func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
+	return &hookCheck{cmd: cmd, checker: checker(deps, p), p: p}
 }
 
 // check checks s, the index or a commit, prints what it found as ledger
 // check does, on stderr, which git shows for a push as for a commit, and
 // reports whether it refused. Where the record s holds is at an older
-// format, it says so first, and to migrate, once however many subjects the
-// hook checks. Where there was nothing to check, as on a branch
-// from before Ledger, or in a repository without it under a global hooks
-// folder, it says nothing.
+// format, it says so first, and to migrate, and where it is locked on this
+// machine, it says so, each once however many subjects the hook checks.
+// Where there was nothing to check, as on a branch from before Ledger, or
+// in a repository without it under a global hooks folder, it says nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
-	result, err := h.deps.Checker.Check(h.cmd.Context(), h.p, s)
+	result, err := h.checker.Check(h.cmd.Context(), h.p, s)
 	if err != nil || result.Nothing {
 		return false, err
 	}
 	if notice := project.OlderHookNotice(result.Format, h.p.Writes()); notice != "" && !h.noticed {
 		h.noticed = true
 		sayNotice(h.cmd.ErrOrStderr(), notice)
+	}
+	if result.Locked && !h.locked {
+		h.locked = true
+		sayNotice(h.cmd.ErrOrStderr(), lockedNotice)
 	}
 	return result.Refused(), writeCheck(h.cmd.ErrOrStderr(), result)
 }
