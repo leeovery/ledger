@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -56,9 +57,13 @@ type Deps struct {
 	// gives one to a cloud session.
 	LedgerKey keys.Given
 	// Machine puts Ledger's filter in the global git config.
-	Machine setup.Machine
-	Enabler encryption.Enabler
-	Access  encryption.Access
+	Machine  setup.Machine
+	Enabler  encryption.Enabler
+	Disabler encryption.Disabler
+	Access   encryption.Access
+	// Reopener checks out again what a checkout left sealed, once a key
+	// here opens it.
+	Reopener encryption.Reopener
 }
 
 // GitLFS runs Git LFS's commands: a run of git attached to the person's
@@ -79,7 +84,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
-	deps.Open = openMendingFilter(deps.Open, deps.Machine, deps.Err)
+	deps.Open = openReopening(openMendingFilter(deps.Open, deps.Machine, deps.Err), deps)
 	// A writer refuses a record at an older format, and the summary and
 	// migrate say the format themselves: only readers give the notice.
 	reads := deps
@@ -134,6 +139,32 @@ func openMendingFilter(open func(ctx context.Context) (project.Project, error), 
 			showText(w, fmt.Errorf("this record is encrypted: %w", err))
 		case mended:
 			sayNotice(w, machineSetUp)
+		}
+		return p, nil
+	}
+}
+
+// openReopening is open, which, in a project whose record is encrypted,
+// checks out again each file of the record a checkout left sealed that a
+// key here now opens, saying so on deps.Err, a line, and names there each
+// it left as it is, as it holds edits of the person's own (D100). Where it
+// can't, it says why there and goes on: the command reads what it can.
+func openReopening(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
+	return func(ctx context.Context) (project.Project, error) {
+		p, err := open(ctx)
+		if err != nil || !p.Settings.Encrypt {
+			return p, err
+		}
+		done, err := deps.Reopener.Reopen(ctx, p, keyring(deps, p))
+		if err != nil {
+			showText(deps.Err, fmt.Errorf("lines a checkout left sealed stay sealed: %w", err))
+			return p, nil
+		}
+		if len(done.CheckedOut) > 0 {
+			sayNotice(deps.Err, "checked out again, plain, as a key here now opens what a checkout left sealed: "+strings.Join(done.CheckedOut, ", "))
+		}
+		if len(done.Edited) > 0 {
+			showText(deps.Err, &encryption.EditedError{Paths: done.Edited})
 		}
 		return p, nil
 	}

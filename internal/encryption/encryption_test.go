@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
@@ -298,19 +300,27 @@ func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testin
 
 func TestEnableThatFailsLeavesTheFilesThatWereThereAsTheyWere(t *testing.T) {
 	tests := []struct {
-		name  string
-		files map[string]string // on disk before, from the root
+		name string
+		// files are on disk before, from the root, given a public key of
+		// someone else's.
+		files func(recipient string) map[string]string
 	}{
-		{"attributes already the filter's", map[string]string{".ledger/.gitattributes": string(filter.Attributes())}},
-		{"an access file already there", map[string]string{".ledger/access/lee": "an older access file\n"}},
+		{"attributes already the filter's", func(string) map[string]string {
+			return map[string]string{".ledger/.gitattributes": string(filter.Attributes())}
+		}},
+		{"an access file kept from before", func(recipient string) map[string]string {
+			return map[string]string{".ledger/access/sam": "recipient: " + recipient + "\n"}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.newKey(t, "lee")
-			for path, text := range tt.files {
+			files := tt.files(newIdentity(t).Recipient().String())
+			for path, text := range files {
 				writeFile(t, filepath.Join(w.root, filepath.FromSlash(path)), text)
 			}
+			w.git.Stdout(stageSam, "")
 			before := w.indexBefore(t)
 			lockRoot(t, w.root)
 
@@ -318,7 +328,7 @@ func TestEnableThatFailsLeavesTheFilesThatWereThereAsTheyWere(t *testing.T) {
 				t.Fatalf("Enable() with %s, the settings unwritable = no error, want it failed", tt.name)
 			}
 
-			for path, text := range tt.files {
+			for path, text := range files {
 				if got := w.read(t, path); got != text {
 					t.Errorf("%s after Enable() failed reads %q, want it as it was, %q", path, got, text)
 				}
@@ -577,5 +587,93 @@ func TestEnableRefusesAndWritesNothing(t *testing.T) {
 				t.Errorf("Enable(%q) refused ran %q, want nothing staged or set", tt.key, got)
 			}
 		})
+	}
+}
+
+// keep writes the access file name as encryption turned off leaves it,
+// keeping recipient alone.
+func (w *world) keep(t *testing.T, name, recipient string) {
+	t.Helper()
+	writeFile(t, filepath.Join(w.root, ".ledger", "access", name), "recipient: "+recipient+"\n")
+	w.git.Stdout("add -- :(top,literal).ledger/access/"+name, "")
+}
+
+// turnedOff has w's settings set encrypt = false, as ledger encrypt off
+// leaves them.
+func (w *world) turnedOff(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(w.root, ".ledger.toml"), settingsText+"encrypt = false\n")
+}
+
+func TestEnableAgainLocksTheNewRingForEveryKeyKept(t *testing.T) {
+	w := newWorld(t)
+	w.turnedOff(t)
+	lee, sam := w.newKey(t, "lee"), newIdentity(t)
+	w.keep(t, "lee", lee.Recipient())
+	w.keep(t, "sam", sam.Recipient().String())
+
+	got, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+	if err != nil {
+		t.Fatalf("Enable() with lee's and sam's access files kept = %v, want encryption on", err)
+	}
+
+	for name, id := range map[string]age.Identity{"lee": lee.Identity(), "sam": sam} {
+		file, err := access.Parse([]byte(w.read(t, ".ledger/access/"+name)))
+		if err != nil {
+			t.Fatalf("access/%s after Enable(): %v", name, err)
+		}
+		if ring, err := file.Open(id); err != nil || keyID(ring) != got.Key {
+			t.Errorf("%s's key opens %v, %v from access/%s; want the ring of the project key made, %s", name, ring, err, name, got.Key)
+		}
+	}
+	wrote := []string{".ledger/access/lee", ".ledger/access/sam", ".ledger/.gitattributes", ".ledger.toml"}
+	if got.For != "lee" || !slices.Equal(got.Kept, []string{"sam"}) || !slices.Equal(got.Wrote, wrote) {
+		t.Errorf("Enable() = %+v; want it locked for lee, sam kept, and %q written", got, wrote)
+	}
+}
+
+func TestEnableAgainLocksTheNewRingForTheKeyNamedWhereNoKeptFileIsForIt(t *testing.T) {
+	w := newWorld(t)
+	w.turnedOff(t)
+	lee, sam := w.newKey(t, "lee"), newIdentity(t)
+	w.keep(t, "sam", sam.Recipient().String())
+
+	got, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+	if err != nil {
+		t.Fatalf("Enable() with sam's access file kept = %v, want encryption on", err)
+	}
+
+	file, err := access.Parse([]byte(w.read(t, ".ledger/access/lee")))
+	if err != nil || file.Recipient() != lee.Recipient() {
+		t.Fatalf("access/lee after Enable() reads %v; want one locked for lee's key", err)
+	}
+	if !slices.Equal(got.Kept, []string{"sam"}) || !slices.Equal(got.Wrote, []string{".ledger/access/sam", ".ledger/access/lee", ".ledger/.gitattributes", ".ledger.toml"}) {
+		t.Errorf("Enable() = %+v; want sam kept, and lee's access file written after it", got)
+	}
+}
+
+func TestEnableAgainRefusesAKeptFileNamedAsTheKeyIsForAnotherKey(t *testing.T) {
+	w := newWorld(t)
+	w.turnedOff(t)
+	w.newKey(t, "lee")
+	kept := "recipient: " + newIdentity(t).Recipient().String() + "\n"
+	writeFile(t, filepath.Join(w.root, ".ledger", "access", "Lee"), kept)
+
+	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+	fixer, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err)
+	want, wantFix := ".ledger/access/Lee, kept from when encryption was last on, is for another key than your key lee",
+		"name another key with --key, or move .ledger/access/Lee aside, then ledger encrypt on"
+	if !ok || err.Error() != want || fixer.Fix() != wantFix {
+		t.Errorf("Enable() with access/Lee kept for another key = %v; want %q, fix %q", err, want, wantFix)
+	}
+	if got := w.read(t, ".ledger/access/Lee"); got != kept {
+		t.Errorf("access/Lee after Enable() refused reads %q, want it as it was", got)
+	}
+	if got := ran(w.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "add ") }) {
+		t.Errorf("Enable() refused ran %q, want nothing staged", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
@@ -17,7 +18,7 @@ func newEncryptCommand(deps Deps) *cobra.Command {
 		Short: "Keep the record encrypted in git, each line on its own, and plain on disk",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newEncryptOnCommand(deps))
+	cmd.AddCommand(newEncryptOnCommand(deps), newEncryptOffCommand(deps))
 	return cmd
 }
 
@@ -30,8 +31,9 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			".ledger/.gitattributes, which sends every file in .ledger/ through Ledger's filter, and set encrypt = true in " +
 			".ledger.toml. It puts Ledger's filter in the global git config where it isn't there, then stages what git tracks " +
 			"of .ledger/ again, encrypted. It commits nothing. It locks the project key for the key --key names in your keys " +
-			"folder, or the only one there. It refuses where encryption is on already, where the keys folder holds no key, " +
-			"or several and --key names none.",
+			"folder, or the only one there, and for the public key of each access file kept when encryption was last turned " +
+			"off. It refuses where encryption is on already, where the keys folder holds no key, or several and --key names " +
+			"none.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -58,11 +60,52 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 func writeEncryptOn(w io.Writer, done encryption.Enabled) error {
 	out := &lines{w: w}
 	out.say("made the project key %s, locked for your key %s", done.Key, done.For)
+	if len(done.Kept) > 0 {
+		out.say("locked it too for each key kept since encryption was last on: %s", strings.Join(done.Kept, ", "))
+	}
 	out.say("wrote %s", strings.Join(done.Wrote, ", "))
 	if done.Machine {
 		out.say("%s", machineSetUp)
 	}
 	out.say("staged what git tracks of %s/ again, encrypted", record.Dir)
 	out.say("next: commit %s and %s/, which git stores encrypted, and keeps plain on disk", settings.File, record.Dir)
+	return out.err
+}
+
+func newEncryptOffCommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "off",
+		Short: "Turn encryption off: the record is kept plain in git again",
+		Long: "Turn encryption off for the record: remove .ledger/.gitattributes, cut each access file in .ledger/access to " +
+			"its public key, set encrypt = false in .ledger.toml, and stage .ledger/ again, plain, and .ledger.toml. It commits " +
+			"nothing. The record's history keeps its ciphertext. ledger encrypt on locks a new project key for each public key " +
+			"kept. It refuses where encryption is off already, and where a file in .ledger/ still holds lines a checkout left " +
+			"sealed, as where the record is locked on this machine, so ciphertext is never stored as plain text.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			done, err := deps.Disabler.Disable(cmd.Context(), p, keyring(deps, p))
+			if err != nil {
+				return err
+			}
+			return writeEncryptOff(deps.Out, done)
+		},
+	}
+}
+
+// writeEncryptOff says what turning encryption off did, and that the commit
+// is left to make.
+func writeEncryptOff(w io.Writer, done encryption.Disabled) error {
+	out := &lines{w: w}
+	out.say("removed %s, so git stores %s/ as it is on disk", filter.AttributesFile, record.Dir)
+	if len(done.Cut) > 0 {
+		out.say("cut each access file to its public key, kept for when encryption is turned on again: %s", strings.Join(done.Cut, ", "))
+	}
+	out.say("set encrypt = false in %s", settings.File)
+	out.say("staged %s/ again, plain, and %s", record.Dir, settings.File)
+	out.say("next: commit %s and %s/; the record's history keeps its ciphertext", settings.File, record.Dir)
 	return out.err
 }

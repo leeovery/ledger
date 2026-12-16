@@ -67,3 +67,53 @@ func TestSetEncryptOnRefusesTextWithNoOneFormatLineToAddItAfter(t *testing.T) {
 		})
 	}
 }
+
+func TestSetEncryptOff(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "rewrites its line in place, keeping its comment",
+			text: "format = 4\nencrypt = true   # on since December\nowner = \"Lee\"\n",
+			want: "format = 4\nencrypt = false   # on since December\nowner = \"Lee\"\n",
+		},
+		{
+			name: "rewrites a last line with no newline",
+			text: "format = 4\nowner = \"Lee\"\nencrypt = true",
+			want: "format = 4\nowner = \"Lee\"\nencrypt = false",
+		},
+		{
+			name: "leaves it off",
+			text: "format = 4\nencrypt = false\n",
+			want: "format = 4\nencrypt = false\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SetEncryptOff([]byte(tt.text))
+
+			if err != nil || string(got) != tt.want {
+				t.Errorf("SetEncryptOff(%q) = %q, %v; want %q", tt.text, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetEncryptOffRefusesTextWithNoOneLineSettingIt(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"no encrypt", "format = 4\nowner = \"Lee\"\n"},
+		{"encrypt given twice", "format = 4\nencrypt = true\nencrypt = true\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := SetEncryptOff([]byte(tt.text)); err == nil {
+				t.Errorf("SetEncryptOff(%q) = %q, want refused", tt.text, got)
+			}
+		})
+	}
+}

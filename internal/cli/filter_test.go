@@ -52,7 +52,7 @@ func TestFilterChecksOutWhatItCanWhereLEDGER_KEYIsntAKeyAndSaysHowToMendIt(t *te
 		t.Errorf("ledger filter with a bad LEDGER_KEY, checking out two files = %d, stdout %q; want 0 and %q, each file as stored", code, stdout, wantOut)
 	}
 	wantErr := "ledger: lines of .ledger were left sealed, as finding the keys to open them failed: LEDGER_KEY isn't a key Ledger can use: "
-	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then this checks them out again, opened: grep -rlE '^L1:[0-9a-f]{8}:' .ledger | xargs rm -f -- && git checkout -- .ledger\n"
+	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then any ledger command checks them out again, opened\n"
 	if !strings.HasPrefix(stderr, wantErr) || !strings.HasSuffix(stderr, wantFix) || strings.Count(stderr, "\n") != 2 {
 		t.Errorf("ledger filter with a bad LEDGER_KEY said %q on stderr; want once %q…%q", stderr, wantErr, wantFix)
 	}
@@ -118,5 +118,22 @@ func TestACommandInAProjectNotEncryptedAsksNothingOfTheGlobalConfig(t *testing.T
 		if args := strings.Join(c.Args, " "); strings.Contains(args, "--global") {
 			t.Errorf("ledger list in a project not encrypted ran git %s, want the global config left alone", args)
 		}
+	}
+}
+
+func TestACommandInAnEncryptedProjectThatCantOpenWhatACheckoutLeftSealedSaysWhyAndGoesOn(t *testing.T) {
+	l := encryptedLedger(t)
+	l.given = "not a key"
+	sealed := "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+	write(t, filepath.Join(l.root, ".ledger", "now.md"), sealed)
+	l.git.Stdout(globalRead, "filter.ledger.process\n'"+l.binary+"' filter\x00filter.ledger.required\ntrue\x00diff.ledger.textconv\ncat\x00").
+		Index(map[string]string{".ledger/now.md": sealed})
+
+	code, stdout, stderr := l.run(t.Context(), "", "list")
+
+	want := "ledger: lines a checkout left sealed stay sealed: open .ledger/now.md: LEDGER_KEY isn't a key Ledger can use: "
+	wantFix := "\nfix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it\n"
+	if code != 0 || stdout != "no entries match\n" || !strings.HasPrefix(stderr, want) || !strings.HasSuffix(stderr, wantFix) {
+		t.Errorf("ledger list, now.md left sealed and LEDGER_KEY not a key = %d, stdout %q, stderr %q; want 0, the list, and %q…%q", code, stdout, stderr, want, wantFix)
 	}
 }

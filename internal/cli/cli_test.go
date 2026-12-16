@@ -16,6 +16,7 @@ import (
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/cli"
+	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
@@ -120,6 +121,8 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Keys:        l.keys,
 		LedgerKey:   l.given,
 		Machine:     setup.Machine{Git: l.git, Binary: l.binary, Self: l.binary},
+		Disabler:    encryption.Disabler{Git: l.git, Reopener: encryption.Reopener{Git: l.git}},
+		Reopener:    encryption.Reopener{Git: l.git},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))

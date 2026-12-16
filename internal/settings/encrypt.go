@@ -18,13 +18,10 @@ var encryptLine = regexp.MustCompile(`^([ \t]*encrypt[ \t]*=[ \t]*)(?:true|false
 // line added after format's, which comes before any table, so encrypt is
 // read as a setting and not as a key of a table.
 func SetEncryptOn(text []byte) ([]byte, error) {
-	value := []byte("true")
-	out, one := setLine(text, encryptLine, func(m [][]byte) []byte {
-		return slices.Concat(m[1], value, m[2])
-	})
+	out, one := setLine(text, encryptLine, encryptTo("true"))
 	if !one {
 		out, one = setLine(text, formatLine, func(m [][]byte) []byte {
-			return slices.Concat(withNewline(m[0]), []byte("encrypt = "), value, []byte("\n"))
+			return slices.Concat(withNewline(m[0]), []byte("encrypt = true\n"))
 		})
 	}
 	if !one {
@@ -34,6 +31,28 @@ func SetEncryptOn(text []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%s: setting encrypt didn't set it to true", File)
 	}
 	return out, nil
+}
+
+// SetEncryptOff is text, the text of .ledger.toml, with encrypt set to
+// false and nothing else changed: its line rewritten in place. It refuses
+// text with no one line that sets encrypt.
+func SetEncryptOff(text []byte) ([]byte, error) {
+	out, one := setLine(text, encryptLine, encryptTo("false"))
+	if !one {
+		return nil, fmt.Errorf("%s: there's no one line that sets encrypt alone, as encrypt = true, to set it to false", File)
+	}
+	if on, ok := EncryptOf(out); !ok || on {
+		return nil, fmt.Errorf("%s: setting encrypt didn't set it to false", File)
+	}
+	return out, nil
+}
+
+// encryptTo makes a line encryptLine matches anew, from its submatches,
+// setting encrypt to value and keeping what surrounds it.
+func encryptTo(value string) func(submatches [][]byte) []byte {
+	return func(m [][]byte) []byte {
+		return slices.Concat(m[1], []byte(value), m[2])
+	}
 }
 
 // withNewline is line ending in a newline, adding one where it has none.

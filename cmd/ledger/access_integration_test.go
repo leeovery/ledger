@@ -35,11 +35,13 @@ func newPeople(t *testing.T) *people {
 	return p
 }
 
-// samsClone is Sam's clone of what Lee pushed, made on Sam's machine.
+// samsClone is Sam's clone of what Lee pushed, made on Sam's machine, with
+// Ledger's hooks.
 func (p *people) samsClone() string {
 	p.t.Helper()
 	clone := filepath.Join(p.t.TempDir(), "sam")
 	p.asSam(func() { gitAt(p.t, p.root, "clone", "-q", "-b", "main", p.remote, clone) })
+	p.setUp(clone)
 	return clone
 }
 
