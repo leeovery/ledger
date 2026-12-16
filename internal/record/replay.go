@@ -107,7 +107,7 @@ func (s *State) ensureNewID(e Entry) error {
 	if e.ID.Prefix() != kind.Prefix {
 		return fmt.Errorf("%s's id starts %s, so %s is not one", article(kind.Name), kind.Prefix, e.ID)
 	}
-	if _, taken := s.made[e.ID]; taken {
+	if s.holds(e.ID) {
 		return &DuplicateIDError{ID: e.ID, First: s.lineOf(e.ID)}
 	}
 	return nil
@@ -149,9 +149,8 @@ func (s *State) record(l Line) {
 	i := len(s.lines)
 	s.lines = append(s.lines, l)
 	e := l.Entry
-	if kind, ok := s.rules.Kinds.MadeBy(e.Type); ok {
+	if e.makes(s.rules.Kinds) {
 		s.made[e.ID] = i
-		s.highest[kind.Prefix] = max(s.highest[kind.Prefix], e.ID.Number())
 		s.area[e.ID] = e.Area
 		s.rely(e.ID)
 	}

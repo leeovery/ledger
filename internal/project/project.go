@@ -361,11 +361,11 @@ func (p Project) Git(r git.Runner) git.Repo {
 	return git.Repo{Runner: r, Dir: p.Root}
 }
 
-// Adder is the project's record's writer, dating entries by now. It refuses,
-// under the log's lock, where the record's format isn't the one this Ledger
-// writes.
-func (p Project) Adder(r git.Runner, now func() time.Time) record.Adder {
-	return record.Adder{Log: p.Writer(), Files: p.Files(r), Rules: p.rules, Now: now}
+// Adder is the project's record's writer, dating entries by now and giving
+// new ones ids newID draws. It refuses, under the log's lock, where the
+// record's format isn't the one this Ledger writes.
+func (p Project) Adder(r git.Runner, now func() time.Time, newID func(record.Prefix) record.ID) record.Adder {
+	return record.Adder{Log: p.Writer(), Files: p.Files(r), Rules: p.rules, Now: now, NewID: newID}
 }
 
 // Writes is the record's format this Ledger writes.

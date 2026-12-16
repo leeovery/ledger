@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,11 @@ const alreadySetUp = "already set up: .ledger.toml is at the repository's root, 
 const claudeThere = "skipped .claude/settings.json: Ledger's hooks are already there\n" +
 	"skipped CLAUDE.md: its section on the design record is already there\n"
 
+// addedDecision is what add prints of a new decision: its random id, the
+// kind's letter, a digit from 2 to 9, then four of the digits 2 to 9 and
+// the lower-case letters but i, l and o.
+var addedDecision = regexp.MustCompile(`^D[2-9][2-9a-hjkmnp-z]{4}\n$`)
+
 func TestAddThenShowInARealRepository(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)
@@ -33,13 +39,15 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	m.cd(filepath.Join(root, ".ledger", "sessions"))
 
 	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`
-	if code, stdout, stderr := m.ledger(input, "add"); code != 0 || stdout != "D1\n" {
-		t.Fatalf("ledger add = %d, stdout %q, stderr %q; want 0 and D1", code, stdout, stderr)
+	code, added, stderr := m.ledger(input, "add")
+	if code != 0 || !addedDecision.MatchString(added) {
+		t.Fatalf("ledger add = %d, stdout %q, stderr %q; want 0 and a random decision id", code, added, stderr)
 	}
-	code, stdout, stderr := m.ledger("", "show", "D1")
+	id := strings.TrimSuffix(added, "\n")
+	code, stdout, stderr := m.ledger("", "show", id)
 
-	if code != 0 || !strings.HasPrefix(stdout, "D1 decision, ") || stderr != "" {
-		t.Errorf("ledger show D1 = %d, stdout %q, stderr %q; want 0 and D1's history", code, stdout, stderr)
+	if code != 0 || !strings.HasPrefix(stdout, id+" decision, ") || stderr != "" {
+		t.Errorf("ledger show %s = %d, stdout %q, stderr %q; want 0 and its history", id, code, stdout, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".git", "ledger.lock")); err != nil {
 		t.Errorf("the lock isn't in the git folder: %v", err)
@@ -95,8 +103,8 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 	if code, _, stderr := m.ledger("", "migrate"); code != 0 || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stderr %q; want 0 and nothing", code, stderr)
 	}
-	if code, stdout, stderr := m.ledger(input, "add"); code != 0 || stdout != "D1\n" || stderr != "" {
-		t.Errorf("ledger add after migrating = %d, stdout %q, stderr %q; want 0, D1 and nothing", code, stdout, stderr)
+	if code, stdout, stderr := m.ledger(input, "add"); code != 0 || !addedDecision.MatchString(stdout) || stderr != "" {
+		t.Errorf("ledger add after migrating = %d, stdout %q, stderr %q; want 0, a random decision id and nothing", code, stdout, stderr)
 	}
 }
 

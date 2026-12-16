@@ -19,6 +19,7 @@ import (
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/renumber"
 	"github.com/leeovery/ledger/internal/setup"
 )
@@ -36,7 +37,10 @@ type Deps struct {
 	// settings: a check of the index or a commit reads them from there.
 	Locate func(ctx context.Context) (project.Project, error)
 	Now    func() time.Time
-	Out    io.Writer // data: what a pipe or a script reads
+	// NewID draws an id for a new entry of the kind with a prefix:
+	// record.RandomID.
+	NewID func(record.Prefix) record.ID
+	Out   io.Writer // data: what a pipe or a script reads
 	// Err is for notices: what the person reads beside the data, which a
 	// pipe never takes.
 	Err io.Writer

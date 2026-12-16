@@ -1,9 +1,7 @@
 package record
 
 import (
-	"cmp"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,9 +17,10 @@ type Mention struct {
 	End   int // the byte after it
 }
 
-// Range is two ids of one kind joined as a range, as "D1 to D3", "D1–D3" or
-// "D1...D3", or an id joined with no space to a bare number by a dash or an
-// ellipsis, as "D1-3" or "D1…3". A range hides the ids inside it.
+// Range is two numbered ids of one kind joined as a range, as "D1 to D3",
+// "D1–D3" or "D1...D3", or a numbered id joined with no space to a bare
+// number by a dash or an ellipsis, as "D1-3" or "D1…3". A range hides the
+// ids inside it.
 type Range struct {
 	Text  string
 	Line  int // from 1
@@ -37,28 +36,34 @@ var (
 	toNumber = regexp.MustCompile(`^(?:-|–|—|…|\.\.\.?)[0-9]+`)
 )
 
-// Scanner finds the ids a text names: a kind's prefix, or a research
-// report's, then a number, standing as a word of its own, with no letter,
-// digit or underscore of any script either side. It is the one reader of ids
-// in text.
+// Scanner finds the ids a text names, standing as a word of its own, with
+// no letter, digit or underscore of any script either side: a kind's prefix
+// with a number, or with a random id's five characters, or a research
+// report's prefix with a number. It is the one reader of ids in text.
 type Scanner struct {
 	id *regexp.Regexp
 }
 
 // Scanner reads the ids of these kinds, and the research reports'.
 func (ks Kinds) Scanner() Scanner {
-	prefixes := []string{regexp.QuoteMeta(string(ResearchPrefix))}
-	for _, k := range ks.table {
-		prefixes = append(prefixes, regexp.QuoteMeta(string(k.Prefix)))
+	kinds := make([]string, len(ks.table))
+	for i, k := range ks.table {
+		kinds[i] = regexp.QuoteMeta(string(k.Prefix))
 	}
-	// Longest first, so a prefix that starts another doesn't stop the match short.
-	slices.SortFunc(prefixes, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	return Scanner{id: regexp.MustCompile(`(?:` + strings.Join(prefixes, "|") + `)[1-9][0-9]{0,8}`)}
+	entry := `(?:` + strings.Join(kinds, "|") + `)(?:` + numberedTail + `|` + randomTail + `)`
+	report := regexp.QuoteMeta(string(ResearchPrefix)) + numberedTail
+	id := regexp.MustCompile(entry + `|` + report)
+	// Leftmost-longest, so neither a shorter prefix nor a shorter shape of id
+	// stops a match short: D7k2mx is a random id, not D7 before a letter, and
+	// D23456789 a number, not a random D23456 before more digits.
+	id.Longest()
+	return Scanner{id: id}
 }
 
-// spans are where text names an id, each its start and end. A match the
-// search passes over starts after a letter or a digit of the one before it,
-// so it could stand as no id either.
+// spans are where text names an id, each its start and end. A match that
+// doesn't stand as a word is dropped, and the search goes on after it: every
+// character of a match is a word character, so no id standing as a word can
+// start inside it.
 func (sc Scanner) spans(text string) [][]int {
 	var found [][]int
 	for _, at := range sc.id.FindAllStringIndex(text, -1) {
@@ -117,12 +122,16 @@ func ranges(line string, n int, mentions []Mention) []Range {
 
 // rangeEnd is where a range starting at the mention m ends, if one does:
 // at the next id, where a joiner leads to one of m's kind, or at the bare
-// number a dash joins to m.
+// number a dash joins to m. Only numbered ids make a range: random ids have
+// no order to run through.
 func rangeEnd(line string, m Mention, after []Mention) (int, bool) {
+	if m.ID.Number() == 0 {
+		return 0, false
+	}
 	rest := line[m.End:]
 	if j := joiner.FindStringIndex(rest); j != nil && len(after) > 0 {
 		next := after[0]
-		if next.Start == m.End+j[1] && next.ID.Prefix() == m.ID.Prefix() {
+		if next.Start == m.End+j[1] && next.ID.Prefix() == m.ID.Prefix() && next.ID.Number() > 0 {
 			return next.End, true
 		}
 	}

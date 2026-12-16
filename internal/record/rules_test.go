@@ -89,7 +89,7 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "an id written otherwise than its kind's prefix and a plain number",
 			entry: dec("relies_on", ids("D01")),
-			want:  `new entry: relies_on: "D01" is not an id, such as D12`,
+			want:  `new entry: relies_on: "D01" is not an id, such as D7k2mx or D12`,
 		},
 		{
 			name:  "a type it doesn't know",

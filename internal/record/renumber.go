@@ -2,7 +2,6 @@ package record
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 )
@@ -15,11 +14,16 @@ type Renumbered struct {
 // Renumber gives each of ids, made by entries after those s replayed, the
 // next free id of its kind after the highest s holds, in order: what ledger
 // renumber gives a branch's own entries after a rebase. An id already the
-// next free one keeps its number.
+// next free one keeps its number, and a random id keeps itself: it needs no
+// coordination, and an id never changes once given.
 func (s *State) Renumber(ids []ID) ([]Renumbered, error) {
-	highest := maps.Clone(s.highest)
+	highest := s.highestNumbers()
 	out := make([]Renumbered, 0, len(ids))
 	for _, id := range ids {
+		if id.Number() == 0 {
+			out = append(out, Renumbered{From: id, To: id})
+			continue
+		}
 		highest[id.Prefix()]++
 		to := newID(id.Prefix(), highest[id.Prefix()])
 		if _, err := ParseID(string(to)); err != nil {
@@ -28,6 +32,16 @@ func (s *State) Renumber(ids []ID) ([]Renumbered, error) {
 		out = append(out, Renumbered{From: id, To: to})
 	}
 	return out, nil
+}
+
+// highestNumbers are the highest number each kind's numbered ids have
+// taken; a random id has none.
+func (s *State) highestNumbers() map[Prefix]int {
+	highest := make(map[Prefix]int)
+	for id := range s.made {
+		highest[id.Prefix()] = max(highest[id.Prefix()], id.Number())
+	}
+	return highest
 }
 
 // Renumbered is e with each id to maps changed, in every field that names

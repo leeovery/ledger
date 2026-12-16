@@ -18,6 +18,19 @@ func TestRenumberGivesEachIDTheNextFreeOneOfItsKindInOrder(t *testing.T) {
 	}
 }
 
+func TestRenumberLeavesARandomIDAsItIs(t *testing.T) {
+	w := newWorld(t)
+	w.raw(dec("id", "D7k2mx", "date", "2026-12-01"))
+	w.must(dec())
+
+	got, err := w.state().Renumber([]ID{"D3abcd", "D1", "Q9zzzz"})
+
+	want := []Renumbered{{"D3abcd", "D3abcd"}, {"D1", "D2"}, {"Q9zzzz", "Q9zzzz"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Renumber() = %v, %v; want %v: a random id never moves, nor counts as a number", got, err, want)
+	}
+}
+
 func TestRenumberRefusesAnIDPastTheHighest(t *testing.T) {
 	w := newWorld(t)
 	w.raw(dec("id", "D999999999", "date", "2026-12-01"))

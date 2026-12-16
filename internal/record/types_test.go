@@ -3,6 +3,7 @@ package record
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,11 @@ func TestParseIDReads(t *testing.T) {
 		{"Q12", "Q", 12},
 		{"R6", "R", 6},
 		{"XY123456789", "XY", 123456789},
+		{"D7k2mx", "D", 0},
+		{"Q2abcd", "Q", 0},
+		{"F9zzzz", "F", 0},
+		{"E3hjkm", "E", 0},
+		{"XY2pqrs", "XY", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -65,6 +71,18 @@ func TestParseIDRefuses(t *testing.T) {
 		{"a number too long to be one", "D1234567890"},
 		{"a space", "D 1"},
 		{"nothing", ""},
+		{"a random id starting 1", "D1abcd"},
+		{"a random id starting 0", "D0abcd"},
+		{"a random id starting with a letter", "Dk2mxa"},
+		{"a random id holding an i", "D2abci"},
+		{"a random id holding an l", "D2abcl"},
+		{"a random id holding an o", "D2abco"},
+		{"a random id holding a 0", "D2abc0"},
+		{"a random id holding a 1", "D2abc1"},
+		{"a random id in capitals", "D2ABCD"},
+		{"a random id a character short", "D2abc"},
+		{"a random id a character long", "D2abcde"},
+		{"a random research report", "R2abcd"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,6 +90,52 @@ func TestParseIDRefuses(t *testing.T) {
 				t.Errorf("ParseID(%q) error = %v, want ErrNotAnID", tt.in, err)
 			}
 		})
+	}
+}
+
+func TestRandomIDHasItsKindsPrefixADigitThenFourOfTheSet(t *testing.T) {
+	firsts, rests := make(map[rune]bool), make(map[rune]bool)
+	for range 1000 {
+		id := RandomID("D")
+
+		rest, ok := strings.CutPrefix(string(id), "D")
+		if !ok || len(rest) != 5 || !strings.ContainsRune("23456789", rune(rest[0])) ||
+			strings.Trim(rest[1:], "23456789abcdefghjkmnpqrstuvwxyz") != "" {
+			t.Fatalf("RandomID(D) = %s, want D, a digit from 2 to 9, then four of 2 to 9 and a to z but i, l and o", id)
+		}
+		if _, err := ParseID(string(id)); err != nil {
+			t.Fatalf("ParseID(RandomID(D) = %s) error = %v", id, err)
+		}
+		if id.Number() != 0 {
+			t.Fatalf("RandomID(D) = %s, which reads as number %d; want a letter among its characters", id, id.Number())
+		}
+		firsts[rune(rest[0])] = true
+		for _, r := range rest[1:] {
+			rests[r] = true
+		}
+	}
+
+	// A character a thousand draws never take is drawn from no more than
+	// once in 10^50 runs.
+	if len(firsts) != 8 || len(rests) != 31 {
+		t.Errorf("a thousand RandomID(D) drew %d first characters and %d others, want all 8 and all 31", len(firsts), len(rests))
+	}
+}
+
+// A byte below 248 picks the character at its place in the set, modulo
+// the set's length: 0 is 2, 1 is 3, 8 is a.
+func TestRandomIDDrawsAgainWhereEveryCharacterIsADigit(t *testing.T) {
+	drawn := []byte{0, 1, 2, 3, 4, 5, 8, 9, 10, 11}
+	next := func() byte {
+		b := drawn[0]
+		drawn = drawn[1:]
+		return b
+	}
+
+	got := randomID("D", next)
+
+	if got != "D7abcd" {
+		t.Errorf("randomID(D) drawing D23456 then D7abcd = %s, want D7abcd: an id of digits alone reads as a numbered one", got)
 	}
 }
 
