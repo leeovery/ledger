@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-16
+
+🔧 Changed
+- The check's refusal for a page citing a finished experiment now says what to cite instead — the finding of what it measured, or the decision it led to — and a dropped experiment says it leads to nothing a page cites.
+- The guidance Ledger gives the agent now says to record a finished experiment's result as a finding, and a decision where its rule gives one, so pages cite those rather than the experiment.
+
 ## [0.6.0] - 2026-12-16
 
 Keep the design record encrypted in git while everyone with a key still reads and writes it as plain text.
