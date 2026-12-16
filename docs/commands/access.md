@@ -27,7 +27,7 @@ Once Dana pulls the commit, `ledger list` or any command that reads the record o
 ledger access add NAME KEY
 ledger access remove NAME
 ledger access rotate
-ledger access list
+ledger access list [--json]
 ```
 
 | Command | What it does |
@@ -37,7 +37,10 @@ ledger access list
 | `rotate` | Adds a new project key, and encrypts the ring again for everyone |
 | `list` | Prints each access file by name, with its public key |
 
-`--help` prints the help of each.
+| Flag | What it does |
+|---|---|
+| `--json` | With `list`, prints each access file's name, public key and `locks_ring` as JSON. `locks_ring` is false for a file holding its public key alone, locking no ring |
+| `--help` | Prints the help of each |
 
 ## Taking access away
 

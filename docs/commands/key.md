@@ -32,7 +32,7 @@ sam age1pq12carrx3vn3pjfd53zple556dsrv8trdj04xgq67w337cuk5zcst43pw4zh522tx89dpfh
 
 ```text
 ledger key new NAME
-ledger key list
+ledger key list [--json]
 ```
 
 | Command | What it does |
@@ -40,7 +40,10 @@ ledger key list
 | `ledger key new NAME` | Makes the key `NAME` in your keys folder, and prints its public key |
 | `ledger key list` | Prints each key in your keys folder, by name, with its public key |
 
-`--help` prints the help of each.
+| Flag | What it does |
+|---|---|
+| `--json` | With `list`, prints each key's name and public key as JSON |
+| `--help` | Prints the help of each |
 
 ## The keys folder
 
