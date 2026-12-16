@@ -6,10 +6,10 @@ created .ledger/research/
 created .ledger/product.md
 created .ledger/now.md
 created .ledger/glossary.md
-created .git/hooks/pre-commit
-created .git/hooks/pre-merge-commit
-skipped .git/hooks/pre-push: a hook of that name is already there, and isn't Ledger's
 merged into .claude/settings.json: added Ledger's SessionStart and PreToolUse hooks
 appended to CLAUDE.md: Ledger's section on the design record
-report: Ledger can't confirm git's hooks check the record: .git/hooks/pre-push isn't Ledger's; make .git/hooks/pre-push run `'/opt/homebrew/bin/ledger' hook pre-push "$@"`, before anything else, pre-push given git's stdin, saved first where another command reads it too, such as Git LFS
+skipped git config hook.ledger-pre-commit: Ledger's entry is already there
+wrote git config hook.ledger-pre-merge-commit
+wrote git config hook.ledger-pre-push
+git hooks: on, so ledger hook checks the record before each commit, merge and push
 next: ledger agent prints how to keep the record

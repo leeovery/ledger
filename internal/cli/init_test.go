@@ -8,15 +8,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/record"
 )
 
 // newRepo is a repository's main checkout that isn't set up for Ledger, in
 // a folder of its own, with a ledger on the PATH. Its git is faked:
-// user.name Lee Overy, core.hooksPath unset, so git runs hooks from
-// .git/hooks, and no default branch.
+// user.name Lee Overy, a git that runs config hooks, nothing in the
+// repository's own config, and no default branch.
 func newRepo(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
@@ -28,8 +30,8 @@ func newRepo(t *testing.T) *ledger {
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+gitDir+"\n").
 		Stdout("rev-parse --path-format=absolute --git-dir --git-common-dir", gitDir+"\n"+gitDir+"\n").
 		Stdout("config --get user.name", "Lee Overy\n").
-		Exit(hooksPath, 1).
-		Stdout(hooksDir, filepath.Join(gitDir, "hooks")+"\n").
+		Stdout(githookstest.Probe, "ledger-probe\n").
+		Local(nil).
 		Exit(folderIgnored, 1).Exit(filesIgnored, 1).Stdout(ignoredUnder, "")
 	fake.Exit("rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml", 1).Stdout(branchTips, "")
 	return &ledger{t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t), writes: record.Format}
@@ -55,10 +57,10 @@ func TestInitReportsWhatItWrote(t *testing.T) {
 
 func TestInitReportsWhatItLeft(t *testing.T) {
 	l := newRepo(t)
-	write(t, filepath.Join(l.root, ".git", "hooks", "pre-push"), "#!/bin/sh\ngit lfs pre-push \"$@\"\n")
-	if err := os.Chmod(filepath.Join(l.root, ".git", "hooks", "pre-push"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	l.git.Local(map[string]string{
+		githooks.Entry(githooks.PreCommit) + ".event":   githooks.PreCommit,
+		githooks.Entry(githooks.PreCommit) + ".command": githooks.Command(l.binary, githooks.PreCommit),
+	})
 	write(t, filepath.Join(l.root, ".claude", "settings.json"), `{"hooks": {}}`)
 	write(t, filepath.Join(l.root, "CLAUDE.md"), "# Shop\n")
 
@@ -67,39 +69,35 @@ func TestInitReportsWhatItLeft(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("ledger init --owner Dalia = %d, stderr %q", code, stderr)
 	}
-	checkGolden(t, "init-beside", strings.ReplaceAll(stdout, l.binary, "/opt/homebrew/bin/ledger")) // the ledger on the PATH, wherever the test put it
+	checkGolden(t, "init-beside", stdout)
 }
 
-func TestInitWritesNoGitHooksWhereCoreHooksPathIsSet(t *testing.T) {
+func TestInitRefusesOnAGitThatRunsNoConfigHooks(t *testing.T) {
 	l := newRepo(t)
-	l.git.Stdout(hooksPath, ".husky/_\n").Stdout(hooksDir, filepath.Join(l.root, ".husky", "_")+"\n")
-	for _, name := range []string{"pre-commit", "pre-merge-commit", "pre-push"} {
-		write(t, filepath.Join(l.root, ".husky", "_", name), "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"")
-	}
+	l.git.Exit(githookstest.Probe, 1)
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	ledger := "`'" + l.binary + "' hook "
-	want := "wrote no git hooks: core.hooksPath is .husky/_, where git runs the project's own\n" +
-		"report: Ledger can't confirm git's hooks check the record: .husky/_/pre-commit isn't Ledger's, .husky/_/pre-merge-commit isn't Ledger's " +
-		"and .husky/_/pre-push isn't Ledger's; make .husky/pre-commit run " + ledger + "pre-commit`, .husky/pre-merge-commit run " + ledger + "pre-merge-commit` " +
-		"and .husky/pre-push run " + ledger + "pre-push \"$@\"`, each before anything else, pre-push given git's stdin, saved first where another command " +
-		"reads it too, such as Git LFS; a hook kept in the working tree lapses on a reset to before it existed, so protect the default branch against " +
-		"force pushes on the remote\n"
-	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
-		t.Errorf("ledger init with core.hooksPath set = %d, stderr %q:\n%s\nwant it to hold %q", code, stderr, stdout, want)
+	want := "ledger: the git on the PATH runs no config hooks, so it wouldn't run Ledger's git hooks, and init wrote nothing\n" +
+		"fix: upgrade git, then run ledger init\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger init on a git without config hooks = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
+	}
+	if _, err := os.Stat(filepath.Join(l.root, ".ledger.toml")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ledger init on a git without config hooks wrote .ledger.toml: %v", err)
 	}
 }
 
-func TestInitWritesItsHooksWhereCoreHooksPathNamesGitsOwnFolder(t *testing.T) {
+func TestInitThatFailsToWriteGitsConfigSaysTheRecordIsSetUpAndToRunItAgain(t *testing.T) {
 	l := newRepo(t)
-	l.git.Stdout(hooksPath, filepath.Join(l.root, ".git", "hooks")+"\n")
+	l.git.Seed("config --local --replace-all hook.ledger-pre-commit.event pre-commit",
+		git.Result{Stderr: []byte("error: could not lock config file .git/config: File exists\n")}, &gittest.ExitError{Code: 255})
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	written := "created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n"
-	if code != 0 || stderr != "" || !strings.Contains(stdout, written) || !strings.Contains(stdout, hooksOn) {
-		t.Errorf("ledger init with core.hooksPath naming .git/hooks = %d, stderr %q:\n%s\nwant it to hold %q and %q", code, stderr, stdout, written, hooksOn)
+	const start = "ledger: the record is set up, but Ledger's git hooks aren't: write git config hook.ledger-pre-commit.event: "
+	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, start) || !strings.HasSuffix(stderr, "\nfix: run ledger init again\n") {
+		t.Errorf("ledger init failing to write git's config = %d, stdout %q, stderr %q; want 1, opening %q, and the fix to run it again", code, stdout, stderr, start)
 	}
 }
 
@@ -125,9 +123,9 @@ func TestInitInARepositoryAlreadySetUp(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
+	want := alreadySetUp +
 		"created .ledger/sessions/\ncreated .ledger/research/\n" +
-		"created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n" +
+		"wrote git config hook.ledger-pre-commit\nwrote git config hook.ledger-pre-merge-commit\nwrote git config hook.ledger-pre-push\n" +
 		"created .claude/settings.json\ncreated CLAUDE.md\n" + hooksOn
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger init, set up already = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
@@ -147,9 +145,12 @@ func TestInitRefusalSaysWhatToDo(t *testing.T) {
 	}
 }
 
-func TestInitSaysWhatItDidWithGitLFSsPrePushAndAHookCallingAnotherLedger(t *testing.T) {
+// alreadySetUp is how init opens in a repository already set up.
+const alreadySetUp = "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: " +
+	"its git hooks' entries in git's config where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n"
+
+func TestInitSaysWhatItDidWithEachOfLedgersEntries(t *testing.T) {
 	l := newRepo(t)
-	l.git.Stdout("lfs version", "git-lfs/3.8.1\n")
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\n")
 	for _, dir := range []string{"sessions", "research"} {
 		if err := os.MkdirAll(filepath.Join(l.root, ".ledger", dir), 0o755); err != nil {
@@ -157,27 +158,19 @@ func TestInitSaysWhatItDidWithGitLFSsPrePushAndAHookCallingAnotherLedger(t *test
 		}
 	}
 	writeClaudeSetup(t, l.root)
-	hooks := map[string]string{
-		"pre-commit":       githooks.Call{Binary: "/usr/local/Cellar/ledger/0.1.0/bin/ledger"}.Script(githooks.PreCommit),
-		"pre-merge-commit": githooks.Call{Binary: l.binary}.Script(githooks.PreMergeCommit),
-		"pre-push": "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but 'git-lfs' was not found on your path.\"; exit 2; }\n" +
-			"git lfs pre-push \"$@\"\n",
-	}
-	for name, script := range hooks {
-		at := filepath.Join(l.root, ".git", "hooks", name)
-		write(t, at, script)
-		if err := os.Chmod(at, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	l.git.Local(map[string]string{
+		githooks.Entry(githooks.PreCommit) + ".event":        githooks.PreCommit,
+		githooks.Entry(githooks.PreCommit) + ".command":      githooks.Command("/usr/local/Cellar/ledger/0.1.0/bin/ledger", githooks.PreCommit),
+		githooks.Entry(githooks.PreMergeCommit) + ".event":   githooks.PreMergeCommit,
+		githooks.Entry(githooks.PreMergeCommit) + ".command": githooks.Command(l.binary, githooks.PreMergeCommit),
+	})
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
-		"rewrote .git/hooks/pre-commit: Ledger's, to call " + l.binary + "\n" +
-		"skipped .git/hooks/pre-merge-commit: Ledger's hook is already there\n" +
-		"replaced .git/hooks/pre-push: Git LFS's, with Ledger's, which runs Git LFS's once its check passes; " +
-		"git lfs install will now say the pre-push hook already exists, which is expected\n" +
+	want := alreadySetUp +
+		"wrote git config hook.ledger-pre-commit\n" +
+		"skipped git config hook.ledger-pre-merge-commit: Ledger's entry is already there\n" +
+		"wrote git config hook.ledger-pre-push\n" +
 		"skipped .claude/settings.json: Ledger's hooks are already there\n" +
 		"skipped CLAUDE.md: its section on the design record is already there\n" + hooksOn
 	if code != 0 || stdout != want || stderr != "" {

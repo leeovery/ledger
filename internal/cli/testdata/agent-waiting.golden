@@ -83,7 +83,7 @@ Each page has one job.
 - Before deciding, read the area with `ledger area NAME` and each entry you rely on with `ledger show ID`. `ledger search WORDS` finds an entry by its words; `ledger refs FILE` says where each id a file cites stands.
 - `ledger show` and `ledger area` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
 {"type":"note","by":"Claude","said":"sessions/2026-12-11.md#billing","id":"D1","text":"Built in internal/billing/bill.go; no spec cites it."}
-- The git hooks run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
+- The git hooks are entries in the repository's git config. They run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
 
 ## Branches
 - The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.

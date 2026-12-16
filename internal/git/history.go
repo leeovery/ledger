@@ -469,13 +469,6 @@ func (r Repo) EnsureDefaultBranch(ctx context.Context) error {
 	return none
 }
 
-// LFSInstalled reports whether git can run git lfs: git-lfs is installed
-// where git finds it.
-func (r Repo) LFSInstalled(ctx context.Context) (bool, error) {
-	_, ok, err := r.query(ctx, "lfs", "version")
-	return ok, err
-}
-
 // Unmerged are the paths the index holds unmerged, in a conflict, each once,
 // in order.
 func (r Repo) Unmerged(ctx context.Context) ([]string, error) {
@@ -488,16 +481,6 @@ func (r Repo) Unmerged(ctx context.Context) ([]string, error) {
 		paths = append(paths, e.path)
 	}
 	return slices.Compact(paths), nil
-}
-
-// HooksPath is core.hooksPath, the folder git runs hooks from, and whether
-// it is set.
-func (r Repo) HooksPath(ctx context.Context) (string, bool, error) {
-	out, ok, err := r.query(ctx, "config", "--get", "core.hooksPath")
-	if !ok {
-		return "", false, err
-	}
-	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
 // Rebasing reports whether a rebase is under way in the checkout: stopped

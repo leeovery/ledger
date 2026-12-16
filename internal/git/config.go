@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -12,17 +13,6 @@ func (r Repo) UserName(ctx context.Context) (string, bool, error) {
 		return "", false, err
 	}
 	return strings.TrimSuffix(string(out), "\n"), true, nil
-}
-
-// HooksDir is the folder git runs hooks from, as a whole path: the one
-// core.hooksPath names, read as git reads it, from the home folder or the
-// checkout's root; or, where it is unset, git's own hooks folder.
-func (r Repo) HooksDir(ctx context.Context) (string, error) {
-	out, err := r.git(ctx, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
 // GlobalSetting is the setting key holds in the person's global git config,
@@ -39,7 +29,21 @@ func (r Repo) GlobalSetting(ctx context.Context, key string) (string, bool, erro
 // keys match pattern, a regular expression as git config takes it, each the
 // last value its key holds. A global config that isn't there holds none.
 func (r Repo) GlobalSettings(ctx context.Context, pattern string) (map[string]string, error) {
-	out, _, err := r.query(ctx, "config", "--global", "--null", "--get-regexp", pattern)
+	return r.settings(ctx, "--global", pattern)
+}
+
+// LocalSettings are the settings in the repository's own git config, which
+// every worktree shares, whose keys match pattern, a regular expression as
+// git config takes it, each the last value its key holds.
+func (r Repo) LocalSettings(ctx context.Context, pattern string) (map[string]string, error) {
+	return r.settings(ctx, "--local", pattern)
+}
+
+// settings are the settings in the git config of scope, a git config flag
+// such as --global, whose keys match pattern, each the last value its key
+// holds, read in one run of git.
+func (r Repo) settings(ctx context.Context, scope, pattern string) (map[string]string, error) {
+	out, _, err := r.query(ctx, "config", scope, "--null", "--get-regexp", pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -58,4 +62,28 @@ func (r Repo) GlobalSettings(ctx context.Context, pattern string) (map[string]st
 func (r Repo) SetGlobal(ctx context.Context, key, value string) error {
 	_, err := r.git(ctx, "config", "--global", "--replace-all", key, value)
 	return err
+}
+
+// SetLocal sets key to value in the repository's own git config, which every
+// worktree shares, in place of every value it held.
+func (r Repo) SetLocal(ctx context.Context, key, value string) error {
+	_, err := r.git(ctx, "config", "--local", "--replace-all", key, value)
+	return err
+}
+
+// RunsConfigHooks reports whether git runs hooks set in its config, as
+// hook.<name>.event and hook.<name>.command: asked of git inside the
+// repository with a hook given for the one run, which git hook list names
+// where it does. A git without git hook list, which exits 1 for a command
+// it doesn't know and 129 for a subcommand, doesn't; nor one that lists no
+// hooks, exiting 1.
+func (r Repo) RunsConfigHooks(ctx context.Context) (bool, error) {
+	out, err := r.git(ctx, "-c", "hook.ledger-probe.event=pre-commit", "-c", "hook.ledger-probe.command=true", "hook", "list", "pre-commit")
+	if err != nil && ctx.Err() == nil && (exitedWith(err, 1) || exitedWith(err, 129)) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(strings.Split(string(out), "\n"), "ledger-probe"), nil
 }

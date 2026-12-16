@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 )
 
 func TestAgentOnAnEmptyRecord(t *testing.T) {
@@ -98,7 +101,7 @@ func TestAgentSaysTheGitHooksAreOffInGithooksWords(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	want := "\ngit hooks are off, so nothing checks the record before a commit or a push: .git/hooks/pre-commit isn't there, .git/hooks/pre-merge-commit isn't there and .git/hooks/pre-push isn't there; run ledger init\n"
+	want := "\ngit hooks are off, so nothing checks the record before a commit or a push: hook.ledger-pre-commit isn't in git's config, hook.ledger-pre-merge-commit isn't in git's config and hook.ledger-pre-push isn't in git's config; run ledger init\n"
 	if !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent in a fresh clone:\n%s\nwant the line %q", stdout, want)
 	}
@@ -277,52 +280,73 @@ func TestAgentCloseRefuses(t *testing.T) {
 	}
 }
 
-func TestCheckAndAgentEachSayTheyCantConfirmTheProjectsOwnHooks(t *testing.T) {
-	l := newLedger(t)
-	l.git.Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(l.root, ".husky")+"\n")
-	for _, name := range []string{"pre-commit", "pre-merge-commit", "pre-push"} {
-		write(t, filepath.Join(l.root, ".husky", name), "npx lint-staged\nledger hook "+name+"\n")
-	}
+// hooksFaults are git hooks that don't check the record, each arranged in
+// a project, with the report githooks words for it.
+var hooksFaults = []struct {
+	name    string
+	arrange func(l *ledger)
+	report  string
+}{
+	{
+		name: "an entry disabled",
+		arrange: func(l *ledger) {
+			l.git.Stdout(githookstest.Entries, githookstest.Ledgers(l.binary, githooks.Names()...)+githookstest.Setting("hook.ledger-pre-push.enabled", "false"))
+		},
+		report: "git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push.enabled is false; " +
+			"unset it with git config --unset hook.ledger-pre-push.enabled\n",
+	},
+	{
+		name:    "a git that runs no config hooks",
+		arrange: func(l *ledger) { l.git.Exit(githookstest.Probe, 129) },
+		report:  "git hooks are off, so nothing checks the record before a commit or a push: the git on the PATH runs no config hooks; upgrade git, then run ledger init\n",
+	},
+}
 
-	_, checkOut, _ := l.run(t.Context(), "", "check")
-	_, agentOut, _ := l.run(t.Context(), "", "agent")
+func TestCheckAndAgentEachSayWhyTheGitHooksAreOffInTheSameWords(t *testing.T) {
+	for _, tt := range hooksFaults {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			tt.arrange(l)
 
-	const report = "Ledger can't confirm git's hooks check the record: core.hooksPath is .husky; ledger init says what each must run\n"
-	if !strings.Contains(checkOut, report) {
-		t.Errorf("ledger check with husky's hooks = %q, want it to say %q", checkOut, report)
-	}
-	if !strings.Contains(agentOut, "\n"+report) {
-		t.Errorf("ledger agent with husky's hooks:\n%s\nwant it to say %q", agentOut, report)
+			_, checkOut, _ := l.run(t.Context(), "", "check")
+			_, agentOut, _ := l.run(t.Context(), "", "agent")
+
+			if want := "report: " + tt.report; checkOut != want {
+				t.Errorf("ledger check with %s = %q, want %q", tt.name, checkOut, want)
+			}
+			if !strings.Contains(agentOut, "\n"+tt.report) {
+				t.Errorf("ledger agent with %s:\n%s\nwant it to say %q", tt.name, agentOut, tt.report)
+			}
+		})
 	}
 }
 
-func TestGitHooksLeaveOutThatLedgerCantConfirmTheProjectsOwnHooks(t *testing.T) {
-	l, push := passing(t)
-	l.git.Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(l.root, ".husky")+"\n")
-	for _, name := range []string{"pre-commit", "pre-merge-commit", "pre-push"} {
-		write(t, filepath.Join(l.root, ".husky", name), "npx lint-staged\nledger hook "+name+"\n")
-	}
+func TestGitHooksSayWhyTheGitHooksAreOffInTheSameWordsAndPass(t *testing.T) {
 	runs := []struct {
-		stdin string
+		stdin bool
 		args  []string
 	}{
-		{"", []string{"hook", "pre-commit"}},
-		{"", []string{"hook", "pre-merge-commit"}},
-		{push, []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}},
+		{false, []string{"hook", "pre-commit"}},
+		{false, []string{"hook", "pre-merge-commit"}},
+		{true, []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}},
 	}
-	for _, run := range runs {
-		code, stdout, stderr := l.run(t.Context(), run.stdin, run.args...)
+	for _, tt := range hooksFaults {
+		for _, run := range runs {
+			t.Run(tt.name+", "+run.args[1], func(t *testing.T) {
+				l, push := passing(t)
+				tt.arrange(l)
+				stdin := ""
+				if run.stdin {
+					stdin = push
+				}
 
-		if code != 0 || stdout != "" || stderr != "" {
-			t.Errorf("ledger %s with husky's hooks = %d, stdout %q, stderr %q; want 0 and nothing", strings.Join(run.args, " "), code, stdout, stderr)
+				code, stdout, stderr := l.run(t.Context(), stdin, run.args...)
+
+				if want := "report: " + tt.report; code != 0 || stdout != "" || stderr != want {
+					t.Errorf("ledger %s with %s = %d, stdout %q, stderr %q; want 0, nothing and %q", strings.Join(run.args, " "), tt.name, code, stdout, stderr, want)
+				}
+			})
 		}
-	}
-
-	_, checkOut, _ := l.run(t.Context(), "", "check", "--staged")
-
-	const report = "Ledger can't confirm git's hooks check the record: core.hooksPath is .husky; ledger init says what each must run\n"
-	if !strings.Contains(checkOut, report) {
-		t.Errorf("ledger check --staged with husky's hooks = %q, want it to say %q", checkOut, report)
 	}
 }
 

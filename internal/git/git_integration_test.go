@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -73,10 +72,6 @@ func TestConfigInARealRepository(t *testing.T) {
 	if got, ok, err := r.UserName(t.Context()); err != nil || !ok || got != "Lee Overy" {
 		t.Errorf("UserName() = %q, %v, %v; want Lee Overy", got, ok, err)
 	}
-	runGit(t, repo, "config", "core.hooksPath", ".husky/_")
-	if got, ok, err := r.HooksPath(t.Context()); err != nil || !ok || got != ".husky/_" {
-		t.Errorf("HooksPath() = %q, %v, %v; want .husky/_", got, ok, err)
-	}
 }
 
 func TestLocateOutsideARealRepository(t *testing.T) {
@@ -136,9 +131,6 @@ func TestHistoryInARealRepository(t *testing.T) {
 	if got, err := r.DefaultBranch(ctx); err != nil || !reflect.DeepEqual(got, git.DefaultBranch{Name: "main"}) {
 		t.Errorf("DefaultBranch() with nothing committed = %+v, %v; want main, with no refs", got, err)
 	}
-	if _, ok, err := r.HooksPath(ctx); err != nil || ok {
-		t.Errorf("HooksPath() unset = %v, %v; want none", ok, err)
-	}
 
 	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
 	commitAll(t, repo, "one")
@@ -175,13 +167,9 @@ func TestHistoryInARealRepository(t *testing.T) {
 	runGit(t, repo, "checkout", "-q", "feature")
 	runGit(t, repo, "update-ref", "refs/remotes/origin/trunk", "HEAD")
 	runGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-	runGit(t, repo, "config", "core.hooksPath", ".githooks")
 
 	if got, err := r.DefaultBranch(ctx); err != nil || got.Name != "origin/trunk" || got.Refs[0] != (git.Branch{Name: "origin/trunk", Commit: tip}) {
 		t.Errorf("DefaultBranch() = %+v, %v; want origin/trunk first", got, err)
-	}
-	if got, ok, err := r.HooksPath(ctx); err != nil || !ok || got != ".githooks" {
-		t.Errorf("HooksPath() = %q, %v, %v; want .githooks", got, ok, err)
 	}
 	if _, ok, err := r.Commit(ctx, "--output=x"); err != nil || ok {
 		t.Errorf("Commit(--output=x) = %v, %v; want it read as a revision naming nothing", ok, err)
@@ -417,47 +405,6 @@ func TestTheDefaultBranchIsMasterOrTheOnlyRemotesInARealRepository(t *testing.T)
 	}
 }
 
-func TestHooksDirReadsCoreHooksPathAsGitDoes(t *testing.T) {
-	repo := realRepo(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	r := git.Repo{Runner: git.Exec{}, Dir: repo}
-	tests := []struct {
-		set  string // core.hooksPath; "" for unset
-		want string
-	}{
-		{"", filepath.Join(repo, ".git", "hooks")},
-		{".husky", filepath.Join(repo, ".husky")},
-		{"~/hooks", filepath.Join(home, "hooks")},
-	}
-	for _, tt := range tests {
-		t.Run("core.hooksPath "+tt.set, func(t *testing.T) {
-			if tt.set == "" {
-				_, _ = (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"config", "--unset", "core.hooksPath"}})
-			} else {
-				runGit(t, repo, "config", "core.hooksPath", tt.set)
-			}
-
-			got, err := r.HooksDir(t.Context())
-
-			if err != nil || evalDir(t, got) != evalDir(t, tt.want) {
-				t.Errorf("HooksDir() = %q, %v; want %q", got, err, tt.want)
-			}
-		})
-	}
-}
-
-// evalDir is path with its folder's links resolved, as a temporary folder
-// on macOS is reached through one.
-func evalDir(t *testing.T, path string) string {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filepath.Join(dir, filepath.Base(path))
-}
-
 func TestBranchHoldingInARealRepository(t *testing.T) {
 	repo := realRepo(t)
 	r := git.Repo{Runner: git.Exec{}, Dir: repo}
@@ -494,24 +441,6 @@ func TestBranchHoldingInARealRepository(t *testing.T) {
 	}
 	if got, ok, err := r.BranchHolding(ctx, ".ledger.toml"); err != nil || !ok || got != "origin/develop" {
 		t.Errorf("BranchHolding() once origin's HEAD names develop = %q, %v, %v; want origin/develop", got, ok, err)
-	}
-}
-
-func TestRunAttachedHandsGitItsStdinAndPassesOnItsOutputAndExit(t *testing.T) {
-	repo := realRepo(t)
-	var stdout, stderr bytes.Buffer
-
-	code, err := git.Exec{}.RunAttached(t.Context(), git.Attached{
-		Dir: repo, Args: []string{"hash-object", "--stdin"}, Stdin: []byte("text\n"), Stdout: &stdout, Stderr: &stderr,
-	})
-
-	if err != nil || code != 0 || stdout.String() != "8e27be7d6154a1f68ea9160ef0e18691d20560dc\n" {
-		t.Errorf("RunAttached(hash-object) = %d, %v, printing %q; want 0 and the blob's id", code, err, stdout.String())
-	}
-	stderr.Reset()
-	code, err = git.Exec{}.RunAttached(t.Context(), git.Attached{Dir: repo, Args: []string{"cat-file", "-e", "nothing"}, Stdout: &stdout, Stderr: &stderr})
-	if err != nil || code != 128 || stderr.Len() == 0 {
-		t.Errorf("RunAttached(cat-file of nothing) = %d, %v, saying %q; want git's 128 and its words", code, err, stderr.String())
 	}
 }
 
@@ -619,30 +548,6 @@ func TestMapGivesALinkListedAsAFileAsTheFileItLeadsToAndNeverALinksTarget(t *tes
 	if !reflect.DeepEqual(mapped.Links(), tree.Links()) || mapped.Target("docs/page.md") != ".ledger/spec.md" {
 		t.Errorf("the mapped tree's links = %+v, docs/page.md leading to %q; want them as the tree's, %+v, and .ledger/spec.md",
 			mapped.Links(), mapped.Target("docs/page.md"), tree.Links())
-	}
-}
-
-func TestLFSInstalledIsGitFindingGitLFS(t *testing.T) {
-	r := git.Repo{Runner: git.Exec{}, Dir: realRepo(t)}
-	gitAt, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(gitAt, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-
-	if installed, err := r.LFSInstalled(t.Context()); err != nil || installed {
-		t.Errorf("LFSInstalled() with no git-lfs on the PATH = %t, %v; want false", installed, err)
-	}
-	writeFile(t, filepath.Join(bin, "git-lfs"), "#!/bin/sh\necho git-lfs/3.8.1\n")
-	if err := os.Chmod(filepath.Join(bin, "git-lfs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if installed, err := r.LFSInstalled(t.Context()); err != nil || !installed {
-		t.Errorf("LFSInstalled() with git-lfs on the PATH = %t, %v; want true", installed, err)
 	}
 }
 
@@ -819,6 +724,47 @@ func TestTipsHoldingInARealRepositoryReadsEachDifferentFolderOnce(t *testing.T) 
 
 	if want := []string{commitOf(t, r, "main"), commitOf(t, r, "side")}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("TipsHolding(.ledger/access) = %q, %v; want main's and side's tips, %q", got, err, want)
+	}
+}
+
+func TestRunsConfigHooksInARealGit(t *testing.T) {
+	repo := realRepo(t)
+
+	got, err := git.Repo{Runner: git.Exec{}, Dir: repo}.RunsConfigHooks(t.Context())
+
+	if err != nil || !got {
+		t.Errorf("RunsConfigHooks() in a real git = %v, %v; want true", got, err)
+	}
+}
+
+func TestLocalSettingsInARealGitAreTheRepositorysOwnInEveryWorktree(t *testing.T) {
+	repo := realRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	worktree := filepath.Join(t.TempDir(), "wt")
+	runGit(t, repo, "worktree", "add", "-q", worktree)
+	command := `f() { printf '%s\n' "it's \"$1\"" >&2; }; f`
+	r := git.Repo{Runner: git.Exec{}, Dir: worktree}
+	ctx := t.Context()
+	for _, s := range [][2]string{{"hook.ledger-pre-commit.command", command}, {"hook.ledger-pre-commit.event", "pre-commit"}} {
+		if err := r.SetLocal(ctx, s[0], s[1]); err != nil {
+			t.Fatalf("SetLocal(%s) error = %v", s[0], err)
+		}
+	}
+	if err := r.SetGlobal(ctx, "hook.ledger-pre-push.event", "pre-push"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{"hook.ledger-pre-commit.command": command, "hook.ledger-pre-commit.event": "pre-commit"}
+	for _, dir := range []string{repo, worktree} {
+		held, err := git.Repo{Runner: git.Exec{}, Dir: dir}.LocalSettings(ctx, `^hook\.ledger-`)
+		if err != nil || !reflect.DeepEqual(held, want) {
+			t.Errorf("LocalSettings(^hook.ledger-) in %s = %q, %v; want %q, the global setting left out", dir, held, err, want)
+		}
+	}
+	if text, err := os.ReadFile(filepath.Join(repo, ".git", "config")); err != nil || !bytes.Contains(text, []byte(`[hook "ledger-pre-commit"]`)) {
+		t.Errorf("the repository's own config reads %q, %v; want it to hold the entry", text, err)
 	}
 }
 

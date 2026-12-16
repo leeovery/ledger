@@ -2,6 +2,7 @@ package gittest_test
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,5 +53,24 @@ func TestTheWorkingTreeListsTheFilesOnDiskButGits(t *testing.T) {
 
 	if want := []string{"docs/a.md", "docs/old/b.md"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("WorkingFiles(docs, .git) = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestTheLocalConfigSeededIsSetAndListedAsGitWould(t *testing.T) {
+	fake := gittest.New().Local(map[string]string{"hook.ledger-pre-commit.event": "pre-commit", "user.name": "Lee"})
+	repo := git.Repo{Runner: fake, Dir: "/work"}
+	if err := repo.SetLocal(t.Context(), "hook.ledger-pre-push.event", "pre-push"); err != nil {
+		t.Fatalf("SetLocal() error = %v", err)
+	}
+
+	got, err := repo.LocalSettings(t.Context(), `^hook\.ledger-`)
+	none, noneErr := repo.LocalSettings(t.Context(), `^core\.`)
+
+	want := map[string]string{"hook.ledger-pre-commit.event": "pre-commit", "hook.ledger-pre-push.event": "pre-push"}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("LocalSettings(^hook.ledger-) = %q, %v; want %q", got, err, want)
+	}
+	if noneErr != nil || len(none) != 0 {
+		t.Errorf("LocalSettings(^core.) = %q, %v; want none", none, noneErr)
 	}
 }

@@ -105,12 +105,28 @@ func (m *machine) environ() []string {
 	return env
 }
 
-// command is name run with args in dir, on the machine.
+// command is name run with args in dir, on the machine: a name without a
+// slash found on the machine's PATH, not the test process's.
 func (m *machine) command(dir, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(m.t.Context(), name, args...)
+	cmd := exec.CommandContext(m.t.Context(), m.lookPath(name), args...)
 	cmd.Dir = dir
 	cmd.Env = m.environ()
 	return cmd
+}
+
+// lookPath is the first executable file name names on the machine's PATH,
+// or name where it holds a slash or no such file is there.
+func (m *machine) lookPath(name string) string {
+	if strings.Contains(name, "/") {
+		return name
+	}
+	for _, dir := range filepath.SplitList(m.vars["PATH"]) {
+		at := filepath.Join(dir, name)
+		if info, err := os.Stat(at); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return at
+		}
+	}
+	return name
 }
 
 // ledger runs this ledger with args in the working folder, stdin piped,

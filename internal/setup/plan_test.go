@@ -7,6 +7,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -17,8 +18,8 @@ func TestPlanPutsTheSettingsInPlaceLast(t *testing.T) {
 	root := t.TempDir()
 	fake := gittest.New().
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
-		Exit("config --get core.hooksPath", 1).
-		Stdout("rev-parse --path-format=absolute --git-path hooks", filepath.Join(root, ".git", "hooks")+"\n")
+		Stdout(githookstest.Probe, "ledger-probe\n").
+		Local(nil)
 	proj, err := project.Locate(t.Context(), git.Repo{Runner: fake}, record.Format)
 	if err != nil {
 		t.Fatal(err)
