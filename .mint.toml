@@ -25,6 +25,8 @@ diff_exclude = [
     'internal/git/gittest/**',
     ".tick/",
     ".ledger.toml",
+    ".golangci.yml",
+    "internal/githooks/githookstest/",
 ]
 
 [release.hooks]
