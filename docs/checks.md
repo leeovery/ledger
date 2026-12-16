@@ -55,7 +55,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
 - an entry in `pages` that matches no file;
 - a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
-- git hooks that are off, or that Ledger can't confirm;
+- git hooks that are off: an entry missing, out of date or disabled, a `ledger` they call that's gone, or a git that runs no config hooks;
 - Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix;
 - a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds.
 
@@ -73,17 +73,23 @@ Each page has a limit in lines, so no page grows too long for Claude to read who
 
 `page_limits` in `.ledger.toml` sets a page's own limit, as [Settings: what `.ledger.toml` holds](settings.md) shows.
 
-## The hooks outside your files
+## The hooks in git's config
 
-`ledger init` writes three hooks into git's own hooks folder, usually `.git/hooks/`, outside the working tree. [`ledger init`: set a repository up for Ledger](commands/init.md) says why they live there.
+`ledger init` writes the three git hooks as entries in the git config of the repository, such as `hook.ledger-pre-commit`. Git runs them in every worktree, beside any hook manager's hooks. [`ledger init`: set a repository up for Ledger](commands/init.md) shows the entries.
 
-If `core.hooksPath` names another folder, as husky sets it, or a hook of the same name is already there, `ledger init` writes no hook in its place. Each such hook must run Ledger first, as [Ledger can't confirm the hooks](troubleshooting/hooks-not-confirmed.md) sets out.
+If an entry is missing or disabled, `ledger check` reports it, with the fix:
+
+```text
+report: git hooks are off, so nothing checks the record before a commit: hook.ledger-pre-commit.enabled is false; unset it with git config --unset hook.ledger-pre-commit.enabled
+```
+
+[The git hooks are off](troubleshooting/hooks-off.md) lists each reason and the fix.
 
 ## Good to know
 
 - After a fresh clone, run `ledger init` again. It writes only the missing parts: git hooks, Claude Code hooks, the `CLAUDE.md` section and the record folders git dropped as empty.
 - Deleting `.ledger.toml` is refused once a commit holds one, so a force push can't drop the record.
-- An empty `core.hooksPath` means git runs no hooks at all. `ledger check` reports it, with the fix.
+- A git older than 2.54 runs no config hooks, so it skips the checks. `ledger check` reports it for the git on your `PATH`. A Git app that bundles an older git skips them without a word.
 
 ## Reference
 

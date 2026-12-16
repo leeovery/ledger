@@ -61,8 +61,6 @@ Every command exits with one of these codes:
 | 2 | A command line it can't act on, such as an unknown kind, or the guard blocked a tool |
 | 130 | Interrupted |
 
-`ledger hook pre-push --lfs` is the one exception: once the record passes, it exits as `git lfs pre-push` does.
-
 Without `--json`, an error goes to standard error. Each line of it starts `ledger:`, then any fix follows on a line starting `fix:`. Here `.ledger.toml` names a format newer than this Ledger knows:
 
 ```text

@@ -50,10 +50,10 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 | `live specs` | The count, then every spec in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
 
-In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all, such as `ledger affected`. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If a git hook is missing, the summary says so, with the fix:
+In the summary above, `affected: E1` means E1 relies on F1, which F2 has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all, such as `ledger affected`. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If the entry for a git hook is missing from the git config, the summary says so, with the fix:
 
 ```text
-git hooks are off, so nothing checks the record before a push: .git/hooks/pre-push isn't there; run ledger init
+git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push isn't in git's config; run ledger init
 ```
 
 The summary says the same of the Claude Code setup: a hook missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section. Each line names `ledger init` as the fix, and Claude runs it without asking you. Without the session-start hook, no summary appears at all, so run `ledger init` in a project you copied the record into.

@@ -51,10 +51,9 @@ Homebrew core has an unrelated accounting tool also called `ledger`, and Homebre
 To remove Ledger from a project, first delete these:
 
 - the `ledger hook` entries in `.claude/settings.json`;
-- Ledger's three hooks in `.git/hooks`;
-- any `ledger hook` lines added to the project's own hooks, such as in `.husky/`.
+- Ledger's three git hooks, the `hook.ledger-` entries in the git config, each removed with `git config --remove-section`.
 
-Then run `brew uninstall ledger`. The Claude Code hooks call `ledger`, and the git hooks call it by its full path, so each fails once Ledger is gone. Ledger's pre-push also runs Git LFS, so if the project uses it, run `git lfs install` again afterwards.
+Then run `brew uninstall ledger`. The Claude Code hooks call `ledger`, so each fails once Ledger is gone. The git hooks pass with a warning instead.
 
 ## Quick start
 
@@ -85,12 +84,12 @@ From then on, the session-start hook tells Claude where the record stands and ho
 ## Questions you may have
 
 - **Does anything change in how I work?** Very little. You talk with Claude as before, Claude records what settles, and the hooks check the record each time you commit. [Recording](docs/recording.md)
-- **Does everyone on the project need Ledger?** Yes. After a fresh clone, each person pastes the same prompt into Claude Code, because git hooks aren't committed. Claude then runs `ledger init`, which writes them. [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md)
+- **Does everyone on the project need Ledger?** Yes. After a fresh clone, each person pastes the same prompt into Claude Code, because a clone doesn't copy the git hooks. Claude then runs `ledger init`, which writes them. [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md)
 - **Can others decide too?** Yes. Name them in `people` in `.ledger.toml`, and entries can give them as `by`. [Settings](docs/settings.md)
 - **Can I keep the design private in a public repository?** From then on, yes. `ledger encrypt on` keeps the record encrypted in git from that commit, while Claude and everyone you give access still read it as plain text. Commits from before it stay plain, and file names and commit messages still show. [Encryption](docs/encryption.md)
 - **What's in `.ledger/`?** The log of entries, and one session file for each day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `now.md`, a glossary, a roadmap once you have one, and a spec for each larger piece of work you build. All of it is plain text you commit. [The record](docs/the-record.md)
 - **Can I design on a branch?** Yes. Rebase once, right before the branch lands, and `ledger renumber` sorts out any ids that clash. [Branches](docs/branches.md)
-- **My project has its own git hooks. Is that a problem?** Not much. `ledger init` leaves them alone and prints the line to add to each, and Claude adds the lines with your agreement. [Ledger can't confirm the hooks](docs/troubleshooting/hooks-not-confirmed.md)
+- **My project has its own git hooks. Is that a problem?** No. Ledger's git hooks are entries in the git config, so git runs them beside your own hooks and any hook manager's. [`ledger init`: set a repository up for Ledger](docs/commands/init.md)
 
 ## Where next
 

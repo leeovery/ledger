@@ -23,17 +23,18 @@ The guard exits 2, which Claude Code reads as a block on the tool, so Claude see
 ```text
 ledger hook pre-commit
 ledger hook pre-merge-commit
-ledger hook pre-push [--lfs] REMOTE URL
+ledger hook pre-push REMOTE URL
 ledger hook session-start
 ledger hook guard
 ```
 
 | Flag | What it does |
 |---|---|
-| `--lfs` | On `pre-push` only: runs `git lfs pre-push` once every pushed tip passes |
 | `--help` | Prints the help |
 
 ## The git hooks
+
+Each git hook is an entry in the git config of the repository, such as `hook.ledger-pre-push`, which `ledger init` writes. Git runs each entry beside any other hook for that event. If the `ledger` an entry calls is gone, the entry prints a one-line warning and lets git go on.
 
 | Subcommand | Run by git | What it does |
 |---|---|---|
@@ -45,7 +46,7 @@ In an encrypted record, the pre-push check also reads every commit the push send
 
 [A plain line is refused at commit or push](../troubleshooting/plain-line-refused.md) has the fix for each case.
 
-The pre-push check also guards the default branch. It refuses a push there that changes text the remote already holds in the log, a session file or a frozen file. So a forced push can't rewrite the record. A git hook leaves out the line saying Ledger can't confirm git's hooks, because a hook that runs has proved it calls Ledger. [Checks: a broken record never reaches a commit](../checks.md) covers the git hooks in full.
+The pre-push check also guards the default branch. It refuses a push there that changes text the remote already holds in the log, a session file or a frozen file. So a forced push can't rewrite the record. [Checks: a broken record never reaches a commit](../checks.md) covers the git hooks in full.
 
 ## The Claude Code hooks
 
@@ -63,8 +64,6 @@ The guard lets an edit through while the log is being mended by hand, such as du
 | 0 | Passed, or nothing to check |
 | 1 | A git hook found a problem, so git stops |
 | 2 | The guard blocked the tool, or an argument is missing |
-
-With `--lfs`, `pre-push` exits as `git lfs pre-push` does once the record passes.
 
 ## Related
 

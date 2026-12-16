@@ -110,7 +110,7 @@ Ledger checks every id a page cites before each commit.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 
-**The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
+**The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each is an entry in the git config of the repository, such as `hook.ledger-pre-commit`. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
 
 **The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger renumber` and `ledger migrate` change a line already there.
 
