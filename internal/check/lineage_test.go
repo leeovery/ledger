@@ -1,12 +1,14 @@
 package check
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
@@ -304,10 +306,10 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 			shared + dec("D3pqrs", "title", q("main's")) + other + branchs + relies,
 			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
 		{"on main after a pull, its own entry mended",
-			holding(heldByDefault(head(files(logPath, shared+mains+branchs))), onMain(files(logPath, shared+mains))),
+			holding(head(files(logPath, shared+mains+branchs)), onMain(files(logPath, shared+mains))),
 			shared + mains + mended, nil},
 		{"on main after a pull, its own entry mended and an older line of its own taken out",
-			holding(heldByDefault(head(files(logPath, shared+other+mains+branchs))), onMain(files(logPath, shared+mains))),
+			holding(head(files(logPath, shared+other+mains+branchs)), onMain(files(logPath, shared+mains))),
 			shared + mains + mended,
 			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"}}},
 	}
@@ -336,20 +338,57 @@ func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) 
 		{"the branch's entry and its mention, beside main's", []ref{
 			mergingHeadRef(files(logPath, shared+branchs+relies)), heldByDefault(mergeRef(files(logPath, shared+mains))), onMain(files(logPath, shared)),
 		}, []string{bare(branchs), bare(relies)}},
-		{"a line the default branch holds, never", []ref{
-			heldByDefault(head(files(logPath, shared+mains+branchs))), onMain(files(logPath, shared+mains)),
-		}, []string{bare(branchs)}},
-		{"two entries the default branch doesn't hold, by a side not on it", []ref{
-			mergingHeadRef(files(logPath, shared+branchs)), mergeRef(files(logPath, shared+mains)), onMain(files(logPath, shared)),
+		{"no clash, a line mentioning an id another line makes", []ref{
+			head(files(logPath, shared+relies)), onMain(files(logPath, shared+dec("D7k2mx"))),
 		}, nil},
+		{"a line the default branch holds, never", []ref{
+			head(files(logPath, shared+mains+branchs)), onMain(files(logPath, shared+mains)),
+		}, []string{bare(branchs)}},
+		{"two sides neither the default branch holds, both entries", []ref{
+			mergingHeadRef(files(logPath, shared+branchs)), mergeRef(files(logPath, shared+mains)), onMain(files(logPath, shared)),
+		}, []string{bare(branchs), bare(mains)}},
 		{"a log that doesn't parse", []ref{head(files(logPath, shared+branchs)), onMain(files(logPath, "nope\n"+mains))}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := freeLines(tt.refs, record.DefaultKinds(), record.DefaultKinds().Scanner())
 
-			if want := toSet(tt.want); err != nil || !reflect.DeepEqual(got, want) {
+			if want := toSet(tt.want); err != nil || !maps.Equal(got, want) {
 				t.Errorf("freeLines() = %v, %v; want %v", got, err, want)
+			}
+		})
+	}
+}
+
+// TestKeepsHoldsEveryLineWhereNoIDClashes rewrites or drops a line that
+// mentions an id another line makes, as a note, an answer or a decision
+// relying on another does, with no two entries having one id.
+func TestKeepsHoldsEveryLineWhereNoIDClashes(t *testing.T) {
+	shared, mine := dec("D1"), dec("D8abcd")
+	cites := entry("note", "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	rewritten := strings.Replace(cites, "refunds pro-rate", "refunds never pro-rate", 1)
+	headKept := "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"
+	tests := []struct {
+		name string
+		l    lineage
+		now  string
+		want []Finding
+	}{
+		{"a branch's commit rewriting it", holding(head(files(logPath, shared+cites)), onMain(files(logPath, shared))),
+			shared + rewritten, []Finding{{File: logPath, Line: 2, Text: headKept}}},
+		{"a commit on main with no remote rewriting it", holding(head(files(logPath, shared+cites))),
+			shared + rewritten, []Finding{{File: logPath, Line: 2, Text: headKept}}},
+		{"a merge rewriting HEAD's", merging(files(logPath, shared+cites), files(logPath, shared+mine), files(logPath, shared)),
+			shared + rewritten + mine, []Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
+		{"a merge dropping the merged branch's", merging(files(logPath, shared+mine), files(logPath, shared+cites), files(logPath, shared)),
+			shared + mine, []Finding{{File: logPath, Line: 2, Text: "changes what the branch being merged holds: " + lines + "; put the merged branch's text back"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := keeps(files(logPath, tt.now), mending(t, tt.l), settings.Settings{})
+
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, tt.want)
 			}
 		})
 	}
@@ -527,5 +566,28 @@ func TestKeepsIgnoresFilesThatAreNeitherTheRecordsNorFrozen(t *testing.T) {
 
 	if err != nil || len(got) != 0 {
 		t.Errorf("keeps() of pages and other files removed = %+v, %v; want no problems", got, err)
+	}
+}
+
+func TestDefaultTipsAreWhereTheDefaultBranchIs(t *testing.T) {
+	remote := git.Branch{Name: "origin/main", Commit: "c1"}
+	tests := []struct {
+		name    string
+		d       git.DefaultBranch
+		subject Subject
+		want    []string
+	}{
+		{"its refs, on another branch", git.DefaultBranch{Refs: []git.Branch{remote, {Name: "main", Commit: "c2"}}}, WorkingTree(), []string{"c1", "c2"}},
+		{"its local branch, where no remote holds it", git.DefaultBranch{Unshared: git.Branch{Name: "main", Commit: "c2"}}, Index(), []string{"c2"}},
+		{"HEAD's tip, where it's checked out", git.DefaultBranch{Refs: []git.Branch{remote}, CheckedOut: true}, Index(), []string{"c1", "tip"}},
+		{"not a commit's, where it's checked out", git.DefaultBranch{Refs: []git.Branch{remote}, CheckedOut: true}, Commit("tip"), []string{"c1"}},
+		{"each once", git.DefaultBranch{Refs: []git.Branch{remote, {Name: "origin/trunk", Commit: "c1"}}, CheckedOut: true}, Merge(), []string{"c1", "tip"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := defaultTips(tt.d, tt.subject, "tip"); !slices.Equal(got, tt.want) {
+				t.Errorf("defaultTips() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

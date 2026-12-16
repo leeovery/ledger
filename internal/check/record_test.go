@@ -1,6 +1,8 @@
 package check
 
 import (
+	"fmt"
+	"io/fs"
 	"reflect"
 	"testing"
 	"testing/fstest"
@@ -78,6 +80,42 @@ func TestJudgeRefusesTwoEntriesWithOneIDNamingBothAndHowToMendThem(t *testing.T)
 		"leaving each session file's lines as they are"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() = %+v,\nwant %+v", got, want)
+	}
+}
+
+// TestJudgeNamesTheEntryOfTwoWithOneIDTheDefaultBranchDoesntHold merges
+// main into a branch, union putting the branch's entry first: the default
+// branch's tip holds the later, so the earlier is the one to change.
+func TestJudgeNamesTheEntryOfTwoWithOneIDTheDefaultBranchDoesntHold(t *testing.T) {
+	shared, branchs, mains := dec("D1"), dec("D7k2mx", "title", q("the branch's")), dec("D7k2mx", "title", q("main's"))
+	const fix = "mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, " +
+		"leaving each session file's lines as they are"
+	tests := []struct {
+		name      string
+		tip, want string
+		line      int
+	}{
+		{"the default branch holding the later", shared + mains, "D7k2mx is the id of line 3 too, which the default branch holds: two entries have one id; " + fix, 2},
+		{"the default branch holding the earlier", shared + branchs, "D7k2mx is already the id of line 2: two entries have one id; " + fix, 3},
+		{"the default branch holding neither", shared, "D7k2mx is already the id of line 2: two entries have one id; " + fix, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := inCommit(newProject(t, leeOwns), ledgerTree([]string{shared, branchs, mains}))
+			v.lineage = lineage{tips: []string{"main"}, readTip: func(commit string) (fs.FS, error) {
+				if commit != "main" {
+					return nil, fmt.Errorf("no commit %s", commit)
+				}
+				return files(logPath, tt.tip), nil
+			}}
+
+			got, err := judge(t.Context(), v)
+
+			if want := []Finding{{File: logPath, Line: tt.line, Text: tt.want}}; err != nil || !reflect.DeepEqual(got.problems, want) {
+				t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
+			}
+		})
 	}
 }
 
@@ -199,7 +237,8 @@ func TestJudgeRefusesAHeadingUsedTwiceInASessionFile(t *testing.T) {
 	got := problems(t, tree)
 
 	const why = ": a said names a session file's heading by its slug, so each is used once; " +
-		"where union or a replayed commit repeated the section, delete this later copy, from line 7 to the next heading"
+		"where union or a replayed commit repeated the section, delete this later copy, from line 7 to the next heading; " +
+		"delete several from the bottom up, or check again after each, because deleting one moves the lines below it"
 	want := []Finding{
 		{File: sessionPath, Line: 7, Text: `heading "the-ipad-key" is used again, first on line 3` + why},
 		{File: ".ledger/sessions/2026-12-02.md", Line: 7, Text: `heading "gold" is used again, first on line 5` + why},

@@ -37,7 +37,9 @@ func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
 
 			r, err := m.Migrate(t.Context(), p)
 
-			want := migrate.Report{From: 5, To: 6, Applied: []migrate.Applied{{To: 6, Did: "wrote the union lines into .ledger/.gitattributes", Brings: brings6}},
+			did := "wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, " +
+				"when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead"
+			want := migrate.Report{From: 5, To: 6, Applied: []migrate.Applied{{To: 6, Did: did, Brings: brings6}},
 				Changed: []string{attributes.File, settings.File}}
 			if err != nil || !reflect.DeepEqual(r, want) {
 				t.Fatalf("Migrate() of a format 5 record = %+v, %v; want %+v", r, err, want)

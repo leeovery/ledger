@@ -283,7 +283,7 @@ func TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand(t 
 
 	out, err := f.gitMay("merge", "-q", "--no-edit", "origin/main")
 
-	refused := ".ledger/record.jsonl:3: D7k2mx is already the id of line 2: two entries have one id; mend the log by hand: " +
+	refused := ".ledger/record.jsonl:2: D7k2mx is the id of line 3 too, which the default branch holds: two entries have one id; mend the log by hand: " +
 		"give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, " +
 		"and change its branch's mentions of it in the log and the pages to match, leaving each session file's lines as they are\n"
 	if err == nil || !strings.Contains(out, refused) {
@@ -307,6 +307,43 @@ func TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand(t 
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "feature"); err != nil {
 		t.Errorf("git push of the mended merge = %v, %q; want the pre-push check to pass", err, out)
+	}
+}
+
+// TestANoteOnAPushedBranchIsHeldWithNoClash notes an id main made, on a
+// branch pushed to its own remote branch, then rewrites the note: with no
+// two entries having one id, no line is free to change, so the commit and
+// the check refuse it, and the remote keeps the note as written.
+func TestANoteOnAPushedBranchIsHeldWithNoClash(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	id := f.decide("first", "the-ipad-key", "")
+	f.commit("first")
+	f.git("push", "-q", "origin", "main")
+	f.git("checkout", "-q", "-b", "f1")
+	note := `{"type":"note","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","id":"` + id + `","text":"Sam says refunds pro-rate."}`
+	if code, stdout, stderr := f.ledger(note, "add"); code != 0 {
+		t.Fatalf("ledger add of a note on %s = %d, stdout %q, stderr %q", id, code, stdout, stderr)
+	}
+	f.commit("the note")
+	f.git("push", "-q", "-u", "origin", "f1")
+	write(t, filepath.Join(f.root, logFile), strings.Replace(f.read(logFile), "refunds pro-rate", "refunds never pro-rate", 1))
+	f.git("add", logFile)
+
+	out, err := f.gitMay("commit", "-q", "-m", "rewrite the note")
+
+	refused := ".ledger/record.jsonl:2: changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"
+	if err == nil || !strings.Contains(out, refused) {
+		t.Errorf("git commit rewriting the pushed note = %v, %q; want the pre-commit check to refuse it, %q", err, out, refused)
+	}
+	if code, stdout, _ := f.ledger("", "check"); code != 1 || !strings.Contains(stdout, refused) {
+		t.Errorf("ledger check of the rewritten note = %d, stdout %q; want 1 and %q", code, stdout, refused)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "f1"); err != nil {
+		t.Fatalf("git push of f1 = %v, %q", err, out)
+	}
+	if got := f.git("-C", f.remote, "show", "f1:"+logFile); !strings.Contains(got, "Sam says refunds pro-rate.") {
+		t.Errorf("origin's f1 holds the log %q; want the note as written", got)
 	}
 }
 

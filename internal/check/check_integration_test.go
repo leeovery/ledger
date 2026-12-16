@@ -729,8 +729,9 @@ func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand
 
 	got := r.problems(Index())
 
-	if len(got) != 1 || got[0].Line != 3 || !strings.HasPrefix(got[0].Text, "D7k2mx is already the id of line 2: two entries have one id; mend the log by hand") {
-		t.Errorf("Check(index) of a merge whose sides each made D7k2mx = %+v, want line 3 refused, naming line 2", got)
+	refused := "D7k2mx is the id of line 3 too, which the default branch holds: two entries have one id; mend the log by hand"
+	if len(got) != 1 || got[0].Line != 2 || !strings.HasPrefix(got[0].Text, refused) {
+		t.Errorf("Check(index) of a merge whose sides each made D7k2mx = %+v, want the branch's line 2 refused, %q", got, refused)
 	}
 	r.stage(logPath, strings.Replace(r.read(logPath), `"id":"D7k2mx","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`,
 		`"id":"D9mnpq","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`, 1))
@@ -741,6 +742,74 @@ func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand
 	want := []Finding{{File: logPath, Line: 1, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) of a mend that rewrites the default branch's line too = %+v, want %+v", got, want)
+	}
+}
+
+// TestALineMentioningAnotherIDIsHeldWhereNoIDClashes rewrites or drops a
+// note on D1, which another line makes, with no two entries having one id:
+// with no clash, no line is free to change, wherever HEAD is.
+func TestALineMentioningAnotherIDIsHeldWhereNoIDClashes(t *testing.T) {
+	note := entry("note", "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	rewritten := func(log string) string { return strings.Replace(log, "refunds pro-rate", "refunds never pro-rate", 1) }
+	noted := func(r *repo) {
+		r.write(logPath, r.read(logPath)+note)
+		r.commit()
+	}
+	mainMovesOn := func(r *repo) string {
+		r.git("checkout", "-q", "main")
+		r.write(logPath, r.read(logPath)+dec("D8abcd"))
+		r.commit()
+		return dec("D8abcd")
+	}
+	tests := []struct {
+		name string
+		log  func(r *repo) string // the log staged, once the repository is set up
+		want []Finding
+	}{
+		{"rewritten on a pushed branch", func(r *repo) string {
+			r.shareAsMain()
+			r.git("checkout", "-q", "-b", "feature")
+			noted(r)
+			r.git("update-ref", "refs/remotes/origin/feature", "HEAD")
+			return rewritten(r.read(logPath))
+		}, []Finding{{File: logPath, Line: 2, Text: headBroke}}},
+		{"rewritten on main with no remote", func(r *repo) string {
+			noted(r)
+			return rewritten(r.read(logPath))
+		}, []Finding{{File: logPath, Line: 2, Text: headBroke}}},
+		{"rewritten on main in sync with its remote", func(r *repo) string {
+			noted(r)
+			r.shareAsMain()
+			return rewritten(r.read(logPath))
+		}, []Finding{{File: logPath, Line: 2, Text: headBroke}}},
+		{"rewritten in a merge of main into the branch", func(r *repo) string {
+			r.git("checkout", "-q", "-b", "feature")
+			noted(r)
+			mains := mainMovesOn(r)
+			r.shareAsMain()
+			r.git("checkout", "-q", "feature")
+			r.git("merge", "-q", "-s", "ours", "--no-commit", "main")
+			return rewritten(r.read(logPath)) + mains
+		}, []Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}},
+		{"dropped in a merge of the branch into main", func(r *repo) string {
+			r.git("checkout", "-q", "-b", "feature")
+			noted(r)
+			mainMovesOn(r)
+			r.git("merge", "-q", "-s", "ours", "--no-commit", "feature")
+			return r.read(logPath)
+		}, []Finding{{File: logPath, Line: 2, Text: "changes what the branch being merged holds: " + logKept + "; put the merged branch's text back"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, leeOwns)
+			r.write(logPath, dec("D1"))
+			r.commit()
+			r.stage(logPath, tt.log(r))
+
+			if got := r.problems(Index()); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Check(index) = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 

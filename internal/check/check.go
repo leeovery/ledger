@@ -199,6 +199,7 @@ func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, err
 	if v.held, err = heldLines(v.tree, held); err != nil {
 		return judged{}, err
 	}
+	v.lineage = held
 	kept, err := keeps(v.tree, held, v.p.Settings)
 	if err != nil {
 		return judged{}, err
@@ -242,8 +243,9 @@ type subjectView struct {
 	p        project.Project
 	tip      string
 	what     string       // the subject, as a finding names it
-	held     map[int]bool // the lines of the log a ref holds, as heldLines gives them; every other is the subject's own
 	plain    []Finding    // the files git stored with a line left plain, in a record the subject keeps encrypted
+	held     map[int]bool // the lines of the log a ref holds, as heldLines gives them; every other is the subject's own
+	lineage  lineage      // what the subject keeps
 }
 
 // view is the subject's view, and whether it holds settings. The index and

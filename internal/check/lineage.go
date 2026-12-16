@@ -37,9 +37,11 @@ type ref struct {
 	tree   fs.FS
 	role   role
 	advice string // what a finding says to do, where the subject doesn't keep it
-	// onDefault is whether the default branch holds the commit: a default
-	// branch's ref, or HEAD or the merged branch where it is the default
-	// branch, checked out or held by one of its refs.
+	// onDefault is whether the ref is the default branch's, to a mend of a
+	// clash: a default branch's ref, or a side of a merge the default branch
+	// holds, checked out or held by one of its refs. HEAD with no merge
+	// under way never is: a clash it holds came in by a rebase or a pull,
+	// whose replayed line is the one to change.
 	onDefault bool
 }
 
@@ -82,6 +84,47 @@ type lineage struct {
 	onDefault bool            // a commit the default branch holds, which adds nothing of its own
 	free      map[string]bool // the log's lines a mend of a clash may change, as freeLines gives them
 	sc        record.Scanner  // reads the ids a line of the log names
+	// tips are the default branch's tips, HEAD's where it's checked out,
+	// each read by readTip only where a clash asks which line they hold.
+	tips    []string
+	readTip func(commit string) (fs.FS, error)
+}
+
+// defaultLines are the lines of the log the default branch holds at its
+// tips.
+func (l lineage) defaultLines() (map[string]bool, error) {
+	lines := make(map[string]bool)
+	for _, tip := range l.tips {
+		tree, err := l.readTip(tip)
+		if err != nil {
+			return nil, err
+		}
+		log, err := read(tree, project.LogPath)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range record.LineTexts(log.data) {
+			lines[line] = true
+		}
+	}
+	return lines, nil
+}
+
+// defaultTips are the commits the default branch, d, is at: each of its
+// refs, its local branch where no remote holds it, and the subject's tip
+// where the default branch is checked out and the subject isn't a commit.
+func defaultTips(d git.DefaultBranch, s Subject, tip string) []string {
+	var tips []string
+	for _, b := range append(slices.Clone(d.Refs), d.Unshared) {
+		if b.Commit != "" {
+			tips = append(tips, b.Commit)
+		}
+	}
+	if d.CheckedOut && !s.isCommit() {
+		tips = append(tips, tip)
+	}
+	slices.Sort(tips)
+	return slices.Compact(tips)
 }
 
 // held reports whether a file is one whose committed text a subject keeps:
@@ -125,7 +168,7 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 	if err != nil {
 		return lineage{}, err
 	}
-	var l lineage
+	l := lineage{tips: defaultTips(d, subject, tip), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) }}
 	if subject.isCommit() {
 		if l.onDefault, err = onDefault(ctx, repo, d, bases, tip); err != nil {
 			return lineage{}, err
@@ -178,9 +221,8 @@ func (h heads) refs(ctx context.Context, s Subject, tip string, bases []git.Bran
 			return nil, err
 		}
 	}
-	head.onDefault = h.d.CheckedOut
-	if !head.onDefault {
-		if head.onDefault, err = onDefault(ctx, h.repo, h.d, bases, tip); err != nil {
+	if head.role == atMergeHead {
+		if head.onDefault, err = h.holds(ctx, bases, tip); err != nil {
 			return nil, err
 		}
 	}
@@ -192,6 +234,15 @@ func (h heads) refs(ctx context.Context, s Subject, tip string, bases []git.Bran
 		return nil, err
 	}
 	return []ref{head, m}, nil
+}
+
+// holds reports whether the default branch holds HEAD, at tip: it is
+// checked out, or holds tip as onDefault says.
+func (h heads) holds(ctx context.Context, bases []git.Branch, tip string) (bool, error) {
+	if h.d.CheckedOut {
+		return true, nil
+	}
+	return onDefault(ctx, h.repo, h.d, bases, tip)
 }
 
 // mergedRef is the branch a merge under way joins, at commit, marked where
@@ -270,35 +321,32 @@ func onDefault(ctx context.Context, repo git.Repo, d git.DefaultBranch, bases []
 }
 
 // freeLines are the lines of the logs refs hold that a mend of a clash may
-// change (D121): each a line no default branch's ref holds that makes or
-// mentions an id a log the default branch holds makes by another line, as
-// the branch's entry does where two entries have one id. Any other line a
-// ref holds stays. A log that doesn't parse makes nothing.
+// change (D121): of each id clashes finds, each line no ref of the default
+// branch's holds that makes or mentions it. Every other line stays, and
+// with no clash nothing is free.
 func freeLines(refs []ref, ks record.Kinds, sc record.Scanner) (map[string]bool, error) {
+	clashing, err := clashes(refs, ks)
+	if err != nil || len(clashing) == 0 {
+		return nil, err
+	}
 	logs := make([][]byte, len(refs))
 	held := make(map[string]bool)
-	made := make(map[record.ID][]string)
 	for i, rf := range refs {
 		log, err := read(rf.tree, project.LogPath)
 		if err != nil {
 			return nil, err
 		}
 		logs[i] = log.data
-		if rf.role == atDefault {
+		if rf.onDefault {
 			for _, l := range record.LineTexts(log.data) {
 				held[l] = true
-			}
-		}
-		if makers, err := record.Makers(log.data, ks); err == nil && rf.onDefault {
-			for id, lines := range makers {
-				made[id] = append(made[id], lines...)
 			}
 		}
 	}
 	free := make(map[string]bool)
 	for _, log := range logs {
 		for _, l := range record.LineTexts(log) {
-			if !held[l] && mendable(l, sc, made) {
+			if !held[l] && slices.ContainsFunc(sc.Mentions(l), func(m record.Mention) bool { return clashing[m.ID] }) {
 				free[l] = true
 			}
 		}
@@ -306,15 +354,30 @@ func freeLines(refs []ref, ks record.Kinds, sc record.Scanner) (map[string]bool,
 	return free, nil
 }
 
-// mendable reports whether the log's line l makes or mentions an id that
-// another line makes, by made.
-func mendable(l string, sc record.Scanner, made map[record.ID][]string) bool {
-	for _, m := range sc.Mentions(l) {
-		if slices.ContainsFunc(made[m.ID], func(other string) bool { return other != l }) {
-			return true
+// clashes are the ids two different lines make, across the logs refs hold:
+// two entries with one id. A log that doesn't parse makes nothing.
+func clashes(refs []ref, ks record.Kinds) (map[record.ID]bool, error) {
+	makers := make(map[record.ID]string)
+	clashing := make(map[record.ID]bool)
+	for _, rf := range refs {
+		log, err := read(rf.tree, project.LogPath)
+		if err != nil {
+			return nil, err
+		}
+		made, err := record.Makers(log.data, ks)
+		if err != nil {
+			continue
+		}
+		for id, lines := range made {
+			for _, l := range lines {
+				if first, ok := makers[id]; ok && first != l {
+					clashing[id] = true
+				}
+				makers[id] = l
+			}
 		}
 	}
-	return false
+	return clashing, nil
 }
 
 // heldLines are the lines of the subject's log, in tree, by number from 1,

@@ -156,8 +156,9 @@ func TestAddRefusesALineTheLogHoldsAlready(t *testing.T) {
 	if !ok || repeated.Num != 2 || err.Error() != want {
 		t.Fatalf("add() of the first retag again = %v; want %q", err, want)
 	}
-	if fix := repeated.Fix(); !strings.Contains(fix, "a different why") {
-		t.Errorf("Fix() = %q, want it to say to give a different why", fix)
+	wantFix := "tell this entry apart by a different why; where its type takes none, as an assign or an agree, say it under a new heading in today's session file"
+	if fix := repeated.Fix(); fix != wantFix {
+		t.Errorf("Fix() = %q, want %q", fix, wantFix)
 	}
 	if !bytes.Equal(w.log.text, before) {
 		t.Errorf("add() refused, yet the log changed to %q", w.log.text)

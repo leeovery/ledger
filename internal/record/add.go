@@ -93,9 +93,11 @@ func (e *RepeatedLineError) Error() string {
 	return fmt.Sprintf("line %d of the log is this line already, and a line written twice is read as one entry", e.Num)
 }
 
-// Fix is how the entry is told apart from the line the log holds.
+// Fix is how the entry is told apart from the line the log holds: by its
+// why, or, for a type that takes none, by where it was said.
 func (*RepeatedLineError) Fix() string {
-	return "tell this entry apart by a different why, where its type takes one, or by the session heading it was said under"
+	return "tell this entry apart by a different why; where its type takes none, as an assign or an agree, " +
+		"say it under a new heading in today's session file"
 }
 
 // entryFromInput reads the entry add is given, which leaves its date, and
