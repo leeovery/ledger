@@ -109,7 +109,7 @@ func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 
 	want := "ledger: the record is locked on this machine: no key here opens lines a checkout left sealed in .ledger/record.jsonl, .ledger/sessions/2026-12-01.md, " +
 		"and turning encryption off would store them sealed\n" +
-		"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
+		"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger encrypt off in Sam's clone, locked = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
