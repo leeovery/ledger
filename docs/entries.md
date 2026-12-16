@@ -48,7 +48,9 @@ Four types make an id. The other eight change an entry already made, and name it
 | F | Finding | `finding` | `retag`, `keep`, `withdraw`, and a later finding that replaces it |
 | E | Experiment | `experiment` | `progress`, `retag`, `keep`, `withdraw` |
 
-A new id is the prefix, a digit from 2 to 9, then four characters, such as D7k2mx. Each character is a digit from 2 to 9, or a lower-case letter other than i, l and o, so none is mistaken for another. `ledger add` picks one at random that the log doesn't hold, and an id never changes once given. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid. R ids are research reports, numbered by file name: `research/01-survey.md` is R1. An entry draws on a report by naming it in `sources`.
+A new id is the prefix, a digit from 2 to 9, then four characters, such as D7k2mx. Each character is a digit from 2 to 9, or a lower-case letter other than i, l and o, so none is mistaken for another. `ledger add` picks one at random that the log doesn't hold, and an id never changes once given. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
+
+R ids are research reports, numbered by file name: `research/01-survey.md` is R1. An entry draws on a report by naming it in `sources`.
 
 ## The entry types
 
