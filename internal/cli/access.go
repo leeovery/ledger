@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"strings"
+
+	"filippo.io/age"
+	"github.com/spf13/cobra"
+
+	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/project"
+)
+
+func newAccessCommand(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "access",
+		Short: "Give, take and change the keys that open an encrypted record",
+		Args:  cobra.NoArgs,
+	}
+	cmd.AddCommand(newAccessAddCommand(deps), newAccessRemoveCommand(deps), newAccessRotateCommand(deps), newAccessListCommand(deps))
+	return cmd
+}
+
+// accessRefusals are the refusals every change of access shares, as its
+// help words them.
+const accessRefusals = "It refuses where the record isn't encrypted, or is locked on this machine, as no key in your keys folder opens it."
+
+func newAccessAddCommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "add NAME KEY",
+		Short: "Give a public key access: lock the record's project keys for it",
+		Long: "Give the public key KEY access to the record: lock its ring of project keys for KEY, an age post-quantum public " +
+			"key as ledger key new prints it, in .ledger/access/NAME, and stage it. It commits nothing. " + accessRefusals +
+			" It refuses a NAME an access file has already.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
+				return deps.Access.Add(ctx, p, held, args[0], args[1])
+			})
+		},
+	}
+}
+
+func newAccessRemoveCommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove NAME",
+		Short: "Take a key's access away: a new project key, locked for everyone left",
+		Long: "Take the access .ledger/access/NAME gives away: remove it, add a new project key to the ring, lock the ring " +
+			"again for every access file left, and stage .ledger/access. Nothing is encrypted again: lines keep the key they " +
+			"were sealed with until they change, so NAME's key still opens what it opened before. It commits nothing. " +
+			accessRefusals + " It refuses the last access file, which would lock everyone out.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
+				return deps.Access.Remove(ctx, p, held, args[0])
+			})
+		},
+	}
+}
+
+func newAccessRotateCommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "rotate",
+		Short: "Change the project key: a new one, locked for every access file",
+		Long: "Add a new project key to the ring, lock the ring again for every access file, and stage .ledger/access. " +
+			"Nothing is encrypted again: lines keep the key they were sealed with until they change. It commits nothing. " +
+			accessRefusals,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return changeAccess(cmd.Context(), deps, deps.Access.Rotate)
+		},
+	}
+}
+
+// changeAccess opens the project, reads the machine's keys, and changes
+// access as change does, then says what it did.
+func changeAccess(ctx context.Context, deps Deps, change func(context.Context, project.Project, []age.Identity) (encryption.Changed, error)) error {
+	p, err := deps.Open(ctx)
+	if err != nil {
+		return err
+	}
+	held, err := readKeys(deps)
+	if err != nil {
+		return err
+	}
+	done, err := change(ctx, p, held.Identities())
+	if err != nil {
+		return err
+	}
+	return writeAccessChanged(deps.Out, done)
+}
+
+// writeAccessChanged says what a change of access did, and that the commit
+// is left to make.
+func writeAccessChanged(w io.Writer, done encryption.Changed) error {
+	out := &lines{w: w}
+	if done.Key == "" {
+		name := strings.Join(done.Locked, ", ")
+		out.say("locked the ring for %s, in %s/%s, and staged it", name, access.Dir, name)
+		out.say("next: commit %s/%s, and push it: once %s pulls it, their key opens the record", access.Dir, name, name)
+		return out.err
+	}
+	if done.Removed != "" {
+		out.say("removed %s/%s", access.Dir, done.Removed)
+	}
+	out.say("made the project key %s, and locked the ring again for %s", done.Key, strings.Join(done.Locked, ", "))
+	out.say("staged %s/", access.Dir)
+	out.say("next: commit %s/; new lines seal with %s here at once, and on other machines once it reaches the default branch", access.Dir, done.Key)
+	return out.err
+}
+
+func newAccessListCommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List the access files: each one's name and public key",
+		Long: "List each access file in .ledger/access, by name, with the public key it locks the ring for. A file that " +
+			"keeps only its public key, locking no ring, is marked: ledger access rotate locks the ring for it. It refuses " +
+			"where the record isn't encrypted.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := deps.Open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			holders, err := deps.Access.List(p)
+			if err != nil {
+				return err
+			}
+			out := &lines{w: deps.Out}
+			for _, h := range holders {
+				if h.Locked {
+					out.say("%s %s", h.Name, h.Recipient)
+				} else {
+					out.say("%s %s %s", h.Name, h.Recipient, recipientOnly)
+				}
+			}
+			return out.err
+		},
+	}
+}
+
+// recipientOnly marks an access file that keeps only its public key.
+const recipientOnly = "(its public key alone, locking no ring: ledger access rotate locks the ring for it)"
