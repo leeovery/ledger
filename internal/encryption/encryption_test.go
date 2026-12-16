@@ -726,6 +726,27 @@ func TestEnableRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
 	}
 }
 
+func TestEnableRefusesHEADsSettingsThatDontParse(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Stdout(headCommit, "head\n").Tree("head", map[string]string{".ledger.toml": settingsText + "encrypt = true\nencrypt = true\n"})
+	settingsBefore := w.read(t, ".ledger.toml")
+
+	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+	fixer, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err)
+	want := "HEAD's .ledger.toml doesn't parse, so whether turning encryption off is committed can't be told: "
+	if !ok || !strings.HasPrefix(err.Error(), want) || fixer.Fix() != "commit .ledger.toml as it is on disk, then ledger encrypt on" {
+		t.Errorf("Enable() with HEAD's settings that don't parse = %v; want %q, and the fix to commit them", err, want)
+	}
+	if got := w.read(t, ".ledger.toml"); got != settingsBefore {
+		t.Errorf(".ledger.toml after Enable() refused reads %q, want it as it was", got)
+	}
+}
+
 func TestEnableRefusesAFileGitTracksGoneFromDisk(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")

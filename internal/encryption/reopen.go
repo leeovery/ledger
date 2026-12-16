@@ -69,12 +69,13 @@ const reopenLock = "ledger.reopen.lock"
 // index doesn't hold was typed or pasted in, and is text. Only a file with
 // no edits of the person's own is checked out again: each of its lines on
 // disk is the index's, as stored or opened, so nothing is lost; any other
-// is left as it is. Each file checked out is read again, as the filter that
-// opens it runs in a process of its own. Where checking out fails, an
-// interrupt among the ways, each file is put back as it was. Where another
-// command is reopening the record, it does nothing, and its error matches
-// ErrBusy. Where no file of the record holds a line in stored form, it reads
-// the files and asks git nothing.
+// is left as it is, as is one changed since it was read, and named edited.
+// Each file checked out is read again, as the filter that opens it runs in
+// a process of its own. Where checking out fails, an interrupt among the
+// ways, each file is put back as it was. Where another command is
+// reopening the record, it does nothing, and its error matches ErrBusy.
+// Where no file of the record holds a line in stored form, it reads the
+// files and asks git nothing.
 func (r Reopener) Reopen(ctx context.Context, p project.Project, keys Keyring) (Reopened, error) {
 	disk, err := storedOnDisk(p.Root)
 	if err != nil || len(disk) == 0 {
@@ -152,21 +153,38 @@ func reopen(ctx context.Context, root string, repo git.Repo, files []leftFile) (
 			found.Locked = append(found.Locked, f.path)
 		}
 	}
-	if err := checkOutAgain(ctx, root, repo, pathsOf(again)); err != nil {
+	changed, err := checkOutAgain(ctx, root, repo, again)
+	if err != nil {
 		return Reopened{}, err
 	}
+	found.Edited = append(found.Edited, changed...)
+	slices.Sort(found.Edited)
 	for _, f := range again {
-		now, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.path)))
+		if slices.Contains(changed, f.path) {
+			continue
+		}
+		still, err := f.sealedStill(root)
 		if err != nil {
 			return Reopened{}, err
 		}
-		if opened, _ := opens(f.ring, leftSealed(now, f.stored)); opened {
+		if still {
 			found.StillSealed = append(found.StillSealed, f.path)
 		} else {
 			found.CheckedOut = append(found.CheckedOut, f.path)
 		}
 	}
 	return found, nil
+}
+
+// sealedStill reports whether f, checked out again under root, came back
+// holding a line left sealed that f's ring opens.
+func (f leftFile) sealedStill(root string) (bool, error) {
+	now, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.path)))
+	if err != nil {
+		return false, err
+	}
+	opened, _ := opens(f.ring, leftSealed(now, f.stored))
+	return opened, nil
 }
 
 // unedited reports whether f on disk is as a checkout leaves it: each line
@@ -257,37 +275,52 @@ func opens(ring crypt.Ring, left []byte) (opened, sealed bool) {
 	return opened, sealed
 }
 
-// checkOutAgain removes each file at paths, from the repository's root at
-// root, then checks it out of the index again. Where that fails, each is
+// checkOutAgain checks each of files, in the checkout at root, out of the
+// index again, removing it first, and gives the paths of those it left as
+// they are, as each changed since it was judged. Where that fails, each is
 // put back as it was, and the index under them too, even where it was
 // interrupted.
-func checkOutAgain(ctx context.Context, root string, repo git.Repo, paths []string) error {
-	if len(paths) == 0 {
-		return nil
+func checkOutAgain(ctx context.Context, root string, repo git.Repo, files []leftFile) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
 	}
+	paths := pathsOf(files)
 	w, err := begin(ctx, root, repo, paths)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := removeAndCheckOut(ctx, w, paths); err != nil {
+	changed, err := removeAndCheckOut(ctx, w, files)
+	if err != nil {
 		err = fmt.Errorf("check %s out again: %w", strings.Join(paths, ", "), err)
 		if undo := w.undo(context.WithoutCancel(ctx)); undo != nil {
-			return errors.Join(err, fmt.Errorf("putting them back as they were failed too: %w", undo))
+			return nil, errors.Join(err, fmt.Errorf("putting them back as they were failed too: %w", undo))
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	return changed, nil
 }
 
-// removeAndCheckOut removes each file at paths, then checks them out of the
-// index.
-func removeAndCheckOut(ctx context.Context, w *writing, paths []string) error {
-	for _, path := range paths {
-		if err := w.remove(path); err != nil {
-			return err
+// removeAndCheckOut removes each of files still on disk as it was judged,
+// then checks those out of the index, and gives the paths of the others.
+// The person may edit a file while the keys are found, and checking it out
+// again would lose the edit.
+func removeAndCheckOut(ctx context.Context, w *writing, files []leftFile) ([]string, error) {
+	var removed, changed []string
+	for _, f := range files {
+		ok, err := w.removeIfStill(f.path, f.disk)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			removed = append(removed, f.path)
+		} else {
+			changed = append(changed, f.path)
 		}
 	}
-	return w.repo.CheckOut(ctx, paths)
+	if len(removed) == 0 {
+		return changed, nil
+	}
+	return changed, w.repo.CheckOut(ctx, removed)
 }
 
 // EditedError is files holding lines a checkout left sealed, which a key

@@ -82,11 +82,11 @@ func (e *refusedError) Fix() string { return e.fix }
 // under .ledger/ and the settings, even where it was interrupted, and
 // takes the key it made out of the cache, so encryption stays off and
 // Enable can be run again. It commits nothing. It refuses a record already
-// encrypted, one whose turning off isn't committed, a keys folder with no
-// key, or several and none named, attributes of another's, a file git
-// tracks gone from disk, a file in .ledger/access that isn't an access
-// file, and one named as the person's key is for another key, and then
-// writes nothing.
+// encrypted, one whose turning off isn't committed, HEAD's settings that
+// don't parse, a keys folder with no key, or several and none named,
+// attributes of another's, a file git tracks gone from disk, a file in
+// .ledger/access that isn't an access file, and one named as the person's
+// key is for another key, and then writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
 	pl, err := e.plan(ctx, p, on)
 	if err != nil {
@@ -305,7 +305,8 @@ func ensureAttributesFree(root string) error {
 // ensureOffCommitted refuses turning encryption on while HEAD's settings
 // keep the record encrypted, as where ledger encrypt off is staged and not
 // committed: the record's lines would keep the ciphertext HEAD holds, under
-// project keys the new ring lacks, so no access file would open them.
+// project keys the new ring lacks, so no access file would open them. HEAD's
+// settings that don't parse are refused too, as they may keep it encrypted.
 func ensureOffCommitted(ctx context.Context, repo git.Repo) error {
 	head, ok, err := repo.Commit(ctx, "HEAD")
 	if err != nil || !ok {
@@ -322,7 +323,14 @@ func ensureOffCommitted(ctx context.Context, repo git.Repo) error {
 	if err != nil {
 		return err
 	}
-	if on, _ := settings.EncryptOf(text); !on {
+	on, _, err := settings.EncryptOf(text)
+	if err != nil {
+		return &refusedError{
+			why: fmt.Sprintf("HEAD's %s doesn't parse, so whether turning encryption off is committed can't be told: %v", settings.File, err),
+			fix: fmt.Sprintf("commit %s as it is on disk, then ledger encrypt on", settings.File),
+		}
+	}
+	if !on {
 		return nil
 	}
 	return &refusedError{

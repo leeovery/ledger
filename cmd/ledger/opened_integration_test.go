@@ -175,7 +175,7 @@ func TestEncryptOnRefusesWhileTurningEncryptionOffIsntCommitted(t *testing.T) {
 	}
 }
 
-func TestEncryptOffNamesAFileWithEditsOfItsOwnOnce(t *testing.T) {
+func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testing.T) {
 	p := newPeople(t)
 	clone := p.samsClone()
 	session := filepath.Join(clone, sessionFile)
@@ -190,7 +190,10 @@ func TestEncryptOffNamesAFileWithEditsOfItsOwnOnce(t *testing.T) {
 		code, _, stderr = ledger(t, "", "encrypt", "off")
 	})
 
-	want := "ledger: lines a checkout left sealed are still on disk in .ledger/sessions/2026-12-01.md, beside edits of your own, and turning encryption off would store them sealed\n" +
+	// The log, left sealed beside it with no edit, is checked out again
+	// first, and said so before the refusal.
+	want := "ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/record.jsonl\n" +
+		"ledger: lines a checkout left sealed are still on disk in .ledger/sessions/2026-12-01.md, beside edits of your own, and turning encryption off would store them sealed\n" +
 		"fix: copy your edits aside, then rm .ledger/sessions/2026-12-01.md && git checkout -- .ledger/sessions/2026-12-01.md, and make them again; then ledger encrypt off\n"
 	if code != 1 || stderr != want {
 		t.Errorf("ledger encrypt off in Sam's clone, the session file edited while sealed = %d, stderr %q; want 1 and, once, %q", code, stderr, want)

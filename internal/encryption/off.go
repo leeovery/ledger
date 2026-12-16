@@ -49,19 +49,21 @@ type Disabled struct {
 // them. Where any step of those fails, it puts back what it wrote, and the
 // index under .ledger/ and the settings, even where it was interrupted, so
 // encryption stays on and Disable can be run again. It commits nothing.
+// What it checked out again stays checked out, opened, whatever stops it
+// after, and Disabled names it with the error.
 func (d Disabler) Disable(ctx context.Context, p project.Project, keys Keyring) (Disabled, error) {
 	pl, err := d.plan(ctx, p, keys)
 	if err != nil {
-		return Disabled{}, err
+		return Disabled{CheckedOut: pl.checkedOut}, err
 	}
 	w, err := begin(ctx, p.Root, p.Git(d.Git), []string{record.Dir, settings.File})
 	if err != nil {
-		return Disabled{}, err
+		return Disabled{CheckedOut: pl.checkedOut}, err
 	}
 	if failed := turnOff(ctx, w, pl); failed != nil {
 		// An interrupt that stopped it mustn't stop the undoing too.
 		failed.undo = w.undo(context.WithoutCancel(ctx))
-		return Disabled{}, failed
+		return Disabled{CheckedOut: pl.checkedOut}, failed
 	}
 	return Disabled{CheckedOut: pl.checkedOut, Cut: pl.cut}, nil
 }
@@ -114,7 +116,8 @@ type offPlan struct {
 }
 
 // plan plans turning encryption off for p's record, refusing as Disable
-// says.
+// says. A refusal once it has checked files out again gives a plan naming
+// them.
 func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (offPlan, error) {
 	text, s, err := p.CurrentSettings()
 	if err != nil {
@@ -149,7 +152,7 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 		return offPlan{}, err
 	}
 	if err := ensureOpened(reopened); err != nil {
-		return offPlan{}, err
+		return offPlan{checkedOut: reopened.CheckedOut}, err
 	}
 	pl := offPlan{checkedOut: reopened.CheckedOut, settings: file{settings.File, turnedOff}}
 	for _, f := range files {

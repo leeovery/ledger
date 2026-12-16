@@ -125,6 +125,61 @@ func TestReopenLeavesAFileWithEditsOfItsOwnAndNamesIt(t *testing.T) {
 	}
 }
 
+// TestReopenJudgesEachLineOfAFileOpenedInPart: the edit changes an opened
+// line in place, so the file has as many lines as the index's.
+func TestReopenJudgesEachLineOfAFileOpenedInPart(t *testing.T) {
+	e := newEncryptedWorld(t)
+	second := ringOf(t, made)
+	both, err := e.ring.Merge(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.setIndex(map[string]string{nowPath: sealed(t, e.ring, "# Now\n") + sealed(t, second, "under the second key\n")})
+	edited := "# Now, edited in place\n" + sealed(t, second, "under the second key\n")
+	writeFile(t, filepath.Join(e.root, ".ledger", "now.md"), edited)
+	e.git.Stdout(checkOutNow, "")
+	r := encryption.Reopener{Git: checkingOut{e.world, both}}
+
+	got, err := r.Reopen(t.Context(), e.project(t), keysOpening{ring: both})
+
+	if err != nil || got.CheckedOut != nil || !slices.Equal(got.Edited, []string{nowPath}) || got.Locked != nil {
+		t.Errorf("Reopen() of a file opened in part, an opened line edited = %+v, %v; want it named as edited", got, err)
+	}
+	if got := e.read(t, nowPath); got != edited {
+		t.Errorf("now.md after Reopen() reads %q, want the edit kept, %q", got, edited)
+	}
+}
+
+// keysWhileEditing are keys that find ring, while the person edits a file,
+// as during a slow search of the branch tips.
+type keysWhileEditing struct {
+	keysOpening
+	edit func()
+}
+
+func (k keysWhileEditing) Opening(ctx context.Context, commit string, stored []byte) (crypt.Ring, error) {
+	k.edit()
+	return k.keysOpening.Opening(ctx, commit, stored)
+}
+
+func TestReopenLeavesAFileEditedWhileTheKeysWereFoundAndNamesIt(t *testing.T) {
+	e := newEncryptedWorld(t)
+	edited := e.leaveSealed(t, nowPath) + "an edit made while the keys were found\n"
+	keys := keysWhileEditing{keysOpening{ring: e.ring}, func() { writeFile(t, filepath.Join(e.root, ".ledger", "now.md"), edited) }}
+
+	got, err := e.reopener().Reopen(t.Context(), e.project(t), keys)
+
+	if err != nil || got.CheckedOut != nil || !slices.Equal(got.Edited, []string{nowPath}) || got.Locked != nil {
+		t.Errorf("Reopen() of a file edited while the keys were found = %+v, %v; want it named as edited", got, err)
+	}
+	if got := e.read(t, nowPath); got != edited {
+		t.Errorf("now.md after Reopen() reads %q, want the edit kept, %q", got, edited)
+	}
+	if slices.Contains(ran(e.git), checkOutNow) {
+		t.Errorf("Reopen() ran %q, want now.md never checked out", ran(e.git))
+	}
+}
+
 func TestReopenAsksGitNothingWhereNoFileHoldsALineInStoredForm(t *testing.T) {
 	e := newEncryptedWorld(t)
 	p := e.project(t)

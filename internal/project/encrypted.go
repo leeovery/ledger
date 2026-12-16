@@ -37,6 +37,6 @@ func encryptedIn(tree fs.FS) bool {
 	if err != nil {
 		return false
 	}
-	on, _ := settings.EncryptOf(text)
+	on, _, _ := settings.EncryptOf(text)
 	return on
 }

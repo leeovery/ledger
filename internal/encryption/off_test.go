@@ -167,6 +167,38 @@ func TestDisableRefusesAFileLeftSealedWithEditsOfThePersonsOwn(t *testing.T) {
 		"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, and make them again; then ledger encrypt off")
 }
 
+func TestDisableRefusingNamesWhatItCheckedOutAgainFirst(t *testing.T) {
+	e := newOnWorld(t)
+	const editedPath = ".ledger/record.jsonl"
+	e.setIndex(map[string]string{nowPath: e.index[nowPath], editedPath: sealed(t, e.ring, "{}\n"), ".ledger/access/lee": e.index[".ledger/access/lee"]})
+	e.leaveSealed(t, nowPath)
+	writeFile(t, filepath.Join(e.root, ".ledger", "record.jsonl"), e.index[editedPath]+"an edit\n")
+
+	got, err := e.disabler().Disable(t.Context(), e.project(t), keysOpening{ring: e.ring})
+
+	if err == nil || !strings.Contains(err.Error(), "beside edits of your own") || !slices.Equal(got.CheckedOut, []string{nowPath}) {
+		t.Errorf("Disable() of now.md left sealed and record.jsonl edited = %+v, %v; want refused, naming now.md checked out again", got, err)
+	}
+	if got := e.read(t, nowPath); got != "# Now\n" {
+		t.Errorf("now.md after Disable() refused reads %q, want it checked out again, opened", got)
+	}
+}
+
+func TestDisableThatFailsNamesWhatItCheckedOutAgain(t *testing.T) {
+	e := newOnWorld(t)
+	e.leaveSealed(t, nowPath)
+	e.git.Seed(renormalize, indexLocked, &gittest.ExitError{Code: 128})
+
+	got, err := e.disabler().Disable(t.Context(), e.project(t), keysOpening{ring: e.ring})
+
+	if err == nil || !slices.Equal(got.CheckedOut, []string{nowPath}) {
+		t.Errorf("Disable() failing once it checked now.md out again = %+v, %v; want it failed, naming now.md", got, err)
+	}
+	if got := e.read(t, nowPath); got != "# Now\n" {
+		t.Errorf("now.md after Disable() failed reads %q, want it opened still: checking out again is never undone", got)
+	}
+}
+
 func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 	tests := []struct {
 		name       string

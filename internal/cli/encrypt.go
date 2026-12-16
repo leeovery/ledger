@@ -89,10 +89,10 @@ func newEncryptOffCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			done, err := deps.Disabler.Disable(cmd.Context(), p, keyring(deps, p))
+			sayCheckedOut(deps.Err, done.CheckedOut)
 			if err != nil {
 				return err
 			}
-			sayCheckedOut(deps.Err, done.CheckedOut)
 			return writeEncryptOff(deps.Out, done)
 		},
 	}
