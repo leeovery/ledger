@@ -1,6 +1,7 @@
 // Package encryption turns encryption on for a project's record: its
 // project key, the access file locking it for the person, the attributes
-// that send the record through Ledger's filter, and the setting.
+// that send the record through Ledger's filter, and the setting. Then it
+// gives, takes and changes the keys that open the record.
 package encryption
 
 import (

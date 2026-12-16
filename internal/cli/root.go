@@ -58,6 +58,7 @@ type Deps struct {
 	// Machine puts Ledger's filter in the global git config.
 	Machine setup.Machine
 	Enabler encryption.Enabler
+	Access  encryption.Access
 }
 
 // GitLFS runs Git LFS's commands: a run of git attached to the person's
@@ -97,7 +98,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
-	root.AddCommand(newKeyCommand(deps), newEncryptCommand(deps), newFilterCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(deps), newAccessCommand(deps), newFilterCommand(deps))
 	return root
 }
 

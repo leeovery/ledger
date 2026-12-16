@@ -1,0 +1,345 @@
+package encryption
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+
+	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/keys"
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/settings"
+	"github.com/leeovery/ledger/internal/unlock"
+)
+
+// Access gives, takes and changes the keys that open a project's encrypted
+// record: its access files, each locking the project's ring for one public
+// key (D101). Taking a key away, or changing the project key, adds a new
+// project key to the ring and locks it again for each access file left;
+// nothing is encrypted again (D102).
+type Access struct {
+	Git git.Runner
+	Now func() time.Time
+}
+
+// Holder is one of a project's access files.
+type Holder struct {
+	Name      string // the file's name, the key's
+	Recipient string // the public key it locks the ring for
+	// Locked is whether the file locks a ring; a file that keeps only its
+	// recipient line locks none.
+	Locked bool
+}
+
+// Changed is what a change of access did, staged and left to commit.
+type Changed struct {
+	// Key is the project key it added to the ring; "" where it added none.
+	Key crypt.KeyID
+	// Locked are the access files it locked the ring for, by name.
+	Locked []string
+	// Removed is the access file it removed, by name; "" where none.
+	Removed string
+}
+
+// List is p's access files, by name. It refuses a project whose record isn't
+// encrypted, and a file in .ledger/access that isn't an access file.
+func (a Access) List(p project.Project) ([]Holder, error) {
+	if err := ensureEncrypted(p); err != nil {
+		return nil, err
+	}
+	files, err := readAccess(p.Root)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Holder, len(files))
+	for i, f := range files {
+		out[i] = Holder{Name: f.name, Recipient: f.file.Recipient(), Locked: f.file.HasRing()}
+	}
+	return out, nil
+}
+
+// Add locks p's ring, as held opens it, for the public key recipient, in an
+// access file named name, and stages it (D101). It refuses as
+// opening the ring does, and a name a key can't take, a name an access file
+// has already, and a public key that isn't an age post-quantum one.
+func (a Access) Add(ctx context.Context, p project.Project, held []age.Identity, name, recipient string) (Changed, error) {
+	if err := keys.CheckName(name); err != nil {
+		return Changed{}, err
+	}
+	cur, err := opened(p, held)
+	if err != nil {
+		return Changed{}, err
+	}
+	if cur.holds(name) {
+		return Changed{}, &refusedError{
+			why: fmt.Sprintf("there's an access file named %s already", name),
+			fix: "give the key another name, or take " + name + "'s away first with ledger access remove " + name,
+		}
+	}
+	locked, err := access.Lock(cur.ring, recipient)
+	if err != nil {
+		return Changed{}, &refusedError{why: "can't give that key access: " + err.Error(), fix: "give the public key ledger key new or ledger key list printed, whole"}
+	}
+	f := file{accessPath(name), locked.Encode()}
+	ch := change{run: accessCommand("ledger access add"), files: []file{f}, staging: []string{f.path}}
+	if err := a.apply(ctx, p, ch); err != nil {
+		return Changed{}, err
+	}
+	return Changed{Locked: []string{name}}, nil
+}
+
+// Remove takes the access file named name away, adds a new project key to
+// p's ring, as held opens it, and locks the ring again for each access file
+// left, then stages .ledger/access (D102). It refuses as opening the ring
+// does, a name no access file has, and the last access file, which would
+// lock everyone out.
+func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identity, name string) (Changed, error) {
+	cur, err := opened(p, held)
+	if err != nil {
+		return Changed{}, err
+	}
+	if !cur.holds(name) {
+		return Changed{}, &refusedError{why: fmt.Sprintf("there's no access file named %s: there's %s", name, strings.Join(cur.names(), ", "))}
+	}
+	if len(cur.files) == 1 {
+		return Changed{}, &refusedError{
+			why: fmt.Sprintf("%s's is the only access file, and taking it away would lock everyone out of the record", name),
+			fix: "give another key access first, with ledger access add NAME KEY",
+		}
+	}
+	return a.relock(ctx, p, cur, name)
+}
+
+// Rotate adds a new project key to p's ring, as held opens it, and locks the
+// ring again for every access file, then stages .ledger/access (D102). It
+// refuses as opening the ring does.
+func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identity) (Changed, error) {
+	cur, err := opened(p, held)
+	if err != nil {
+		return Changed{}, err
+	}
+	return a.relock(ctx, p, cur, "")
+}
+
+// relock adds a new project key to cur's ring and locks the ring for each
+// of cur's access files but the one named without, which it removes, where
+// it names one. The ring only grows.
+func (a Access) relock(ctx context.Context, p project.Project, cur current, without string) (Changed, error) {
+	key, err := crypt.NewKey(a.Now())
+	if err != nil {
+		return Changed{}, err
+	}
+	made, err := crypt.NewRing(key)
+	if err != nil {
+		return Changed{}, err
+	}
+	ring, err := cur.ring.Merge(made)
+	if err != nil {
+		return Changed{}, err
+	}
+	ch := change{run: accessCommand("ledger access rotate"), made: made, staging: []string{access.Dir}}
+	if without != "" {
+		ch.run, ch.removed = accessCommand("ledger access remove"), accessPath(without)
+	}
+	done := Changed{Key: key.ID(), Removed: without}
+	for _, f := range cur.files {
+		if f.name == without {
+			continue
+		}
+		locked, err := access.Lock(ring, f.file.Recipient())
+		if err != nil {
+			return Changed{}, err
+		}
+		ch.files = append(ch.files, file{accessPath(f.name), locked.Encode()})
+		done.Locked = append(done.Locked, f.name)
+	}
+	if err := a.apply(ctx, p, ch); err != nil {
+		return Changed{}, err
+	}
+	return done, nil
+}
+
+// change is what a change of access writes: its access files, one it
+// removes, the paths it stages, and the project key it made, if any.
+type change struct {
+	run     command
+	files   []file
+	removed string // from the repository's root; "" for none
+	staging []string
+	made    crypt.Ring // the project key it made, if any
+}
+
+// apply makes ch: it keeps the key ch made in the repository's cache as one
+// made here, which seals while an access file in the index locks it (D108),
+// then writes and removes ch's files, then stages them. Where any of that
+// fails, it puts back the files, and the index under .ledger/access, even
+// where it was interrupted, and takes the key out of the cache, so access
+// is as it was.
+func (a Access) apply(ctx context.Context, p project.Project, ch change) error {
+	w, err := begin(ctx, p.Root, p.Git(a.Git), []string{access.Dir})
+	if err != nil {
+		return err
+	}
+	cache := unlock.CacheIn(p.GitDir())
+	if len(ch.made.Keys()) > 0 {
+		if _, err := cache.Add(ctx, unlock.MadeHere(ch.made)); err != nil {
+			return err
+		}
+	}
+	if failed := ch.write(ctx, w); failed != nil {
+		// An interrupt that stopped it mustn't stop the undoing too.
+		undoing := context.WithoutCancel(ctx)
+		failed.undo = errors.Join(w.undo(undoing), cache.Remove(undoing, ids(ch.made)))
+		return failed
+	}
+	return nil
+}
+
+// write writes ch's files, removes the one it removes, then stages them.
+func (ch change) write(ctx context.Context, w *writing) *stoppedError {
+	for _, f := range ch.files {
+		if err := w.write(f); err != nil {
+			return &stoppedError{run: ch.run, what: "write " + f.path, err: err, fix: ch.run.retryFix()}
+		}
+	}
+	if ch.removed != "" {
+		if err := w.remove(ch.removed); err != nil {
+			return &stoppedError{run: ch.run, what: "remove " + ch.removed, err: err, fix: ch.run.retryFix()}
+		}
+	}
+	if err := w.repo.Stage(ctx, ch.staging); err != nil {
+		return &stoppedError{run: ch.run, what: "stage " + strings.Join(ch.staging, ", "), err: err, fix: ch.run.stagingFix()}
+	}
+	return nil
+}
+
+// accessCommand is the access command run as name, as its failures word
+// it.
+func accessCommand(name string) command {
+	return command{
+		name:  name,
+		stays: "access stays as it was",
+		half:  access.Dir + " may be half changed",
+		again: fmt.Sprintf("put %s back as it was, as git restore --source=HEAD --staged --worktree %s does, then run %s again", access.Dir, access.Dir, name),
+	}
+}
+
+// current is a project's access as it stands on disk: its access files, by
+// name, and the ring they lock, as the machine's keys open it.
+type current struct {
+	files []named
+	ring  crypt.Ring
+}
+
+// named is an access file and its name.
+type named struct {
+	name string
+	file access.File
+}
+
+func (c current) holds(name string) bool {
+	return slices.ContainsFunc(c.files, func(f named) bool { return f.name == name })
+}
+
+func (c current) names() []string {
+	out := make([]string, len(c.files))
+	for i, f := range c.files {
+		out[i] = f.name
+	}
+	return out
+}
+
+// opened is p's access as it stands, its ring opened with held, the
+// machine's keys. It refuses a project whose record isn't encrypted, a file
+// in .ledger/access that isn't an access file, and a machine where the
+// record is locked: no key it holds opens an access file.
+func opened(p project.Project, held []age.Identity) (current, error) {
+	if err := ensureEncrypted(p); err != nil {
+		return current{}, err
+	}
+	files, err := readAccess(p.Root)
+	if err != nil {
+		return current{}, err
+	}
+	var ring crypt.Ring
+	for _, f := range files {
+		if !f.file.HasRing() || len(held) == 0 {
+			continue
+		}
+		opened, err := f.file.Open(held...)
+		if errors.Is(err, access.ErrNotOpened) {
+			continue
+		}
+		if err == nil {
+			ring, err = ring.Merge(opened)
+		}
+		if err != nil {
+			return current{}, fmt.Errorf("%s: %w", accessPath(f.name), err)
+		}
+	}
+	if len(ring.Keys()) == 0 {
+		return current{}, &refusedError{
+			why: fmt.Sprintf("the record is locked on this machine: no key here opens an access file in %s", access.Dir),
+			fix: access.GetAccess,
+		}
+	}
+	return current{files: files, ring: ring}, nil
+}
+
+// ensureEncrypted refuses a project whose record isn't encrypted.
+func ensureEncrypted(p project.Project) error {
+	if p.Settings.Encrypt {
+		return nil
+	}
+	return &refusedError{
+		why: fmt.Sprintf("the record isn't encrypted: %s doesn't set encrypt = true", settings.File),
+		fix: "turn encryption on first, with ledger encrypt on",
+	}
+}
+
+// readAccess is the access files in the project at root, by name. It
+// refuses a file there that isn't one.
+func readAccess(root string) ([]named, error) {
+	dir := filepath.Join(root, filepath.FromSlash(access.Dir))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]named, len(entries))
+	for i, e := range entries {
+		f, err := readAccessFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, &refusedError{
+				why: fmt.Sprintf("%s isn't an access file: %v", accessPath(e.Name()), err),
+				fix: fmt.Sprintf("move it out of %s, then run the command again", access.Dir),
+			}
+		}
+		out[i] = named{name: e.Name(), file: f}
+	}
+	return out, nil
+}
+
+func readAccessFile(path string) (access.File, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return access.File{}, err
+	}
+	return access.Parse(data)
+}
+
+// accessPath is the path of the access file named name, from the
+// repository's root.
+func accessPath(name string) string { return access.Dir + "/" + name }

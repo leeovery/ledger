@@ -60,6 +60,19 @@ func (w *writing) write(f file) error {
 	return nil
 }
 
+// remove removes the file at path, from the repository's root.
+func (w *writing) remove(path string) error {
+	before, err := w.before(path)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(w.onDisk(path)); err != nil {
+		return err
+	}
+	w.changed(before)
+	return nil
+}
+
 // before is the file at path as it is now.
 func (w *writing) before(path string) (was, error) {
 	at := w.onDisk(path)
