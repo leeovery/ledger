@@ -61,6 +61,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - `ledger setup` prints the guide Claude follows to set a project up for the owner, and nothing else, looking at no repository; `ledger init` does the setting up; `ledger agent` prints the practice once it's set up, and where it isn't, points to `ledger setup` (D65).
 - A product already under way starts from where it is: nothing is backdated, and its past comes in by area, when work first touches it, from that area's docs and code (D83).
 - Ledger's section goes in the CLAUDE.md the project already uses, `.claude/CLAUDE.md` when it's the only one (D84).
+- `ledger init` in a repository already set up also adds whatever of Ledger's Claude Code setup is missing, its hooks in `.claude/settings.json` and its section in CLAUDE.md, keeping everything else; `check`, the git hooks and the summary report either missing, without blocking, naming `ledger init` (D109).
 - Output is compact plain text, with `--json` on every read command (D28).
 
 ## How Claude learns it
@@ -69,6 +70,8 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - A session-start hook runs `ledger agent` at startup and after each compaction; CLAUDE.md keeps a few lines (D65).
 - The summary says what to read first, whether today's session file is started, what's in force and running, what waits on the owner, the first ten open questions for the owner, at most ten of Claude's unagreed calls and of affected entries with the command listing the rest (D86), the live specs and the pages past their limit. It's as long as it needs to be, with what's used at one moment behind a sub-verb it names (D66).
 - When the summary or any command names `ledger migrate`, the project's own Claude migrates the record at once, follows the steps it prints, commits and runs the command again, without asking the owner: a writer refuses an older record and a reader goes on with a notice, so a session heals at its next command (D73, D81). Migrating ends with what the new format brings and has Claude reread the practice; Ledger never migrates by itself (D82).
+- When the summary or a check names `ledger init` for a missing Claude Code setup, Claude runs it and commits, without asking the owner (D109).
+- The record is kept on the default branch, even while the work it shapes is built on a branch of its own; what says the work is built waits until the work reaches the default branch (D110).
 - The practice reads "pow" as a piece of work, and the glossaries define it (D80).
 - The practice says to record when the owner agrees something, not while it's being thought through, with leanings and open doubts in the session file (D96). A decision of the owner's says only what the owner said or agreed to (D97).
 - The practice says a change that contradicts a decision in force records a new decision the same day, however small the change (D49), and that before each new spec in an area a fresh agent reads the area's decisions against the code (D50).
@@ -78,5 +81,5 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 ## Moving projects across
 
 - A project moves by a throwaway script, never part of the tool (D18).
-- Ledger knows nothing of Workflows. `ledger init` stops on a `.ledger/` already there: "already set up" if `.ledger.toml` is at the root, otherwise exit 1 with a clash. It keeps no per-machine state, adds its own hooks beside any others, and installs as `leeovery/tools/ledger`, since Homebrew's core has an accounting tool called `ledger` (D31).
+- Ledger knows nothing of Workflows. `ledger init` stops on a `.ledger/` already there: "already set up" if `.ledger.toml` is at the root, mending only Ledger's own hooks and setup (D109), otherwise exit 1 with a clash. It keeps no per-machine state, adds its own hooks beside any others, and installs as `leeovery/tools/ledger`, since Homebrew's core has an accounting tool called `ledger` (D31).
 - `session-label` recognises Workflows by its own worktree, so it labels sessions in projects on Ledger (F14).
