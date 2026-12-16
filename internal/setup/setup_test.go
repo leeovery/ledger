@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
@@ -125,8 +127,17 @@ func (r repo) write(t *testing.T, name, text string) {
 }
 
 // setUp makes the repository one set up for Ledger, owned by Lee, its
-// record's folders there.
+// record's folders there, and its Claude Code setup.
 func (r repo) setUp(t *testing.T) {
+	t.Helper()
+	r.recordSetUp(t)
+	r.claudeSetUp(t)
+}
+
+// recordSetUp makes the repository one set up for Ledger, owned by Lee, its
+// record's folders there, with none of its Claude Code setup, as where the
+// record was copied across without running init.
+func (r repo) recordSetUp(t *testing.T) {
 	t.Helper()
 	r.write(t, ".ledger.toml", "format = 1\nowner = \"Lee\"\n")
 	for _, dir := range []string{".ledger/sessions", ".ledger/research"} {
@@ -134,6 +145,25 @@ func (r repo) setUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// claudeSetUp writes Ledger's Claude Code setup, as init does: its hooks
+// in .claude/settings.json, and its section in CLAUDE.md.
+func (r repo) claudeSetUp(t *testing.T) {
+	t.Helper()
+	settings, _, err := claudehooks.Merge(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write(t, claudehooks.SettingsFile, string(settings))
+	r.write(t, claudesetup.File, claudesetup.Section)
+}
+
+// claudeThere are the steps of init in a repository whose Claude Code
+// setup is all there.
+var claudeThere = []setup.Step{
+	{Path: ".claude/settings.json", Action: setup.ActionSkipped, Detail: "Ledger's hooks are already there"},
+	{Path: "CLAUDE.md", Action: setup.ActionSkipped, Detail: "its section on the design record is already there"},
 }
 
 // gitHook puts an executable hook of the name in .git/hooks.
@@ -404,11 +434,11 @@ func TestInitRewritesLedgersHooksThatCallAnotherLedger(t *testing.T) {
 
 			got, err := r.init(t, "")
 
-			want := []setup.Step{
+			want := append([]setup.Step{
 				{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
 				{Path: ".git/hooks/pre-merge-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
 				{Path: ".git/hooks/pre-push", Action: setup.ActionRewritten, Detail: "Ledger's, to call " + r.binary + tt.why},
-			}
+			}, claudeThere...)
 			if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
 				t.Errorf("Init() = %+v, %v, hooks %q; want %+v, and the hooks on", got.Steps, err, strings.Join(got.Hooks.InitReports(r.binary), "\n"), want)
 			}
@@ -436,6 +466,7 @@ func TestInitRewritesHooksAnOlderLedgerWrote(t *testing.T) {
 			t.Errorf(".git/hooks/%s = %q, want %q", name, hook, script)
 		}
 	}
+	want = append(want, claudeThere...)
 	if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
 		t.Errorf("Init() = %+v, %v; want %+v, and the hooks on", got.Steps, err, want)
 	}
@@ -816,6 +847,7 @@ func TestInitInAFreshCloneWritesLedgersHooksAndTheFoldersGitDroppedAndNothingEls
 	r.write(t, ".ledger.toml", "format = 1\nowner = \"Lee\"\n")
 	r.write(t, ".ledger/record.jsonl", "")
 	r.write(t, ".ledger/sessions/2026-12-01.md", "# 1 Dec 2026\n")
+	r.claudeSetUp(t)
 	r.ledgersHook(t, "pre-commit", r.binary)
 	before := r.snapshot(t)
 
@@ -827,12 +859,12 @@ func TestInitInAFreshCloneWritesLedgersHooksAndTheFoldersGitDroppedAndNothingEls
 	want := setup.Report{
 		AlreadySetUp: true,
 		Binary:       r.binary,
-		Steps: []setup.Step{
+		Steps: append([]setup.Step{
 			{Path: ".ledger/research/", Action: setup.ActionCreated},
 			{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "Ledger's hook is already there"},
 			{Path: ".git/hooks/pre-merge-commit", Action: setup.ActionCreated},
 			{Path: ".git/hooks/pre-push", Action: setup.ActionCreated},
-		},
+		}, claudeThere...),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Init() = %+v\nwant %+v", got, want)
@@ -850,6 +882,133 @@ func TestInitInAFreshCloneWritesLedgersHooksAndTheFoldersGitDroppedAndNothingEls
 	r.setsNoConfig(t)
 }
 
+func TestInitInARepositoryAlreadySetUpAddsWhatIsMissingOfItsClaudeCodeSetup(t *testing.T) {
+	hooks, _, err := claudehooks.Merge(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const otherHook = `{"type": "command", "command": "gofmt -w"}`
+	settingsBeside := `{"model": "opus", "hooks": {"PostToolUse": [{"matcher": "Write", "hooks": [` + otherHook + `]}]}}`
+	tests := []struct {
+		name  string
+		files map[string]string // the Claude Code setup before init
+		want  setup.Step        // what init did with the file it names
+		holds []string          // what that file holds once init is done
+	}{
+		{
+			name:  "no settings",
+			files: map[string]string{"CLAUDE.md": claudesetup.Section},
+			want:  setup.Step{Path: ".claude/settings.json", Action: setup.ActionCreated},
+			holds: []string{string(hooks)},
+		},
+		{
+			name:  "settings without Ledger's hooks",
+			files: map[string]string{".claude/settings.json": settingsBeside, "CLAUDE.md": claudesetup.Section},
+			want:  setup.Step{Path: ".claude/settings.json", Action: setup.ActionMerged, Detail: "added Ledger's SessionStart and PreToolUse hooks"},
+			holds: []string{`"model": "opus"`, `"command": "gofmt -w"`, `"command": "ledger hook session-start"`, `"command": "ledger hook guard"`},
+		},
+		{
+			name:  "settings holding Ledger's hooks",
+			files: map[string]string{".claude/settings.json": string(hooks), "CLAUDE.md": claudesetup.Section},
+			want:  setup.Step{Path: ".claude/settings.json", Action: setup.ActionSkipped, Detail: "Ledger's hooks are already there"},
+			holds: []string{string(hooks)},
+		},
+		{
+			name:  "settings that won't parse",
+			files: map[string]string{".claude/settings.json": `{"model": "opus"`, "CLAUDE.md": claudesetup.Section},
+			want: setup.Step{Path: ".claude/settings.json", Action: setup.ActionSkipped, Detail: "Ledger's hooks can't be added: " +
+				".claude/settings.json: not JSON: it ends before the object does; mend .claude/settings.json, then ledger init"},
+			holds: []string{`{"model": "opus"`},
+		},
+		{
+			name:  "no CLAUDE.md",
+			files: map[string]string{".claude/settings.json": string(hooks)},
+			want:  setup.Step{Path: "CLAUDE.md", Action: setup.ActionCreated},
+			holds: []string{claudesetup.Section},
+		},
+		{
+			name:  "a CLAUDE.md without the section",
+			files: map[string]string{".claude/settings.json": string(hooks), "CLAUDE.md": "# Shop\n"},
+			want:  setup.Step{Path: "CLAUDE.md", Action: setup.ActionAppended, Detail: "Ledger's section on the design record"},
+			holds: []string{"# Shop\n\n" + claudesetup.Section},
+		},
+		{
+			name:  "only .claude/CLAUDE.md, without the section",
+			files: map[string]string{".claude/settings.json": string(hooks), ".claude/CLAUDE.md": "# Shop\n"},
+			want:  setup.Step{Path: ".claude/CLAUDE.md", Action: setup.ActionAppended, Detail: "Ledger's section on the design record"},
+			holds: []string{"# Shop\n\n" + claudesetup.Section},
+		},
+		{
+			name:  "the section in .claude/CLAUDE.md only",
+			files: map[string]string{".claude/settings.json": string(hooks), "CLAUDE.md": "# Shop\n", ".claude/CLAUDE.md": claudesetup.Section},
+			want:  setup.Step{Path: ".claude/CLAUDE.md", Action: setup.ActionSkipped, Detail: "its section on the design record is already there"},
+			holds: []string{claudesetup.Section},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.recordSetUp(t)
+			for name, text := range tt.files {
+				r.write(t, name, text)
+			}
+
+			got, err := r.init(t, "")
+
+			if err != nil || !slices.Contains(got.Steps, tt.want) {
+				t.Errorf("Init() = %+v, %v; want a step %+v", got.Steps, err, tt.want)
+			}
+			for _, part := range tt.holds {
+				if text := r.read(t, tt.want.Path); !strings.Contains(text, part) {
+					t.Errorf("%s = %q, want it to hold %q", tt.want.Path, text, part)
+				}
+			}
+			if !got.Hooks.On() {
+				t.Errorf("Init() hooks = %q, want Ledger's git hooks written and on", strings.Join(got.Hooks.InitReports(r.binary), "\n"))
+			}
+		})
+	}
+}
+
+func TestInitInARepositoryAlreadySetUpLeavesWhatIsntAFileAndWritesTheRest(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  string // the path that is a folder, not a file
+		want setup.Step
+	}{
+		{
+			name: "settings",
+			dir:  ".claude/settings.json",
+			want: setup.Step{Path: ".claude/settings.json", Action: setup.ActionSkipped,
+				Detail: "it isn't a file, so Ledger's part can't be added to it; move .claude/settings.json aside, then ledger init"},
+		},
+		{
+			name: "CLAUDE.md",
+			dir:  "CLAUDE.md",
+			want: setup.Step{Path: "CLAUDE.md", Action: setup.ActionSkipped,
+				Detail: "it isn't a file, so Ledger's part can't be added to it; move CLAUDE.md aside, then ledger init"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.recordSetUp(t)
+			if err := os.MkdirAll(filepath.Join(r.root, tt.dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := r.init(t, "")
+
+			if err != nil || !slices.Contains(got.Steps, tt.want) || !got.Hooks.On() {
+				t.Errorf("Init() = %+v, %v, hooks on %v; want a step %+v, and git's hooks written", got.Steps, err, got.Hooks.On(), tt.want)
+			}
+			if entries, err := os.ReadDir(filepath.Join(r.root, tt.dir)); err != nil || len(entries) != 0 {
+				t.Errorf("%s holds %v, %v; want the folder left as it was", tt.dir, entries, err)
+			}
+		})
+	}
+}
+
 func TestInitInARepositoryAlreadySetUpNamesAHookThatIsntLedgers(t *testing.T) {
 	r := newRepo(t)
 	r.setUp(t)
@@ -858,7 +1017,7 @@ func TestInitInARepositoryAlreadySetUpNamesAHookThatIsntLedgers(t *testing.T) {
 	got, err := r.init(t, "")
 
 	skipped := setup.Step{Path: ".git/hooks/pre-commit", Action: setup.ActionSkipped, Detail: "a hook of that name is already there, and isn't Ledger's"}
-	if err != nil || len(got.Steps) != 3 || got.Steps[0] != skipped {
+	if err != nil || len(got.Steps) != 5 || got.Steps[0] != skipped {
 		t.Errorf("Init() steps = %+v, %v; want first %+v", got.Steps, err, skipped)
 	}
 	want := "Ledger can't confirm git's hooks check the record: .git/hooks/pre-commit isn't Ledger's; " +
@@ -876,8 +1035,8 @@ func TestInitInARepositoryAlreadySetUpWritesNoHooksWhereCoreHooksPathIsSet(t *te
 
 	got, err := r.init(t, "")
 
-	if lines := got.Hooks.InitLines(r.binary); err != nil || len(got.Steps) != 0 || len(lines) == 0 || !strings.Contains(lines[0], "core.hooksPath is .husky,") {
-		t.Errorf("Init() = %+v, %v; want no steps, and .husky reported", got, err)
+	if lines := got.Hooks.InitLines(r.binary); err != nil || !reflect.DeepEqual(got.Steps, claudeThere) || len(lines) == 0 || !strings.Contains(lines[0], "core.hooksPath is .husky,") {
+		t.Errorf("Init() = %+v, %v; want no hook written, and .husky reported", got, err)
 	}
 	if after := r.snapshot(t); !maps.Equal(after, before) {
 		t.Errorf("Init() wrote %v, want nothing", after)

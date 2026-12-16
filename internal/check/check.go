@@ -111,8 +111,8 @@ type Checker struct {
 // there is, and reports a page past its limit, a heading, an evidence path
 // or a research report the log names that isn't there, the working tree's
 // log renumbered and not yet committed, what of the record git ignores, and
-// git hooks not turned on. Where git names no default branch, it says so
-// only in refusing two entries with one id, which renumber needs one to
+// git hooks not turned on, or Ledger's Claude Code setup incomplete. Where
+// git names no default branch, it says so only in refusing two entries with one id, which renumber needs one to
 // mend. While a rebase is under way, it reports two entries with one id
 // rather than refusing them. Where the record is kept encrypted, what it
 // reads out of git is opened with c.Keys first; where a line of it stays

@@ -13,34 +13,12 @@ import (
 
 	"github.com/leeovery/ledger/internal/atomicfile"
 	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/settings"
 )
-
-// claudeFile is the project's instructions for Claude, from the
-// repository's root.
-const claudeFile = "CLAUDE.md"
-
-// claudeDirFile is where Claude Code also reads the project's instructions
-// from, and where some projects keep their only copy.
-const claudeDirFile = ".claude/" + claudeFile
-
-// claudeHeading opens Ledger's section of CLAUDE.md, and tells init it is
-// there already.
-const claudeHeading = "## The design record"
-
-// claudeSection is what init adds to CLAUDE.md: a pointer to the practice,
-// which ledger agent prints from the binary, so an upgrade reaches every
-// project.
-const claudeSection = claudeHeading + `
-
-The design record is kept with Ledger, in ` + "`" + project.Dir + "/`" + `.
-
-- ` + "`ledger agent`" + ` prints how to keep it; the session-start hook prints the same at each start and after each compaction.
-- Only ` + "`ledger add`" + ` writes the record. Never edit ` + "`" + project.LogPath + "`" + `.
-`
 
 // filePerm is the permissions of a file init creates.
 const filePerm fs.FileMode = 0o644
@@ -60,7 +38,10 @@ type plan struct {
 	// every other file: a repository holding it is set up, so an init that
 	// fails before it can run again.
 	settings atomicfile.File
-	report   Report
+	// mending is a repository already set up, where a file init can't add
+	// Ledger's part to is left as it is, and the rest written.
+	mending bool
+	report  Report
 }
 
 // planFor plans setting proj up for owner: what it writes, and what it
@@ -288,19 +269,22 @@ func resolved(path string) string {
 }
 
 // claudeSettings plans Ledger's Claude Code hooks, merged into the
-// project's settings. It refuses settings it can't read.
+// project's settings. Settings it can't read are unaddable.
 func (p *plan) claudeSettings() error {
 	name := claudehooks.SettingsFile
-	f, err := p.read(name)
-	if err != nil {
+	read, ok, err := p.readEach(name)
+	if !ok || err != nil {
 		return err
 	}
+	f := read[0]
 	text, added, err := claudehooks.Merge(f.text)
 	if err != nil {
-		return &refusedError{
-			why: fmt.Sprintf("can't add Ledger's hooks to Claude Code's settings, so nothing was written: %v", err),
-			fix: "mend " + name + ", then ledger init",
-		}
+		return p.cantAdd(unaddable{
+			name:    name,
+			refusal: fmt.Sprintf("can't add Ledger's hooks to Claude Code's settings, so nothing was written: %v", err),
+			skip:    fmt.Sprintf("Ledger's hooks can't be added: %v", err),
+			fix:     "mend " + name + ", then ledger init",
+		})
 	}
 	switch {
 	case !f.there:
@@ -311,56 +295,35 @@ func (p *plan) claudeSettings() error {
 	case len(added) == 0:
 		p.skip(name, "Ledger's hooks are already there")
 	default:
-		p.change(name, f.write(text), Step{Action: ActionMerged, Detail: "added Ledger's " + events(added) + " hooks"})
+		p.change(name, f.write(text), Step{Action: ActionMerged, Detail: "added Ledger's " + claudehooks.Events(added) + " hooks"})
 	}
 	return nil
-}
-
-// events names the events the hooks run on, each once: "SessionStart and
-// PreToolUse".
-func events(hooks []claudehooks.Hook) string {
-	var names []string
-	for _, h := range hooks {
-		if !slices.Contains(names, h.Event) {
-			names = append(names, h.Event)
-		}
-	}
-	return strings.Join(names, " and ")
 }
 
 // claudeInstructions plans Ledger's section of the project's CLAUDE.md, at
 // its end: in .claude/CLAUDE.md where that is the project's only one, else
 // in the root's. Where either already holds the section, it adds none.
 func (p *plan) claudeInstructions() error {
-	root, err := p.read(claudeFile)
-	if err != nil {
+	read, ok, err := p.readEach(claudesetup.File, claudesetup.DirFile)
+	if !ok || err != nil {
 		return err
 	}
-	inDir, err := p.read(claudeDirFile)
-	if err != nil {
-		return err
-	}
-	name, f := claudeFile, root
+	root, inDir := read[0], read[1]
+	name, f := claudesetup.File, root
 	if !root.there && inDir.there {
-		name, f = claudeDirFile, inDir
+		name, f = claudesetup.DirFile, inDir
 	}
 	switch {
-	case hasSection(root.text):
-		p.skip(claudeFile, "its section on the design record is already there")
-	case hasSection(inDir.text):
-		p.skip(claudeDirFile, "its section on the design record is already there")
+	case claudesetup.HasSection(root.text):
+		p.skip(claudesetup.File, "its section on the design record is already there")
+	case claudesetup.HasSection(inDir.text):
+		p.skip(claudesetup.DirFile, "its section on the design record is already there")
 	case !f.there:
-		p.create(name, []byte(claudeSection), filePerm)
+		p.create(name, []byte(claudesetup.Section), filePerm)
 	default:
-		p.change(name, f.write(appended(f.text, claudeSection)), Step{Action: ActionAppended, Detail: "Ledger's section on the design record"})
+		p.change(name, f.write(appended(f.text, claudesetup.Section)), Step{Action: ActionAppended, Detail: "Ledger's section on the design record"})
 	}
 	return nil
-}
-
-// hasSection reports whether text holds Ledger's section's heading on a
-// line of its own.
-func hasSection(text []byte) bool {
-	return slices.Contains(strings.Split(strings.ReplaceAll(string(text), "\r\n", "\n"), "\n"), claudeHeading)
 }
 
 // appended is text with section after it, a blank line between.
@@ -373,6 +336,29 @@ func appended(text []byte, section string) []byte {
 		out = append(out, '\n')
 	}
 	return append(out, section...)
+}
+
+// unaddable is a file init can't add Ledger's part to: what a fresh init
+// refuses with, why init in a repository already set up leaves it, and
+// what lets init add it.
+type unaddable struct {
+	name, refusal, skip, fix string
+}
+
+// unaddableError is a file read can't give, being unaddable.
+type unaddableError struct{ unaddable }
+
+func (e *unaddableError) Error() string { return e.refusal }
+
+// cantAdd refuses the file u names, writing nothing, in a fresh init; in
+// a repository already set up, it leaves the file as it is, saying why and
+// what to do, so the rest is still written.
+func (p *plan) cantAdd(u unaddable) error {
+	if !p.mending {
+		return &refusedError{why: u.refusal, fix: u.fix}
+	}
+	p.skip(u.name, u.skip+"; "+u.fix)
+	return nil
 }
 
 // exists reports whether anything is at name, from the root: a file, a
@@ -405,8 +391,26 @@ func (f current) write(text []byte) atomicfile.File {
 	return atomicfile.File{Path: f.at, Data: text, Perm: f.perm}
 }
 
+// readEach is the files at names, as read gives each. Where one is
+// unaddable, init adds Ledger's part to none of them: it is handled as
+// cantAdd says, and ok is false.
+func (p *plan) readEach(names ...string) ([]current, bool, error) {
+	var files []current
+	for _, name := range names {
+		f, err := p.read(name)
+		if u, isUnaddable := errors.AsType[*unaddableError](err); isUnaddable {
+			return nil, false, p.cantAdd(u.unaddable)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		files = append(files, f)
+	}
+	return files, true, nil
+}
+
 // read is the file at name, from the root, as it is now, followed through
-// any link. It refuses what isn't a file.
+// any link. What isn't a file is unaddable.
 func (p *plan) read(name string) (current, error) {
 	there, err := p.exists(name)
 	if !there || err != nil {
@@ -421,10 +425,12 @@ func (p *plan) read(name string) (current, error) {
 		return current{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return current{}, &refusedError{
-			why: fmt.Sprintf("%s isn't a file, so init can't add Ledger's part to it, and wrote nothing", name),
-			fix: "move " + name + " aside, then ledger init",
-		}
+		return current{}, &unaddableError{unaddable{
+			name:    name,
+			refusal: fmt.Sprintf("%s isn't a file, so init can't add Ledger's part to it, and wrote nothing", name),
+			skip:    "it isn't a file, so Ledger's part can't be added to it",
+			fix:     "move " + name + " aside, then ledger init",
+		}}
 	}
 	text, err := os.ReadFile(at)
 	if err != nil {

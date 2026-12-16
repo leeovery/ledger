@@ -24,9 +24,8 @@ import (
 // hooks as they are now, which say why it wrote none where it wrote none.
 type Report struct {
 	// AlreadySetUp is a repository whose root already holds .ledger.toml:
-	// init wrote no file but Ledger's git hooks that were missing or out of
-	// date, made only the record's folders git dropped as empty, and the
-	// owner is empty.
+	// init wrote only what was missing of Ledger's own, as mendSetup says,
+	// and the owner is empty.
 	AlreadySetUp bool
 	Owner        string
 	Steps        []Step
@@ -89,8 +88,8 @@ type Initialiser struct {
 // Ledger was set up, it refuses rather than start a second record. Every
 // file is planned before the first is written, then all are written
 // together, so a file it can't merge into leaves nothing written. A repository already set
-// up, as a fresh clone is, is reported so, and gets only its git hooks
-// mended, as mendHooks says.
+// up, as a fresh clone is, is reported so, and gets only what is missing of
+// Ledger's own, as mendSetup says.
 func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	proj, err := project.Locate(ctx, git.Repo{Runner: in.Git}, in.Format)
 	if err != nil {
@@ -103,7 +102,7 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 		return Report{}, err
 	}
 	if set {
-		return mendHooks(ctx, repo, proj.Root, ledger)
+		return mendSetup(ctx, repo, proj.Root, ledger)
 	}
 	if err := ensureMainCheckout(ctx, repo); err != nil {
 		return Report{}, err
@@ -126,16 +125,26 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	return p.report, nil
 }
 
-// mendHooks writes Ledger's git hooks that are missing or out of date, as a
-// fresh init does, in a repository already set up, such as a fresh clone,
-// calling ledger, and makes the record's folders git dropped as empty. It
-// writes no other file.
-func mendHooks(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
-	p := plan{root: root, hooksCall: ledger, report: Report{AlreadySetUp: true, Binary: ledger.path}}
-	if err := p.missingFolders(); err != nil {
-		return Report{}, err
+// mendSetup writes what is missing of Ledger's own in a repository already
+// set up, such as a fresh clone, as a fresh init does: the record's folders
+// git dropped as empty, Ledger's git hooks that are missing or out of date,
+// calling ledger, its Claude Code hooks, and its section of CLAUDE.md. It
+// writes nothing else of the record. Where Claude Code's settings or a
+// CLAUDE.md can't take Ledger's part, it leaves that file, saying why, and
+// writes the rest, so git's hooks are still mended.
+func mendSetup(ctx context.Context, repo git.Repo, root string, ledger binary) (Report, error) {
+	p := plan{root: root, hooksCall: ledger, mending: true, report: Report{AlreadySetUp: true, Binary: ledger.path}}
+	err := p.missingFolders()
+	if err == nil {
+		err = p.gitHooks(ctx, repo)
 	}
-	if err := p.gitHooks(ctx, repo); err != nil {
+	if err == nil {
+		err = p.claudeSettings()
+	}
+	if err == nil {
+		err = p.claudeInstructions()
+	}
+	if err != nil {
 		return Report{}, err
 	}
 	if err := ensureNoneIgnored(ctx, repo, p.recordPaths()); err != nil {

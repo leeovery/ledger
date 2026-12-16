@@ -44,10 +44,12 @@ Run `ledger init` again with the new ledger on the PATH. It rewrites each hook t
 
 ```console
 $ ledger init
-already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty
+already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty
 rewrote .git/hooks/pre-commit: Ledger's, to call /opt/homebrew/bin/ledger
 rewrote .git/hooks/pre-merge-commit: Ledger's, to call /opt/homebrew/bin/ledger
 rewrote .git/hooks/pre-push: Ledger's, to call /opt/homebrew/bin/ledger
+skipped .claude/settings.json: Ledger's hooks are already there
+skipped CLAUDE.md: its section on the design record is already there
 git hooks: on, so ledger hook checks the record before each commit, merge and push
 ```
 
