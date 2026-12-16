@@ -448,7 +448,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *tes
 	r.write(logPath, dec("D1", "by", q("Dalia"))+question("Q1", "for", q("Dalia")))
 	r.commit()
 	r.branchOff()
-	r.write(".ledger.toml", "format = 4\nowner = \"Lee\"\n")
+	r.write(".ledger.toml", "format = 5\nowner = \"Lee\"\n")
 	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
 	r.git("add", "-A")
 
@@ -488,7 +488,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testi
 			}
 			r.write(logPath, dec("D1", "by", q("Dalia")))
 			r.commit()
-			r.write(".ledger.toml", "format = 4\nowner = \"Lee\"\n")
+			r.write(".ledger.toml", "format = 5\nowner = \"Lee\"\n")
 			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude")))
 			r.commit()
 
@@ -1054,7 +1054,7 @@ func TestAPageThatIsALinkIsCheckedThroughItInEachSubject(t *testing.T) {
 	r.link("CLAUDE.md", "AGENTS.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 4})
+	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 5})
 }
 
 func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
@@ -1064,7 +1064,7 @@ func TestAPageThatIsALinkIsHeldToTheLimitOfItsOwnPath(t *testing.T) {
 	r.link("CLAUDE.md", "AGENTS.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past its limit of 2"}}, Format: 4})
+	eachSubject(t, r, Result{Reports: []Finding{{File: "AGENTS.md", Through: "CLAUDE.md", Text: "3 lines, past its limit of 2"}}, Format: 5})
 }
 
 func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
@@ -1075,7 +1075,7 @@ func TestAFileTwoPagesEntriesReachIsCheckedOnceUnderTheFirst(t *testing.T) {
 	r.link("GEMINI.md", "CLAUDE.md")
 	r.git("add", "-A")
 
-	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 4})
+	eachSubject(t, r, Result{Problems: []Finding{{File: "AGENTS.md", Line: 3, Through: "CLAUDE.md", Text: citesD9}}, Format: 5})
 }
 
 func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarget(t *testing.T) {
@@ -1091,7 +1091,7 @@ func TestAPageLinkingOutOfTheRepositoryToAFolderOrToNothingIsReportedOncePerTarg
 		{File: "OUT.md", Text: "links to ../outside.md, outside the repository, so it isn't checked"},
 		{File: "DIR.md", Text: "links to .ledger, a folder, so it isn't checked"},
 		{File: "GONE.md", Text: "links to nowhere.md, which isn't there, so it isn't checked"},
-	}, Format: 4})
+	}, Format: 5})
 }
 
 func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testing.T) {
@@ -1112,10 +1112,10 @@ func TestAPageLinkingToAFileTheSubjectDoesntListIsReportedNeverRefused(t *testin
 
 	through := Finding{File: "LINKED.md", Text: "links to docs/notes.md, through a linked folder, so it isn't checked"}
 	inside := Finding{File: "SHARED.md", Text: "links to shared/AGENTS.md, inside a submodule, so it isn't checked"}
-	if got := r.check(WorkingTree()); !reflect.DeepEqual(got, Result{Reports: []Finding{inside, through}, Format: 4}) {
+	if got := r.check(WorkingTree()); !reflect.DeepEqual(got, Result{Reports: []Finding{inside, through}, Format: 5}) {
 		t.Errorf("Check(the working tree) = %+v, want AGENTS.md read through the link, and the others reported", got)
 	}
-	want := Result{Reports: []Finding{{File: "CLAUDE.md", Text: "links to AGENTS.md, which isn't in the index, so it isn't checked"}, inside, through}, Format: 4}
+	want := Result{Reports: []Finding{{File: "CLAUDE.md", Text: "links to AGENTS.md, which isn't in the index, so it isn't checked"}, inside, through}, Format: 5}
 	if got := r.check(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(the index) = %+v,\nwant %+v", got, want)
 	}
@@ -1163,7 +1163,7 @@ func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
 }
 
 // leeEncrypts are settings keeping the record encrypted.
-const leeEncrypts = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
+const leeEncrypts = "format = 5\nowner = \"Lee\"\nencrypt = true\n"
 
 // newEncryptedRepo is a repository whose record is kept encrypted under the
 // ring it gives, its session file in stored form, as Ledger's filter stores

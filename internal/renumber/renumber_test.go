@@ -90,7 +90,7 @@ func (*fakeKeys) OpenFile(context.Context, string, []byte) ([]byte, project.Lock
 	return nil, project.Lock{}, errors.New("a file on disk was opened")
 }
 
-const encrypted = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
+const encrypted = "format = 5\nowner = \"Lee\"\nencrypt = true\n"
 
 func TestTextAtOpensAnEncryptedRecordWithTheKeysOfItsCommit(t *testing.T) {
 	p := projectOf(t, encrypted)
@@ -119,7 +119,7 @@ func TestTextAtRefusesARecordLockedOnThisMachine(t *testing.T) {
 }
 
 func TestTextAtOpensACommitWhoseOwnSettingsEncryptThoughTheProjectNoLongerDoes(t *testing.T) {
-	p := projectOf(t, "format = 4\nowner = \"Lee\"\n")
+	p := projectOf(t, "format = 5\nowner = \"Lee\"\n")
 	fake := gittest.New().Tree(commit, map[string]string{".ledger.toml": encrypted, project.LogPath: "log\n"})
 	keys := &fakeKeys{}
 

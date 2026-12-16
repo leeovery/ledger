@@ -75,8 +75,9 @@ func (e *refusedError) Fix() string { return e.fix }
 // what it wrote, and the index under .ledger/, even where it was
 // interrupted, and takes the key it made out of the cache, so encryption
 // stays off and Enable can be run again. It commits nothing. It refuses a
-// record already encrypted, a keys folder with no key, or several and none
-// named, and attributes of another's, and then writes nothing.
+// record at a format other than this Ledger's, a record already encrypted,
+// a keys folder with no key, or several and none named, and attributes of
+// another's, and then writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
 	pl, err := e.plan(p, on)
 	if err != nil {
@@ -150,6 +151,11 @@ type plan struct {
 func (e Enabler) plan(p project.Project, on On) (plan, error) {
 	text, s, err := p.CurrentSettings()
 	if err != nil {
+		return plan{}, err
+	}
+	// Format 5 brought the setting, so a Ledger too old to know it says to
+	// upgrade rather than refuse a setting it doesn't know.
+	if err := project.FormatWritable(s.Format, p.Writes()); err != nil {
 		return plan{}, err
 	}
 	if s.Encrypt {
