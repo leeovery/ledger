@@ -226,7 +226,9 @@ func TestACloneWithNoKeyHoldsCiphertextAndCantCommitAPlainLine(t *testing.T) {
 	t.Chdir(clone)
 	code, _, stderr := ledger(t, "", "list")
 
-	if want := "ledger: set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain\n"; code != 0 || stderr != want {
+	want := "ledger: set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain\n" +
+		"ledger: the record is locked on this machine, so only what it can read is shown: .ledger/now.md:1 is sealed with key "
+	if code != 0 || !strings.HasPrefix(stderr, want) {
 		t.Errorf("ledger list in the keyless clone = %d, stderr %q; want 0 and %q", code, stderr, want)
 	}
 	if got := gitAt(t, clone, "config", "--global", "--get", "filter.ledger.required"); got != "true\n" {

@@ -28,6 +28,9 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := ensureUnlocked(cmd.Context(), deps, p, "add"); err != nil {
+				return err
+			}
 			input, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return fmt.Errorf("read the entry from stdin: %w", err)

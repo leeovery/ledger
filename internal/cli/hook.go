@@ -225,9 +225,9 @@ func (h *hookCheck) check(s check.Subject) (bool, error) {
 		h.noticed = true
 		sayNotice(h.cmd.ErrOrStderr(), notice)
 	}
-	if result.Locked && !h.locked {
+	if result.Lock.Locked() && !h.locked {
 		h.locked = true
-		sayNotice(h.cmd.ErrOrStderr(), lockedNotice)
+		sayNotice(h.cmd.ErrOrStderr(), checkedLocked(result.Lock))
 	}
 	return result.Refused(), writeCheck(h.cmd.ErrOrStderr(), result)
 }
@@ -254,12 +254,15 @@ func newGuardCommand(deps Deps) *cobra.Command {
 		Long: "Read Claude Code's PreToolUse JSON on stdin, and exit 2, saying to use ledger add, or to upgrade Ledger first for " +
 			"a record of a newer format, where the tool's file is a .ledger/record.jsonl, unless it is being mended by hand: a " +
 			"rebase, merge, cherry-pick or revert under way in its repository, the log unmerged in the index, or the log not " +
-			"loading for a reason other than two entries with one id, which ledger renumber mends. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
+			"loading for a reason other than two entries with one id, which ledger renumber mends, or a line no key on this machine opens, " +
+			"which it names, saying how to get access. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Input it can't read guards nothing, so the guard's own trouble never blocks a tool.
 			input, _ := io.ReadAll(cmd.InOrStdin())
-			if err := deps.Guard.Refusal(cmd.Context(), input); err != nil {
+			guard := deps.Guard
+			guard.Keys = func(p project.Project) project.Opener { return keyring(deps, p) }
+			if err := guard.Refusal(cmd.Context(), input); err != nil {
 				return blockedError{err}
 			}
 			return nil

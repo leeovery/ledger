@@ -485,9 +485,15 @@ type lockedWhere struct {
 	path string
 }
 
-func (k lockedWhere) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, bool, error) {
-	_, err := t.ReadFile(k.path)
-	return t, err == nil, nil
+func (k lockedWhere) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, project.Lock, error) {
+	if _, err := t.ReadFile(k.path); err == nil {
+		return t, project.Lock{File: k.path, Line: 1, Key: "0badc0de"}, nil
+	}
+	return t, project.Lock{}, nil
+}
+
+func (lockedWhere) OpenFile(context.Context, string, []byte) ([]byte, project.Lock, error) {
+	return nil, project.Lock{}, errors.New("a file on disk was opened")
 }
 
 const encrypts = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
@@ -516,13 +522,13 @@ func TestACheckWhoseRenumberingTextIsLockedSaysSoAndReportsNoRenumbering(t *test
 	renumbered := func(r check.Result) bool {
 		return slices.ContainsFunc(r.Reports, func(f check.Finding) bool { return strings.Contains(f.Text, "renumbered") })
 	}
-	if open, err := (check.Checker{Git: git.Exec{}, Keys: lockedWhere{"nothing"}}).Check(t.Context(), p, check.WorkingTree()); err != nil || open.Locked || !renumbered(open) {
+	if open, err := (check.Checker{Git: git.Exec{}, Keys: lockedWhere{"nothing"}}).Check(t.Context(), p, check.WorkingTree()); err != nil || open.Lock.Locked() || !renumbered(open) {
 		t.Fatalf("Check(working tree) with nothing locked = %+v, %v; want the renumbering reported", open, err)
 	}
 
 	got, err := check.Checker{Git: git.Exec{}, Keys: lockedWhere{productFile}}.Check(t.Context(), p, check.WorkingTree())
 
-	if err != nil || !got.Locked || renumbered(got) {
+	if err != nil || !got.Lock.Locked() || renumbered(got) {
 		t.Errorf("Check(working tree) with the page locked = %+v, %v; want it locked, reporting no renumbering", got, err)
 	}
 }

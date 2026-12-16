@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -56,64 +57,121 @@ func LogIn(input []byte) (string, bool) {
 type Guard struct {
 	Git    git.Runner
 	Format int
+	// Keys is the machine's keys, for the project p, which open a record kept
+	// encrypted; nil takes every record as plain.
+	Keys func(p project.Project) project.Opener
 }
+
+// LockedError is an edit of a log refused as the record is locked on the
+// machine: a line of the log no key here opens.
+type LockedError struct {
+	Lock project.Lock // the log's first such line
+}
+
+func (e *LockedError) Error() string {
+	return fmt.Sprintf("the record is written only by ledger add, never by editing %s, and %s: %s",
+		project.LogPath, project.LockedHere, e.Lock.Where())
+}
+
+// Fix is how the machine gets a key that opens the record.
+func (*LockedError) Fix() string { return access.GetAccess }
 
 // ErrAddOnly is why the guard refuses a write to the record's log.
 var ErrAddOnly = errors.New("the record is written only by ledger add: pipe the entry to it as one JSON object, and never edit " + project.LogPath)
 
 // Refusal is why the guard hook refuses a tool, where a PreToolUse hook's
 // input is a tool about to write a record's log, which only ledger add
-// writes: ErrAddOnly, or for a record of a newer format, to upgrade Ledger
-// first. It is nil where the guard lets the write through. Input it can't
-// read is refused nothing.
+// writes: ErrAddOnly; for a record of a newer format, to upgrade Ledger
+// first; or for a log locked on the machine, a *LockedError. It is nil where
+// the guard lets the write through. Input it can't read is refused nothing.
 func (g Guard) Refusal(ctx context.Context, input []byte) error {
 	log, ok := LogIn(input)
 	if !ok {
 		return nil
 	}
-	through, newer := g.letsThrough(ctx, filepath.Dir(filepath.Dir(log)))
+	v := g.judge(ctx, filepath.Dir(filepath.Dir(log)))
 	switch {
-	case through:
+	case v.through:
 		return nil
-	case newer > 0:
+	case v.newer > 0:
 		return fmt.Errorf("the record is written only by ledger add, never by editing %s, and it is format %d, newer than this Ledger, "+
-			"which can't add to it: upgrade Ledger, then use ledger add", project.LogPath, newer)
+			"which can't add to it: upgrade Ledger, then use ledger add", project.LogPath, v.newer)
+	case v.lock.Locked():
+		return &LockedError{Lock: v.lock}
 	}
 	return ErrAddOnly
 }
 
-// letsThrough reports whether the guard lets a write to the log of the
-// repository at root through, and gives the record's format where it is
-// newer than this Ledger's, 0 where it isn't. It lets it through where the
-// log is being mended by hand: a rebase, a merge, a cherry-pick or a revert
-// is under way, the index holds the log unmerged, or the log doesn't load.
-// A log that fails on two entries with one id isn't, as ledger renumber
-// mends that; replaying stops at a log's first failure, so that's the one
-// judged. A record of a newer format, which only a newer Ledger reads, is
-// taken as one that loads. It lets it through, too, where it can't look
-// into the repository, so the guard's own trouble never blocks a tool.
-func (g Guard) letsThrough(ctx context.Context, root string) (through bool, newer int) {
+// verdict is what the guard makes of a write to a log: whether it lets it
+// through, and, where it doesn't, the record's format where it is newer
+// than this Ledger's, else 0, and where the log is locked on the machine.
+type verdict struct {
+	through bool
+	newer   int
+	lock    project.Lock
+}
+
+// judge is the guard's verdict on a write to the log of the repository at
+// root. It lets it through where the log is being mended by hand: a rebase,
+// a merge, a cherry-pick or a revert is under way, the index holds the log
+// unmerged, or the log doesn't load. A log locked on the machine, holding a
+// line no key here opens, isn't: it can't be read to be mended, nor written
+// but by ledger add, once the machine has access. Nor is one that fails on
+// two entries with one id, as ledger renumber mends that; replaying stops
+// at a log's first failure, so that's the one judged. A record of a newer
+// format, which only a newer Ledger reads, is taken as one that loads. It
+// lets it through, too, where it can't look into the repository, so the
+// guard's own trouble never blocks a tool.
+func (g Guard) judge(ctx context.Context, root string) verdict {
 	at := git.Repo{Runner: g.Git, Dir: root}
 	p, err := project.Open(ctx, at, g.Format)
+	newer := 0
 	if n, isNewer := errors.AsType[*project.NewerFormatError](err); isNewer {
 		newer = n.Format
 		p, err = project.Locate(ctx, at, g.Format)
 	}
 	if err != nil {
-		return true, 0
+		return verdict{through: true}
 	}
-	repo := p.Git(g.Git)
+	if mending, err := mendingByHand(ctx, p.Git(g.Git)); mending || err != nil {
+		return verdict{through: true}
+	}
+	if newer > 0 {
+		return verdict{newer: newer}
+	}
+	lock, err := g.logLock(ctx, p)
+	switch {
+	case err != nil:
+		return verdict{through: true}
+	case lock.Locked():
+		return verdict{lock: lock}
+	}
+	return verdict{through: broken(ctx, p)}
+}
+
+// mendingByHand reports whether the repository is in the middle of what a
+// person mends the log by hand in: a rebase, a merge, a cherry-pick or a
+// revert under way, or the index holding the log unmerged.
+func mendingByHand(ctx context.Context, repo git.Repo) (bool, error) {
 	for _, under := range []func() (bool, error){
 		func() (bool, error) { return repo.Rebasing(ctx) },
 		func() (bool, error) { return anyOf(ctx, repo, "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD") },
 		func() (bool, error) { return unmerged(ctx, repo) },
-		func() (bool, error) { return newer == 0 && broken(ctx, p), nil },
 	} {
 		if yes, err := under(); yes || err != nil {
-			return true, newer
+			return yes, err
 		}
 	}
-	return false, newer
+	return false, nil
+}
+
+// logLock is where p's log is locked on the machine, where g knows its
+// keys.
+func (g Guard) logLock(ctx context.Context, p project.Project) (project.Lock, error) {
+	if g.Keys == nil {
+		return project.Lock{}, nil
+	}
+	return p.LogLock(ctx, g.Keys(p))
 }
 
 // anyOf reports whether any of these refs resolves to a commit: each is one

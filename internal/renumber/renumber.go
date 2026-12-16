@@ -37,10 +37,12 @@ type Renumberer struct {
 
 // LockedError is a record renumber can't read: what git holds of it keeps a
 // line that no key on this machine opens, so the record is locked here.
-type LockedError struct{}
+type LockedError struct {
+	Lock project.Lock // the first such line
+}
 
-func (*LockedError) Error() string {
-	return "the record is locked on this machine, so renumber can't read what git holds of it"
+func (e *LockedError) Error() string {
+	return project.LockedHere + ", so renumber can't read what git holds of it: " + e.Lock.Where()
 }
 
 // Fix is how the machine gets a key that opens the record.
@@ -138,9 +140,9 @@ func TextAt(ctx context.Context, repo git.Repo, keys project.Opener, p project.P
 // opened is t, read out of git at commit, as p reads it with keys,
 // refusing it where p is locked.
 func opened(ctx context.Context, keys project.Opener, p project.Project, commit string, t git.Tree) (git.Tree, error) {
-	t, locked, err := p.Opened(ctx, keys, commit, t)
-	if err == nil && locked {
-		return git.Tree{}, &LockedError{}
+	t, lock, err := p.Opened(ctx, keys, commit, t)
+	if err == nil && lock.Locked() {
+		return git.Tree{}, &LockedError{Lock: lock}
 	}
 	return t, err
 }

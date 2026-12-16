@@ -114,27 +114,29 @@ func TestOpenPassesThroughEveryLineUnderAnEmptyRing(t *testing.T) {
 	}
 }
 
-func TestOpenedSaysWhetherItLeftALineSealed(t *testing.T) {
+func TestOpenedNamesTheFirstLineItLeftSealed(t *testing.T) {
 	older, newer := fixtureKeys(t)
 	underOlder := seal(t, ringOf(t, older), "secret\n")
 	forged := "L1:7a7b2a85:" + strings.TrimPrefix(underOlder, "L1:bebbd409:")
 	pastedAsText := sealOver(t, ringOf(t, older, newer), underOlder)
 	tests := []struct {
-		name   string
-		stored string
-		want   bool
+		name     string
+		stored   string
+		wantLeft crypt.Left
+		wantOK   bool
 	}{
-		{"every line opened", seal(t, ringOf(t, newer), "one\ntwo\n"), false},
-		{"plain lines", "one\ntwo\n", false},
-		{"a line under a key the ring doesn't hold", "plain\n" + underOlder, true},
-		{"a line its key doesn't open", forged, true},
-		{"a stored line pasted in and sealed as text", pastedAsText, false},
+		{"every line opened", seal(t, ringOf(t, newer), "one\ntwo\n"), crypt.Left{}, false},
+		{"plain lines", "one\ntwo\n", crypt.Left{}, false},
+		{"a line under a key the ring doesn't hold", "plain\n" + underOlder, crypt.Left{Line: 2, Key: "bebbd409"}, true},
+		{"a line its key doesn't open", forged, crypt.Left{Line: 1, Key: "7a7b2a85"}, true},
+		{"two lines left sealed", "\n" + underOlder + forged, crypt.Left{Line: 2, Key: "bebbd409"}, true},
+		{"a stored line pasted in and sealed as text", pastedAsText, crypt.Left{}, false},
 	}
 	ring := ringOf(t, newer)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, got := ring.Opened([]byte(tt.stored)); got != tt.want {
-				t.Errorf("Opened(%q) left a line sealed = %v, want %v", tt.stored, got, tt.want)
+			if _, left, ok := ring.Opened([]byte(tt.stored)); left != tt.wantLeft || ok != tt.wantOK {
+				t.Errorf("Opened(%q) left %+v, %v sealed; want %+v, %v", tt.stored, left, ok, tt.wantLeft, tt.wantOK)
 			}
 		})
 	}
@@ -605,6 +607,31 @@ func TestSealedFindsALineStillInStoredForm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := crypt.Sealed([]byte(tt.text)); got != tt.want {
 				t.Errorf("Sealed(%q) = %v, want %v", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFirstPlainFindsALineGitStoredWithoutSealingIt(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	stored := seal(t, ringOf(t, newer), "one\n\ntwo\n")
+	tests := []struct {
+		name     string
+		text     string
+		wantLine int
+		wantOK   bool
+	}{
+		{"every line sealed", stored, 0, false},
+		{"an empty file", "", 0, false},
+		{"a plain line below sealed ones", stored + "plain\n", 4, true},
+		{"a plain blank line", stored + "\n", 4, true},
+		{"a plain last line with no newline", stored + "plain", 4, true},
+		{"a line that only looks stored", "L1:7a7b2a85:not base64!\n", 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if line, ok := crypt.FirstPlain([]byte(tt.text)); line != tt.wantLine || ok != tt.wantOK {
+				t.Errorf("FirstPlain(%q) = %d, %v; want %d, %v", tt.text, line, ok, tt.wantLine, tt.wantOK)
 			}
 		})
 	}

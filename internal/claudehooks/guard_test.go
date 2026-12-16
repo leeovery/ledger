@@ -1,6 +1,7 @@
 package claudehooks_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -218,5 +221,62 @@ func write(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// keyless is a machine with no key: it opens nothing.
+type keyless struct{}
+
+func (keyless) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, project.Lock, error) {
+	return t, project.Lock{}, errors.New("a tree out of git was opened")
+}
+
+func (keyless) OpenFile(_ context.Context, path string, stored []byte) ([]byte, project.Lock, error) {
+	_, left, _ := crypt.Ring{}.Opened(stored)
+	return stored, project.Lock{File: path, Left: left}, nil
+}
+
+// lockedRefusal is the guard's refusal, on a machine with no key, of an
+// edit of a log in an encrypted record.
+func (g guarded) lockedRefusal(t *testing.T) error {
+	t.Helper()
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\nencrypt = true\n")
+	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return keyless{} }}
+	return guard.Refusal(t.Context(), g.input)
+}
+
+// stored is a line in stored form under key 0badc0de.
+const stored = "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+
+func TestGuardBlocksAnEditOfALogLockedOnThisMachineSayingHowToGetAccess(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), stored)
+
+	err := g.lockedRefusal(t)
+
+	want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and the record is locked on this machine: " +
+		".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens"
+	locked, ok := errors.AsType[*claudehooks.LockedError](err)
+	if !ok || err.Error() != want || locked.Fix() != "ask someone who can read the record to give your key access; ledger key list prints its public key" {
+		t.Errorf("Refusal(an edit of a locked log) = %v; want a *LockedError, %q, saying how to get access", err, want)
+	}
+}
+
+func TestGuardLetsAnEncryptedLogThatFailsForAnotherReasonBeMended(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), "<<<<<<< HEAD\n")
+
+	if err := g.lockedRefusal(t); err != nil {
+		t.Errorf("Refusal(an edit of an encrypted log that doesn't load, none of it sealed) = %v, want the edit let through", err)
+	}
+}
+
+func TestGuardLetsALockedLogBeMendedDuringARebase(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), stored)
+	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
+
+	if err := g.lockedRefusal(t); err != nil {
+		t.Errorf("Refusal(an edit of a locked log mid-rebase) = %v, want the edit let through", err)
 	}
 }

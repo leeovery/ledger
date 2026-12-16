@@ -84,13 +84,17 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	// migrate say the format themselves: only readers give the notice.
 	reads := deps
 	reads.Open = openNoticingOlder(deps.Open, deps.Err)
+	// A check says itself where the record is locked, from what it reads out
+	// of git: only the other readers open it as far as the keys here do.
+	checks := reads
+	reads.Open = openReading(reads.Open, deps)
 	root.AddCommand(newAddCommand(deps), newShowCommand(reads))
 	root.AddCommand(newOverviewCommand(reads))
 	root.AddCommand(newAreaCommand(reads))
 	root.AddCommand(newListCommand(reads))
 	root.AddCommand(newAffectedCommand(reads))
 	root.AddCommand(newSearchCommand(reads))
-	root.AddCommand(newCheckCommand(reads))
+	root.AddCommand(newCheckCommand(checks))
 	root.AddCommand(newRefsCommand(reads))
 	root.AddCommand(newRenumberCommand(deps))
 	root.AddCommand(newSetupCommand(deps))

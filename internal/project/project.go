@@ -193,7 +193,8 @@ type Project struct {
 	Settings settings.Settings
 	gitDir   string // the git folder every worktree shares
 	rules    record.Rules
-	writes   int // the record's format this Ledger writes
+	writes   int    // the record's format this Ledger writes
+	keys     Opener // the machine's keys, which its Loader reads the log with; nil reads it as it is on disk
 }
 
 // Open is the project the working folder is in, for a Ledger that writes
@@ -462,7 +463,11 @@ func FormatWritable(format, writes int) error {
 	return nil
 }
 
-// Loader reads the project's record.
+// Loader reads the project's record: where WithKeys gave it the machine's
+// keys and the record is kept encrypted, as far as they open it.
 func (p Project) Loader() record.Loader {
+	if p.keys != nil && p.Settings.Encrypt {
+		return record.Loader{Log: openedLog{log: p.Log(), keys: p.keys}, Rules: p.rules}
+	}
 	return record.Loader{Log: p.Log(), Rules: p.rules}
 }

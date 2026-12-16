@@ -11,9 +11,24 @@ import (
 	"github.com/leeovery/ledger/internal/githooks"
 )
 
-// lockedNotice is what a check says, on stderr, of a record locked on the
-// machine.
-const lockedNotice = "ledger: the record is locked on this machine, so its content wasn't checked\n"
+// lockedNoticeFor is what a check says, on stderr, of a record locked on the
+// machine at the log's first line, sealed with key.
+func lockedNoticeFor(key string) string {
+	return "ledger: the record is locked on this machine, so its content wasn't checked: " +
+		".ledger/record.jsonl:1 is sealed with key " + key + ", which no key here opens\n"
+}
+
+// logKey is the id of the key that sealed the first line of the log as the
+// commit rev in the repository at dir holds it.
+func logKey(t *testing.T, dir, rev string) string {
+	t.Helper()
+	blob := gitAt(t, dir, "cat-file", "blob", rev+":"+logFile)
+	id, _, ok := strings.Cut(strings.TrimPrefix(blob, "L1:"), ":")
+	if !ok || !strings.HasPrefix(blob, "L1:") {
+		t.Fatalf("the log at %s in %s reads %q, want it sealed", rev, dir, blob)
+	}
+	return id
+}
 
 // newEncryptedFlow is a flow whose record, D1 and a session file, was
 // committed plain, then encrypted with ledger key new and ledger encrypt
@@ -229,6 +244,7 @@ func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testin
 	t.Chdir(clone)
 	write(t, filepath.Join(clone, "README.md"), "# Read me\n")
 	gitAt(t, clone, "add", "README.md")
+	lockedNotice := lockedNoticeFor(logKey(t, clone, "HEAD"))
 
 	_, stderr, err := gitMay(t, clone, "commit", "-q", "-m", "a readme")
 
@@ -244,7 +260,7 @@ func TestACloneWithNoKeyCommitsAndPushesBesideTheRecordSayingItsLocked(t *testin
 	if _, stderr, err := gitMay(t, clone, "push", "-q", "origin", "main", "side"); err != nil || stderr != lockedNotice {
 		t.Errorf("git push of two tips beside the locked record = %v, stderr %q; want it through, saying once %q", err, stderr, lockedNotice)
 	}
-	if code, _, stderr := ledger(t, "", "renumber"); code != 1 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine, so renumber can't read what git holds of it\n") {
+	if code, _, stderr := ledger(t, "", "renumber"); code != 1 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine, so renumber can't read what git holds of it: .ledger/record.jsonl:1 is sealed with key ") {
 		t.Errorf("ledger renumber of the locked record = %d, stderr %q; want it refused, as the record is locked", code, stderr)
 	}
 }
@@ -263,6 +279,7 @@ func TestACloneWithNoKeyMergesTheTurnOffOfEncryptionSayingItsLocked(t *testing.T
 	f.commit("encryption off")
 	f.git("push", "-q", "origin", "main")
 	gitAt(t, clone, "fetch", "-q", "origin")
+	lockedNotice := lockedNoticeFor(logKey(t, clone, "HEAD"))
 
 	_, stderr, err := gitMay(t, clone, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
 
