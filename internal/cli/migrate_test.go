@@ -29,6 +29,10 @@ func retitle(to int, old, new string) migrate.Migration {
 // reread is migrate's last line, once it moved the record on.
 const reread = "once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on\n"
 
+// commits is migrate's line naming the files it wrote or removed, the
+// settings last, to stage and commit.
+func commits(files string) string { return "next: stage and commit " + files + "\n" }
+
 // olderRecord is a project holding D1, titled "t", whose Ledger writes format
 // 3, moving the record on from 1 through two migrations of the log.
 func olderRecord(t *testing.T) *ledger {
@@ -72,7 +76,7 @@ func TestMigrateSaysWhatOfTheRecordGitIgnoresAmongItsSteps(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
-	if want := "format 3 brings entries titled three\n" + folderIgnoredReport + reread; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+	if want := "format 3 brings entries titled three\n" + folderIgnoredReport + commits(".ledger/record.jsonl and .ledger.toml") + reread; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
 		t.Errorf("ledger migrate where git ignores .ledger/ = %d, stderr %q:\n%s\nwant it to end %q", code, stderr, stdout, want)
 	}
 }
@@ -84,7 +88,7 @@ func TestMigrateThatCantReadWhatGitIgnoresStillSucceeds(t *testing.T) {
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
 	const notice = "ledger: the record is migrated, but what of it git ignores can't be read: "
-	if code != 0 || !strings.HasPrefix(stderr, notice) || !strings.HasSuffix(stdout, "format 3 brings entries titled three\n"+reread) {
+	if code != 0 || !strings.HasPrefix(stderr, notice) || !strings.HasSuffix(stdout, "format 3 brings entries titled three\n"+commits(".ledger/record.jsonl and .ledger.toml")+reread) {
 		t.Errorf("ledger migrate, git check-ignore failing = %d, stdout %q, stderr %q; want 0, the steps, and a notice starting %q", code, stdout, stderr, notice)
 	}
 }
@@ -162,6 +166,7 @@ func TestMigrateMovesAFormat1RecordToFormat2(t *testing.T) {
 		"next, trim now.md to what's in flight, one line per thread, and fix any page or CLAUDE.md line that names plan.md\n" +
 		"migrated the record from format 1 to format 2\n" +
 		"format 2 brings pages with one job each and a limit of their own: now.md holds what's in flight, one line per thread, and page_limits in .ledger.toml sets each page's limit\n" +
+		commits(".ledger/now.md, .ledger/plan.md and .ledger.toml") +
 		reread
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
@@ -195,6 +200,7 @@ func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
 	migrated := "format 3: nothing to rewrite\n" +
 		"migrated the record from format 2 to format 3\n" +
 		"format 3 brings the keep entry: where an entry the summary names as affected still holds, a keep names what it rests on now, and the summary stops naming it\n" +
+		commits(".ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -230,6 +236,7 @@ func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
 		"migrated the record from format 3 to format 4\n" +
 		"format 4 brings the withdraw entry: an entry recorded too soon, or saying what wasn't said, leaves force with nothing in its place, " +
 		"and a question it answered opens again\n" +
+		commits(".ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -256,6 +263,7 @@ func TestMigrateMovesAFormat4RecordToFormat5RewritingNothing(t *testing.T) {
 		"migrated the record from format 4 to format 5\n" +
 		"format 5 brings the encrypt setting: a project may keep its record encrypted in git, each line on its own, " +
 		"and plain on disk on every machine with a key\n" +
+		commits(".ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -277,6 +285,7 @@ func TestMigrateMovesAFormat5RecordToFormat6WritingTheUnionLinesAlone(t *testing
 		"migrated the record from format 5 to format 6\n" +
 		"format 6 brings random ids, such as D7k2mx, which never clash between branches, and the log and session files merged by git's union rule, " +
 		"so a branch merges or rebases as the project does, with nothing renumbered\n" +
+		commits(".ledger/.gitattributes and .ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)

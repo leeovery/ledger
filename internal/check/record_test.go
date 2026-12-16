@@ -73,8 +73,9 @@ func TestJudgeRefusesTwoEntriesWithOneIDNamingBothAndHowToMendThem(t *testing.T)
 	got := problems(t, tree)
 
 	want := []Finding{{File: logPath, Line: 3, Text: "D7k2mx is already the id of line 2: two entries have one id; " +
-		"mend the log by hand: give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
-		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change each mention of it that its branch wrote to match"}}
+		"mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, " +
+		"leaving each session file's lines as they are"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() = %+v,\nwant %+v", got, want)
 	}
@@ -197,7 +198,8 @@ func TestJudgeRefusesAHeadingUsedTwiceInASessionFile(t *testing.T) {
 
 	got := problems(t, tree)
 
-	const why = ": a said names a session file's heading by its slug, so each is used once"
+	const why = ": a said names a session file's heading by its slug, so each is used once; " +
+		"where union or a replayed commit repeated the section, delete this later copy, from line 7 to the next heading"
 	want := []Finding{
 		{File: sessionPath, Line: 7, Text: `heading "the-ipad-key" is used again, first on line 3` + why},
 		{File: ".ledger/sessions/2026-12-02.md", Line: 7, Text: `heading "gold" is used again, first on line 5` + why},

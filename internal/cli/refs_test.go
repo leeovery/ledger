@@ -78,8 +78,9 @@ func TestRefsFailsWhereTheRecordCannotBeRead(t *testing.T) {
 	}{
 		{"two entries with one id", line("D7k2mx") + strings.Replace(line("D7k2mx"), `"title":"t"`, `"title":"the branch's"`, 1),
 			"ledger: .ledger/record.jsonl:2: D7k2mx is already the id of line 1: two entries have one id\n" +
-				"fix: mend the log by hand: give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
-				"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change each mention of it that its branch wrote to match\n"},
+				"fix: mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+				"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, " +
+				"leaving each session file's lines as they are\n"},
 		{"a line that isn't JSON", line("D1") + "{\n", "ledger: .ledger/record.jsonl:2: not JSON: it ends before the object does\n"},
 	}
 	for _, tt := range tests {

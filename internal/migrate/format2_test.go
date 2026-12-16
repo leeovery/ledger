@@ -27,6 +27,7 @@ func TestMigrationToFormat2(t *testing.T) {
 		plan         bool
 		wantSettings string
 		wantDid      string
+		wantChanged  []string
 	}{
 		{
 			name:         "renames plan.md and moves page_limit",
@@ -34,6 +35,7 @@ func TestMigrationToFormat2(t *testing.T) {
 			plan:         true,
 			wantSettings: "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\npage_limits = { \".ledger/product.md\" = 3000 } # lines\n",
 			wantDid:      "renamed .ledger/plan.md to .ledger/now.md, and moved page_limit into page_limits, as the limit of .ledger/product.md" + next,
+			wantChanged:  []string{".ledger/now.md", ".ledger/plan.md", settings.File},
 		},
 		{
 			name:         "renames plan.md, with no page_limit to move",
@@ -41,18 +43,21 @@ func TestMigrationToFormat2(t *testing.T) {
 			plan:         true,
 			wantSettings: "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n",
 			wantDid:      "renamed .ledger/plan.md to .ledger/now.md" + next,
+			wantChanged:  []string{".ledger/now.md", ".ledger/plan.md", settings.File},
 		},
 		{
 			name:         "moves page_limit, with no plan.md to rename",
 			settings:     "format = 1\nowner = \"Lee\"\npage_limit = 500\n",
 			wantSettings: "format = 2\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 500 }\n",
 			wantDid:      "moved page_limit into page_limits, as the limit of .ledger/product.md" + next,
+			wantChanged:  []string{settings.File},
 		},
 		{
 			name:         "with neither to rename nor to move",
 			settings:     settings1,
 			wantSettings: "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n",
 			wantDid:      "found no .ledger/plan.md to rename and no page_limit to move" + next,
+			wantChanged:  []string{settings.File},
 		},
 	}
 	for _, tt := range tests {
@@ -67,7 +72,7 @@ func TestMigrationToFormat2(t *testing.T) {
 			r, err := m.Migrate(t.Context(), p)
 
 			brings := "pages with one job each and a limit of their own: now.md holds what's in flight, one line per thread, and page_limits in .ledger.toml sets each page's limit"
-			want := migrate.Report{From: 1, To: 2, Applied: []migrate.Applied{{To: 2, Did: tt.wantDid, Brings: brings}}}
+			want := migrate.Report{From: 1, To: 2, Applied: []migrate.Applied{{To: 2, Did: tt.wantDid, Brings: brings}}, Changed: tt.wantChanged}
 			if err != nil || !reflect.DeepEqual(r, want) {
 				t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
 			}

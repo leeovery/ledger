@@ -129,6 +129,8 @@ func logProblems(errs ...error) []Finding {
 
 // sessionHeadings are the headings each session file uses twice: a said
 // names a session file's heading by its slug alone, so each is used once.
+// Union, or a commit replayed onto a branch holding its text, repeats a
+// section (D121), so the refusal says to take the later copy out, whole.
 func sessionHeadings(tree fs.FS) ([]Finding, error) {
 	files, err := project.SessionFiles(tree)
 	if err != nil {
@@ -148,7 +150,8 @@ func sessionHeadings(tree fs.FS) ([]Finding, error) {
 			case slug == "":
 			case seen:
 				problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
-					"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once", slug, at)})
+					"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
+						"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading", slug, at, h.Line)})
 			default:
 				first[slug] = h.Line
 			}

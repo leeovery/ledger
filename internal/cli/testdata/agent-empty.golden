@@ -79,7 +79,8 @@ Each page has one job.
 - The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.
 - What says a piece of work is built waits until the work reaches the default branch: moving its spec to specs/built/, a note naming where a decision was built, and deleting its line in now.md.
 - A branch that adds to the record merges or rebases as the project does. Git merges the log and the session files by union, as .ledger/.gitattributes sets, keeping both sides' lines with no conflict. Resolve a conflict in a page by hand.
-- Two entries with one id, one from each side, are a clash: `ledger check` and the git hooks refuse it, naming both lines. Mend it by hand, in the merge or once the rebase has finished: give one of the two a new id the log doesn't hold, shaped as the refusal says, and change each mention of it that its branch wrote. The guard lets the edit through while the clash stands. An id never changes otherwise.
+- Two entries with one id, one from each side, are a clash: `ledger check` and the git hooks refuse it, naming both lines. Mend it by hand, in the merge or once the rebase has finished: give the entry the default branch doesn't hold a new id the log doesn't hold, shaped as the refusal says, and change its branch's mentions of it in the log and the pages. Leave each session file's lines as they are. The guard lets the edit through while the clash stands. An id never changes otherwise.
+- Where union or a replayed commit repeats a section of a session file, `ledger check` refuses its heading used again. Delete the later copy, from its heading to the next.
 
 ## Entries
 Pipe one JSON object to `ledger add`. It gives the id and the date, and refuses a bad entry, saying why.

@@ -46,7 +46,7 @@ func TestAgentOnARecordThatWontReadPrintsWhatTheHookPrints(t *testing.T) {
 }
 
 func TestABrokenRecordMidRebasePointsToBranches(t *testing.T) {
-	const rebasing = "a rebase is under way: mend the log as Branches, in the practice below, says, then go on with the rebase\n"
+	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice below, says\n"
 	tests := []struct {
 		name string
 		log  string
@@ -461,15 +461,17 @@ func TestEveryCommandButInitWithTheSettingsGoneFromTheWorkingTreeSaysToRestoreTh
 func TestHookPreMergeCommitHoldsHEADsLinesWhereverGitsMergePutsThem(t *testing.T) {
 	const head = "c0ffeec0ffeec0ffeec0ffeec0ffeec0ffeec0ff"
 	tests := []struct {
-		hook string
-		code int
-		want string
+		name, hook string
+		squashing  bool // git merge --squash left its message waiting
+		code       int
+		want       string
 	}{
-		{"pre-commit", 1, ".ledger/record.jsonl:2: changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back\n"},
-		{"pre-merge-commit", 0, ""},
+		{"pre-commit", "pre-commit", false, 1, ".ledger/record.jsonl:2: changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back\n"},
+		{"pre-commit of a squash", "pre-commit", true, 0, ""},
+		{"pre-merge-commit", "pre-merge-commit", false, 0, ""},
 	}
 	for _, tt := range tests {
-		t.Run(tt.hook, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
 			committed := map[string]string{
 				".ledger.toml":         "format = 6\nowner = \"Lee\"\n",
@@ -478,16 +480,21 @@ func TestHookPreMergeCommitHoldsHEADsLinesWhereverGitsMergePutsThem(t *testing.T
 			}
 			merged := maps.Clone(committed)
 			merged[".ledger/record.jsonl"] = line("D1") + line("D8abcd") + line("D7k2mx")
+			squashMessage := filepath.Join(t.TempDir(), "SQUASH_MSG")
+			if tt.squashing {
+				write(t, squashMessage, "Squashed commit\n")
+			}
 			noDefaultBranch(l.git.Index(merged).
 				Stdout(headCommit, head+"\n").
 				Tree(head, committed).
-				Exit(verify("MERGE_HEAD"), 1))
+				Exit(verify("MERGE_HEAD"), 1).
+				Stdout("rev-parse --git-path SQUASH_MSG", squashMessage+"\n"))
 
 			code, stdout, stderr := l.run(t.Context(), "", "hook", tt.hook)
 
 			if code != tt.code || stdout != "" || stderr != tt.want {
 				t.Errorf("ledger hook %s of a merge that put the merged branch's line before HEAD's = %d, stdout %q, stderr %q; want %d, nothing and %q",
-					tt.hook, code, stdout, stderr, tt.code, tt.want)
+					tt.name, code, stdout, stderr, tt.code, tt.want)
 			}
 		})
 	}

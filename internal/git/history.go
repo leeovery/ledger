@@ -39,6 +39,9 @@ type DefaultBranch struct {
 	// Unshared is the local branch of its name, checked out or not, where
 	// no remote branch holds it, as before its first push; zero otherwise.
 	Unshared Branch
+	// CheckedOut is whether the local branch of its name is what's checked
+	// out, so HEAD is the default branch.
+	CheckedOut bool
 }
 
 // DefaultBranch is the branch work joins, and its refs. The local branch of
@@ -79,8 +82,11 @@ func (r Repo) DefaultBranch(ctx context.Context) (DefaultBranch, error) {
 		d.Unshared = Branch{Name: name, Commit: local}
 	}
 	checkedOut, err := r.checkedOut(ctx)
-	if err != nil || checkedOut == "refs/heads/"+name {
+	if err != nil {
 		return d, err
+	}
+	if d.CheckedOut = checkedOut == "refs/heads/"+name; d.CheckedOut {
+		return d, nil
 	}
 	d.Refs = append(d.Refs, Branch{Name: name, Commit: local})
 	return d, nil
@@ -372,7 +378,22 @@ func (r Repo) Unmerged(ctx context.Context) ([]string, error) {
 // Rebasing reports whether a rebase is under way in the checkout: stopped
 // on a conflict, or at a step that waits for the person.
 func (r Repo) Rebasing(ctx context.Context) (bool, error) {
-	out, err := r.git(ctx, "rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply")
+	return r.inGitDir(ctx, "rebase-merge", "rebase-apply")
+}
+
+// Squashing reports whether the next commit is a squash, as git merge
+// --squash leaves one: its message waits in SQUASH_MSG until it's made.
+func (r Repo) Squashing(ctx context.Context) (bool, error) {
+	return r.inGitDir(ctx, "SQUASH_MSG")
+}
+
+// inGitDir reports whether any of names is in the checkout's git folder.
+func (r Repo) inGitDir(ctx context.Context, names ...string) (bool, error) {
+	var args []string
+	for _, name := range names {
+		args = append(args, "--git-path", name)
+	}
+	out, err := r.git(ctx, append([]string{"rev-parse"}, args...)...)
 	if err != nil {
 		return false, err
 	}

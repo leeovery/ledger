@@ -50,7 +50,7 @@ func (r Result) Refused() bool { return len(r.Problems) > 0 }
 // Subject is what a check judges: the working tree, the index, or a commit.
 type Subject struct {
 	index bool
-	merge bool   // the index is a merge git made, its pre-merge-commit hook run before git writes MERGE_HEAD
+	merge bool   // a merge git made, its pre-merge-commit hook run before MERGE_HEAD
 	rev   string // a commit, as the caller named it
 	push  *Push  // the push a commit goes in, where the pre-push hook checks it
 }
@@ -127,12 +127,13 @@ type Checker struct {
 // its own settings, it refuses a file of it that git stored with a line
 // left plain (D104), read as git stores it; but a commit checked by git's
 // pre-push hook leaves them to StoredPlainSent, which reads every commit the
-// push sends, as history keeps them. What it reads out of git of a record kept encrypted is opened
-// with c.Keys first, as is the working tree where the subject is it; where
-// a line of either stays sealed, the record is locked on this machine, and
-// it checks none of its content, finding only plain lines, what git
-// ignores and the hooks, and names the first such line, in path order, in
-// Lock. Its error is a failure to look, never a problem found.
+// push sends, as history keeps them. What it reads out of git of a record
+// kept encrypted is opened with c.Keys first, as is the working tree where
+// the subject is it; where a line of either stays sealed, the record is
+// locked on this machine, and it checks none of its content, finding only
+// plain lines, what git ignores and the hooks, and names the first such
+// line, in path order, in Lock. Its error is a failure to look, never a
+// problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -202,7 +203,7 @@ func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, err
 	if err != nil {
 		return judged{}, err
 	}
-	blank, err := blankLines(v.tree, held)
+	blank, err := blankLines(v.tree, v.held)
 	if err != nil {
 		return judged{}, err
 	}

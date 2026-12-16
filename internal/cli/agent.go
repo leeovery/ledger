@@ -123,12 +123,12 @@ func writeFormat(out *lines, p project.Project) {
 	}
 }
 
-// writeRebasing says, where a rebase is under way, that the practice's
-// Branches part tells how to mend the log. Where git can't say, it says
-// nothing: the record's own error is already said.
+// writeRebasing says, where a rebase is under way, to finish it before
+// mending the log, as the practice's Branches part tells. Where git can't
+// say, it says nothing: the record's own error is already said.
 func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 	if rebasing, err := repo.Rebasing(ctx); err == nil && rebasing {
-		out.say("a rebase is under way: mend the log as Branches, in the practice below, says, then go on with the rebase")
+		out.say("a rebase is under way: finish it, then mend the log as Branches, in the practice below, says")
 	}
 }
 

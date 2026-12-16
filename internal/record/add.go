@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -31,7 +32,8 @@ type Adder struct {
 // refuses the entry, and writes nothing, if it breaks a rule, names an id
 // that doesn't exist, or names a heading, an evidence path or a research
 // report that isn't there, as Places and Missing find them, or names someone
-// who isn't the owner, Claude or one of the people now.
+// who isn't the owner, Claude or one of the people now; or if its line is
+// one the log holds already, which ParseLog reads as that one entry.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 	e, err := entryFromInput(input, a.Rules.Kinds)
 	if err == nil {
@@ -66,6 +68,9 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err != nil {
 			return nil, err
 		}
+		if n := slices.Index(LineTexts(log), strings.TrimSuffix(string(line), "\n")); n >= 0 {
+			return nil, Line{}.refuse(&RepeatedLineError{Num: n + 1})
+		}
 		if len(log) > 0 && log[len(log)-1] != '\n' {
 			line = append([]byte("\n"), line...)
 		}
@@ -75,6 +80,22 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		return Entry{}, err
 	}
 	return e, nil
+}
+
+// RepeatedLineError is a new entry whose line the log holds already, as a
+// change made again on one day can be: a line written twice is read as one
+// entry (D121), so it would change nothing.
+type RepeatedLineError struct {
+	Num int // the line of the log that holds it
+}
+
+func (e *RepeatedLineError) Error() string {
+	return fmt.Sprintf("line %d of the log is this line already, and a line written twice is read as one entry", e.Num)
+}
+
+// Fix is how the entry is told apart from the line the log holds.
+func (*RepeatedLineError) Fix() string {
+	return "tell this entry apart by a different why, where its type takes one, or by the session heading it was said under"
 }
 
 // entryFromInput reads the entry add is given, which leaves its date, and

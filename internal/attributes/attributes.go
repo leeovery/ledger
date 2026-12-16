@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // File is where the record's attributes are, from the repository's root.
@@ -30,8 +31,8 @@ func With(text, lines []byte) []byte {
 	if len(out) > 0 && out[len(out)-1] != '\n' {
 		out = append(out, '\n')
 	}
-	held := split(text)
-	for _, line := range split(lines) {
+	held := record.LineTexts(text)
+	for _, line := range record.LineTexts(lines) {
 		if !slices.Contains(held, line) {
 			out = append(out, line+"\n"...)
 		}
@@ -42,21 +43,12 @@ func With(text, lines []byte) []byte {
 // Without is text, the attributes' own, with each of lines taken out, and
 // every other line left as it is.
 func Without(text, lines []byte) []byte {
-	drop := split(lines)
+	drop := record.LineTexts(lines)
 	var out []byte
 	for line := range bytes.Lines(text) {
-		if !slices.Contains(drop, string(bytes.TrimRight(line, "\r\n"))) {
+		if !slices.Contains(drop, record.LineTexts(line)[0]) {
 			out = append(out, line...)
 		}
-	}
-	return out
-}
-
-// split are text's lines, each without its line break.
-func split(text []byte) []string {
-	var out []string
-	for line := range bytes.Lines(text) {
-		out = append(out, string(bytes.TrimRight(line, "\r\n")))
 	}
 	return out
 }

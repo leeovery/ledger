@@ -124,27 +124,31 @@ func (e *DuplicateIDError) Error() string {
 	return fmt.Sprintf("%s is already the id of line %d: two entries have one id", e.ID, e.First)
 }
 
-// Fix is how a clash is mended, by hand (D121): one entry takes a new id,
-// and its branch's mentions of it go with it.
+// Fix is how a clash is mended, by hand (D121): the entry the default
+// branch doesn't hold takes a new id, and its branch's mentions of it in the
+// log and the pages go with it. A session file is history, and keeps its
+// lines.
 func (*DuplicateIDError) Fix() string {
-	return "mend the log by hand: give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
-		"then four of " + randomChars + ", and change each mention of it that its branch wrote to match"
+	return "mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, " +
+		"a digit from 2 to 9, then four of " + randomChars + ", and change its branch's mentions of it in the log and the pages to match, " +
+		"leaving each session file's lines as they are"
 }
 
-// Clashes reports whether two of lines, as ParseLog reads them, make one
-// id: two entries, as an exact copy of a line is read once.
-func Clashes(lines []Line, ks Kinds) bool {
-	made := make(map[ID]bool)
-	for _, l := range lines {
-		if !l.Entry.makes(ks) {
-			continue
-		}
-		if made[l.Entry.ID] {
-			return true
-		}
-		made[l.Entry.ID] = true
+// Makers are, for each id the log's text makes, the lines that make it,
+// each without its line break, as ParseLog reads them.
+func Makers(text []byte, ks Kinds) (map[ID][]string, error) {
+	lines, err := ParseLog(text, ks)
+	if err != nil {
+		return nil, err
 	}
-	return false
+	texts := LineTexts(text)
+	made := make(map[ID][]string)
+	for _, l := range lines {
+		if l.Entry.makes(ks) {
+			made[l.Entry.ID] = append(made[l.Entry.ID], texts[l.Num-1])
+		}
+	}
+	return made, nil
 }
 
 // ensureChanges refuses an entry of type t that changes id, where id was

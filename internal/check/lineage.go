@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
@@ -36,6 +37,10 @@ type ref struct {
 	tree   fs.FS
 	role   role
 	advice string // what a finding says to do, where the subject doesn't keep it
+	// onDefault is whether the default branch holds the commit: a default
+	// branch's ref, or HEAD or the merged branch where it is the default
+	// branch, checked out or held by one of its refs.
+	onDefault bool
 }
 
 func headRef(tree fs.FS) ref {
@@ -48,14 +53,19 @@ func mergingHeadRef(tree fs.FS) ref {
 	return ref{name: "HEAD", tree: tree, role: atMergeHead, advice: "put HEAD's text back"}
 }
 
-// head is HEAD to the subject, where no MERGE_HEAD says a merge is under
-// way: of a merge git made, which writes MERGE_HEAD only once its hook has
-// passed, HEAD's lines are kept wherever the merge put them.
-func (s Subject) head(tree fs.FS) ref {
+// soleHead is HEAD to the subject s, where no MERGE_HEAD says a merge is
+// under way: of a merge git made, which writes MERGE_HEAD only once its hook
+// has passed, or of a squash, whose commit is a merge's text on one parent,
+// HEAD's lines are kept wherever the merge put them.
+func soleHead(ctx context.Context, repo git.Repo, s Subject, tree fs.FS) (ref, error) {
 	if s.merge {
-		return mergingHeadRef(tree)
+		return mergingHeadRef(tree), nil
 	}
-	return headRef(tree)
+	squashing, err := repo.Squashing(ctx)
+	if err != nil || !squashing {
+		return headRef(tree), err
+	}
+	return mergingHeadRef(tree), nil
 }
 
 func mergeRef(tree fs.FS) ref {
@@ -63,17 +73,15 @@ func mergeRef(tree fs.FS) ref {
 }
 
 func defaultRef(tree fs.FS, branch string) ref {
-	return ref{name: branch, tree: tree, role: atDefault, advice: "put " + branch + "'s text back"}
+	return ref{name: branch, tree: tree, role: atDefault, advice: "put " + branch + "'s text back", onDefault: true}
 }
 
 // lineage is what the subject keeps: the text its refs hold.
 type lineage struct {
 	refs      []ref
-	onDefault bool // a commit the default branch holds, which adds nothing of its own
-	// mending is a log HEAD holds, with the branch a merge under way joins,
-	// that holds two entries with one id: a clash, mended by hand (D121),
-	// so the subject's log is held to the default branch's text alone.
-	mending bool
+	onDefault bool            // a commit the default branch holds, which adds nothing of its own
+	free      map[string]bool // the log's lines a mend of a clash may change, as freeLines gives them
+	sc        record.Scanner  // reads the ids a line of the log names
 }
 
 // held reports whether a file is one whose committed text a subject keeps:
@@ -123,10 +131,8 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 			return lineage{}, err
 		}
 	} else {
-		if l.refs, err = headRefs(ctx, repo, treeOf, tip, subject); err != nil {
-			return lineage{}, err
-		}
-		if l.mending, err = clashing(l.refs, p.Rules().Kinds); err != nil {
+		at := heads{repo: repo, d: d, treeOf: treeOf}
+		if l.refs, err = at.refs(ctx, subject, tip, bases); err != nil {
 			return lineage{}, err
 		}
 	}
@@ -139,44 +145,69 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 		return lineage{}, err
 	}
 	l.refs = slices.Concat(l.refs, defaults, pushed)
+	l.sc = p.Rules().Kinds.Scanner()
+	if l.free, err = freeLines(l.refs, p.Rules().Kinds, l.sc); err != nil {
+		return lineage{}, err
+	}
 	return l, nil
 }
 
-// headRefs are HEAD, and during a merge the branch being merged.
-func headRefs(ctx context.Context, repo git.Repo, treeOf func(string) (git.Tree, error), tip string, s Subject) ([]ref, error) {
-	head, err := treeOf(tip)
-	if err != nil {
-		return nil, err
-	}
-	merged, merging, err := repo.Commit(ctx, "MERGE_HEAD")
-	if err != nil || !merging {
-		return []ref{s.head(head)}, err
-	}
-	tree, err := treeOf(merged)
-	if err != nil {
-		return nil, err
-	}
-	return []ref{mergingHeadRef(head), mergeRef(tree)}, nil
+// heads finds the refs of HEAD and a merge under way, in repo, whose
+// default branch is d, each commit's tree read by treeOf.
+type heads struct {
+	repo   git.Repo
+	d      git.DefaultBranch
+	treeOf func(string) (git.Tree, error)
 }
 
-// clashing reports whether the logs refs hold, HEAD's and the merged
-// branch's together, hold two entries with one id, read as ParseLog reads
-// a log, so a line both hold is one entry. Logs that don't parse hold no
-// clash to mend.
-func clashing(refs []ref, ks record.Kinds) (bool, error) {
-	var logs []byte
-	for _, rf := range refs {
-		log, err := read(rf.tree, project.LogPath)
-		if err != nil {
-			return false, err
-		}
-		logs = append(logs, log.data...)
-		if len(logs) > 0 && logs[len(logs)-1] != '\n' {
-			logs = append(logs, '\n')
+// refs are HEAD, at tip, where it meets the default branch at bases, and
+// during a merge the branch being merged, each marked where the default
+// branch holds it.
+func (h heads) refs(ctx context.Context, s Subject, tip string, bases []git.Branch) ([]ref, error) {
+	tree, err := h.treeOf(tip)
+	if err != nil {
+		return nil, err
+	}
+	merged, merging, err := h.repo.Commit(ctx, "MERGE_HEAD")
+	if err != nil {
+		return nil, err
+	}
+	head := mergingHeadRef(tree)
+	if !merging {
+		if head, err = soleHead(ctx, h.repo, s, tree); err != nil {
+			return nil, err
 		}
 	}
-	lines, err := record.ParseLog(logs, ks)
-	return err == nil && record.Clashes(lines, ks), nil
+	head.onDefault = h.d.CheckedOut
+	if !head.onDefault {
+		if head.onDefault, err = onDefault(ctx, h.repo, h.d, bases, tip); err != nil {
+			return nil, err
+		}
+	}
+	if !merging {
+		return []ref{head}, nil
+	}
+	m, err := h.mergedRef(ctx, merged)
+	if err != nil {
+		return nil, err
+	}
+	return []ref{head, m}, nil
+}
+
+// mergedRef is the branch a merge under way joins, at commit, marked where
+// the default branch holds it.
+func (h heads) mergedRef(ctx context.Context, commit string) (ref, error) {
+	tree, err := h.treeOf(commit)
+	if err != nil {
+		return ref{}, err
+	}
+	bases, err := h.repo.DefaultBases(ctx, h.d, commit)
+	if err != nil {
+		return ref{}, err
+	}
+	m := mergeRef(tree)
+	m.onDefault, err = onDefault(ctx, h.repo, h.d, bases, commit)
+	return m, err
 }
 
 // defaultRefs are what the subject keeps of the default branch: its text
@@ -238,10 +269,59 @@ func onDefault(ctx context.Context, repo git.Repo, d git.DefaultBranch, bases []
 	return repo.IsAncestor(ctx, tip, d.Unshared.Commit)
 }
 
+// freeLines are the lines of the logs refs hold that a mend of a clash may
+// change (D121): each a line no default branch's ref holds that makes or
+// mentions an id a log the default branch holds makes by another line, as
+// the branch's entry does where two entries have one id. Any other line a
+// ref holds stays. A log that doesn't parse makes nothing.
+func freeLines(refs []ref, ks record.Kinds, sc record.Scanner) (map[string]bool, error) {
+	logs := make([][]byte, len(refs))
+	held := make(map[string]bool)
+	made := make(map[record.ID][]string)
+	for i, rf := range refs {
+		log, err := read(rf.tree, project.LogPath)
+		if err != nil {
+			return nil, err
+		}
+		logs[i] = log.data
+		if rf.role == atDefault {
+			for _, l := range record.LineTexts(log.data) {
+				held[l] = true
+			}
+		}
+		if makers, err := record.Makers(log.data, ks); err == nil && rf.onDefault {
+			for id, lines := range makers {
+				made[id] = append(made[id], lines...)
+			}
+		}
+	}
+	free := make(map[string]bool)
+	for _, log := range logs {
+		for _, l := range record.LineTexts(log) {
+			if !held[l] && mendable(l, sc, made) {
+				free[l] = true
+			}
+		}
+	}
+	return free, nil
+}
+
+// mendable reports whether the log's line l makes or mentions an id that
+// another line makes, by made.
+func mendable(l string, sc record.Scanner, made map[record.ID][]string) bool {
+	for _, m := range sc.Mentions(l) {
+		if slices.ContainsFunc(made[m.ID], func(other string) bool { return other != l }) {
+			return true
+		}
+	}
+	return false
+}
+
 // heldLines are the lines of the subject's log, in tree, by number from 1,
-// that a ref of the lineage holds, wherever git's union rule put them: a
-// line whose text no ref holds is the subject's own. A commit the default
-// branch holds holds every line it has.
+// that a ref of the lineage holds, wherever git's union rule put them: the
+// first copy of each, as the log is read, a later copy being no entry. A
+// line no ref holds is the subject's own. A commit the default branch holds
+// holds every line it has.
 func heldLines(tree fs.FS, l lineage) (map[int]bool, error) {
 	now, err := read(tree, project.LogPath)
 	if err != nil {
@@ -253,26 +333,19 @@ func heldLines(tree fs.FS, l lineage) (map[int]bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, line := range lineTexts(old.data) {
+		for _, line := range record.LineTexts(old.data) {
 			committed[line] = true
 		}
 	}
 	lines := make(map[int]bool)
-	for i, line := range lineTexts(now.data) {
-		if l.onDefault || committed[line] {
+	seen := make(map[string]bool)
+	for i, line := range record.LineTexts(now.data) {
+		if l.onDefault || committed[line] && !seen[line] {
 			lines[i+1] = true
 		}
+		seen[line] = true
 	}
 	return lines, nil
-}
-
-// lineTexts are text's lines, each without its line break.
-func lineTexts(text []byte) []string {
-	var out []string
-	for line := range bytes.Lines(text) {
-		out = append(out, string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))))
-	}
-	return out
 }
 
 // rule is how a file keeps the text a ref holds, and what it says where it
@@ -284,26 +357,32 @@ type rule struct {
 	says string
 }
 
-// ruleFor is the rule the file f keeps rf's text by. The log and a session
-// file are only ever added to: at their end, where rf is HEAD with no merge
-// under way; anywhere, each line of rf's kept in order, where rf is a side
-// of a merge or the default branch's text, as git's union rule merges them
-// (D121).
-func ruleFor(f string, s settings.Settings, rf ref) rule {
+// ruleFor is the rule the file f keeps rf's text by, in the lineage l. The
+// log and a session file are only ever added to: at their end, where rf is
+// HEAD with no merge under way; anywhere, each line of rf's kept in order,
+// where rf is a side of a merge or the default branch's text, as git's
+// union rule merges them (D121). A line of the log that l frees may change,
+// to mend a clash, and a session file's later copy of a section may go.
+func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 	switch {
 	case project.Freezes(s, f):
 		return rule{kept: unchanged, says: "a frozen file never changes once committed"}
 	case f == settings.File:
 		return rule{kept: func(_, _ []byte) (bool, int) { return true, 0 }, says: "a project set up for Ledger stays set up"}
+	case f == project.LogPath:
+		lines := logLines(l.sc)
+		return addedTo("the log", rf, byLines(addedAtEnd, lines, l.free), byLines(firstsKept, lines, l.free))
 	}
-	what := "a session file"
-	if f == project.LogPath {
-		what = "the log"
-	}
+	return addedTo("a session file", rf, byLines(addedAtEnd, withoutCopies, nil), byLines(sectionsKept, sessionLines, nil))
+}
+
+// addedTo is the rule of what, a file only ever added to: atEnd where rf is
+// HEAD with no merge under way, inOrder otherwise.
+func addedTo(what string, rf ref, atEnd, inOrder func(now, old []byte) (bool, int)) rule {
 	if rf.role == atHead {
-		return rule{kept: addedAtEnd, says: what + " is only ever added to, at its end"}
+		return rule{kept: atEnd, says: what + " is only ever added to, at its end"}
 	}
-	return rule{kept: linesKept, says: what + " is only ever added to: a line committed never changes or goes"}
+	return rule{kept: inOrder, says: what + " is only ever added to: a line committed never changes or goes"}
 }
 
 // unchanged reports whether now is old.
@@ -311,29 +390,211 @@ func unchanged(now, old []byte) (bool, int) {
 	return bytes.Equal(now, old), record.FirstDifference(now, old)
 }
 
-// addedAtEnd reports whether now is old, added to only at its end: after its
-// last line, so where old's last line has no line break, now is old or adds
-// one first.
-func addedAtEnd(now, old []byte) (bool, int) {
-	ok := bytes.HasPrefix(now, old) &&
-		(len(old) == 0 || old[len(old)-1] == '\n' || len(now) == len(old) || now[len(old)] == '\n')
-	return ok, record.FirstDifference(now, old)
+// line is a line of a file: as written, its line break with it, and bare,
+// without it, as the log reads it; its number in the file, from 1; in the
+// log, the ids it names; and in a session file, whether it is a heading,
+// and its slug.
+type line struct {
+	raw, bare string
+	num       int
+	ids       []record.ID
+	heading   bool
+	slug      string
 }
 
-// linesKept reports whether now holds each of old's lines, in old's order,
-// lines of its own anywhere among them; where it doesn't, the line of now
-// after the last of old's it found in order, or its last.
-func linesKept(now, old []byte) (bool, int) {
-	have, want := lineTexts(now), lineTexts(old)
-	found := 0
-	for _, line := range want {
-		at := slices.Index(have[found:], line)
-		if at < 0 {
-			return false, max(1, min(found+1, len(have)))
+// numbered are text's lines.
+func numbered(text []byte) []line {
+	bare := record.LineTexts(text)
+	lines := make([]line, 0, len(bare))
+	for raw := range bytes.Lines(text) {
+		n := len(lines)
+		lines = append(lines, line{raw: string(raw), bare: bare[n], num: n + 1})
+	}
+	return lines
+}
+
+// logLines reads the log's lines, each with the ids it names, as sc reads
+// them.
+func logLines(sc record.Scanner) func([]byte) []line {
+	return func(text []byte) []line {
+		lines := numbered(text)
+		for i, l := range lines {
+			for _, m := range sc.Mentions(l.bare) {
+				lines[i].ids = append(lines[i].ids, m.ID)
+			}
 		}
-		found += at + 1
+		return lines
+	}
+}
+
+// sessionLines are a session file's lines, each heading marked, with its
+// slug.
+func sessionLines(text []byte) []line {
+	lines := numbered(text)
+	for _, h := range markdown.Headings(string(text)) {
+		lines[h.Line-1].heading, lines[h.Line-1].slug = true, h.Path[len(h.Path)-1]
+	}
+	return lines
+}
+
+// sections are lines split before each heading: what comes before the
+// first, if anything, then each heading with the lines after it, up to the
+// next.
+func sections(lines []line) [][]line {
+	var out [][]line
+	for i, l := range lines {
+		if i == 0 || l.heading {
+			out = append(out, nil)
+		}
+		out[len(out)-1] = append(out[len(out)-1], l)
+	}
+	return out
+}
+
+// copyOf reports whether section is a later copy of earlier, a section
+// before it under the same heading: each of its lines but blank ones is one
+// of earlier's. Union, or a commit replayed onto a branch holding its text,
+// repeats a section so (D121), and a commit may take the copy out, whole.
+func copyOf(section, earlier []line) bool {
+	if !section[0].heading || section[0].slug == "" || earlier[0].slug != section[0].slug {
+		return false
+	}
+	for _, l := range section {
+		if strings.TrimSpace(l.bare) != "" && !slices.ContainsFunc(earlier, func(e line) bool { return e.bare == l.bare }) {
+			return false
+		}
+	}
+	return true
+}
+
+// withoutCopies are a session file's lines but each later copy of a
+// section, as copyOf finds them against the first section under its
+// heading.
+func withoutCopies(text []byte) []line {
+	var kept []line
+	first := make(map[string][]line)
+	for _, section := range sections(sessionLines(text)) {
+		earlier, seen := first[section[0].slug]
+		switch {
+		case !section[0].heading:
+		case !seen:
+			first[section[0].slug] = section
+		case copyOf(section, earlier):
+			continue
+		}
+		kept = append(kept, section...)
+	}
+	return kept
+}
+
+// keep reports whether now's lines keep old's, a line of old that free
+// holds free to change; and where they don't, the index in now where they
+// part.
+type keep func(now, old []line, free map[string]bool) (bool, int)
+
+// byLines is k over the lines read gives of each text: where they part, the
+// line of now, from 1, or the one after its last.
+func byLines(k keep, read func([]byte) []line, free map[string]bool) func(now, old []byte) (bool, int) {
+	return func(now, old []byte) (bool, int) {
+		have := read(now)
+		ok, at := k(have, read(old), free)
+		switch {
+		case ok:
+			return true, 0
+		case at < len(have):
+			return false, have[at].num
+		case len(have) > 0:
+			return false, have[len(have)-1].num + 1
+		}
+		return false, 1
+	}
+}
+
+// addedAtEnd reports whether now is old, added to only at its end: after its
+// last line, so where old's last line has no line break, now is old or adds
+// one first. A line of old that free holds may be another line in now.
+func addedAtEnd(now, old []line, free map[string]bool) (bool, int) {
+	for i, o := range old {
+		switch {
+		case i >= len(now):
+			return false, i
+		case now[i].raw == o.raw, free[o.bare]:
+		case i == len(old)-1 && !strings.HasSuffix(o.raw, "\n") && now[i].raw == o.raw+"\n":
+		default:
+			return false, i
+		}
 	}
 	return true, 0
+}
+
+// firstsKept reports whether now holds each of old's lines in old's order,
+// lines of its own anywhere among them, and reads them so. The log reads a
+// line once, at its first copy, as git's union rule may leave a line twice
+// (D121), so of two of old's lines naming one id, the first copy of each
+// comes in old's order: a copy may follow its line, but never come before
+// one it follows. A line of old that free holds needn't be there, and
+// old's own later copy of a line needn't stay.
+func firstsKept(now, old []line, free map[string]bool) (bool, int) {
+	first := make(map[string]int)
+	for i, l := range now {
+		if _, seen := first[l.bare]; !seen {
+			first[l.bare] = i
+		}
+	}
+	found := 0
+	seen := make(map[string]bool)
+	read := make(map[record.ID]int) // where now first reads the last of old's lines naming each id
+	for _, o := range old {
+		if seen[o.bare] || free[o.bare] {
+			continue
+		}
+		seen[o.bare] = true
+		at, ok := inOrder(now, found, []line{o})
+		if !ok {
+			return false, min(at, max(len(now)-1, 0))
+		}
+		found = at
+		for _, id := range o.ids {
+			if before, named := read[id]; named && first[o.bare] < before {
+				return false, first[o.bare]
+			}
+			read[id] = first[o.bare]
+		}
+	}
+	return true, 0
+}
+
+// sectionsKept reports whether now holds each of old's lines, in old's
+// order, lines of its own anywhere among them. A section of old, as
+// sections gives them, may be held instead by an earlier section of now, of
+// which it is a copy, as copyOf says: where union repeated a section, and
+// the later copy was taken out.
+func sectionsKept(now, old []line, _ map[string]bool) (bool, int) {
+	found := 0
+	for _, section := range sections(old) {
+		at, ok := inOrder(now, found, section)
+		switch {
+		case ok:
+			found = at
+		case !slices.ContainsFunc(sections(now[:found]), func(earlier []line) bool { return copyOf(section, earlier) }):
+			return false, min(at, max(len(now)-1, 0))
+		}
+	}
+	return true, 0
+}
+
+// inOrder is the index in now after want's lines, found in order from
+// from, and whether they all are; where not, the index after the last
+// found.
+func inOrder(now []line, from int, want []line) (int, bool) {
+	for _, w := range want {
+		at := slices.IndexFunc(now[from:], func(l line) bool { return l.bare == w.bare })
+		if at < 0 {
+			return from, false
+		}
+		from += at + 1
+	}
+	return from, true
 }
 
 // keeps are the problems with what the subject, tree, makes of the text the
@@ -359,44 +620,21 @@ func keeps(tree fs.FS, l lineage, s settings.Settings) ([]Finding, error) {
 }
 
 // blankLines are the problems of the subject's log, in tree, having a blank
-// line: the log is one JSON object a line. A blank line a ref of the
-// lineage holds at the same line is committed, and can't be taken out, so
-// only a new one is refused.
-func blankLines(tree fs.FS, l lineage) ([]Finding, error) {
+// line: the log is one JSON object a line. A blank line held, as heldLines
+// gives them, is committed, and can't be taken out, so only another is
+// refused.
+func blankLines(tree fs.FS, held map[int]bool) ([]Finding, error) {
 	now, err := read(tree, project.LogPath)
 	if err != nil || !now.ok {
 		return nil, err
 	}
-	committed := make(map[int]bool)
-	for _, rf := range l.refs {
-		old, err := read(rf.tree, project.LogPath)
-		if err != nil {
-			return nil, err
-		}
-		for _, n := range blanks(old.data) {
-			committed[n] = true
-		}
-	}
 	var problems []Finding
-	for _, n := range blanks(now.data) {
-		if !committed[n] {
-			problems = append(problems, Finding{File: project.LogPath, Line: n, Text: "a blank line: the log is one JSON object a line, so take it out"})
+	for _, l := range numbered(now.data) {
+		if strings.TrimSpace(l.bare) == "" && !held[l.num] {
+			problems = append(problems, Finding{File: project.LogPath, Line: l.num, Text: "a blank line: the log is one JSON object a line, so take it out"})
 		}
 	}
 	return problems, nil
-}
-
-// blanks are the lines of log, from 1, that hold nothing but white space.
-func blanks(log []byte) []int {
-	var found []int
-	n := 0
-	for line := range bytes.Lines(log) {
-		n++
-		if len(bytes.TrimSpace(line)) == 0 {
-			found = append(found, n)
-		}
-	}
-	return found
 }
 
 // heldFiles are the held files any ref holds, the log first, then the rest
@@ -453,20 +691,14 @@ func read(tree fs.FS, f string) (text, error) {
 // whose text it doesn't keep, by the rule ruleFor gives under the settings
 // s. Where the subject keeps the default branch's text and HEAD doesn't,
 // HEAD broke it and the subject puts it back, so HEAD isn't held against it.
-// While a clash is mended, the log is held to the default branch's text
-// alone.
 func keptBy(tree fs.FS, f string, l lineage, s settings.Settings) (*Finding, error) {
 	now, err := read(tree, f)
 	if err != nil {
 		return nil, err
 	}
-	refs := l.refs
-	if f == project.LogPath && l.mending {
-		refs = slices.DeleteFunc(slices.Clone(refs), func(rf ref) bool { return rf.role != atDefault })
-	}
-	olds := make([]text, len(refs))
+	olds := make([]text, len(l.refs))
 	var head *text
-	for i, rf := range refs {
+	for i, rf := range l.refs {
 		if olds[i], err = read(rf.tree, f); err != nil {
 			return nil, err
 		}
@@ -478,20 +710,20 @@ func keptBy(tree fs.FS, f string, l lineage, s settings.Settings) (*Finding, err
 		if !old.ok {
 			return true
 		}
-		ok, _ := ruleFor(f, s, rf).kept(t.data, old.data)
+		ok, _ := ruleFor(f, s, rf, l).kept(t.data, old.data)
 		return t.ok && ok
 	}
 	restored := false
-	for i, rf := range refs {
+	for i, rf := range l.refs {
 		if rf.role == atDefault && head != nil && keepsOld(now, olds[i], rf) && !keepsOld(*head, olds[i], rf) {
 			restored = true
 		}
 	}
-	for i, rf := range refs {
+	for i, rf := range l.refs {
 		if (restored && rf.role.head()) || keepsOld(now, olds[i], rf) {
 			continue
 		}
-		r := ruleFor(f, s, rf)
+		r := ruleFor(f, s, rf, l)
 		if !now.ok {
 			return &Finding{File: f, Text: fmt.Sprintf("removed, though %s holds it: %s", rf.name, r.says)}, nil
 		}

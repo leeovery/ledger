@@ -91,7 +91,7 @@ func TestDefaultBranch(t *testing.T) {
 		{
 			"not the local main where it's what's checked out",
 			origin().Stdout(verify("refs/heads/main"), localTip+"\n").Stdout(checkedOut, "refs/heads/main\n"),
-			git.DefaultBranch{Name: "origin/main", Refs: []git.Branch{remote}},
+			git.DefaultBranch{Name: "origin/main", Refs: []git.Branch{remote}, CheckedOut: true},
 		},
 		{
 			"the local main where HEAD is detached, as in a rebase",
@@ -126,7 +126,7 @@ func TestDefaultBranch(t *testing.T) {
 			"the local main unshared where it's what's checked out and the remote has none",
 			gittest.New().Stdout(remotes, "origin\n").Exit(originHEAD, 1).Exit(verify("refs/remotes/origin/main"), 1).
 				Stdout(verify("refs/heads/main"), localTip+"\n").Stdout(checkedOut, "refs/heads/main\n"),
-			git.DefaultBranch{Name: "main", Unshared: local},
+			git.DefaultBranch{Name: "main", Unshared: local, CheckedOut: true},
 		},
 		{
 			"none where there is neither",
@@ -338,6 +338,26 @@ func TestRebasingLooksForARebasesState(t *testing.T) {
 
 			if err != nil || got != tt.want {
 				t.Errorf("Rebasing() = %v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSquashingLooksForTheSquashsMessage(t *testing.T) {
+	for _, waiting := range []bool{false, true} {
+		t.Run(map[bool]string{false: "none waiting", true: "a squash's message waiting"}[waiting], func(t *testing.T) {
+			dir := t.TempDir()
+			if waiting {
+				if err := os.WriteFile(filepath.Join(dir, "SQUASH_MSG"), []byte("Squashed commit\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fake := gittest.New().Stdout("rev-parse --git-path SQUASH_MSG", filepath.Join(dir, "SQUASH_MSG")+"\n")
+
+			got, err := git.Repo{Runner: fake, Dir: t.TempDir()}.Squashing(t.Context())
+
+			if err != nil || got != waiting {
+				t.Errorf("Squashing() = %v, %v; want %v", got, err, waiting)
 			}
 		})
 	}

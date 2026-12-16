@@ -13,16 +13,18 @@ ledger migrate
 format 5: nothing to rewrite
 migrated the record from format 4 to format 5
 format 5 brings the encrypt setting: a project may keep its record encrypted in git, each line on its own, and plain on disk on every machine with a key
+next: stage and commit .ledger.toml
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
-The output comes in five parts:
+The output comes in six parts:
 
 1. a line for each migration it applies, with any next steps;
 2. the formats it moved between;
 3. what each format applied brings, in a line or two for Claude;
 4. a `report:` line for each file of the record that git ignores, if any;
-5. one line telling Claude to run `ledger agent` again, and reread the practice.
+5. a `next:` line naming the files it wrote or removed, to stage and commit;
+6. one line telling Claude to run `ledger agent` again, and reread the practice.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 

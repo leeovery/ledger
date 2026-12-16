@@ -8,6 +8,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/ignores"
 	"github.com/leeovery/ledger/internal/migrate"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 func newMigrateCommand(deps Deps) *cobra.Command {
@@ -54,9 +55,9 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 }
 
 // writeMigrate prints each migration applied, the format the record moved
-// to, what each format applied brings, what of the record git ignores, then
-// to reread the practice; or that the record is at this Ledger's format
-// already.
+// to, what each format applied brings, what of the record git ignores, the
+// files to commit, then to reread the practice; or that the record is at
+// this Ledger's format already.
 func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) error {
 	out := &lines{w: w}
 	if r.From == r.To {
@@ -73,6 +74,7 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) erro
 	for _, i := range ignored {
 		out.say("report: %s", i.Report())
 	}
+	out.say("next: stage and commit %s", record.AndList(r.Changed))
 	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
 	return out.err
 }

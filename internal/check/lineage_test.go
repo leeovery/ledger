@@ -2,6 +2,8 @@ package check
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -34,11 +36,16 @@ func head(tree fstest.MapFS) ref { return headRef(tree) }
 
 func onMain(tree fstest.MapFS) ref { return defaultRef(tree, "origin/main") }
 
-// holding is a lineage of these refs, with no clash being mended.
-func holding(refs ...ref) lineage { return lineage{refs: refs} }
+// holding is a lineage of these refs, with no line free to change.
+func holding(refs ...ref) lineage { return lineage{refs: refs, sc: record.DefaultKinds().Scanner()} }
 
-// mainKept is what a check says of the default branch's text not kept.
-const mainKept = "changes what origin/main holds: the log is only ever added to: a line committed never changes or goes; put origin/main's text back"
+const (
+	// lines is what a check says the log keeps of a ref other than HEAD
+	// with no merge under way.
+	lines = "the log is only ever added to: a line committed never changes or goes"
+	// mainKept is what a check says of the default branch's text not kept.
+	mainKept = "changes what origin/main holds: " + lines + "; put origin/main's text back"
+)
 
 func TestKeepsPassesWhatOnlyAddsAtTheEnd(t *testing.T) {
 	tests := []struct {
@@ -225,7 +232,6 @@ func TestKeepsPassesAMergeKeepingEachSidesLines(t *testing.T) {
 }
 
 func TestKeepsRefusesAMergeThatDropsOrChangesASidesLine(t *testing.T) {
-	const lines = "the log is only ever added to: a line committed never changes or goes"
 	ours, theirs := files(logPath, "shared\nours\n"), files(logPath, "shared\ntheirs\n")
 	tests := []struct {
 		name string
@@ -253,27 +259,61 @@ func TestKeepsRefusesAMergeThatDropsOrChangesASidesLine(t *testing.T) {
 	}
 }
 
-func TestKeepsHoldsALogMendingAClashToTheDefaultBranchAlone(t *testing.T) {
-	ours := files(logPath, "shared\nD7k2mx ours\n", sessionPath, session)
-	theirs := files(logPath, "shared\nD7k2mx theirs\nrelies on D7k2mx\n", sessionPath, session)
-	l := merging(ours, theirs, files(logPath, "shared\n", sessionPath, session))
-	l.mending = true
+// mending is l with the lines a mend of a clash may change, as freeLines
+// gives them.
+func mending(t *testing.T, l lineage) lineage {
+	t.Helper()
+	free, err := freeLines(l.refs, record.DefaultKinds(), l.sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.free = free
+	return l
+}
+
+// heldByDefault is rf, marked as the default branch holding it.
+func heldByDefault(rf ref) ref {
+	rf.onDefault = true
+	return rf
+}
+
+func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) {
+	shared, other := dec("D1"), dec("D9mnpq", "title", q("the branch's other"))
+	mains, branchs := dec("D7k2mx", "title", q("main's")), dec("D7k2mx", "title", q("the branch's"))
+	relies := dec("D8abcd", "title", q("relies"), "relies_on", `["D7k2mx"]`)
+	mended, reliesMended := dec("D3pqrs", "title", q("the branch's")), dec("D8abcd", "title", q("relies"), "relies_on", `["D3pqrs"]`)
+	mainHolds, branchHolds := files(logPath, shared+mains), files(logPath, shared+other+branchs+relies)
 	tests := []struct {
 		name string
-		now  fstest.MapFS
+		l    lineage
+		now  string
 		want []Finding
 	}{
-		{"the merged branch's entry and its mention given a new id", files(logPath, "shared\nD7k2mx ours\nD8abcd theirs\nrelies on D8abcd\n", sessionPath, session), nil},
-		{"the default branch's line changed", files(logPath, "changed\nD7k2mx ours\nD8abcd theirs\n", sessionPath, session), []Finding{
-			{File: logPath, Line: 1, Text: mainKept},
-		}},
-		{"a session file changed too", files(logPath, "shared\nD7k2mx ours\nD8abcd theirs\n", sessionPath, "# Rewritten\n"), []Finding{
-			{File: sessionPath, Line: 1, Text: "changes what HEAD holds: a session file is only ever added to: a line committed never changes or goes; put HEAD's text back"},
-		}},
+		{"merging main into the branch, the branch's entry and its mention mended",
+			holding(mergingHeadRef(branchHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + other + mended + reliesMended + mains, nil},
+		{"merging main into the branch, a line of the branch's own changed too",
+			holding(mergingHeadRef(branchHolds), heldByDefault(mergeRef(mainHolds)), onMain(files(logPath, shared))),
+			shared + strings.Replace(other, "other", "rewritten", 1) + mended + reliesMended + mains,
+			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
+		{"merging the branch into main, with no remote, the branch's entry mended",
+			holding(heldByDefault(mergingHeadRef(mainHolds)), mergeRef(branchHolds)),
+			shared + mains + other + mended + reliesMended, nil},
+		{"merging the branch into main, with no remote, main's entry changed instead",
+			holding(heldByDefault(mergingHeadRef(mainHolds)), mergeRef(branchHolds)),
+			shared + dec("D3pqrs", "title", q("main's")) + other + branchs + relies,
+			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
+		{"on main after a pull, its own entry mended",
+			holding(heldByDefault(head(files(logPath, shared+mains+branchs))), onMain(files(logPath, shared+mains))),
+			shared + mains + mended, nil},
+		{"on main after a pull, its own entry mended and an older line of its own taken out",
+			holding(heldByDefault(head(files(logPath, shared+other+mains+branchs))), onMain(files(logPath, shared+mains))),
+			shared + mains + mended,
+			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := keeps(tt.now, l, settings.Settings{})
+			got, err := keeps(files(logPath, tt.now), mending(t, tt.l), settings.Settings{})
 
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, tt.want)
@@ -282,32 +322,70 @@ func TestKeepsHoldsALogMendingAClashToTheDefaultBranchAlone(t *testing.T) {
 	}
 }
 
-func TestClashingFindsTwoEntriesWithOneIDAcrossTheSidesOfAMerge(t *testing.T) {
+func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) {
 	shared := dec("D1")
+	mains, branchs := dec("D7k2mx", "title", q("main's")), dec("D7k2mx", "title", q("the branch's"))
+	relies := dec("D8abcd", "title", q("relies"), "relies_on", `["D7k2mx"]`)
+	bare := func(l string) string { return strings.TrimSuffix(l, "\n") }
 	tests := []struct {
 		name string
 		refs []ref
-		want bool
+		want []string
 	}{
-		{"HEAD alone, each id once", []ref{head(files(logPath, shared+dec("D7k2mx")))}, false},
-		{"HEAD alone, two entries with one id", []ref{head(files(logPath, shared+dec("D7k2mx")+dec("D7k2mx", "title", q("again"))))}, true},
-		{"a merge, each side its own ids", []ref{
-			mergingHeadRef(files(logPath, shared+dec("D7k2mx"))), mergeRef(files(logPath, shared+dec("D8abcd"))),
-		}, false},
-		{"a merge, each side holding one line", []ref{
-			mergingHeadRef(files(logPath, shared+dec("D7k2mx"))), mergeRef(files(logPath, shared+dec("D7k2mx"))),
-		}, false},
-		{"a merge, each side giving its own entry one id", []ref{
-			mergingHeadRef(files(logPath, shared+dec("D7k2mx"))), mergeRef(files(logPath, shared+dec("D7k2mx", "title", q("theirs")))),
-		}, true},
-		{"a log that doesn't parse", []ref{head(files(logPath, "nope\n"))}, false},
+		{"no clash", []ref{head(files(logPath, shared+branchs)), onMain(files(logPath, shared+dec("D8abcd")))}, nil},
+		{"the branch's entry and its mention, beside main's", []ref{
+			mergingHeadRef(files(logPath, shared+branchs+relies)), heldByDefault(mergeRef(files(logPath, shared+mains))), onMain(files(logPath, shared)),
+		}, []string{bare(branchs), bare(relies)}},
+		{"a line the default branch holds, never", []ref{
+			heldByDefault(head(files(logPath, shared+mains+branchs))), onMain(files(logPath, shared+mains)),
+		}, []string{bare(branchs)}},
+		{"two entries the default branch doesn't hold, by a side not on it", []ref{
+			mergingHeadRef(files(logPath, shared+branchs)), mergeRef(files(logPath, shared+mains)), onMain(files(logPath, shared)),
+		}, nil},
+		{"a log that doesn't parse", []ref{head(files(logPath, shared+branchs)), onMain(files(logPath, "nope\n"+mains))}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := clashing(tt.refs, record.DefaultKinds())
+			got, err := freeLines(tt.refs, record.DefaultKinds(), record.DefaultKinds().Scanner())
 
-			if err != nil || got != tt.want {
-				t.Errorf("clashing() = %v, %v; want %v", got, err, tt.want)
+			if want := toSet(tt.want); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("freeLines() = %v, %v; want %v", got, err, want)
+			}
+		})
+	}
+}
+
+// toSet is a set of lines.
+func toSet(lines []string) map[string]bool {
+	set := make(map[string]bool)
+	for _, l := range lines {
+		set[l] = true
+	}
+	return set
+}
+
+// TestKeepsRefusesACopyOfAHeldLineBeforeALineNamingItsID retags D1 to b,
+// then back to a: the log reads a line at its first copy, so a copy of the
+// second before the first would leave D1 in b.
+func TestKeepsRefusesACopyOfAHeldLineBeforeALineNamingItsID(t *testing.T) {
+	retag := func(area string) string {
+		return entry("retag", "date", q("2026-12-01"), "by", q("Lee"), "ids", `["D1"]`, "area", q(area), "why", q("w"))
+	}
+	d1, toB, toA, other := dec("D1"), retag("b"), retag("a"), dec("D8abcd")
+	tests := []struct {
+		name, holds, now string
+		want             []Finding
+	}{
+		{"a copy after its line", d1 + toB + toA, d1 + toB + toA + toB, nil},
+		{"a copy before a line naming its id", d1 + toB + toA, d1 + toA + toB + toA, []Finding{{File: logPath, Line: 2, Text: mainKept}}},
+		{"a copy before a line naming none of its ids", d1 + other + toB, d1 + toB + other + toB, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := keeps(files(logPath, tt.now), holding(onMain(files(logPath, tt.holds))), settings.Settings{})
+
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, tt.want)
 			}
 		})
 	}
@@ -316,10 +394,91 @@ func TestClashingFindsTwoEntriesWithOneIDAcrossTheSidesOfAMerge(t *testing.T) {
 func TestHeldLinesAreThoseARefHoldsWhereverTheyAre(t *testing.T) {
 	l := merging(files(logPath, "shared\nours\n"), files(logPath, "shared\ntheirs\n"), files(logPath, "shared\n"))
 
-	got, err := heldLines(files(logPath, "shared\nmine\nours\ntheirs\nmine too\n"), l)
+	got, err := heldLines(files(logPath, "shared\nmine\nours\ntheirs\nmine too\nours\n"), l)
 
 	if want := map[int]bool{1: true, 3: true, 4: true}; err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("heldLines() = %v, %v; want %v", got, err, want)
+		t.Errorf("heldLines() = %v, %v; want %v: the first copy of each line a ref holds", got, err, want)
+	}
+}
+
+func TestBlankLinesRefusesABlankLineNoRefHolds(t *testing.T) {
+	tests := []struct {
+		name string
+		now  string
+		want []int
+	}{
+		{"one a ref holds", "one\n\ntwo\n", nil},
+		{"one a ref holds, moved by union", "one\nmine\n\ntwo\n", nil},
+		{"a second", "one\n\ntwo\n\n", []int{4}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := files(logPath, tt.now)
+			held, err := heldLines(tree, holding(onMain(files(logPath, "one\n\ntwo\n"))))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := blankLines(tree, held)
+
+			var lines []int
+			for _, f := range got {
+				lines = append(lines, f.Line)
+			}
+			if err != nil || !slices.Equal(lines, tt.want) {
+				t.Errorf("blankLines() refused lines %v, %v; want %v", lines, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestKeepsLetsACommitTakeOutALaterCopyOfASectionWhole(t *testing.T) {
+	const (
+		top    = "# 1 Dec 2026\n\n## Keys\n\nKeys talk.\n"
+		copied = "## Keys\n\nKeys talk.\n"
+		sync   = "\n## Sync\n\nSync talk.\n"
+	)
+	sessionKept := "changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back"
+	tests := []struct {
+		name, committed, now string
+		want                 []Finding
+	}{
+		{"a copy at the end, taken out", top + copied, top, nil},
+		{"a copy among other sections, taken out from its heading to the next", top + sync + copied + "\n## Next\n\nMore.\n", top + sync + "## Next\n\nMore.\n", nil},
+		{"a section with a line of its own, taken out", top + sync + "## Keys\n\nKeys talk.\nNew.\n", top + sync, []Finding{{File: sessionPath, Line: 10, Text: sessionKept}}},
+		{"a copy taken out, and a line of the first changed", top + copied, "# 1 Dec 2026\n\n## Keys\n\nOther talk.\n", []Finding{{File: sessionPath, Line: 5, Text: sessionKept}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := keeps(files(sessionPath, tt.now), holding(head(files(sessionPath, tt.committed))), settings.Settings{})
+
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestKeepsLetsAMergeTakeOutALaterCopyUnionMade(t *testing.T) {
+	const top = "# 1 Dec 2026\n"
+	first, second, mains := "\n## First\n\nFirst talk.\n", "\n## Second\n\nSecond talk.\n", "\n## Main\n\nMain talk.\n"
+	ours, theirs := files(sessionPath, top+first+second), files(sessionPath, top+mains+strings.TrimPrefix(first, "\n"))
+	tests := []struct {
+		name, now string
+		want      []Finding
+	}{
+		{"the later copy taken out", top + first + second + mains, nil},
+		{"the earlier copy taken out", top + second + mains + strings.TrimPrefix(first, "\n"), []Finding{{File: sessionPath, Line: 12,
+			Text: "changes what HEAD holds: a session file is only ever added to: a line committed never changes or goes; put HEAD's text back"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := keeps(files(sessionPath, tt.now), holding(mergingHeadRef(ours), mergeRef(theirs)), settings.Settings{})
+
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, tt.want)
+			}
+		})
 	}
 }
 

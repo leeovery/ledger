@@ -3,6 +3,7 @@ package record
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -124,32 +125,16 @@ func TestParseLogReadsTwoEntriesTakingOneIDAsTwo(t *testing.T) {
 	}
 }
 
-func TestClashesReportsTwoEntriesMakingOneID(t *testing.T) {
-	tests := []struct {
-		name  string
-		lines []obj
-		want  bool
-	}{
-		{"each id made once", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D8abcd", "date", "2026-12-01")}, false},
-		{"one line twice, read once", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D7k2mx", "date", "2026-12-01")}, false},
-		{"a note on an id after it is made", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), change("note", "date", "2026-12-01", "id", "D7k2mx", "text", "x")}, false},
-		{"two entries making one id", []obj{dec("id", "D7k2mx", "date", "2026-12-01"), dec("id", "D7k2mx", "date", "2026-12-02")}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var text string
-			for _, o := range tt.lines {
-				text += o.line()
-			}
-			lines, err := ParseLog([]byte(text), DefaultKinds())
-			if err != nil {
-				t.Fatal(err)
-			}
+func TestMakersAreTheLinesMakingEachID(t *testing.T) {
+	first, second := dec("id", "D7k2mx", "date", "2026-12-01").line(), dec("id", "D7k2mx", "date", "2026-12-02").line()
+	note := change("note", "date", "2026-12-01", "id", "D7k2mx", "text", "x").line()
+	text := first + note + first + second
 
-			if got := Clashes(lines, DefaultKinds()); got != tt.want {
-				t.Errorf("Clashes(%q) = %v, want %v", text, got, tt.want)
-			}
-		})
+	made, err := Makers([]byte(text), DefaultKinds())
+
+	want := map[ID][]string{"D7k2mx": {strings.TrimSuffix(first, "\n"), strings.TrimSuffix(second, "\n")}}
+	if err != nil || !maps.EqualFunc(made, want, slices.Equal) {
+		t.Errorf("Makers() = %q, %v; want %q: each line making D7k2mx, a line twice once, a note on it none", made, err, want)
 	}
 }
 
@@ -161,8 +146,9 @@ func TestAClashSaysHowToMendItByHand(t *testing.T) {
 	_, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())
 
 	dup, ok := errors.AsType[*DuplicateIDError](err)
-	want := "mend the log by hand: give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
-		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change each mention of it that its branch wrote to match"
+	want := "mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, " +
+		"a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, " +
+		"leaving each session file's lines as they are"
 	if !ok || dup.Fix() != want {
 		t.Errorf("Replay() of a clash = %v; want a *DuplicateIDError whose fix is %q", err, want)
 	}

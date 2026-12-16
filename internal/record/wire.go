@@ -77,7 +77,7 @@ func readEntry(data []byte, ks Kinds) (Entry, map[string]bool, error) {
 		filled[name] = hasValue(v)
 	}
 	if unknown := fieldsOf(t, ks).unknown(given); len(unknown) > 0 {
-		return Entry{}, nil, fmt.Errorf("unknown %s %s on %s", plural("field", len(unknown)), andList(unknown), article(string(t)))
+		return Entry{}, nil, fmt.Errorf("unknown %s %s on %s", plural("field", len(unknown)), AndList(unknown), article(string(t)))
 	}
 	var w entryJSON
 	if err := json.Unmarshal(data, &w); err != nil {
@@ -92,7 +92,7 @@ func readEntry(data []byte, ks Kinds) (Entry, map[string]bool, error) {
 func complete(t Type, ks Kinds, filled map[string]bool, excused ...string) error {
 	f := fieldsOf(t, ks)
 	if missing := f.missing(filled, excused...); len(missing) > 0 {
-		return fmt.Errorf("missing %s", andList(missing))
+		return fmt.Errorf("missing %s", AndList(missing))
 	}
 	if len(f.oneOf) > 0 && f.chosen(filled) != 1 {
 		return errors.New("an answer names a decision, or a list of decisions, or says why the question was dropped: exactly one")

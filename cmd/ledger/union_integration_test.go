@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -162,30 +163,108 @@ func TestABranchStackedOnOneThatLandedFirstLeavesEachEntryOnce(t *testing.T) {
 	}
 }
 
-// TestAMergeWhoseUnionRepeatsASessionHeadingIsRefusedAndMendedByHand is the
-// stacked merge again, each section of one paragraph: the squash runs main's
-// sections together, so union finds too few lines between the sides' new
-// text to keep first's section once. Mended, the file keeps each side's
-// lines in order: main's text, then the branch's own section.
-func TestAMergeWhoseUnionRepeatsASessionHeadingIsRefusedAndMendedByHand(t *testing.T) {
+// withoutLaterCopies is a session file's text with each later section under
+// a heading used before taken out, from its heading to the next, as the
+// refusal of a repeated heading says to mend it.
+func withoutLaterCopies(text string) string {
+	var out strings.Builder
+	seen := make(map[string]bool)
+	copying := false
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(line, "## ") {
+			copying = seen[line]
+			seen[line] = true
+		}
+		if !copying {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
+}
+
+// mendsCopies checks ledger check refuses the session file's repeated
+// heading, saying to delete the later copy, then takes each later copy out,
+// and commits it, with message, through the hooks.
+func (f *flow) mendsCopies(message string, args ...string) {
+	f.t.Helper()
+	want := `heading "first-talk" is used again, first on line `
+	if code, stdout, _ := f.ledger("", "check"); code != 1 || !strings.Contains(stdout, want) || !strings.Contains(stdout, "delete this later copy, from line ") {
+		f.t.Fatalf("ledger check = %d, stdout %q; want the repeated heading refused, saying to delete the later copy", code, stdout)
+	}
+	write(f.t, filepath.Join(f.root, sessionFile), withoutLaterCopies(f.read(sessionFile)))
+	f.git("add", sessionFile)
+	if out, err := f.gitMay(append([]string{"commit", "-q", "-m", message}, args...)...); err != nil {
+		f.t.Fatalf("git commit taking the later copies out = %v, %q; want the pre-commit check to pass", err, out)
+	}
+}
+
+// TestAMergeWhoseUnionRepeatsASessionHeadingIsMendedByTakingTheCopyOut is
+// the stacked merge again, each section of one paragraph: the squash runs
+// main's sections together, so union finds too few lines between the
+// sides' new text to keep first's section once.
+func TestAMergeWhoseUnionRepeatsASessionHeadingIsMendedByTakingTheCopyOut(t *testing.T) {
 	t.Parallel()
 	f, ids := stacked(t, 1)
 
 	out, err := f.gitMay("merge", "-q", "--no-edit", "origin/main")
 
-	refused := `heading "first-talk" is used again`
-	if err == nil || !strings.Contains(out, refused) {
-		t.Fatalf("git merge of the stacked branch = %v, %q; want the pre-merge-commit check to refuse it, %q", err, out, refused)
+	if err == nil || !strings.Contains(out, `heading "first-talk" is used again`) {
+		t.Fatalf("git merge of the stacked branch = %v, %q; want the pre-merge-commit check to refuse the repeated heading", err, out)
 	}
-	write(t, filepath.Join(f.root, sessionFile), f.git("show", "origin/main:"+sessionFile)+"\n## Second talk\n\nSecond said 1.\n")
-	f.git("add", sessionFile)
-	if out, err := f.gitMay("commit", "-q", "--no-edit"); err != nil {
-		t.Fatalf("git commit of the merge, mended = %v, %q; want the pre-commit check to pass", err, out)
-	}
+	f.mendsCopies("merge, mended")
 	f.replaysWith(4, ids...)
 	f.heldOnce("First talk", "Second talk", "Main talk")
+	if out, err := f.gitMay("push", "-q", "origin", "second"); err != nil {
+		t.Errorf("git push of the mended merge = %v, %q; want the pre-push check to pass", err, out)
+	}
 }
 
+// TestARebaseOfABranchSquashedOntoMainIsMendedByTakingTheCopiesOut lands a
+// branch by a squash, as a pull request often lands, then keeps working on
+// the old branch and rebases it: the rebase replays the commits the squash
+// holds, union repeats their sections, and rebase runs no hook.
+func TestARebaseOfABranchSquashedOntoMainIsMendedByTakingTheCopiesOut(t *testing.T) {
+	t.Parallel()
+	f := plainAndPushed(t)
+	f.git("checkout", "-q", "-b", "work")
+	ids := []string{f.talk("First", 1), f.talk("Second", 1)}
+	f.git("checkout", "-q", "main")
+	ids = append(ids, f.talk("Main", 1))
+	f.git("merge", "-q", "--squash", "work")
+	f.commit("work, squashed")
+	f.git("push", "-q", "origin", "main")
+	f.git("checkout", "-q", "work")
+	ids = append(ids, f.talk("Third", 1))
+
+	if out, err := f.gitMay("rebase", "-q", "origin/main"); err != nil || f.rebasing() {
+		t.Fatalf("git rebase of the squashed branch = %v, %q; want no conflict", err, out)
+	}
+
+	f.mendsCopies("take out the copies the rebase made")
+	f.replaysWith(5, ids...)
+	f.heldOnce("First talk", "Second talk", "Main talk", "Third talk")
+	if code, stdout, stderr := f.ledger("", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "work"); err != nil {
+		t.Errorf("git push of the mended branch = %v, %q; want the pre-push check to pass", err, out)
+	}
+}
+
+// rebasing reports whether a rebase is under way.
+func (f *flow) rebasing() bool {
+	f.t.Helper()
+	p := strings.TrimSpace(f.git("rev-parse", "--git-path", "rebase-merge"))
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(f.root, p)
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand
+// pushes the branch before main makes its id, so the remote holds the line
+// the mend changes.
 func TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand(t *testing.T) {
 	t.Parallel()
 	f := plainAndPushed(t)
@@ -194,6 +273,7 @@ func TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand(t 
 	page := filepath.Join(f.root, ".ledger", "product.md")
 	write(t, page, "- The branch's point (D7k2mx).\n")
 	f.commit("the branch's D7k2mx")
+	f.git("push", "-q", "origin", "feature")
 	f.git("checkout", "-q", "main")
 	f.decideAs("D7k2mx", "main's", "the-ipad-key", "")
 	f.commit("main's D7k2mx")
@@ -204,8 +284,8 @@ func TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand(t 
 	out, err := f.gitMay("merge", "-q", "--no-edit", "origin/main")
 
 	refused := ".ledger/record.jsonl:3: D7k2mx is already the id of line 2: two entries have one id; mend the log by hand: " +
-		"give one of the two entries an id the log doesn't hold, its kind's letter, a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, " +
-		"and change each mention of it that its branch wrote to match\n"
+		"give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, " +
+		"and change its branch's mentions of it in the log and the pages to match, leaving each session file's lines as they are\n"
 	if err == nil || !strings.Contains(out, refused) {
 		t.Fatalf("git merge of a branch whose entry takes the id of one of main's = %v, %q; want the pre-merge-commit check to refuse it, %q", err, out, refused)
 	}
@@ -227,5 +307,58 @@ func TestTwoEntriesWithOneIDAreRefusedAtTheMergeCommitAndPassOnceMendedByHand(t 
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "feature"); err != nil {
 		t.Errorf("git push of the mended merge = %v, %q; want the pre-push check to pass", err, out)
+	}
+}
+
+// TestAMendOnMainCantTakeOutAnotherLineOfMains merges into main a branch
+// whose entry takes the id of main's own, unpushed: the mend may change the
+// branch's entry alone, so an older line of main's taken out with it is
+// refused, pushed history or none.
+func TestAMendOnMainCantTakeOutAnotherLineOfMains(t *testing.T) {
+	t.Parallel()
+	for _, pushed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "D1 pushed", false: "nothing pushed"}[pushed], func(t *testing.T) {
+			t.Parallel()
+			f := newFlow(t)
+			f.decide("first", "the-ipad-key", "")
+			f.commit("D1")
+			if pushed {
+				f.git("push", "-q", "origin", "main")
+			}
+			f.git("checkout", "-q", "-b", "feature")
+			f.decideAs("D7k2mx", "the branch's", "the-ipad-key", "")
+			f.commit("the branch's D7k2mx")
+			f.git("checkout", "-q", "main")
+			older := f.decide("older", "the-ipad-key", "")
+			f.decideAs("D7k2mx", "main's", "the-ipad-key", "")
+			f.commit("main's")
+			if _, err := f.gitMay("merge", "-q", "--no-edit", "feature"); err == nil {
+				t.Fatal("git merge of the branch whose entry takes main's id passed; want the clash refused")
+			}
+			mended := strings.Replace(f.read(logFile), `"id":"D7k2mx","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`,
+				`"id":"D9mnpq","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`, 1)
+			var dropped strings.Builder
+			for line := range strings.Lines(mended) {
+				if !strings.Contains(line, `"id":"`+older+`"`) {
+					dropped.WriteString(line)
+				}
+			}
+			write(t, filepath.Join(f.root, logFile), dropped.String())
+			f.git("add", logFile)
+
+			out, err := f.gitMay("commit", "-q", "--no-edit")
+
+			if err == nil || !strings.Contains(out, "changes what HEAD holds") {
+				t.Errorf("git commit of a mend taking out main's %s too = %v, %q; want the pre-commit check to refuse it", older, err, out)
+			}
+			write(t, filepath.Join(f.root, logFile), mended)
+			f.git("add", logFile)
+			if out, err := f.gitMay("commit", "-q", "--no-edit"); err != nil {
+				t.Fatalf("git commit of the mend alone = %v, %q; want the pre-commit check to pass", err, out)
+			}
+			if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil || !strings.Contains(f.pushedLog(), `"id":"`+older+`"`) {
+				t.Errorf("git push of the mended main = %v, %q; want it through, the remote holding %s", err, out, older)
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package record
 import (
 	"bytes"
 	"strconv"
+	"strings"
 )
 
 // Line is an entry and the line of the log it is on, counting from 1; 0 for
@@ -46,16 +47,13 @@ func (l Line) refuse(err error) error {
 func ParseLog(text []byte, ks Kinds) ([]Line, error) {
 	var lines []Line
 	seen := make(map[string]bool)
-	n := 0
-	for raw := range bytes.Lines(text) {
-		n++
-		raw = bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
-		if len(bytes.TrimSpace(raw)) == 0 || seen[string(raw)] {
+	for i, raw := range LineTexts(text) {
+		if strings.TrimSpace(raw) == "" || seen[raw] {
 			continue
 		}
-		seen[string(raw)] = true
-		l := Line{Num: n}
-		e, err := entryFromLine(raw, ks)
+		seen[raw] = true
+		l := Line{Num: i + 1}
+		e, err := entryFromLine([]byte(raw), ks)
 		if err != nil {
 			return nil, l.refuse(err)
 		}
@@ -63,6 +61,16 @@ func ParseLog(text []byte, ks Kinds) ([]Line, error) {
 		lines = append(lines, l)
 	}
 	return lines, nil
+}
+
+// LineTexts are text's lines, each without its line break, \n or \r\n, as
+// the log reads them.
+func LineTexts(text []byte) []string {
+	var out []string
+	for line := range bytes.Lines(text) {
+		out = append(out, string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))))
+	}
+	return out
 }
 
 // entryFromLine reads one line of the log, which must give every field its

@@ -90,5 +90,5 @@ func (s *State) ensureArea(a Area) error {
 	for i, area := range areas {
 		names[i] = string(area)
 	}
-	return fmt.Errorf("no entry is in area %q: the areas are %s", a, andList(names))
+	return fmt.Errorf("no entry is in area %q: the areas are %s", a, AndList(names))
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/crypt"
@@ -65,6 +66,7 @@ func newRepo(t *testing.T, toml string) *repo {
 		t.Fatal(err)
 	}
 	r.write(".ledger.toml", toml)
+	r.write(attributes.File, string(attributes.Union()))
 	r.write(sessionPath, session)
 	r.write(logPath, "")
 	return r
@@ -736,8 +738,101 @@ func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand
 		t.Errorf("Check(index) once the branch's entry takes a new id = %+v, want no problems", got)
 	}
 	r.stage(logPath, strings.Replace(r.read(logPath), `"title":"shared"`, `"title":"rewritten"`, 1))
-	if got := r.problems(Index()); !reflect.DeepEqual(got, []Finding{{File: logPath, Line: 1, Text: mainBroke}}) {
-		t.Errorf("Check(index) of a mend that rewrites the default branch's line too = %+v, want it refused against origin/main", got)
+	want := []Finding{{File: logPath, Line: 1, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of a mend that rewrites the default branch's line too = %+v, want %+v", got, want)
+	}
+}
+
+// TestAMendOnMainHoldsEveryOtherLine merges into main, whose own D2abcd and
+// D7k2mx aren't pushed, a branch whose entry takes D7k2mx too.
+func TestAMendOnMainHoldsEveryOtherLine(t *testing.T) {
+	mended := func(log string) string {
+		return strings.Replace(log, `"id":"D7k2mx","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`,
+			`"id":"D9mnpq","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`, 1)
+	}
+	older := dec("D2abcd", "title", q("older"))
+	mendings := []struct {
+		name string
+		log  func(merged string) string
+		want []Finding
+	}{
+		{"the branch's entry alone", mended, nil},
+		{"and main's older line taken out", func(merged string) string { return mended(strings.Replace(merged, older, "", 1)) },
+			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}},
+		{"and main's older line rewritten", func(merged string) string { return mended(strings.Replace(merged, `"older"`, `"rewritten"`, 1)) },
+			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}},
+	}
+	for _, pushed := range []bool{true, false} {
+		for _, tt := range mendings {
+			t.Run(map[bool]string{true: "D1 pushed", false: "no remote branch"}[pushed]+"/"+tt.name, func(t *testing.T) {
+				r := newRepo(t, leeOwns)
+				r.write(logPath, dec("D1"))
+				r.commit()
+				if pushed {
+					r.shareAsMain()
+				}
+				r.git("checkout", "-q", "-b", "feature")
+				r.write(logPath, r.read(logPath)+dec("D7k2mx", "title", q("feature")))
+				r.commit()
+				r.git("checkout", "-q", "main")
+				r.write(logPath, r.read(logPath)+older+dec("D7k2mx", "title", q("main")))
+				r.commit()
+				r.git("merge", "-q", "-s", "ours", "--no-commit", "feature")
+				merged := r.read(logPath) + dec("D7k2mx", "title", q("feature"))
+
+				r.stage(logPath, tt.log(merged))
+
+				if got := r.problems(Index()); !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("Check(index) of the merge mended, %s = %+v, want %+v", tt.name, got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// TestASquashOfABranchThatMergedMainKeepsHEADsLinesInOrder squashes onto
+// main a branch that merged main before main moved on: union put the
+// branch's line among main's, each of HEAD's lines kept in order.
+func TestASquashOfABranchThatMergedMainKeepsHEADsLinesInOrder(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	r.write(logPath, dec("D1"))
+	r.commit()
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(logPath, r.read(logPath)+dec("D7k2mx", "title", q("feature")))
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.write(logPath, r.read(logPath)+dec("D8abcd", "title", q("main")))
+	r.commit()
+	r.git("checkout", "-q", "feature")
+	r.git("merge", "-q", "--no-edit", "--no-verify", "main")
+	r.git("checkout", "-q", "main")
+	r.write(logPath, r.read(logPath)+dec("D9mnpq", "title", q("main again")))
+	r.commit()
+
+	r.git("merge", "-q", "--squash", "feature")
+
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of the squash = %+v, want no problems", got)
+	}
+	r.git("commit", "-q", "--no-verify", "--no-edit")
+	r.stage(logPath, r.read(logPath))
+	r.git("reset", "-q", "--soft", "HEAD~1")
+	if got := r.problems(Index()); len(got) == 0 || got[0].Text != headBroke {
+		t.Errorf("Check(index) of the same text, no squash under way = %+v, want HEAD held to its end", got)
+	}
+}
+
+// TestAMergeByTheOursStrategyIsRefusedWhereItDropsTheDefaultBranchsLines
+// merges main into a branch keeping the branch's text alone: the commit
+// holds main's tip, so the default branch's lines are held to it.
+func TestAMergeByTheOursStrategyIsRefusedWhereItDropsTheDefaultBranchsLines(t *testing.T) {
+	r := newRepo(t, leeOwns)
+	diverge(r)
+	r.git("merge", "-q", "-s", "ours", "--no-verify", "-m", "merge", "main")
+
+	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, []Finding{{File: logPath, Line: 2, Text: mainBroke}}) {
+		t.Errorf("Check(commit HEAD) of a merge keeping the branch's log alone = %+v, want it refused against origin/main", got)
 	}
 }
 
@@ -789,12 +884,20 @@ func TestABehindBranchThatRewritesTheMergeBasesTextIsRefused(t *testing.T) {
 	}
 }
 
+// TestAConflictIsReportedAloneButNotWhenJudgingACommit has each side write
+// the product page its own way: union merges the log, but not a page.
 func TestAConflictIsReportedAloneButNotWhenJudgingACommit(t *testing.T) {
 	r := newRepo(t, leeOwns)
 	diverge(r)
+	r.write(".ledger/product.md", "- The branch's point.\n")
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.write(".ledger/product.md", "- Main's point.\n")
+	r.commit()
+	r.git("checkout", "-q", "feature")
 	r.gitMay("merge", "-q", "main")
 
-	want := Result{Problems: []Finding{{Text: "the index has unmerged entries, a conflict in .ledger/record.jsonl: resolve it, then check again"}}}
+	want := Result{Problems: []Finding{{Text: "the index has unmerged entries, a conflict in .ledger/product.md: resolve it, then check again"}}}
 	for _, s := range []Subject{WorkingTree(), Index()} {
 		if got := r.check(s); !reflect.DeepEqual(got, want) {
 			t.Errorf("Check(%+v) in a conflict = %+v, want %+v", s, got, want)
