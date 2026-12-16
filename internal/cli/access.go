@@ -23,16 +23,16 @@ func newAccessCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-// accessHeld says, before it changes access, how the command needs the
-// record opened on this machine, and why.
-const accessHeld = "It refuses where the record isn't encrypted, or is locked on this machine, as no key in your keys folder opens it."
+// accessRefusals are the refusals every change of access shares, as its
+// help words them.
+const accessRefusals = "It refuses where the record isn't encrypted, or is locked on this machine, as no key in your keys folder opens it."
 
 func newAccessAddCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "add NAME KEY",
 		Short: "Give a public key access: lock the record's project keys for it",
 		Long: "Give the public key KEY access to the record: lock its ring of project keys for KEY, an age post-quantum public " +
-			"key as ledger key new prints it, in .ledger/access/NAME, and stage it. It commits nothing. " + accessHeld +
+			"key as ledger key new prints it, in .ledger/access/NAME, and stage it. It commits nothing. " + accessRefusals +
 			" It refuses a NAME an access file has already.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -50,7 +50,7 @@ func newAccessRemoveCommand(deps Deps) *cobra.Command {
 		Long: "Take the access .ledger/access/NAME gives away: remove it, add a new project key to the ring, lock the ring " +
 			"again for every access file left, and stage .ledger/access. Nothing is encrypted again: lines keep the key they " +
 			"were sealed with until they change, so NAME's key still opens what it opened before. It commits nothing. " +
-			accessHeld + " It refuses the last access file, which would lock everyone out.",
+			accessRefusals + " It refuses the last access file, which would lock everyone out.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
@@ -66,7 +66,7 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 		Short: "Change the project key: a new one, locked for every access file",
 		Long: "Add a new project key to the ring, lock the ring again for every access file, and stage .ledger/access. " +
 			"Nothing is encrypted again: lines keep the key they were sealed with until they change. It commits nothing. " +
-			accessHeld,
+			accessRefusals,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return changeAccess(cmd.Context(), deps, deps.Access.Rotate)

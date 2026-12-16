@@ -39,7 +39,7 @@ func newPeople(t *testing.T) *people {
 func (p *people) samsClone() string {
 	p.t.Helper()
 	clone := filepath.Join(p.t.TempDir(), "sam")
-	p.asSam(func() { gitAt(p.t, p.root, "clone", "-q", p.remote, clone) })
+	p.asSam(func() { gitAt(p.t, p.root, "clone", "-q", "-b", "main", p.remote, clone) })
 	return clone
 }
 
@@ -163,10 +163,11 @@ func TestTakingAwayTheLastAccessFileIsRefused(t *testing.T) {
 
 func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 	p := newPeople(t)
-	t.Setenv("XDG_CONFIG_HOME", p.sam)
 
 	for _, args := range [][]string{{"access", "rotate"}, {"access", "add", "desk", p.samKey}, {"access", "remove", "lee"}} {
-		code, stdout, stderr := ledger(t, "", args...)
+		var code int
+		var stdout, stderr string
+		p.asSam(func() { code, stdout, stderr = ledger(t, "", args...) })
 
 		want := "ledger: the record is locked on this machine: no key here opens an access file in .ledger/access\n" +
 			"fix: ask someone who can read the record to give your key access; ledger key list prints its public key\n"
