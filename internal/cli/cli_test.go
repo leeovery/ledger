@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -232,6 +233,17 @@ func write(t *testing.T, path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// decodeJSON reads stdout as the one JSON document of type T, refusing a
+// member T doesn't name, so a test pins every member a command prints.
+func decodeJSON[T any](t *testing.T, stdout string) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(stdout), &v, json.RejectUnknownMembers(true)); err != nil {
+		t.Fatalf("decode %q: %v", stdout, err)
+	}
+	return v
 }
 
 // checkGolden compares got with testdata/name.golden, rewriting the file

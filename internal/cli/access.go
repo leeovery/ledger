@@ -114,7 +114,8 @@ func writeAccessChanged(w io.Writer, done encryption.Changed) error {
 }
 
 func newAccessListCommand(deps Deps) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the access files: each one's name and public key",
 		Long: "List each access file in .ledger/access, by name, with the public key it locks the ring for. A file that " +
@@ -130,6 +131,9 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if asJSON {
+				return writeJSON(deps.Out, accessListResult(holders))
+			}
 			out := &lines{w: deps.Out}
 			for _, h := range holders {
 				if h.Locked {
@@ -141,6 +145,33 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			return out.err
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print each access file's name and public key as JSON")
+	return cmd
+}
+
+// AccessListResult is what ledger access list --json shows: the access
+// files, by name.
+type AccessListResult struct {
+	AccessFiles []AccessFileResult `json:"access_files"`
+}
+
+// AccessFileResult is an access file: its name, the public key it holds,
+// and whether it locks the ring for that key, as one that keeps only its
+// public key doesn't.
+type AccessFileResult struct {
+	Name      string `json:"name"`
+	PublicKey string `json:"public_key"`
+	LocksRing bool   `json:"locks_ring"`
+}
+
+// accessListResult maps the access files into what access list --json
+// shows.
+func accessListResult(holders []encryption.Holder) AccessListResult {
+	out := make([]AccessFileResult, len(holders))
+	for i, h := range holders {
+		out[i] = AccessFileResult{Name: h.Name, PublicKey: h.Recipient, LocksRing: h.Locked}
+	}
+	return AccessListResult{AccessFiles: out}
 }
 
 // recipientOnly marks an access file that keeps only its public key.

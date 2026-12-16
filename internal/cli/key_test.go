@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +46,59 @@ func TestKeyListSaysWhereThereIsNoKey(t *testing.T) {
 	want := "ledger: there's no key in the keys folder, " + string(l.keys) + ": make one with ledger key new NAME\n"
 	if code != 0 || stdout != "" || stderr != want {
 		t.Errorf("ledger key list with no keys = %d, stdout %q, stderr %q; want 0, nothing and %q", code, stdout, stderr, want)
+	}
+}
+
+// keyListJSON is what key list --json prints, as a script reads it.
+type keyListJSON struct {
+	Keys []struct {
+		Name      string `json:"name"`
+		PublicKey string `json:"public_key"`
+	} `json:"keys"`
+}
+
+func TestKeyListAsJSONGivesEachKeysNameAndPublicKey(t *testing.T) {
+	l := newLedger(t)
+	laptop, err := l.keys.New("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(string(l.keys), "notes.txt"), "not a key\n")
+	given, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.given = keys.Given(given.String())
+
+	code, stdout, stderr := l.run(t.Context(), "", "key", "list", "--json")
+
+	if code != 0 || !strings.HasPrefix(stderr, "ledger: skipped notes.txt in the keys folder, ") {
+		t.Fatalf("ledger key list --json = %d, stderr %q; want 0 and notes.txt named as skipped", code, stderr)
+	}
+	got := decodeJSON[keyListJSON](t, stdout)
+	var names, public []string
+	for _, k := range got.Keys {
+		names, public = append(names, k.Name), append(public, k.PublicKey)
+	}
+	if want := []string{"laptop", "LEDGER_KEY"}; !slices.Equal(names, want) {
+		t.Errorf("ledger key list --json names %q, want %q", names, want)
+	}
+	if want := []string{laptop.Recipient(), given.Recipient().String()}; !slices.Equal(public, want) {
+		t.Errorf("ledger key list --json gives the public keys %q, want %q", public, want)
+	}
+}
+
+func TestKeyListAsJSONGivesNoKeysForAnEmptyKeysFolder(t *testing.T) {
+	l := newLedger(t)
+	if err := os.MkdirAll(string(l.keys), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := l.run(t.Context(), "", "key", "list", "--json")
+
+	wantErr := "ledger: there's no key in the keys folder, " + string(l.keys) + ": make one with ledger key new NAME\n"
+	if want := `{"keys":[]}` + "\n"; code != 0 || stdout != want || stderr != wantErr {
+		t.Errorf("ledger key list --json with no keys = %d, stdout %q, stderr %q; want 0, %q and %q", code, stdout, stderr, want, wantErr)
 	}
 }
 

@@ -68,7 +68,8 @@ func sayKeyMade(out *lines, at string, k keys.Key) {
 const machineSetUp = "set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain"
 
 func newKeyListCommand(deps Deps) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List your keys: each one's name and public key",
 		Long: "List each key in your keys folder, by name, with its public key, then the key LEDGER_KEY gives, where it is set, " +
@@ -82,6 +83,9 @@ func newKeyListCommand(deps Deps) *cobra.Command {
 			if len(held.Keys) == 0 {
 				sayNotice(deps.Err, "there's no key in the keys folder, "+string(deps.Keys)+": make one with ledger key new NAME")
 			}
+			if asJSON {
+				return writeJSON(deps.Out, keyListResult(held.Keys))
+			}
 			out := &lines{w: deps.Out}
 			for _, k := range held.Keys {
 				out.say("%s %s", keyName(k), k.Recipient())
@@ -89,6 +93,30 @@ func newKeyListCommand(deps Deps) *cobra.Command {
 			return out.err
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print each key's name and public key as JSON")
+	return cmd
+}
+
+// KeyListResult is what ledger key list --json shows: the keys, in the
+// order the plain list gives them.
+type KeyListResult struct {
+	Keys []KeyResult `json:"keys"`
+}
+
+// KeyResult is a key: its name, LEDGER_KEY for the key LEDGER_KEY gives,
+// and its public key.
+type KeyResult struct {
+	Name      string `json:"name"`
+	PublicKey string `json:"public_key"`
+}
+
+// keyListResult maps the machine's keys into what key list --json shows.
+func keyListResult(held []keys.Key) KeyListResult {
+	out := make([]KeyResult, len(held))
+	for i, k := range held {
+		out[i] = KeyResult{Name: keyName(k), PublicKey: k.Recipient()}
+	}
+	return KeyListResult{Keys: out}
 }
 
 // keyName is the name a key goes by: its file's, or LEDGER_KEY for the key
