@@ -28,6 +28,9 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := ensureUnlocked(cmd.Context(), deps, p, "migrate"); err != nil {
+				return err
+			}
 			r, err := deps.Migrator.Migrate(cmd.Context(), p)
 			if err != nil {
 				return err

@@ -85,28 +85,37 @@ func (r Ring) SealWith(sealing Ring, f File) ([]byte, error) {
 // Open is the stored file's text: each line in stored form whose key the
 // ring holds is opened, and every other line passes through as it is.
 func (r Ring) Open(stored []byte) []byte {
-	text, _ := r.Opened(stored)
+	text, _, _ := r.Opened(stored)
 	return text
 }
 
-// Opened is the stored file's text, as Open gives it, and whether it left a
-// line sealed: a line in stored form that no key in the ring opens. A line
-// that only reads as one once opened, as one pasted in and sealed as text,
-// is text.
-func (r Ring) Opened(stored []byte) ([]byte, bool) {
+// Left is a line a ring left sealed: its number in its file, from 1, and the
+// id of the key that sealed it.
+type Left struct {
+	Line int
+	Key  KeyID
+}
+
+// Opened is the stored file's text, as Open gives it, and the first line it
+// left sealed, a line in stored form that no key in the ring opens, where it
+// left one. A line that only reads as one once opened, as one pasted in and
+// sealed as text, is text.
+func (r Ring) Opened(stored []byte) ([]byte, Left, bool) {
 	out := make([]byte, 0, len(stored))
-	left := false
+	var first Left
+	n := 0
 	for line := range bytes.Lines(stored) {
+		n++
 		text, end := cutNewline(line)
 		if opened, ok := r.openLine(text); ok {
 			text = opened
-		} else {
-			left = left || isStored(text)
+		} else if id, _, sealed := parseStored(text); sealed && first.Line == 0 {
+			first = Left{Line: n, Key: id}
 		}
 		out = append(out, text...)
 		out = append(out, end...)
 	}
-	return out, left
+	return out, first, first.Line > 0
 }
 
 // Lacks are the ids of the keys that sealed lines in stored, the text of a
@@ -136,6 +145,36 @@ func Sealed(text []byte) bool {
 		}
 	}
 	return false
+}
+
+// FirstPlain is the number, from 1, of the first line of stored, the text of
+// a file as git stores it, that isn't in stored form, where there is one: a
+// line git stored without sealing it, as where it ran without the filter.
+// A blank line is a line, sealed like any other.
+func FirstPlain(stored []byte) (int, bool) {
+	n := 0
+	for line := range bytes.Lines(stored) {
+		n++
+		if text, _ := cutNewline(line); !isStored(text) {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// BlankStored is text with each line in stored form emptied, its line end
+// kept, so whatever reads text finds nothing in a line still sealed, and
+// every other line where it was.
+func BlankStored(text []byte) []byte {
+	out := make([]byte, 0, len(text))
+	for line := range bytes.Lines(text) {
+		body, end := cutNewline(line)
+		if isStored(body) {
+			body = nil
+		}
+		out = append(append(out, body...), end...)
+	}
+	return out
 }
 
 // cutNewline is line without its newline, and the newline: empty for a last

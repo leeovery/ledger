@@ -36,6 +36,7 @@ func TestSealsTheFilesTheAttributesSendThroughTheFilter(t *testing.T) {
 		{".ledger/record.jsonl", true},
 		{".ledger/sessions/2026-12-01.md", true},
 		{".ledger/.gitattributes", false},
+		{".ledger/research/.gitattributes", false},
 		{".ledger/access/lee", false},
 		{".ledger/accessible.md", true},
 		{"docs/notes.md", false},

@@ -1,16 +1,20 @@
 package claudehooks_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -165,8 +169,8 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 		name     string
 		settings string
 	}{
-		{"its settings all ones this Ledger knows", "format = 5\nowner = \"Lee\"\n"},
-		{"a setting only a newer Ledger knows", "format = 5\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
+		{"its settings all ones this Ledger knows", "format = 6\nowner = \"Lee\"\n"},
+		{"a setting only a newer Ledger knows", "format = 6\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,10 +178,10 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 			write(t, filepath.Join(g.root, ".ledger.toml"), tt.settings)
 			write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), `{"type":"lens","id":"L1"}`+"\n")
 
-			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 5, newer than this Ledger, " +
+			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 6, newer than this Ledger, " +
 				"which can't add to it: upgrade Ledger, then use ledger add"
 			if err := g.refusal(t); err == nil || err.Error() != want {
-				t.Errorf("Refusal(an edit of a format 5 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
+				t.Errorf("Refusal(an edit of a format 6 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
 			}
 		})
 	}
@@ -185,11 +189,11 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 
 func TestGuardLetsANewerFormatsLogBeMendedDuringARebase(t *testing.T) {
 	g := newGuarded(t)
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
 	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
 
 	if g.blocks(t) {
-		t.Errorf("Refusal(an edit of a format 5 log mid-rebase) = true, want it let through")
+		t.Errorf("Refusal(an edit of a format 6 log mid-rebase) = true, want it let through")
 	}
 }
 
@@ -218,5 +222,91 @@ func write(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// machine opens what its ring opens: with no ring, nothing, as a machine
+// with no key.
+type machine struct{ ring crypt.Ring }
+
+func (machine) OpenTree(_ context.Context, _ string, t git.Tree) (git.Tree, project.Lock, error) {
+	return t, project.Lock{}, errors.New("a tree out of git was opened")
+}
+
+func (m machine) OpenFile(_ context.Context, path string, stored []byte) ([]byte, project.Lock, error) {
+	opened, left, _ := m.ring.Opened(stored)
+	return opened, project.Lock{File: path, Left: left}, nil
+}
+
+// refusalOn is the guard's refusal, on a machine whose keys open as m
+// does, of an edit of a log in an encrypted record.
+func (g guarded) refusalOn(t *testing.T, m machine) error {
+	t.Helper()
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\nencrypt = true\n")
+	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return m }}
+	return guard.Refusal(t.Context(), g.input)
+}
+
+// lockedRefusal is the guard's refusal, on a machine with no key, of an
+// edit of a log in an encrypted record.
+func (g guarded) lockedRefusal(t *testing.T) error {
+	t.Helper()
+	return g.refusalOn(t, machine{})
+}
+
+// stored is a line in stored form under key 0badc0de.
+const stored = "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n"
+
+func TestGuardBlocksAnEditOfALogLockedOnThisMachineSayingHowToGetAccess(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), stored)
+
+	err := g.lockedRefusal(t)
+
+	want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and the record is locked on this machine: " +
+		".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens"
+	locked, ok := errors.AsType[*claudehooks.LockedError](err)
+	if !ok || err.Error() != want || locked.Fix() != "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key" {
+		t.Errorf("Refusal(an edit of a locked log) = %v; want a *LockedError, %q, saying how to get access", err, want)
+	}
+}
+
+func TestGuardLetsAnEncryptedLogThatFailsForAnotherReasonBeMended(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), "<<<<<<< HEAD\n")
+
+	if err := g.lockedRefusal(t); err != nil {
+		t.Errorf("Refusal(an edit of an encrypted log that doesn't load, none of it sealed) = %v, want the edit let through", err)
+	}
+}
+
+func TestGuardLetsALockedLogBeMendedDuringARebase(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), stored)
+	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
+
+	if err := g.lockedRefusal(t); err != nil {
+		t.Errorf("Refusal(an edit of a locked log mid-rebase) = %v, want the edit let through", err)
+	}
+}
+
+func TestGuardBlocksAnEditOfALogLeftSealedUnderAKeyTheMachineHolds(t *testing.T) {
+	k, err := crypt.NewKey(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := crypt.NewRing(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := ring.Seal(crypt.File{Plain: []byte(aDecision("D1"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), string(sealed))
+
+	if err := g.refusalOn(t, machine{ring: ring}); !errors.Is(err, claudehooks.ErrAddOnly) {
+		t.Errorf("Refusal(an edit of a log the machine's keys open) = %v, want %v: it loads, so nothing is mended by hand", err, claudehooks.ErrAddOnly)
 	}
 }

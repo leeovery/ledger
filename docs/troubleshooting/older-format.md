@@ -4,7 +4,7 @@ Every command that writes, such as `ledger add`, refuses:
 
 ```console
 $ ledger add < entry.json
-ledger: .ledger.toml: the record is format 3, older than this Ledger, which writes format 4, so it can be read but not written until it's migrated
+ledger: .ledger.toml: the record is format 4, older than this Ledger, which writes format 5, so it can be read but not written until it's migrated
 fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
@@ -12,7 +12,7 @@ Every command that reads, such as `ledger show`, goes on. It prints what you ask
 
 ```console
 $ ledger show D1
-ledger: the record is format 3, older than this Ledger, which writes format 4: run ledger migrate now, do the steps it prints, and commit, then run this command again
+ledger: the record is format 4, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
 The git hooks print the line too, once a run, without "then run this command again", because the commit or push goes on. They pass or refuse it as before. The summary at each session start says the same, after where the record stands.

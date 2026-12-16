@@ -39,7 +39,8 @@ It refuses, among others:
 - two entries with one id, pointing to `ledger renumber`;
 - committed text in the log or a session file, changed or removed;
 - a page citing an id that doesn't exist, is replaced or is answered;
-- a page that cites a Claude's call without the marker right after the id.
+- a page that cites a Claude's call without the marker right after the id;
+- in an encrypted record, a file that git stored with a plain line.
 
 Some things it only reports, on lines starting `report:`, and still exits 0. These include:
 

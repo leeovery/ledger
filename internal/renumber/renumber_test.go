@@ -73,19 +73,24 @@ func TestTextAtReadsOnlyTheSettingsTheLogTheSessionFilesAndThePages(t *testing.T
 }
 
 // fakeKeys opens a tree by upper-casing each file it read, noting the
-// commit it was read at, and says a line stayed sealed where locked is set.
+// commit it was read at, and says a line stayed sealed at locked. It reads
+// no file on disk.
 type fakeKeys struct {
 	asked  []string
-	locked bool
+	locked project.Lock
 }
 
-func (k *fakeKeys) OpenTree(_ context.Context, commit string, t git.Tree) (git.Tree, bool, error) {
+func (k *fakeKeys) OpenTree(_ context.Context, commit string, t git.Tree) (git.Tree, project.Lock, error) {
 	k.asked = append(k.asked, commit)
 	opened, err := t.Map(func(_ string, data []byte) ([]byte, error) { return bytes.ToUpper(data), nil })
 	return opened, k.locked, err
 }
 
-const encrypted = "format = 4\nowner = \"Lee\"\nencrypt = true\n"
+func (*fakeKeys) OpenFile(context.Context, string, []byte) ([]byte, project.Lock, error) {
+	return nil, project.Lock{}, errors.New("a file on disk was opened")
+}
+
+const encrypted = "format = 5\nowner = \"Lee\"\nencrypt = true\n"
 
 func TestTextAtOpensAnEncryptedRecordWithTheKeysOfItsCommit(t *testing.T) {
 	p := projectOf(t, encrypted)
@@ -103,15 +108,18 @@ func TestTextAtRefusesARecordLockedOnThisMachine(t *testing.T) {
 	p := projectOf(t, encrypted)
 	fake := gittest.New().Tree(commit, map[string]string{project.LogPath: "log\n"})
 
-	_, err := renumber.TextAt(t.Context(), git.Repo{Runner: fake, Dir: p.Root}, &fakeKeys{locked: true}, p, commit)
+	lock := project.Lock{File: project.LogPath, Line: 3, Key: "0badc0de"}
 
-	if _, ok := errors.AsType[*renumber.LockedError](err); !ok {
-		t.Errorf("TextAt() of a record locked here error = %v, want a *LockedError", err)
+	_, err := renumber.TextAt(t.Context(), git.Repo{Runner: fake, Dir: p.Root}, &fakeKeys{locked: lock}, p, commit)
+
+	want := "the record is locked on this machine, so renumber can't read what git holds of it: .ledger/record.jsonl:3 is sealed with key 0badc0de, which no key here opens"
+	if locked, ok := errors.AsType[*renumber.LockedError](err); !ok || locked.Lock != lock || err.Error() != want {
+		t.Errorf("TextAt() of a record locked here error = %v; want a *LockedError, %q", err, want)
 	}
 }
 
 func TestTextAtOpensACommitWhoseOwnSettingsEncryptThoughTheProjectNoLongerDoes(t *testing.T) {
-	p := projectOf(t, "format = 4\nowner = \"Lee\"\n")
+	p := projectOf(t, "format = 5\nowner = \"Lee\"\n")
 	fake := gittest.New().Tree(commit, map[string]string{".ledger.toml": encrypted, project.LogPath: "log\n"})
 	keys := &fakeKeys{}
 

@@ -24,7 +24,10 @@ func newCheckCommand(deps Deps) *cobra.Command {
 		Short: "Check the record, its session files and its pages",
 		Long: "Check the record: the log replays, nothing committed is changed or removed, each id named exists, and the " +
 			"pages cite only what is in force or open. It checks the working tree; with --staged, what the next commit " +
-			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. It prints " +
+			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. Where that " +
+			".ledger.toml keeps the record encrypted, it refuses a file under .ledger/ that git stored with a line left plain, " +
+			"as a machine without Ledger's filter stores it. Where the record is locked on this machine, it checks none of " +
+			"its content, and says so, naming the first line no key here opens. It prints " +
 			"each problem and exits 1 if there is one, and reports without failing a page past its limit, a heading, " +
 			"the evidence path of an entry in force or a research report the log names that isn't there, which ledger add " +
 			"refuses as a line is written, a research report a page cites that isn't there, a pages entry in .ledger.toml " +
@@ -53,8 +56,8 @@ func newCheckCommand(deps Deps) *cobra.Command {
 				// settings the subject holds.
 				sayNotice(deps.Err, project.OlderNotice(result.Format, p.Writes()))
 			}
-			if result.Locked {
-				sayNotice(deps.Err, lockedNotice)
+			if result.Lock.Locked() {
+				sayNotice(deps.Err, checkedLocked(result.Lock))
 			}
 			if asJSON {
 				err = writeJSON(deps.Out, checkResult(result))
@@ -83,9 +86,6 @@ func checker(deps Deps, p project.Project) check.Checker {
 	c.Keys = keyring(deps, p)
 	return c
 }
-
-// lockedNotice is what a check says of a record locked on this machine.
-const lockedNotice = "the record is locked on this machine, so its content wasn't checked"
 
 // checkFlags are check's flags as given.
 type checkFlags struct {

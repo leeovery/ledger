@@ -21,11 +21,11 @@ After this build, `ledger init` writes three entries into the repository's git c
 - Git appends its arguments to the end of a config hook's command (F18). So the command is a shell function, called last, which takes them as its own:
 
 ```sh
-ledger_hook() { if [ -x '/opt/homebrew/bin/ledger' ]; then exec '/opt/homebrew/bin/ledger' hook pre-push "$@"; else printf '%s\n' "ledger: not installed at /opt/homebrew/bin/ledger, so the record isn't checked" >&2; fi; }; ledger_hook
+ledger_hook() { if [ -x '/opt/homebrew/bin/ledger' ]; then exec '/opt/homebrew/bin/ledger' hook pre-push "$@"; else printf '%s\n' "ledger: not installed at "'/opt/homebrew/bin/ledger'", so the record isn't checked" >&2; fi; }; ledger_hook
 ```
 
 - It names the ledger by the whole path init finds it at on the PATH, as the hook files do now, so a Git client started from the Dock, without Homebrew on its PATH, still runs it.
-- Where that ledger is gone, the hook passes with a one-line warning, as now (D91).
+- Where that ledger is gone, the hook passes with a one-line warning, as now (D91). The path is single-quoted wherever it appears, the warning included, so no path can break the command.
 - `pre-push` passes on git's arguments and its stdin, which git gives each pre-push hook whole (F18). The other two take none.
 - Ledger reads an entry as its own and current only as Ledger writes it, exactly. Anything else under one of Ledger's names, init writes again.
 

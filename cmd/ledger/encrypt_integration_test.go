@@ -45,7 +45,7 @@ func newPlain(t *testing.T) *encrypted {
 	e.git("init", "-q", "-b", "main")
 	e.git("config", "user.name", "Lee")
 	e.git("config", "user.email", "lee@example.invalid")
-	write(t, filepath.Join(e.root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
+	write(t, filepath.Join(e.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(e.root, nowFile), nowText)
 	write(t, filepath.Join(e.root, sessionFile), sessionText)
 	write(t, filepath.Join(e.root, logFile), "")
@@ -153,7 +153,7 @@ func TestEncryptOnSaysWhatItDidAndLeavesTheCommit(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := resolvedTemp(t)
 	gitAt(t, root, "init", "-q", "-b", "main")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, nowFile), nowText)
 	t.Chdir(root)
 
@@ -226,7 +226,9 @@ func TestACloneWithNoKeyHoldsCiphertextAndCantCommitAPlainLine(t *testing.T) {
 	t.Chdir(clone)
 	code, _, stderr := ledger(t, "", "list")
 
-	if want := "ledger: set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain\n"; code != 0 || stderr != want {
+	want := "ledger: set Ledger's filter in the global git config, so git stores an encrypted record encrypted and checks it out plain\n" +
+		"ledger: the record is locked on this machine, so only what it can read is shown: .ledger/now.md:1 is sealed with key "
+	if code != 0 || !strings.HasPrefix(stderr, want) {
 		t.Errorf("ledger list in the keyless clone = %d, stderr %q; want 0 and %q", code, stderr, want)
 	}
 	if got := gitAt(t, clone, "config", "--global", "--get", "filter.ledger.required"); got != "true\n" {
@@ -578,7 +580,7 @@ func TestALockedCleanAfterAFailedEncryptOnAsksForAccess(t *testing.T) {
 	write(t, filepath.Join(x, nowFile), read(t, filepath.Join(x, nowFile))+"a plain line\n")
 	_, stderr, err := gitMay(t, x, "-c", "user.name=Lee", "-c", "user.email=lee@example.invalid", "commit", "-q", "-am", "a line")
 
-	if err == nil || !strings.Contains(stderr, "\nfix: ask someone who can read the record to give your key access; ledger key list prints its public key\n") {
+	if err == nil || !strings.Contains(stderr, "\nfix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n") {
 		t.Errorf("git commit of a plain line, with no access = %v, stderr %q; want it refused, with the fix to ask for access", err, stderr)
 	}
 }

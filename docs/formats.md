@@ -7,7 +7,7 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 `ledger init` writes the format into `.ledger.toml`, beside the owner:
 
 ```toml
-format = 4
+format = 5
 owner = "Sam"
 ```
 
@@ -19,7 +19,7 @@ Ledger reads `format` before any other setting, and compares it with the format 
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
 | Older than this Ledger writes | Yes | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-This Ledger writes format 4. A record set up by an earlier Ledger is at format 1, 2 or 3 until you migrate it.
+This Ledger writes format 5. A record set up by an earlier Ledger is at format 1, 2, 3 or 4 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -47,6 +47,10 @@ git add -A && git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 5: the encrypt setting
+
+The move from format 4 to format 5 rewrites nothing but the `format` line. Format 5 adds the `encrypt` setting, which keeps the record encrypted in git. A Ledger from before it doesn't know that setting. At format 5, that Ledger asks you to upgrade, instead of refusing a setting it doesn't know. `ledger encrypt on` needs format 5, so run `ledger migrate` first.
 
 ## Format 4: the withdraw entry
 

@@ -60,7 +60,10 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 		Long: "Read git's pre-push lines on stdin, one for each ref the push sends, and check each commit pushed as ledger " +
 			"check --commit does, skipping refs deleted and tags of a tree or a blob, holding a tip of the default branch to " +
 			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused. Only tips are " +
-			"checked: a bad commit followed by one that mends it passes. It names each push that fails, on stderr, and exits " +
+			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every " +
+			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
+			"plain line, as history keeps it, each by the files it changed, a merge by those it resolved: the first is " +
+			"named, with how to rewrite it rather than cover it. It names each push that fails, on stderr, and exits " +
 			"1 if one does. With --lfs, once every tip passes, it runs git lfs pre-push REMOTE URL with the same lines on " +
 			"stdin, and exits as it does.",
 		Args: cobra.ExactArgs(2),
@@ -114,7 +117,10 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 	if err != nil {
 		return err
 	}
-	c := pushCheck{hook: newHookCheck(cmd, deps, p), remote: remote, held: held, alone: make(map[string]bool)}
+	c := pushCheck{
+		hook: newHookCheck(cmd, deps, p), repo: p.Git(deps.Git), remote: remote, held: held,
+		alone: make(map[string]check.Result), plain: make(map[string]bool),
+	}
 	failed := false
 	for _, tip := range tips {
 		refused, err := c.refuses(tip)
@@ -137,25 +143,57 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 
 // pushCheck checks the tips of one push to remote, whose held ref is held,
 // each commit whose check doesn't depend on the ref it's pushed to checked
-// once, however many refs push it.
+// once, however many refs push it, and the commits each sends for a line of
+// the record stored plain, each such commit named once.
 type pushCheck struct {
 	hook         *hookCheck
+	repo         git.Repo
 	remote, held string
-	alone        map[string]bool // whether each commit checked alone was refused, by its id
+	alone        map[string]check.Result // what each commit checked alone found, by its id
+	plain        map[string]bool         // each commit named as storing a plain line, by the finding
 }
 
-// refuses reports whether the check refuses the tip.
+// refuses reports whether the check refuses the tip: its check refuses it,
+// or, where it keeps the record encrypted, a commit it sends stored a line
+// of the record plain.
 func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
+	r, err := c.checks(tip)
+	if err != nil || !r.Encrypted {
+		return r.Refused(), err
+	}
+	plain, err := c.sendsPlain(tip)
+	return r.Refused() || plain, err
+}
+
+// sendsPlain reports whether a commit the tip sends stored a line of the
+// record plain, naming the first on stderr, once a push.
+func (c *pushCheck) sendsPlain(tip githooks.RefUpdate) (bool, error) {
+	sent := check.Sent{Ref: tip.LocalRef, Tip: tip.LocalSHA, Held: tip.RemoteSHA, Remote: c.remote}
+	f, ok, err := check.StoredPlainSent(c.hook.cmd.Context(), c.repo, sent)
+	if err != nil || !ok {
+		return false, err
+	}
+	if said := findingText(f); !c.plain[said] {
+		c.plain[said] = true
+		if _, err := fmt.Fprintln(c.hook.cmd.ErrOrStderr(), said); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// checks is what the tip's check found.
+func (c *pushCheck) checks(tip githooks.RefUpdate) (check.Result, error) {
 	push := check.Push{Remote: c.remote, Ref: tip.RemoteRef, Tip: tip.RemoteSHA}
 	if push.Held(c.held) {
-		return c.hook.check(check.Pushed(tip.LocalSHA, push))
+		return c.hook.judge(check.Pushed(tip.LocalSHA, push))
 	}
-	if refused, seen := c.alone[tip.LocalSHA]; seen {
-		return refused, nil
+	if r, seen := c.alone[tip.LocalSHA]; seen {
+		return r, nil
 	}
-	refused, err := c.hook.check(check.Commit(tip.LocalSHA))
-	c.alone[tip.LocalSHA] = refused
-	return refused, err
+	r, err := c.hook.judge(check.Commit(tip.LocalSHA))
+	c.alone[tip.LocalSHA] = r
+	return r, err
 }
 
 // runLFSPrePush runs Git LFS's pre-push, as the hook it took the place of
@@ -217,19 +255,26 @@ func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
 // Where there was nothing to check, as on a branch from before Ledger, or
 // in a repository without it under a global hooks folder, it says nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
+	result, err := h.judge(s)
+	return result.Refused(), err
+}
+
+// judge is check, giving what the check found; where there was nothing to
+// check, the zero Result.
+func (h *hookCheck) judge(s check.Subject) (check.Result, error) {
 	result, err := h.checker.Check(h.cmd.Context(), h.p, s)
 	if err != nil || result.Nothing {
-		return false, err
+		return check.Result{}, err
 	}
 	if notice := project.OlderHookNotice(result.Format, h.p.Writes()); notice != "" && !h.noticed {
 		h.noticed = true
 		sayNotice(h.cmd.ErrOrStderr(), notice)
 	}
-	if result.Locked && !h.locked {
+	if result.Lock.Locked() && !h.locked {
 		h.locked = true
-		sayNotice(h.cmd.ErrOrStderr(), lockedNotice)
+		sayNotice(h.cmd.ErrOrStderr(), checkedLocked(result.Lock))
 	}
-	return result.Refused(), writeCheck(h.cmd.ErrOrStderr(), result)
+	return result, writeCheck(h.cmd.ErrOrStderr(), result)
 }
 
 func newSessionStartCommand(deps Deps) *cobra.Command {
@@ -254,12 +299,15 @@ func newGuardCommand(deps Deps) *cobra.Command {
 		Long: "Read Claude Code's PreToolUse JSON on stdin, and exit 2, saying to use ledger add, or to upgrade Ledger first for " +
 			"a record of a newer format, where the tool's file is a .ledger/record.jsonl, unless it is being mended by hand: a " +
 			"rebase, merge, cherry-pick or revert under way in its repository, the log unmerged in the index, or the log not " +
-			"loading for a reason other than two entries with one id, which ledger renumber mends. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
+			"loading for a reason other than two entries with one id, which ledger renumber mends, or a line no key on this machine opens, " +
+			"which it names, saying how to get access. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Input it can't read guards nothing, so the guard's own trouble never blocks a tool.
 			input, _ := io.ReadAll(cmd.InOrStdin())
-			if err := deps.Guard.Refusal(cmd.Context(), input); err != nil {
+			guard := deps.Guard
+			guard.Keys = func(p project.Project) project.Opener { return keyring(deps, p) }
+			if err := guard.Refusal(cmd.Context(), input); err != nil {
 				return blockedError{err}
 			}
 			return nil

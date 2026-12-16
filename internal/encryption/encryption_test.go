@@ -22,12 +22,13 @@ import (
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/setup"
 	"github.com/leeovery/ledger/internal/unlock"
 )
 
 const (
-	settingsText  = "format = 4\nowner = \"Lee\"\n"
+	settingsText  = "format = 5\nowner = \"Lee\"\n"
 	stageLee      = "add -- :(top,literal).ledger/access/lee"
 	stageAttrs    = "add -- :(top,literal).ledger/.gitattributes"
 	renormalize   = "add --renormalize -- :(top,literal).ledger"
@@ -136,7 +137,7 @@ func (w *world) on(t *testing.T, key string) encryption.On {
 
 func (w *world) project(t *testing.T) project.Project {
 	t.Helper()
-	p, err := project.Open(t.Context(), git.Repo{Runner: w.git}, 4)
+	p, err := project.Open(t.Context(), git.Repo{Runner: w.git}, record.Format)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
@@ -213,7 +214,7 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOnAndStages
 	if got, want := w.read(t, ".ledger/.gitattributes"), "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"; got != want {
 		t.Errorf(".ledger/.gitattributes reads %q, want %q", got, want)
 	}
-	if got, want := w.read(t, ".ledger.toml"), "format = 4\nencrypt = true\nowner = \"Lee\"\n"; got != want {
+	if got, want := w.read(t, ".ledger.toml"), "format = 5\nencrypt = true\nowner = \"Lee\"\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	staged := slices.DeleteFunc(ran(w.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
