@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-16
+
+Keep the design record encrypted in git while everyone with a key still reads and writes it as plain text.
+
+💥 Breaking
+- Ledger's git hooks are now entries in the repository's git config instead of hook files — run `ledger init` again in each clone to write them; it refuses on a git older than 2.54.
+- The record is now format 5 — run `ledger migrate` before any command that writes will work.
+
+✨ Added
+- `ledger encrypt on` and `ledger encrypt off` — keep the record encrypted line by line in git and plain on disk, and turn it back to plain, each staged for you to commit.
+- `ledger key new` and `ledger key list` — make and list your keys, which open every encrypted record you're given access to; `LEDGER_KEY` supplies a key in cloud sessions.
+- `ledger access add`, `remove`, `rotate` and `list` — give a teammate's key access, take it away, or change the project key without re-encrypting.
+- A locked record (no key here opens it) is named with its first sealed line and how to get access — readers show what they can, writers refuse, and Claude records nothing.
+- Pre-commit and pre-push refuse a plain line in an encrypted record, and the push check names the commit and how to rewrite it.
+- Commands check out again, plain, files a checkout left sealed once a key here opens them.
+- `ledger init` in an already set-up repository now adds missing Claude Code hooks and the `CLAUDE.md` section, skipping with a fix any file it can't read.
+- `ledger check` and the session summary report missing Claude Code hooks or `CLAUDE.md` section.
+- `ledger check` reports a research report a page cites that doesn't exist.
+- Guides for encryption, the new commands and four troubleshooting pages.
+
+🔧 Changed
+- The session-start summary lists every live spec instead of the first ten.
+- A page citing a finished experiment is refused.
+- A `pages` entry in `.ledger.toml` that matches no file is now reported, never refused.
+- The git hooks print the older-format notice once a run, telling you to migrate without asking you to run the command again.
+- A git hook's own run leaves out the "can't confirm" reports.
+- Claude commits each change to the record as it's made, and keeps the record on the default branch while work is built on another.
+- `ledger init` setup guide is shorter, and the practice now says git hooks are config entries.
+
+🗑️ Removed
+- Git LFS handling in the pre-push hook, `ledger hook pre-push --lfs`, and `core.hooksPath` support — Ledger no longer writes, reads or advises about hook files.
+- The troubleshooting pages on hooks Ledger can't confirm and Git LFS after Ledger.
+
 ## [0.5.0] - 2026-12-15
 
 Withdraw entries take back what was recorded too soon, with nothing left in its place.
