@@ -15,6 +15,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/filter"
@@ -28,7 +29,7 @@ import (
 )
 
 const (
-	settingsText  = "format = 5\nowner = \"Lee\"\n"
+	settingsText  = "format = 6\nowner = \"Lee\"\n"
 	stageLee      = "add -- :(top,literal).ledger/access/lee"
 	stageAttrs    = "add -- :(top,literal).ledger/.gitattributes"
 	renormalize   = "add --renormalize -- :(top,literal).ledger"
@@ -48,8 +49,9 @@ const (
 // index.
 var indexLocked = git.Result{Stderr: []byte("fatal: Unable to create '.git/index.lock': File exists.\n")}
 
-// world is a project set up for Ledger in a folder of its own, a keys
-// folder beside it, and git faked: its global config holding nothing, and
+// world is a project set up for Ledger in a folder of its own, its
+// attributes the union lines init writes, a keys folder beside it, and git
+// faked: its global config holding nothing, and
 // its index now.md sealed, as a renormalize may leave it, and plain.md
 // plain, which each add that succeeds changes.
 type world struct {
@@ -64,6 +66,7 @@ func newWorld(t *testing.T) *world {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".ledger.toml"), settingsText)
 	writeFile(t, filepath.Join(root, ".ledger", "now.md"), "# Now\n")
+	writeFile(t, filepath.Join(root, ".ledger", ".gitattributes"), string(attributes.Union()))
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -211,10 +214,11 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOnAndStages
 		t.Fatalf("Enable() error = %v", err)
 	}
 
-	if got, want := w.read(t, ".ledger/.gitattributes"), "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"; got != want {
-		t.Errorf(".ledger/.gitattributes reads %q, want %q", got, want)
+	want := "record.jsonl merge=union\nsessions/** merge=union\n* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
+	if got := w.read(t, ".ledger/.gitattributes"); got != want {
+		t.Errorf(".ledger/.gitattributes reads %q, want %q: the filter's lines beside the union lines", got, want)
 	}
-	if got, want := w.read(t, ".ledger.toml"), "format = 5\nencrypt = true\nowner = \"Lee\"\n"; got != want {
+	if got, want := w.read(t, ".ledger.toml"), "format = 6\nencrypt = true\nowner = \"Lee\"\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	staged := slices.DeleteFunc(ran(w.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
@@ -285,10 +289,11 @@ func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testin
 			if !ok || !strings.Contains(err.Error(), "so encryption stays off") || !strings.HasSuffix(fixer.Fix(), "run ledger encrypt on again") {
 				t.Fatalf("Enable() failing at %s = %v; want encryption off, and the fix to run it again", tt.name, err)
 			}
-			for _, gone := range []string{".ledger/access", ".ledger/.gitattributes"} {
-				if _, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(gone))); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("%s after Enable() failed at %s: %v; want it gone", gone, tt.name, err)
-				}
+			if _, err := os.Stat(filepath.Join(w.root, ".ledger", "access")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf(".ledger/access after Enable() failed at %s: %v; want it gone", tt.name, err)
+			}
+			if got := w.read(t, ".ledger/.gitattributes"); got != string(attributes.Union()) {
+				t.Errorf(".ledger/.gitattributes after Enable() failed at %s reads %q, want it put back as it was", tt.name, got)
 			}
 			if got := w.read(t, ".ledger.toml"); got != settingsText {
 				t.Errorf(".ledger.toml after Enable() failed at %s reads %q, want it as it was", tt.name, got)
@@ -427,10 +432,11 @@ func TestEnableInterruptedStillUndoesWhatItWrote(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "so encryption stays off") {
 		t.Fatalf("Enable() interrupted at the renormalize = %v; want it interrupted, encryption off", err)
 	}
-	for _, gone := range []string{".ledger/access", ".ledger/.gitattributes"} {
-		if _, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(gone))); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("%s after Enable() was interrupted: %v; want it gone", gone, err)
-		}
+	if _, err := os.Stat(filepath.Join(w.root, ".ledger", "access")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(".ledger/access after Enable() was interrupted: %v; want it gone", err)
+	}
+	if got := w.read(t, ".ledger/.gitattributes"); got != string(attributes.Union()) {
+		t.Errorf(".ledger/.gitattributes after Enable() was interrupted reads %q, want it put back as it was", got)
 	}
 	if got, ok := putBackWith(w.git); !ok || !strings.HasSuffix(got, before) {
 		t.Errorf("Enable() interrupted put the index back with %q, %t; want it put back all the same", got, ok)
@@ -527,15 +533,28 @@ func TestEnableLocksForTheKeyNamedAmongSeveral(t *testing.T) {
 	}
 }
 
+func TestEnableAddsTheFiltersLinesBesideEveryLineThere(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	writeFile(t, filepath.Join(w.root, ".ledger", ".gitattributes"), string(attributes.Union())+"*.md diff=markdown\n")
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err != nil {
+		t.Fatalf("Enable() error = %v", err)
+	}
+
+	if got, want := w.read(t, ".ledger/.gitattributes"), string(attributes.Union())+"*.md diff=markdown\n"+string(filter.Attributes()); got != want {
+		t.Errorf(".ledger/.gitattributes reads %q, want %q", got, want)
+	}
+}
+
 func TestEnableRefusesAndWritesNothing(t *testing.T) {
 	tests := []struct {
-		name       string
-		keys       []string // the keys in the keys folder, by name
-		key        string   // the key named, "" for none
-		settings   string   // .ledger.toml, where it isn't settingsText
-		attributes string   // .ledger/.gitattributes, where it is there
-		want       string
-		wantFix    string
+		name     string
+		keys     []string // the keys in the keys folder, by name
+		key      string   // the key named, "" for none
+		settings string   // .ledger.toml, where it isn't settingsText
+		want     string
+		wantFix  string
 	}{
 		{
 			name:    "a keys folder with no key",
@@ -561,13 +580,6 @@ func TestEnableRefusesAndWritesNothing(t *testing.T) {
 			settings: settingsText + "encrypt = true\n",
 			want:     "encryption is already on: .ledger.toml sets encrypt = true",
 		},
-		{
-			name:       "attributes of the record's own",
-			keys:       []string{"lee"},
-			attributes: "*.md diff=markdown\n",
-			want:       ".ledger/.gitattributes is already there, holding attributes of its own, and encrypt on writes the record's",
-			wantFix:    "move .ledger/.gitattributes aside, then ledger encrypt on",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -577,9 +589,6 @@ func TestEnableRefusesAndWritesNothing(t *testing.T) {
 			}
 			if tt.settings != "" {
 				writeFile(t, filepath.Join(w.root, ".ledger.toml"), tt.settings)
-			}
-			if tt.attributes != "" {
-				writeFile(t, filepath.Join(w.root, ".ledger", ".gitattributes"), tt.attributes)
 			}
 			settingsBefore := w.read(t, ".ledger.toml")
 

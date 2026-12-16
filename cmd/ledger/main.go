@@ -20,7 +20,6 @@ import (
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
-	"github.com/leeovery/ledger/internal/renumber"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
@@ -57,7 +56,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Err:         stderr,
 		ReadFile:    os.ReadFile,
 		Checker:     check.Checker{Git: git.Exec{}},
-		Renumberer:  renumber.Renumberer{Git: git.Exec{}},
 		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},

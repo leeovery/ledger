@@ -33,12 +33,15 @@ type Applied struct {
 	Brings string
 }
 
-// Report is what Migrate did: the record's format before and after, and each
-// migration applied, in order. Where From is To, nothing was written.
+// Report is what Migrate did: the record's format before and after, each
+// migration applied, in order, and the files it wrote or removed, from the
+// repository's root, the settings last. Where From is To, nothing was
+// written.
 type Report struct {
 	From    int
 	To      int
 	Applied []Applied
+	Changed []string
 }
 
 // Migrate applies each migration from the record's format up to the one
@@ -92,7 +95,8 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, error
 	if err := atomicfile.WriteAll(changed(p.Root, before, after)); err != nil {
 		return Report{}, fmt.Errorf("write the migrated record: %w", err)
 	}
-	return Report{From: from, To: to, Applied: applied}, nil
+	writes, removes := changedPaths(before, after)
+	return Report{From: from, To: to, Applied: applied, Changed: slices.Concat(writes, removes, []string{settings.File})}, nil
 }
 
 // steps are the migrations from format from up to format to, in order.
@@ -227,26 +231,39 @@ func replays(log []byte, rules record.Rules) error {
 	return err
 }
 
-// changed are the files to write, in order: each text after holds that
-// before doesn't, or holds otherwise, with the mode of the file it was moved
-// from, if it was; then each file before holds that after doesn't, to
-// remove; then the settings, last. So a file a migration moves is written at
-// its new path before its old one goes, and the format moves on only once
-// every other file has.
-func changed(root string, before Texts, after migrated) []atomicfile.File {
-	var writes, removes []atomicfile.File
+// changedPaths are, but the settings, the files after holds that before
+// doesn't, or holds otherwise, to write; and those before holds that after
+// doesn't, to remove.
+func changedPaths(before Texts, after migrated) (writes, removes []string) {
 	for _, f := range after.texts.paths() {
 		if old, ok := before[f]; f != settings.File && (!ok || !bytes.Equal(old, after.texts[f])) {
-			writes = append(writes, file(at(root, f), after.texts[f], atomicfile.PermOf(at(root, after.origin(f)))))
+			writes = append(writes, f)
 		}
 	}
 	for _, f := range before.paths() {
 		if _, ok := after.texts[f]; !ok {
-			removes = append(removes, atomicfile.File{Path: at(root, f), Remove: true})
+			removes = append(removes, f)
 		}
 	}
+	return writes, removes
+}
+
+// changed are the files to write, in order: each changedPaths writes, with
+// the mode of the file it was moved from, if it was; then each it removes;
+// then the settings, last. So a file a migration moves is written at its new
+// path before its old one goes, and the format moves on only once every
+// other file has.
+func changed(root string, before Texts, after migrated) []atomicfile.File {
+	writes, removes := changedPaths(before, after)
+	var files []atomicfile.File
+	for _, f := range writes {
+		files = append(files, file(at(root, f), after.texts[f], atomicfile.PermOf(at(root, after.origin(f)))))
+	}
+	for _, f := range removes {
+		files = append(files, atomicfile.File{Path: at(root, f), Remove: true})
+	}
 	settingsAt := at(root, settings.File)
-	return slices.Concat(writes, removes, []atomicfile.File{file(settingsAt, after.texts[settings.File], atomicfile.PermOf(settingsAt))})
+	return append(files, file(settingsAt, after.texts[settings.File], atomicfile.PermOf(settingsAt)))
 }
 
 // at is the path on disk of f, a path from the repository's root at root.

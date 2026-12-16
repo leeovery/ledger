@@ -3,4 +3,5 @@ format 3: retitled two as three
 migrated the record from format 1 to format 3
 format 2 brings entries titled two
 format 3 brings entries titled three
+next: stage and commit .ledger/record.jsonl and .ledger.toml
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on

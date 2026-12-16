@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -12,18 +13,14 @@ import (
 // Driver is the filter's name, in git's config and the record's attributes.
 const Driver = "ledger"
 
-// AttributesFile is where an encrypted record's attributes are, from the
-// repository's root.
-const AttributesFile = record.Dir + "/.gitattributes"
-
-// Attributes are the text of an encrypted record's attributes: every file
-// under .ledger/ goes through the filter, as written, with no line endings
-// changed, so a machine changing them never sees a stored line it can't
-// tell is one; but the attributes themselves and the access files, which
-// git keeps as they are.
+// Attributes are the lines an encrypted record's attributes hold beside the
+// union lines: every file under .ledger/ goes through the filter, as
+// written, with no line endings changed, so a machine changing them never
+// sees a stored line it can't tell is one; but the attributes themselves
+// and the access files, which git keeps as they are.
 func Attributes() []byte {
 	return []byte("* filter=" + Driver + " diff=" + Driver + " -text\n" +
-		path.Base(AttributesFile) + " -filter -diff\n" +
+		path.Base(attributes.File) + " -filter -diff\n" +
 		path.Base(access.Dir) + "/** -filter -diff\n")
 }
 
@@ -32,7 +29,7 @@ func Attributes() []byte {
 // but the access files and any .gitattributes, at any depth, as a pattern
 // with no slash matches a name in every folder.
 func Seals(p string) bool {
-	return strings.HasPrefix(p, record.Dir+"/") && path.Base(p) != path.Base(AttributesFile) && !strings.HasPrefix(p, access.Dir+"/")
+	return strings.HasPrefix(p, record.Dir+"/") && path.Base(p) != path.Base(attributes.File) && !strings.HasPrefix(p, access.Dir+"/")
 }
 
 // ProcessKey is the setting in git's config naming the ledger git runs as

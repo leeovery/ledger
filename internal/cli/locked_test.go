@@ -47,7 +47,7 @@ func sealedLedger(t *testing.T, ours, theirs crypt.Ring) *ledger {
 	stored := sealedBy(t, ours, d1+"\n") + sealedBy(t, theirs, d2)
 	l.git.Index(map[string]string{".ledger/record.jsonl": stored})
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), string(ours.Open([]byte(stored))))
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 5\nencrypt = true\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 6\nencrypt = true\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	if _, err := unlock.CacheIn(filepath.Join(l.root, ".git")).Add(t.Context(), unlock.Opens(ours)); err != nil {
 		t.Fatal(err)
 	}

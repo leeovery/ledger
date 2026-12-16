@@ -19,7 +19,7 @@ func TestMigrationToFormat5ChangesNothingButTheFormat(t *testing.T) {
 
 	brings := "the encrypt setting: a project may keep its record encrypted in git, each line on its own, " +
 		"and plain on disk on every machine with a key"
-	want := migrate.Report{From: 4, To: 5, Applied: []migrate.Applied{{To: 5, Did: "nothing to rewrite", Brings: brings}}}
+	want := migrate.Report{From: 4, To: 5, Applied: []migrate.Applied{{To: 5, Did: "nothing to rewrite", Brings: brings}}, Changed: []string{settings.File}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() of a format 4 record = %+v, %v; want %+v", r, err, want)
 	}

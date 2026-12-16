@@ -47,7 +47,7 @@ func (s *State) ensureReplacing(e Entry) error {
 	}
 	switch {
 	case len(e.Replaces) > 0 && e.Reason == "":
-		return fmt.Errorf("replaces %s without a reason: give reason, %s", andList(idStrings(e.Replaces)), oneOf(reasonNames()))
+		return fmt.Errorf("replaces %s without a reason: give reason, %s", AndList(idStrings(e.Replaces)), oneOf(reasonNames()))
 	case len(e.Replaces) == 0 && e.Reason != "":
 		return errors.New("reason is given without replaces: a reason says why an entry replaces another")
 	}

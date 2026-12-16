@@ -19,7 +19,7 @@ func TestMigrationToFormat4ChangesNothingButTheFormat(t *testing.T) {
 
 	brings := "the withdraw entry: an entry recorded too soon, or saying what wasn't said, leaves force with nothing in its place, " +
 		"and a question it answered opens again"
-	want := migrate.Report{From: 3, To: 4, Applied: []migrate.Applied{{To: 4, Did: "nothing to rewrite", Brings: brings}}}
+	want := migrate.Report{From: 3, To: 4, Applied: []migrate.Applied{{To: 4, Did: "nothing to rewrite", Brings: brings}}, Changed: []string{settings.File}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() of a format 3 record = %+v, %v; want %+v", r, err, want)
 	}

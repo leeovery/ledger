@@ -140,18 +140,3 @@ func rangeEnd(line string, m Mention, after []Mention) (int, bool) {
 	}
 	return 0, false
 }
-
-// rewrite is text with each id it names replaced by what to gives for it,
-// every one at once, so a chain such as D4 to D6 and D6 to D8 moves each id
-// once.
-func (sc Scanner) rewrite(text string, to func(ID) ID) string {
-	var b strings.Builder
-	last := 0
-	for _, at := range sc.spans(text) {
-		b.WriteString(text[last:at[0]])
-		b.WriteString(string(to(ID(text[at[0]:at[1]]))))
-		last = at[1]
-	}
-	b.WriteString(text[last:])
-	return b.String()
-}

@@ -25,14 +25,18 @@ func newHookCommand(deps Deps) *cobra.Command {
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(newSessionStartCommand(deps), newGuardCommand(deps))
-	cmd.AddCommand(newCommitHookCommand(deps, githooks.PreCommit), newCommitHookCommand(deps, githooks.PreMergeCommit))
+	cmd.AddCommand(
+		newCommitHookCommand(deps, githooks.PreCommit, check.Index()),
+		newCommitHookCommand(deps, githooks.PreMergeCommit, check.Merge()),
+	)
 	cmd.AddCommand(newPrePushCommand(deps))
 	return cmd
 }
 
 // newCommitHookCommand is what git's hook of the name runs before a
-// commit, or a merge git makes itself, which skips pre-commit.
-func newCommitHookCommand(deps Deps, name string) *cobra.Command {
+// commit, or a merge git makes itself, which skips pre-commit: it checks
+// what the commit holds, as the subject s.
+func newCommitHookCommand(deps Deps, name string, s check.Subject) *cobra.Command {
 	return &cobra.Command{
 		Use:   name,
 		Short: "Check what the next commit holds, as ledger check --staged does: what git's " + name + " hook runs",
@@ -43,7 +47,7 @@ func newCommitHookCommand(deps Deps, name string) *cobra.Command {
 				return err
 			}
 			h := newHookCheck(cmd, deps, p)
-			refused, err := h.check(check.Index())
+			refused, err := h.check(s)
 			if err != nil {
 				return err
 			}
@@ -243,8 +247,8 @@ func newGuardCommand(deps Deps) *cobra.Command {
 		Long: "Read Claude Code's PreToolUse JSON on stdin, and exit 2, saying to use ledger add, or to upgrade Ledger first for " +
 			"a record of a newer format, where the tool's file is a .ledger/record.jsonl, unless it is being mended by hand: a " +
 			"rebase, merge, cherry-pick or revert under way in its repository, the log unmerged in the index, or the log not " +
-			"loading for a reason other than two entries with one id, which ledger renumber mends, or a line no key on this machine opens, " +
-			"which it names, saying how to get access. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
+			"loading, as where two entries have one id. A log that doesn't load because no key on this machine opens a line of it " +
+			"is refused, the line named, with how to get access. Otherwise, and for input or a repository it can't read, exit 0 and print nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Input it can't read guards nothing, so the guard's own trouble never blocks a tool.

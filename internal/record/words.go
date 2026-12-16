@@ -24,8 +24,8 @@ func OrList(items []string) string {
 	return joinLast(items, " or ")
 }
 
-// andList words items together: "a", "a and b", "a, b and c".
-func andList(items []string) string {
+// AndList words items together: "a", "a and b", "a, b and c".
+func AndList(items []string) string {
 	return joinLast(items, " and ")
 }
 

@@ -2,6 +2,7 @@ package record
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -137,6 +138,33 @@ func TestAddEndsALastLineMissingItsNewline(t *testing.T) {
 
 	if got := strings.Count(string(w.log.text), "\n"); got != 2 || len(w.state().Lines()) != 2 {
 		t.Errorf("after add(), the log holds %d newlines and %d entries, want 2 and 2: %q", got, len(w.state().Lines()), w.log.text)
+	}
+}
+
+// TestAddRefusesALineTheLogHoldsAlready makes a retag, then one back, then
+// the first again on one day: written, its line would be the first's, read
+// as that one entry, and the area would stay where the second put it.
+func TestAddRefusesALineTheLogHoldsAlready(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec("area", "a"), retag("ids", ids("D1"), "area", "b", "why", "w"), retag("ids", ids("D1"), "area", "a", "why", "w"))
+	before := bytes.Clone(w.log.text)
+
+	_, err := w.add(retag("ids", ids("D1"), "area", "b", "why", "w"))
+
+	repeated, ok := errors.AsType[*RepeatedLineError](err)
+	want := "new entry: line 2 of the log is this line already, and a line written twice is read as one entry"
+	if !ok || repeated.Num != 2 || err.Error() != want {
+		t.Fatalf("add() of the first retag again = %v; want %q", err, want)
+	}
+	wantFix := "tell this entry apart by a different why; where its type takes none, as an assign or an agree, say it under a new heading in today's session file"
+	if fix := repeated.Fix(); fix != wantFix {
+		t.Errorf("Fix() = %q, want %q", fix, wantFix)
+	}
+	if !bytes.Equal(w.log.text, before) {
+		t.Errorf("add() refused, yet the log changed to %q", w.log.text)
+	}
+	if _, err := w.add(retag("ids", ids("D1"), "area", "b", "why", "back again")); err != nil {
+		t.Errorf("add() of the retag with a different why = %v, want it added", err)
 	}
 }
 

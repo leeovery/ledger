@@ -34,7 +34,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	m := newMachine(t)
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	m.cd(filepath.Join(root, ".ledger", "sessions"))
 
@@ -66,10 +66,10 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 
 	code, stdout, stderr := m.ledger("", "migrate")
 
-	if want := "migrated the record from format 1 to format 5\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 1 to format 6\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
-	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 5\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 6\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {
@@ -93,7 +93,7 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 
 	code, stdout, stderr := m.ledger("", "list", "--json")
 
-	notice := "ledger: the record is format 2, older than this Ledger, which writes format 5: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
+	notice := "ledger: the record is format 2, older than this Ledger, which writes format 6: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
 		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
 	}
@@ -300,7 +300,11 @@ func TestTheGuardLetsTheLogBeMendedOnlyWhileItMustBe(t *testing.T) {
 	d1 := `{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"keys","title":"t","text":"t"}` + "\n"
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), d1+d1)
 	if code := guard(); code != 2 {
-		t.Errorf("ledger hook guard on a log with D1 twice = %d, want 2: ledger renumber mends that", code)
+		t.Errorf("ledger hook guard on a log holding a line twice = %d, want 2: the line is one entry, and the log loads", code)
+	}
+	write(t, filepath.Join(root, ".ledger", "record.jsonl"), d1+strings.Replace(d1, `"title":"t"`, `"title":"another"`, 1))
+	if code := guard(); code != 0 {
+		t.Errorf("ledger hook guard on a log holding two entries with one id = %d, want 0: the clash is mended by hand", code)
 	}
 }
 
@@ -405,7 +409,7 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init to write Ledger's entries = %d, stderr %q", code, stderr)

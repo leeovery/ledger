@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,7 +46,7 @@ func TestAgentOnARecordThatWontReadPrintsWhatTheHookPrints(t *testing.T) {
 }
 
 func TestABrokenRecordMidRebasePointsToBranches(t *testing.T) {
-	const rebasing = "a rebase is under way: mend the log as Branches, in the practice below, says, then go on with the rebase\n"
+	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice below, says\n"
 	tests := []struct {
 		name string
 		log  string
@@ -145,7 +146,7 @@ func TestHookCommitHooksCheckWhatTheNextCommitHolds(t *testing.T) {
 		t.Run(hook, func(t *testing.T) {
 			l := newLedger(t)
 			noDefaultBranch(l.git.Index(map[string]string{
-				".ledger.toml":         "format = 5\nowner = \"Lee\"\n",
+				".ledger.toml":         "format = 6\nowner = \"Lee\"\n",
 				".ledger/record.jsonl": "",
 				".ledger/product.md":   "- A point (D8).\n",
 			}))
@@ -195,7 +196,7 @@ func pushed(t *testing.T) (l *ledger, good, bad string) {
 	good, bad = "1111111111111111111111111111111111111111", "bad0000000000000000000000000000000000000"
 	tree := func(cites string) map[string]string {
 		return map[string]string{
-			".ledger.toml":         "format = 5\nowner = \"Lee\"\n",
+			".ledger.toml":         "format = 6\nowner = \"Lee\"\n",
 			".ledger/record.jsonl": line("D1"),
 			sessionPath:            session,
 			".ledger/product.md":   "- A point (" + cites + ").\n",
@@ -320,7 +321,7 @@ func committing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l := newLedger(t)
 	noDefaultBranch(l.git.Index(map[string]string{
-		".ledger.toml":         "format = 5\nowner = \"Lee\"\n",
+		".ledger.toml":         "format = 6\nowner = \"Lee\"\n",
 		".ledger/record.jsonl": "",
 		".ledger/product.md":   "- A point (D8).\n",
 	}))
@@ -352,7 +353,7 @@ func beforeLedger(t *testing.T) (*ledger, string) {
 func passing(t *testing.T) (*ledger, string) {
 	t.Helper()
 	l, good, _ := pushed(t)
-	l.git.Index(map[string]string{".ledger.toml": "format = 5\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
+	l.git.Index(map[string]string{".ledger.toml": "format = 6\nowner = \"Lee\"\n", ".ledger/record.jsonl": ""})
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
@@ -368,12 +369,12 @@ func pushingBoth(t *testing.T) (*ledger, string) {
 func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
 	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
 	// The hook's commit or push goes on, so there's no command to run again.
-	const hookNotice = "ledger: the record is format 5, older than this Ledger, which writes format 6: run ledger migrate now, do the steps it prints, and commit\n"
+	const hookNotice = "ledger: the record is format 6, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit\n"
 	tests := []struct {
 		name    string
 		args    []string
 		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
-		notice  string                                       // what the hook says, of format 5 to a Ledger writing format 6
+		notice  string                                       // what the hook says, of format 6 to a Ledger writing format 7
 	}{
 		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, hookNotice},
 		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, hookNotice},
@@ -388,7 +389,7 @@ func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l, stdin := tt.arrange(t)
 			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
-			l.writes = 6
+			l.writes = 7
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
@@ -454,5 +455,47 @@ func TestEveryCommandButInitWithTheSettingsGoneFromTheWorkingTreeSaysToRestoreTh
 	want := "ledger: .ledger.toml is gone from the working tree, though HEAD holds it\nfix: restore it with git restore .ledger.toml\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger overview with .ledger.toml deleted = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestHookPreMergeCommitHoldsHEADsLinesWhereverGitsMergePutsThem(t *testing.T) {
+	const head = "c0ffeec0ffeec0ffeec0ffeec0ffeec0ffeec0ff"
+	tests := []struct {
+		name, hook string
+		squashing  bool // git merge --squash left its message waiting
+		code       int
+		want       string
+	}{
+		{"pre-commit", "pre-commit", false, 1, ".ledger/record.jsonl:2: changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back\n"},
+		{"pre-commit of a squash", "pre-commit", true, 0, ""},
+		{"pre-merge-commit", "pre-merge-commit", false, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			committed := map[string]string{
+				".ledger.toml":         "format = 6\nowner = \"Lee\"\n",
+				".ledger/record.jsonl": line("D1") + line("D7k2mx"),
+				sessionPath:            session,
+			}
+			merged := maps.Clone(committed)
+			merged[".ledger/record.jsonl"] = line("D1") + line("D8abcd") + line("D7k2mx")
+			squashMessage := filepath.Join(t.TempDir(), "SQUASH_MSG")
+			if tt.squashing {
+				write(t, squashMessage, "Squashed commit\n")
+			}
+			noDefaultBranch(l.git.Index(merged).
+				Stdout(headCommit, head+"\n").
+				Tree(head, committed).
+				Exit(verify("MERGE_HEAD"), 1).
+				Stdout("rev-parse --git-path SQUASH_MSG", squashMessage+"\n"))
+
+			code, stdout, stderr := l.run(t.Context(), "", "hook", tt.hook)
+
+			if code != tt.code || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger hook %s of a merge that put the merged branch's line before HEAD's = %d, stdout %q, stderr %q; want %d, nothing and %q",
+					tt.name, code, stdout, stderr, tt.code, tt.want)
+			}
+		})
 	}
 }

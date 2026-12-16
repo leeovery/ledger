@@ -226,7 +226,7 @@ func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
 }
 
 func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
-	root := newProject(t, "format = 5\nowner = \"Lee\"\n")
+	root := newProject(t, "format = 6\nowner = \"Lee\"\n")
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 }
 
 func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
-	root := newProject(t, "format = 5\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\n")
+	root := newProject(t, "format = 6\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\n")
 	write(t, filepath.Join(root, ".ledger", "history", "old.md"), "# Old\n\n## Decision\n")
 	write(t, filepath.Join(root, "src", "main.go"), "package main\n")
 	p, err := Open(t.Context(), repoAt(root), record.Format)

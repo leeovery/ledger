@@ -97,7 +97,7 @@ func TestMigrateAppliesEachMigrationInOrderOfItsFormat(t *testing.T) {
 	want := migrate.Report{From: 1, To: 3, Applied: []migrate.Applied{
 		{To: 2, Did: `renamed "one" to "two"`, Brings: `titles of "two"`},
 		{To: 3, Did: `renamed "two" to "three"`, Brings: `titles of "three"`},
-	}}
+	}, Changed: []string{logFile, settings.File}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
 	}

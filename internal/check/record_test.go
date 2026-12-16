@@ -1,11 +1,11 @@
 package check
 
 import (
+	"fmt"
+	"io/fs"
 	"reflect"
 	"testing"
 	"testing/fstest"
-
-	"github.com/leeovery/ledger/internal/git/gittest"
 )
 
 // problems are what judge refuses in tree for a project owned by Lee.
@@ -45,7 +45,7 @@ func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
 		question("Q2", "for", q("Natasha")),
 	})
 	v := inCommit(newProject(t, leeOwns), tree)
-	v.newFrom = 3
+	v.held = map[int]bool{1: true, 2: true}
 
 	got, err := judge(t.Context(), v)
 
@@ -69,78 +69,65 @@ func TestJudgeNamesALineThatIsNotAnEntryAndReadsNoFurther(t *testing.T) {
 	}
 }
 
-func TestJudgePointsTwoEntriesWithOneIDToRenumber(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1"), dec("D2"), dec("D2")})
+func TestJudgeRefusesTwoEntriesWithOneIDNamingBothAndHowToMendThem(t *testing.T) {
+	tree := ledgerTree([]string{dec("D1"), dec("D7k2mx"), dec("D7k2mx", "title", q("the branch's"))})
 
 	got := problems(t, tree)
 
-	want := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2; after a rebase, ledger renumber gives the branch's own entries the next free ids"}}
+	want := []Finding{{File: logPath, Line: 3, Text: "D7k2mx is already the id of line 2: two entries have one id; " +
+		"mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, " +
+		"leaving each session file's lines as they are"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() = %+v,\nwant %+v", got, want)
 	}
 }
 
-func TestJudgeSaysRenumberNeedsADefaultBranchWhereGitNamesNone(t *testing.T) {
-	v := inCommit(newProject(t, leeOwns), ledgerTree([]string{dec("D1"), dec("D2"), dec("D2")}))
-	v.repo.Runner = gittest.New().Stdout("remote", "fork\n").
-		Exit("symbolic-ref --quiet --short refs/remotes/fork/HEAD", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/remotes/fork/main^{commit}", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/remotes/fork/master^{commit}", 1).
-		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
-		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", "2222222222222222222222222222222222222222\n")
+// TestJudgeNamesTheEntryOfTwoWithOneIDTheDefaultBranchDoesntHold merges
+// main into a branch, union putting the branch's entry first: the default
+// branch's tip holds the later, so the earlier is the one to change.
+func TestJudgeNamesTheEntryOfTwoWithOneIDTheDefaultBranchDoesntHold(t *testing.T) {
+	shared, branchs, mains := dec("D1"), dec("D7k2mx", "title", q("the branch's")), dec("D7k2mx", "title", q("main's"))
+	const fix = "mend the log by hand: give the entry the default branch doesn't hold an id the log doesn't hold, its kind's letter, a digit from 2 to 9, " +
+		"then four of 23456789abcdefghjkmnpqrstuvwxyz, and change its branch's mentions of it in the log and the pages to match, " +
+		"leaving each session file's lines as they are"
+	tests := []struct {
+		name      string
+		tip, want string
+		line      int
+	}{
+		{"the default branch holding the later", shared + mains, "D7k2mx is the id of line 3 too, which the default branch holds: two entries have one id; " + fix, 2},
+		{"the default branch holding the earlier", shared + branchs, "D7k2mx is already the id of line 2: two entries have one id; " + fix, 3},
+		{"the default branch holding neither", shared, "D7k2mx is already the id of line 2: two entries have one id; " + fix, 3},
+		{"the default branch holding both", shared + branchs + mains, "D7k2mx is already the id of line 2: two entries have one id, and the default branch holds both; " +
+			"mend the log by hand: give one of the two an id the log doesn't hold, its kind's letter, a digit from 2 to 9, then four of 23456789abcdefghjkmnpqrstuvwxyz, " +
+			"change its mentions in the log and the pages to match, leaving each session file's lines as they are, " +
+			"and commit and push the mend with --no-verify, because it changes what the default branch holds", 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := inCommit(newProject(t, leeOwns), ledgerTree([]string{shared, branchs, mains}))
+			v.lineage = lineage{tips: []string{"main"}, readTip: func(commit string) (fs.FS, error) {
+				if commit != "main" {
+					return nil, fmt.Errorf("no commit %s", commit)
+				}
+				return files(logPath, tt.tip), nil
+			}}
 
-	got, err := judge(t.Context(), v)
+			got, err := judge(t.Context(), v)
 
-	want := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2; after a rebase, ledger renumber gives the branch's own entries the next free ids; " +
-		"Ledger can't find the default branch, which renumber needs: it looked for fork's HEAD, main and master, on fork and in this clone, and found none; " +
-		"where this clone lacks the branch, fetch it with git fetch fork <branch>:refs/remotes/fork/<branch>, then name it with git remote set-head fork <branch>"}}
-	if err != nil || !reflect.DeepEqual(got.problems, want) || len(got.reports) != 0 {
-		t.Errorf("judge() = problems %+v, reports %+v, %v;\nwant %+v and no report", got.problems, got.reports, err, want)
+			if want := []Finding{{File: logPath, Line: tt.line, Text: tt.want}}; err != nil || !reflect.DeepEqual(got.problems, want) {
+				t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
+			}
+		})
 	}
 }
 
-func TestJudgeReportsTwoEntriesWithOneIDWhileARebaseIsUnderWay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1"), dec("D2"), dec("D2", "said", q("nowhere"))})
+func TestJudgeReadsALineTheLogHoldsTwiceAsOneEntry(t *testing.T) {
+	tree := ledgerTree([]string{dec("D1"), dec("D7k2mx"), dec("D7k2mx"), dec("D8abcd", "relies_on", `["D7k2mx"]`)})
 
-	got, err := judge(t.Context(), midRebase(inCommit(newProject(t, leeOwns), tree)))
-
-	wantProblems := []Finding{{File: logPath, Line: 3, Text: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "nowhere"`}}
-	wantReports := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2: a rebase is under way, and once it has finished, " +
-		"ledger renumber gives the branch's own entries the next free ids"}}
-	if err != nil || !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
-		t.Errorf("judge() mid-rebase = problems %+v, reports %+v, %v;\nwant %+v and %+v", got.problems, got.reports, err, wantProblems, wantReports)
-	}
-}
-
-func TestJudgeRefusesAReplayFailureThatIsNoDuplicateWhileARebaseIsUnderWay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1"), dec("D2", "replaces", `["D9"]`, "reason", q("new-fact"))})
-
-	got, err := judge(t.Context(), midRebase(inCommit(newProject(t, leeOwns), tree)))
-
-	if err != nil || len(got.problems) != 1 || got.problems[0].Line != 2 || len(got.reports) != 0 {
-		t.Errorf("judge() mid-rebase of a replace naming nothing = problems %+v, reports %+v, %v; want it refused on line 2",
-			got.problems, got.reports, err)
-	}
-}
-
-// Mid-rebase, the first duplicate stops the replay, so a failure after it
-// goes unseen until the rebase has finished and renumber has run, when the
-// tip is judged in full.
-func TestJudgeStopsAtTheFirstDuplicateWhileARebaseIsUnderWay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1"), dec("D2"), dec("D2"), dec("D3", "replaces", `["D9"]`, "reason", q("new-fact"))})
-	p := newProject(t, leeOwns)
-
-	mid, err := judge(t.Context(), midRebase(inCommit(p, tree)))
-
-	wantReports := []Finding{{File: logPath, Line: 3, Text: "D2 is already the id of line 2: a rebase is under way, and once it has finished, " +
-		"ledger renumber gives the branch's own entries the next free ids"}}
-	if err != nil || len(mid.problems) != 0 || !reflect.DeepEqual(mid.reports, wantReports) {
-		t.Errorf("judge() mid-rebase = problems %+v, reports %+v, %v; want none, and %+v", mid.problems, mid.reports, err, wantReports)
-	}
-	renumbered := ledgerTree([]string{dec("D1"), dec("D2"), dec("D3"), dec("D4", "replaces", `["D9"]`, "reason", q("new-fact"))})
-	if after, err := judge(t.Context(), inCommit(p, renumbered)); err != nil || len(after.problems) != 1 || after.problems[0].Line != 4 {
-		t.Errorf("judge() once renumbered = %+v, %v; want the replace naming nothing refused on line 4", after.problems, err)
+	if got := problems(t, tree); len(got) != 0 {
+		t.Errorf("judge() of a log holding a line twice, as a replayed commit brings in = %+v, want no problems", got)
 	}
 }
 
@@ -253,7 +240,9 @@ func TestJudgeRefusesAHeadingUsedTwiceInASessionFile(t *testing.T) {
 
 	got := problems(t, tree)
 
-	const why = ": a said names a session file's heading by its slug, so each is used once"
+	const why = ": a said names a session file's heading by its slug, so each is used once; " +
+		"where union or a replayed commit repeated the section, delete this later copy, from line 7 to the next heading; " +
+		"delete several from the bottom up, or check again after each, because deleting one moves the lines below it"
 	want := []Finding{
 		{File: sessionPath, Line: 7, Text: `heading "the-ipad-key" is used again, first on line 3` + why},
 		{File: ".ledger/sessions/2026-12-02.md", Line: 7, Text: `heading "gold" is used again, first on line 5` + why},

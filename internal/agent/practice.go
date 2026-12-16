@@ -116,9 +116,9 @@ Each page has one job.
 ## Branches
 - The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.
 - What says a piece of work is built waits until the work reaches the default branch: moving its spec to specs/built/, a note naming where a decision was built, and deleting its line in now.md.
-- Rebase a design branch onto the default branch once, just before it lands.
-- While rebasing, resolve a conflict in the log by keeping the default branch's lines first, then the branch's; in a session file both sides started, the same way, leaving out the branch's copy of a heading the default branch's text already has. Resolve a conflict in a page by hand.
-- Once the rebase has finished, ` + "`ledger renumber`" + ` gives the branch's own entries free ids in the log, and asks about each line the branch wrote in a page or session file that mentions a moved id: fix a page's line where it means the branch's entry, and leave a session file's line as it is, noting the moves at the end of today's session file. Commit the renumbering, as until then renumber and check repeat its moves and questions. Then land the branch as the project does.
+- A branch that adds to the record merges or rebases as the project does. Git merges the log and the session files by union, as .ledger/.gitattributes sets, keeping both sides' lines with no conflict. Resolve a conflict in a page by hand.
+- Two entries with one id, one from each side, are a clash: ` + "`ledger check`" + ` and the git hooks refuse it, naming both lines. Mend it by hand, in the merge or once the rebase has finished: give the entry the default branch doesn't hold a new id the log doesn't hold, shaped as the refusal says, and change its branch's mentions of it in the log and the pages. Leave each session file's lines as they are. The guard lets the edit through while the clash stands. An id never changes otherwise.
+- Where union or a replayed commit repeats a section of a session file, ` + "`ledger check`" + ` refuses its heading used again. Delete the later copy, from its heading to the next.
 
 ## Entries
 Pipe one JSON object to ` + "`ledger add`" + `. It gives the id and the date, and refuses a bad entry, saying why.

@@ -1,6 +1,7 @@
 set up Ledger, owned by Dalia
 created .ledger.toml
 created .ledger/record.jsonl
+created .ledger/.gitattributes
 created .ledger/sessions/
 created .ledger/research/
 created .ledger/product.md

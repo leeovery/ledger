@@ -50,6 +50,7 @@ func (r Result) Refused() bool { return len(r.Problems) > 0 }
 // Subject is what a check judges: the working tree, the index, or a commit.
 type Subject struct {
 	index bool
+	merge bool   // a merge git made, its pre-merge-commit hook run before MERGE_HEAD
 	rev   string // a commit, as the caller named it
 	push  *Push  // the push a commit goes in, where the pre-push hook checks it
 }
@@ -81,6 +82,12 @@ func WorkingTree() Subject { return Subject{} }
 
 // Index is what the next commit holds.
 func Index() Subject { return Subject{index: true} }
+
+// Merge is what the commit of a merge git made holds, as its pre-merge-commit
+// hook gives it: the index, HEAD's lines kept wherever git's union rule put
+// them. Git writes MERGE_HEAD only after the hook, so the merged branch's
+// lines are as git's merge kept them, which nothing has edited yet.
+func Merge() Subject { return Subject{index: true, merge: true} }
 
 // Commit is what the commit rev names holds.
 func Commit(rev string) Subject { return Subject{rev: rev} }
@@ -114,22 +121,19 @@ type Checker struct {
 // nothing to check, which it reports alone, unless what it keeps holds them,
 // when their removal is the one problem. Otherwise it finds every problem
 // there is, and reports a page past its limit, a heading, an evidence path
-// or a research report the log names that isn't there, the working tree's
-// log renumbered and not yet committed, what of the record git ignores, and
-// git hooks not turned on, or Ledger's Claude Code setup incomplete. Where
-// git names no default branch, it says so only in refusing two entries with
-// one id, which renumber needs one to mend. While a rebase is under way, it
-// reports two entries with one id rather than refusing them. Where the
-// index or the commit keeps the record encrypted, by its own settings, it
-// refuses a file of it that git stored with a line left plain (D104), read
-// as git stores it; but a commit checked by git's pre-push hook leaves them
-// to StoredPlainSent, which reads every commit the push sends, as history
-// keeps them. What it reads out of git of a record kept encrypted is opened
-// with c.Keys first, as is the working tree where the subject is it; where
-// a line of either stays sealed, the record is locked on this machine, and
-// it checks none of its content, finding only plain lines, what git
-// ignores and the hooks, and names the first such line, in path order, in
-// Lock. Its error is a failure to look, never a problem found.
+// or a research report the log names that isn't there, what of the record
+// git ignores, and git hooks not turned on, or Ledger's Claude Code setup
+// incomplete. Where the index or the commit keeps the record encrypted, by
+// its own settings, it refuses a file of it that git stored with a line
+// left plain (D104), read as git stores it; but a commit checked by git's
+// pre-push hook leaves them to StoredPlainSent, which reads every commit the
+// push sends, as history keeps them. What it reads out of git of a record
+// kept encrypted is opened with c.Keys first, as is the working tree where
+// the subject is it; where a line of either stays sealed, the record is
+// locked on this machine, and it checks none of its content, finding only
+// plain lines, what git ignores and the hooks, and names the first such
+// line, in path order, in Lock. Its error is a failure to look, never a
+// problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -165,7 +169,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	}
 	var found judged
 	if !rd.lock.Locked() {
-		if found, err = judgeContent(ctx, rd, v, held, s); err != nil {
+		if found, err = judgeContent(ctx, v, held); err != nil {
 			return Result{}, err
 		}
 	}
@@ -188,21 +192,19 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 
 // judgeContent is what the record's content holds against it, the subject
 // v against what the lineage held keeps: the log and the session files kept,
-// the frozen files unchanged, no new blank line in the log, the record
-// judged, and the working tree's log renumbered and not yet committed.
-func judgeContent(ctx context.Context, rd *reader, v subjectView, held lineage, s Subject) (judged, error) {
+// the frozen files unchanged, no new blank line in the log, and the record
+// judged.
+func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, error) {
 	var err error
-	if held.renumberedLog, err = renumberedLog(v.p, held); err != nil {
+	if v.held, err = heldLines(v.tree, held); err != nil {
 		return judged{}, err
 	}
-	if v.newFrom, err = newFrom(held); err != nil {
-		return judged{}, err
-	}
+	v.lineage = held
 	kept, err := keeps(v.tree, held, v.p.Settings)
 	if err != nil {
 		return judged{}, err
 	}
-	blank, err := blankLines(v.tree, held)
+	blank, err := blankLines(v.tree, v.held)
 	if err != nil {
 		return judged{}, err
 	}
@@ -210,20 +212,13 @@ func judgeContent(ctx context.Context, rd *reader, v subjectView, held lineage, 
 	if err != nil {
 		return judged{}, err
 	}
-	renumbered, err := renumbering(ctx, rd, v, held, s)
-	if err != nil {
-		return judged{}, err
-	}
-	return judged{
-		problems: slices.Concat(kept, blank, j.problems),
-		reports:  slices.Concat(j.reports, renumbered),
-	}, nil
+	return judged{problems: slices.Concat(kept, blank, j.problems), reports: j.reports}, nil
 }
 
 // unset is the check of a subject holding no settings: nothing to check,
 // unless what it keeps holds them, when removing them is refused.
 func unset(v subjectView, held lineage) (Result, error) {
-	removed, err := keptBy(v.tree, settings.File, held, ruleFor(settings.File, settings.Settings{}))
+	removed, err := keptBy(v.tree, settings.File, held, settings.Settings{})
 	if err != nil {
 		return Result{}, err
 	}
@@ -241,17 +236,16 @@ func inConflict(paths []string) Finding {
 // subjectView is what a check judges: the subject's files, the project by
 // the settings it holds, and the commit it builds on: HEAD for the working
 // tree and the index, where there is one, and the commit itself for a
-// commit. The working tree and the index may be in a rebase under way.
+// commit.
 type subjectView struct {
-	repo     git.Repo
 	tree     project.Tree
 	holdings project.Holdings // what the subject holds, and why not
 	p        project.Project
 	tip      string
-	what     string // the subject, as a finding names it
-	rebasing bool
-	newFrom  int       // the first line of the log that is the subject's own, as newFrom gives it
-	plain    []Finding // the files git stored with a line left plain, in a record the subject keeps encrypted
+	what     string       // the subject, as a finding names it
+	plain    []Finding    // the files git stored with a line left plain, in a record the subject keeps encrypted
+	held     map[int]bool // the lines of the log a ref holds, as heldLines gives them; every other is the subject's own
+	lineage  lineage      // what the subject keeps
 }
 
 // view is the subject's view, and whether it holds settings. The index and
@@ -261,16 +255,6 @@ type subjectView struct {
 // working tree is read from disk, what it holds being what git sees there,
 // as the index's is what it lists.
 func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjectView, bool, error) {
-	v, ok, err := filesOf(ctx, rd, p, s)
-	v.repo = rd.repo
-	if err != nil || !ok || s.isCommit() {
-		return v, ok, err
-	}
-	v.rebasing, err = rd.repo.Rebasing(ctx)
-	return v, true, err
-}
-
-func filesOf(ctx context.Context, rd *reader, p project.Project, s Subject) (subjectView, bool, error) {
 	repo := rd.repo
 	if !s.FromGit() {
 		head, _, err := repo.Commit(ctx, "HEAD")
