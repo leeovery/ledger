@@ -3,6 +3,7 @@
 package gittest
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -20,16 +21,17 @@ import (
 
 // Runner answers each git command with what was seeded for its arguments,
 // and records each it was asked to run, with its folder and what it was
-// piped. A tree or an index seeded with Tree or Index answers git's listing
-// of it, limited to the paths asked for, and git cat-file --batch by the
-// blobs piped to it, as git does. Git's listing of the working tree, unless
-// seeded, lists every file and link on disk under the command's folder but
-// .git/, as git does where nothing is ignored.
+// piped. A tree or an index seeded with Tree, Index or Unmerged answers
+// git's listing of it, limited to the paths asked for, and git cat-file
+// --batch by the blobs piped to it, as git does. Git's listing of the
+// working tree, unless seeded, lists every file and link on disk under the
+// command's folder but .git/, as git does where nothing is ignored.
 type Runner struct {
 	mu      sync.Mutex
 	answers map[string]answer
 	trees   map[string]map[string]string // by commit, then path
 	index   map[string]string            // by path; nil until seeded
+	staged  map[string][3]string         // unmerged files' base, ours and theirs, by path
 	blobs   map[string]string            // each seeded file's text, by its blob's id
 	ran     []git.Command
 }
@@ -88,6 +90,24 @@ func (f *Runner) Index(files map[string]string) *Runner {
 	return f
 }
 
+// Unmerged is the index holding the file at path unmerged, as a merge in
+// conflict leaves it: base, ours and theirs, each its text, at stages 1 to
+// 3.
+func (f *Runner) Unmerged(path, base, ours, theirs string) *Runner {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.index == nil {
+		f.index = make(map[string]string)
+	}
+	if f.staged == nil {
+		f.staged = make(map[string][3]string)
+	}
+	delete(f.index, path)
+	f.staged[path] = [3]string{base, ours, theirs}
+	f.addBlobs(map[string]string{"base": base, "ours": ours, "theirs": theirs})
+	return f
+}
+
 func (f *Runner) addBlobs(files map[string]string) {
 	for _, text := range files {
 		f.blobs[blobID(text)] = text
@@ -127,7 +147,7 @@ func (f *Runner) seeded(args string, cmd git.Command) (string, bool) {
 	case args == catBatch:
 		return f.batch(cmd.Stdin)
 	case strings.HasPrefix(args, lsIndex) && f.index != nil:
-		return listing(f.index, pathspecs(args, lsIndex), "100644 %s 0\t%s\x00"), true
+		return f.indexListing(pathspecs(args, lsIndex)), true
 	case strings.HasPrefix(args, lsWorking):
 		return working(cmd.Dir, pathspecs(args, lsWorking))
 	case strings.HasPrefix(args, lsTree):
@@ -155,6 +175,36 @@ func listing(files map[string]string, paths []string, format string) string {
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if under(p, paths) {
 			fmt.Fprintf(&out, format, blobID(files[p]), p)
+		}
+	}
+	return out.String()
+}
+
+// indexListing is git's listing of the index's entries under paths, or all
+// where there are none: each file at stage 0, and each unmerged one at
+// stages 1 to 3, by path, then stage.
+func (f *Runner) indexListing(paths []string) string {
+	type staged struct {
+		path  string
+		stage int
+		text  string
+	}
+	var all []staged
+	for p, text := range f.index {
+		all = append(all, staged{path: p, text: text})
+	}
+	for p, sides := range f.staged {
+		for i, text := range sides {
+			all = append(all, staged{path: p, stage: i + 1, text: text})
+		}
+	}
+	slices.SortFunc(all, func(a, b staged) int {
+		return cmp.Or(strings.Compare(a.path, b.path), cmp.Compare(a.stage, b.stage))
+	})
+	var out strings.Builder
+	for _, e := range all {
+		if under(e.path, paths) {
+			fmt.Fprintf(&out, "100644 %s %d\t%s\x00", blobID(e.text), e.stage, e.path)
 		}
 	}
 	return out.String()

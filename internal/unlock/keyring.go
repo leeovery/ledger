@@ -42,10 +42,15 @@ type Keyring struct {
 	// once read.
 	tips     crypt.Ring
 	tipsRead bool
+	// branchTips are the tips of every branch, one for each different
+	// folder of access files, once listed.
+	branchTips       []string
+	branchTipsListed bool
 	// unstaged is whether, as Sealing last found, a key made here sealed
 	// nothing only as no access file in the index locks it.
-	unstaged    bool
-	unsavedSaid bool // a failed write of the cache has been warned of
+	unstaged       bool
+	unsavedSaid    bool // a failed write of the cache has been warned of
+	passedOverSaid bool // a branch tip passed over has been warned of
 }
 
 // Keyring is a keyring that has found nothing yet.
@@ -56,27 +61,115 @@ func (f Finder) Keyring() *Keyring {
 // Opening is the ring that opens what it can of stored, the text of a stored
 // file. Where the keys it holds lack one a line of stored names, it opens
 // the access files in each of the commits that may lock it, in turn, as
-// places lists them, until it holds every key the lines name; a commit
-// already read is passed over. A key found this way opens lines, and seals
-// none. Where finding a key fails, it gives the ring found so far, which
-// still opens what it can, with the error.
+// places lists them, then at the tip of every branch, local and remote,
+// until it holds every key the lines name; a commit already read is passed
+// over. A key found this way opens lines, and seals none (D108). A place
+// whose access files can't be opened is passed over too, so one broken
+// access file hides no key another place holds. Where one of places is
+// passed over, or the machine's keys can't be read, Opening gives the ring
+// found, which opens what it can, with the error. A branch tip passed over
+// is warned of instead, once: a branch the commit doesn't come from never
+// stops a git command.
 func (k *Keyring) Opening(ctx context.Context, commit string, stored []byte) (crypt.Ring, error) {
 	if err := k.readCache(); err != nil {
 		return crypt.Ring{}, err
 	}
-	for _, rev := range places(commit) {
-		if len(k.rings.Opening().Lacks(stored)) == 0 {
+	if !k.lacks(stored) {
+		return k.rings.Opening(), nil
+	}
+	if _, err := k.identities(); err != nil {
+		return k.rings.Opening(), err
+	}
+	err := k.openAt(ctx, places(commit), stored)
+	if k.lacks(stored) {
+		err = errors.Join(err, k.openAtBranchTips(ctx, stored))
+	}
+	return k.rings.Opening(), err
+}
+
+// HoldsKeys reports whether the machine holds a key at all: one in the
+// cache, or a private key of its own to open access files with.
+func (k *Keyring) HoldsKeys() (bool, error) {
+	if err := k.readCache(); err != nil {
+		return false, err
+	}
+	if len(k.rings.Opening().Keys()) > 0 {
+		return true, nil
+	}
+	ids, err := k.identities()
+	return len(ids) > 0, err
+}
+
+// lacks reports whether a line of stored names a key the keyring doesn't
+// hold.
+func (k *Keyring) lacks(stored []byte) bool {
+	return len(k.rings.Opening().Lacks(stored)) > 0
+}
+
+// openAt opens the access files at each of revs in turn, each a commit or
+// theIndex, until the keyring holds every key a line of stored names. A rev
+// that fails is passed over, its error joined to those returned.
+func (k *Keyring) openAt(ctx context.Context, revs []string, stored []byte) error {
+	var errs []error
+	for _, rev := range revs {
+		if !k.lacks(stored) {
 			break
 		}
-		ring, err := k.at(ctx, rev)
-		if err == nil {
-			err = k.add(ctx, Opens(ring))
-		}
-		if err != nil {
-			return k.rings.Opening(), err
-		}
+		errs = append(errs, k.openOne(ctx, rev))
 	}
-	return k.rings.Opening(), nil
+	return errors.Join(errs...)
+}
+
+// openOne holds what the access files at rev open, a commit or theIndex.
+func (k *Keyring) openOne(ctx context.Context, rev string) error {
+	ring, err := k.at(ctx, rev)
+	if err != nil {
+		return err
+	}
+	if err := k.add(ctx, Opens(ring)); err != nil {
+		where := rev
+		if rev == theIndex {
+			where = "the index"
+		}
+		return fmt.Errorf("the access files in %s: %w", where, err)
+	}
+	return nil
+}
+
+// openAtBranchTips opens the access files at the tip of every branch,
+// local and remote, until the keyring holds every key a line of stored
+// names. Git names no commit for a cherry-pick, or a rebase's pick, and the
+// key may be on any branch. A tip whose access files can't be opened is
+// passed over, and warned of, once.
+func (k *Keyring) openAtBranchTips(ctx context.Context, stored []byte) error {
+	tips, err := k.everyBranchTip(ctx)
+	if err != nil {
+		return err
+	}
+	if err := k.openAt(ctx, tips, stored); err != nil && !k.passedOverSaid {
+		k.passedOverSaid = true
+		k.warn(fmt.Errorf("keys were looked for past a branch whose access files can't be opened: %w", err))
+	}
+	return nil
+}
+
+// everyBranchTip are the tips of every branch, local and remote, one for
+// each different folder of access files, listed once a process. With no
+// keys on the machine, nothing opens, and git isn't asked.
+func (k *Keyring) everyBranchTip(ctx context.Context) ([]string, error) {
+	if k.branchTipsListed {
+		return k.branchTips, nil
+	}
+	ids, err := k.identities()
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	tips, err := k.find.Repo.TipsHolding(ctx, access.Dir)
+	if err != nil {
+		return nil, err
+	}
+	k.branchTips, k.branchTipsListed = tips, true
+	return tips, nil
 }
 
 // places are where access files may lock a key a stored file names, in the

@@ -301,42 +301,83 @@ func (r Repo) BranchHolding(ctx context.Context, path string) (string, bool, err
 }
 
 // branchesHolding are the branches, local then remote, by their short
-// names, whose tips hold a file at path, asked of git in one run however
-// many there are. A remote's HEAD, which names another of its branches,
-// is skipped.
+// names, whose tips hold a file at path.
 func (r Repo) branchesHolding(ctx context.Context, path string) ([]string, error) {
+	tips, err := r.tipsAt(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	var holding []string
+	for _, t := range tips {
+		if t.held != "" {
+			holding = append(holding, t.name)
+		}
+	}
+	return holding, nil
+}
+
+// TipsHolding are commits at the tips of branches, local and remote, that
+// hold something at path, from the root: one for each different thing they
+// hold there, the first tip git lists holding it, local branches first. So
+// a folder that is the same on every branch is read once, however many
+// branches there are. Git is asked in two runs.
+func (r Repo) TipsHolding(ctx context.Context, path string) ([]string, error) {
+	tips, err := r.tipsAt(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	var commits, held []string
+	for _, t := range tips {
+		if t.held != "" && !slices.Contains(held, t.held) {
+			held = append(held, t.held)
+			commits = append(commits, t.commit)
+		}
+	}
+	return commits, nil
+}
+
+// tip is a branch's tip, and what it holds at a path: the object's id, ""
+// where it holds nothing there.
+type tip struct {
+	name, commit, held string
+}
+
+// tipsAt are the tips of the branches, local then remote, by their short
+// names, each with what it holds at path, asked of git in one run however
+// many there are. A remote's HEAD, which names another of its branches, is
+// skipped.
+func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
 	out, err := r.git(ctx, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var tips []tip
 	var asks strings.Builder
 	for line := range strings.Lines(string(out)) {
 		fields := strings.Fields(line)
 		if len(fields) != 2 {
 			continue
 		}
-		names = append(names, shortName(fields[1]))
+		tips = append(tips, tip{name: shortName(fields[1]), commit: fields[0]})
 		asks.WriteString(fields[0] + ":" + path + "\n")
 	}
-	if len(names) == 0 {
+	if len(tips) == 0 {
 		return nil, nil
 	}
 	found, err := r.gitWith(ctx, []byte(asks.String()), "cat-file", "--batch-check")
 	if err != nil {
 		return nil, err
 	}
-	var holding []string
 	answers := strings.Split(strings.TrimSuffix(string(found), "\n"), "\n")
-	if len(answers) != len(names) {
-		return nil, fmt.Errorf("git cat-file --batch-check answered %d of %d branches", len(answers), len(names))
+	if len(answers) != len(tips) {
+		return nil, fmt.Errorf("git cat-file --batch-check answered %d of %d branches", len(answers), len(tips))
 	}
 	for i, answer := range answers {
 		if !strings.HasSuffix(answer, " missing") {
-			holding = append(holding, names[i])
+			tips[i].held, _, _ = strings.Cut(answer, " ")
 		}
 	}
-	return holding, nil
+	return tips, nil
 }
 
 // NoDefaultBranchError is a repository where git names no default branch,

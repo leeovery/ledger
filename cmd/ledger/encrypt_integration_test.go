@@ -436,10 +436,17 @@ func TestAKeyOnlyAnotherBranchHoldsOpensButNeverSeals(t *testing.T) {
 // recipient is lee's public key, as ledger key list prints it.
 func (e *encrypted) recipient() string {
 	e.t.Helper()
-	code, stdout, stderr := ledger(e.t, "", "key", "list")
+	return leesRecipient(e.t)
+}
+
+// leesRecipient is lee's public key, the only one in the keys folder, as
+// ledger key list prints it.
+func leesRecipient(t *testing.T) string {
+	t.Helper()
+	code, stdout, stderr := ledger(t, "", "key", "list")
 	name, key, ok := strings.Cut(strings.TrimSuffix(stdout, "\n"), " ")
 	if code != 0 || !ok || name != "lee" || stderr != "" {
-		e.t.Fatalf("ledger key list = %d, stdout %q, stderr %q; want lee's key alone", code, stdout, stderr)
+		t.Fatalf("ledger key list = %d, stdout %q, stderr %q; want lee's key alone", code, stdout, stderr)
 	}
 	return key
 }

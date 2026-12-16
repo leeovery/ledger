@@ -70,13 +70,17 @@ func ringOf(t *testing.T, keys ...crypt.Key) crypt.Ring {
 // seal is text sealed under r with no prior version.
 func seal(t *testing.T, r crypt.Ring, text string) string {
 	t.Helper()
-	return sealOver(t, r, text, "")
+	return sealOver(t, r, text)
 }
 
-// sealOver is text sealed under r over the prior stored version.
-func sealOver(t *testing.T, r crypt.Ring, text, prior string) string {
+// sealOver is text sealed under r over the prior stored versions.
+func sealOver(t *testing.T, r crypt.Ring, text string, prior ...string) string {
 	t.Helper()
-	got, err := r.Seal(crypt.File{Plain: []byte(text), Prior: []byte(prior)})
+	versions := make([][]byte, len(prior))
+	for i, version := range prior {
+		versions[i] = []byte(version)
+	}
+	got, err := r.Seal(crypt.File{Plain: []byte(text), Prior: versions})
 	if err != nil {
 		t.Fatalf("Seal(%q over %q) under %v error = %v", text, prior, r, err)
 	}

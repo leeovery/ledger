@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/filter"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // newFilterCommand is what git runs, through the global git config, to
@@ -16,8 +17,8 @@ func newFilterCommand(deps Deps) *cobra.Command {
 		Long: "Speak git's long-running filter protocol on stdin and stdout, one process for each git command, as " +
 			"filter.ledger.process runs it. Smudge opens each line a key on this machine opens, and leaves the rest as they are, " +
 			"never failing: where finding a key fails, it says so once, and how to check the lines out again. " +
-			"Clean seals each plain line with the newest key that may seal, and refuses a plain line where there is none, " +
-			"so git fails rather than store it.",
+			"Clean keeps the ciphertext of each line git already stores, and seals each other plain line with the newest key " +
+			"that may seal, refusing a plain line where there is none, so git fails rather than store it.",
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -27,7 +28,8 @@ func newFilterCommand(deps Deps) *cobra.Command {
 			}
 			warn := func(err error) { showText(deps.Err, err) }
 			process := filter.Process{In: cmd.InOrStdin(), Out: deps.Out, Failed: warn}
-			return process.Serve(cmd.Context(), &filter.Record{Keys: keyring(deps, p), Warn: warn})
+			stored := p.Git(deps.Git).StoredUnder(record.Dir)
+			return process.Serve(cmd.Context(), &filter.Record{Keys: keyring(deps, p), Stored: stored, Warn: warn})
 		},
 	}
 }

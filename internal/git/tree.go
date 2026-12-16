@@ -60,12 +60,12 @@ type listing struct {
 
 // indexListing is what the index holds under paths.
 func (r Repo) indexListing(ctx context.Context, paths []string) (listing, error) {
-	out, err := r.git(ctx, append([]string{"ls-files", "--stage", "--full-name", "-z", "--"}, pathspecs(paths)...)...)
+	staged, err := r.indexEntries(ctx, paths)
 	if err != nil {
 		return listing{}, err
 	}
 	l := listing{others: make(map[string]bool)}
-	for _, e := range entries(out) {
+	for _, e := range staged {
 		// mode, blob, stage: an unmerged path's stages are left out
 		if len(e.meta) == 3 && e.meta[2] == "0" {
 			l.add(e.meta[0], e.meta[1], e.path)
@@ -74,13 +74,23 @@ func (r Repo) indexListing(ctx context.Context, paths []string) (listing, error)
 	return l, nil
 }
 
+// indexEntries are the index's entries under paths, each unmerged path's
+// stages among them, in order.
+func (r Repo) indexEntries(ctx context.Context, paths []string) ([]entry, error) {
+	out, err := r.git(ctx, append([]string{"ls-files", "--stage", "--full-name", "-z", "--"}, pathspecs(paths)...)...)
+	if err != nil {
+		return nil, err
+	}
+	return entries(out), nil
+}
+
 // add puts a path listed, of the mode and blob, where it belongs.
 func (l *listing) add(mode, id, p string) {
-	switch mode {
-	case "100644", "100755":
+	switch {
+	case regularFile(mode):
 		l.files = append(l.files, blob{path: p, id: id})
 		return
-	case symlink:
+	case mode == symlink:
 		l.links = append(l.links, blob{path: p, id: id})
 	}
 	l.others[p] = mode == gitlink
@@ -353,6 +363,12 @@ const (
 	gitlink = "160000"
 	symlink = "120000"
 )
+
+// regularFile reports whether mode, from a listing, is a regular file's,
+// executable or not.
+func regularFile(mode string) bool {
+	return mode == "100644" || mode == "100755"
+}
 
 // tree is the tree of the regular files listed, reading those want
 // accepts, and holding others too, the links and submodules listed, true

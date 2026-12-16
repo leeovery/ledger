@@ -22,6 +22,7 @@ func packets(lines ...string) string {
 
 func TestFilterKeepsGitsStdoutToTheProtocolAndSaysWhyItRefusesOnStderr(t *testing.T) {
 	l := newLedger(t)
+	l.git.Stdout("rev-parse --path-format=absolute --git-path index", filepath.Join(l.root, ".git", "index")+"\n").Index(map[string]string{})
 	git := packets("git-filter-client", "version=2") + packets("capability=clean", "capability=smudge") +
 		packets("command=clean", "pathname=.ledger/now.md") + packets("a plain line")
 
