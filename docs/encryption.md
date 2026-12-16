@@ -1,6 +1,6 @@
 # Encryption: a private record in a public repository
 
-If your repository is public, or shared with people who shouldn't read the design, Ledger can keep the record encrypted in git. Every machine with a key still reads and writes the record as plain text, so Claude keeps it as before. You never unlock anything before you work, and a clone without a key sees only ciphertext.
+Ledger can keep the record encrypted in git, if your repository is public or shared with people who shouldn't read the design. Encryption starts at the commit you turn it on. Every machine with a key still reads and writes the record as plain text, so Claude keeps it as before. A clone without a key gets sealed lines in place of the text.
 
 ## Try it
 
@@ -10,8 +10,10 @@ Sam makes a key, once, then turns encryption on in the project:
 # Make your key, and print its public key
 ledger key new sam
 
-# Encrypt the record, then commit it
+# Encrypt the record from now on
 ledger encrypt on
+
+# Commit the record, now encrypted
 git commit -m "Encrypt the record"
 ```
 
@@ -26,16 +28,17 @@ next: commit .ledger.toml and .ledger/, which git stores encrypted, and keeps pl
 
 `ledger key new` says to keep a copy of the key itself somewhere safe, and a password manager is a good place for it.
 
-To let Dana read the record, Dana runs `ledger key new dana` and sends Sam the public key it prints. Sam saves it as `dana.pub`, then gives it access:
+To let Dana read the record, Dana runs `ledger key new dana` and sends Sam the public key it prints. Sam saves that public key as `dana.pub`, then gives it access:
 
 ```sh
 # Give Dana's public key access
 ledger access add dana "$(cat dana.pub)"
-git commit -m "Give Dana access"
-git push
+
+# Commit the access file, and share it
+git commit -m "Give Dana access" && git push
 ```
 
-Once Dana pulls that commit, the next `ledger` command opens the record on Dana's machine:
+Once Dana pulls that commit, `ledger list` or any command that reads the record opens it there:
 
 ```text
 ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/glossary.md, .ledger/now.md, .ledger/product.md
@@ -43,19 +46,22 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 
 ## What happens
 
-- Git stores each line of `.ledger/` encrypted on its own, such as `L1:e5a6b5f0:WkqGoYgpRyxB1EuoxNZi3buWqkDO`.
+- Git stores each line of the record's files in `.ledger/` as a sealed line, such as `L1:e5a6b5f0:WkqGoYgpRyxB1EuoxNZi3buWqkDO`, except `.gitattributes` and the access files.
 - On disk, in `git diff` and in `git log -p`, the record reads as plain text on every machine with a key.
 - A one-line edit changes one stored line, so commits stay as small as before.
-- A clone without a key holds sealed lines. The summary at session start says the record is locked, and Claude records nothing until someone gives that machine's key access.
-- A commit or a push holding a plain line in the record is refused, with the fix. See [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md).
+- In a clone without a key, the summary says the record is locked, and Claude records nothing.
+- A commit or a push holding a plain line is refused, as [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md) shows.
 - `ledger access remove dana` takes Dana off, and new lines seal with a new project key from then on.
 
 ## Good to know
 
-- Removing someone works forward. They can still open every line sealed before, until that line changes. A machine that hasn't fetched the change keeps sealing with the old key.
-- A diff writes plain text to a temporary folder for a moment, as git's textconv does for every diff.
+- Every commit from before `ledger encrypt on` stays plain in history, and so does any branch cut before it. Ledger doesn't rewrite history, even after a key leaks.
+- Encryption hides the text of each line, not the shape of the record. Anyone who can clone the repository still sees:
+  - the names of the files under `.ledger/`, and of the access files;
+  - `.ledger.toml` and the commit messages;
+  - how many lines each file has, and which lines are equal.
+- Removing someone works forward. They can still open every line sealed before, until that line changes. A machine that hasn't fetched the removal keeps sealing with the old key.
 - A machine without Ledger runs no hooks and no filter, so it can commit plain lines to `.ledger/` and push them. The next commit on a machine with Ledger is refused until those lines are sealed, but history keeps them plain.
-- Ledger can't rewrite history after a key leaks. `ledger access remove` stops the key opening new lines, but what was pushed before stays readable to it.
 
 ## Reference
 
@@ -69,6 +75,8 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 | `ledger access remove NAME` | Takes access away, with a new project key |
 | `ledger access rotate` | Adds a new project key, removing no one |
 | `ledger access list` | Lists who has access |
+
+A diff writes plain text to a temporary folder for a moment, as git's textconv always does.
 
 Each command has a doc with its flags and refusals:
 

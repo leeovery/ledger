@@ -13,10 +13,10 @@ Each is a sealed line: the text as git stores it, encrypted with the project key
 | If | Then |
 |---|---|
 | Your key had no access yet | The record is locked. See [The record is locked on this machine](record-locked.md) |
-| Your key got access after the checkout | The next `ledger` command opens the lines |
-| The checkout printed `were left sealed` | Mend what it names, then run any `ledger` command |
+| Your key got access after the checkout | The next command that reads or writes the record opens the lines |
+| The checkout printed `were left sealed` | Mend what it names, then run `ledger list` |
 
-Git sees no change once a key arrives, so it never checks the files out again by itself. Ledger does that instead. Any `ledger` command, and the session start, checks out again each file holding lines a key here now opens:
+Git sees no change once a key arrives, so it never checks the files out again by itself. Ledger does that instead. Any command that reads or writes the record, and the session start, checks out again each file holding lines a key here now opens:
 
 ```text
 ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/glossary.md, .ledger/product.md
@@ -31,7 +31,7 @@ ledger: lines of .ledger were left sealed, as finding the keys to open them fail
 fix: set LEDGER_KEY to the whole of a key file ledger key new made, or unset it; then any ledger command checks them out again, opened
 ```
 
-Follow the fix it prints. Then run any `ledger` command, such as `ledger list`, and the lines open.
+Follow the fix it prints. Then run a command that reads or writes the record, such as `ledger list`, and the lines open.
 
 ## Fix: a file with edits of your own
 

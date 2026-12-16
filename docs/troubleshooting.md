@@ -28,7 +28,7 @@ Ledger speaks in two ways:
 ## An encrypted record
 
 - [The record is locked on this machine](troubleshooting/record-locked.md): `the record is locked on this machine`, at session start or from any command.
-- [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md): `stored plain in a record kept encrypted`.
+- [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md): `in a record kept encrypted`, from the pre-commit or pre-push hook.
 - [Lines are left sealed after a checkout](troubleshooting/lines-left-sealed.md): lines starting `L1:` on disk, or `were left sealed`.
 - [`ledger encrypt on` is refused after turning it off](troubleshooting/encrypt-on-refused.md): `turning encryption off isn't committed`.
 

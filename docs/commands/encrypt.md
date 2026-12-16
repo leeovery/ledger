@@ -66,17 +66,22 @@ locked it too for each key kept since encryption was last on: dana
 
 - if encryption is on already;
 - if your keys folder holds no key, or several and `--key` names none;
-- if turning encryption off isn't committed yet;
+- if `--key` names a key the folder lacks;
+- if `.ledger/.gitattributes` is there already, holding attributes of its own;
+- if an access file kept from when encryption was last on has the name of your key, but holds another public key;
+- if turning encryption off isn't committed yet, or the last commit's `.ledger.toml` doesn't parse;
 - if a file git tracks under `.ledger/` is gone from disk.
 
 `ledger encrypt off` refuses:
 
 - if encryption is off already;
 - if a file in `.ledger/` still holds sealed lines, for example because the record is locked on this machine;
+- if `.ledger/.gitattributes` isn't as `ledger encrypt on` wrote it;
 - if a merge left a file of the record unmerged;
+- if another `ledger` command is checking out again what a checkout left sealed;
 - if a file git tracks under `.ledger/` is gone from disk.
 
-Sealed lines block `off` because git would store their ciphertext as if it were plain text. To undo `off` before you commit, see [`ledger encrypt on` is refused after turning it off](../troubleshooting/encrypt-on-refused.md).
+Sealed lines block `off` because git would store each sealed line as if it were plain text. To undo `off` before you commit, see [`ledger encrypt on` is refused after turning it off](../troubleshooting/encrypt-on-refused.md).
 
 ## Exit codes
 

@@ -7,10 +7,11 @@
 Dana made a key with `ledger key new dana` and sent you the public key it printed, saved here as `dana.pub`:
 
 ```sh
-# Give Dana's key access, then share it
+# Give Dana's public key access
 ledger access add dana "$(cat dana.pub)"
-git commit -m "Give Dana access"
-git push
+
+# Commit the access file, and share it
+git commit -m "Give Dana access" && git push
 ```
 
 ```text
@@ -18,7 +19,7 @@ locked the ring for dana, in .ledger/access/dana, and staged it
 next: commit .ledger/access/dana, and push it: once dana pulls it, their key opens the record
 ```
 
-Once Dana pulls the commit, the next `ledger` command on Dana's machine opens the record.
+Once Dana pulls the commit, `ledger list` or any command that reads the record opens it on Dana's machine.
 
 ## Usage
 
@@ -55,6 +56,8 @@ next: commit .ledger/access/; new lines seal with a3be9f8b here at once, and on 
 Nothing is encrypted again. Each line keeps the project key it was sealed with until the line changes. So Dana's key still opens every line it opened before. `ledger access rotate` adds a new project key the same way, removing no one.
 
 New lines seal with the new key on your machine at once. On other machines, they do so once the commit reaches the default branch, and they have fetched it.
+
+Key changes on two branches at once conflict on the access files. To settle it, take both rings, then change the key again with `ledger access rotate`.
 
 ## What it refuses
 

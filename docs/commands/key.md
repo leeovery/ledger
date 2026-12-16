@@ -39,7 +39,8 @@ ledger key list
 |---|---|
 | `ledger key new NAME` | Makes the key `NAME` in your keys folder, and prints its public key |
 | `ledger key list` | Prints each key in your keys folder, by name, with its public key |
-| `--help` | Prints the help |
+
+`--help` prints the help of each.
 
 ## The keys folder
 
@@ -64,7 +65,7 @@ Your keys live in the keys folder, one file a key, readable by you only. Ledger 
 	textconv = cat
 ```
 
-Git then runs `ledger filter`, which seals each line of an encrypted record when git stores it. The filter opens each line again when git checks the file out. `ledger key new` refuses, making no key, if the `ledger` first on the PATH isn't the one you ran. Any command in an encrypted project adds the filter too, if it finds it missing.
+Git then runs `ledger filter`, which seals each line of an encrypted record when git stores it. The filter opens each line again when git checks the file out. `ledger key new` refuses, making no key, if the `ledger` first on the PATH isn't the one you ran. A command that reads an encrypted record, such as `ledger list`, adds the filter too if it's missing.
 
 ## Exit codes
 

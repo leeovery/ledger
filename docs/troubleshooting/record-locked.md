@@ -41,7 +41,17 @@ If this machine has no key, make one, then send its public key to someone who ca
 ledger key new dana
 ```
 
-They give it access with `ledger access add dana`, then commit and push. Once you pull their commit, the next `ledger` command opens the record by itself:
+They save that public key as `dana.pub`, then give it access:
+
+```sh
+# Give Dana's public key access
+ledger access add dana "$(cat dana.pub)"
+
+# Commit the access file, and share it
+git commit -m "Give Dana access" && git push
+```
+
+Once you pull their commit, `ledger list` or any command that reads the record opens it by itself:
 
 ```text
 ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/glossary.md, .ledger/now.md, .ledger/product.md

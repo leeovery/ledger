@@ -38,10 +38,10 @@ ledger agent spec
 
 The summary says:
 
+- whether the record is locked on this machine, with the fix: ask someone who can read the record for access;
 - what to read first;
 - whether today's session file is started;
 - whether the git hooks are off, and what to do;
-- whether the record is locked on this machine, and who can give your key access;
 - whether Ledger's Claude Code hooks or `CLAUDE.md` section are missing, naming `ledger init` as the fix;
 - how much is in force and running;
 - what waits on the owner, with the first ten open questions, Claude's calls and affected entries;

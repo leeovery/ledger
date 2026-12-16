@@ -24,7 +24,7 @@ A machine without Ledger has no hooks either, so its commits reach the remote un
 
 ## Fix: store the record again, sealed
 
-Run any `ledger` command first, which sets the filter up. Then follow the fix the message prints.
+First run a command that reads or writes the record, such as `ledger list`, which sets the filter up. `ledger key list` and `ledger setup` don't. Then follow the fix the message prints.
 
 | If the fix says | Then |
 |---|---|
