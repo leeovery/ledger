@@ -50,6 +50,7 @@ Ledger as it stands, by area. Each point names the decisions behind it, and an o
 - Where git ignores a file of the record that it doesn't track, or the `.ledger/` folder, `check` reports it, for the files Ledger reads only (D89), with the rule and where it's set, `init` stops on it, and `migrate` says so (D87).
 - A `core.hooksPath` naming git's own hooks folder counts as unset: init writes Ledger's hooks there (D88).
 - Where git runs the project's own hooks, Ledger can't confirm they check the record, and says so in the summary and in `ledger check` run by hand, never judging the hooks by their text; a git hook's own run leaves the line out, since it proves that hook calls Ledger (D111).
+- Where `core.hooksPath` names a folder that isn't there, `check`, the summary and init say plainly that git runs no hooks at all, so nothing checks the record, and to put the folder back or unset it and run `ledger init` (D113).
 - Each git hook passes with a warning where Ledger is no longer installed; Ledger has no uninstall command (D91).
 - Hooks an older Ledger wrote, in git's own hooks folder, are rewritten in the current form by the next commit or push; where they can't be, the commit goes on and the report stays (D92).
 - Each page has its own size limit, 300 lines for `product.md` and an area's page, 40 for `now.md`, none for a spec, overridable per page in `.ledger.toml`. Passing one never blocks and is for Claude alone: the summary tells Claude, who splits, moves or deletes, or raises the limit as its word that the page is right (D59).
