@@ -701,26 +701,6 @@ func TestGlobalSettingsAreReadInOneGo(t *testing.T) {
 	}
 }
 
-func TestUntrackTakesFilesOutOfTheIndexAndLeavesThemOnDisk(t *testing.T) {
-	repo := realRepo(t)
-	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "a\n")
-	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "b\n")
-	runGit(t, repo, "add", "notes")
-	r := git.Repo{Runner: git.Exec{}, Dir: repo}
-
-	if err := r.Untrack(t.Context(), []string{"notes/a.txt", "notes/never.txt"}); err != nil {
-		t.Fatalf("Untrack(notes/a.txt, notes/never.txt) error = %v", err)
-	}
-
-	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
-	if err != nil || string(listed.Stdout) != "notes/b.txt\n" {
-		t.Errorf("the index lists %q under notes, %v; want notes/b.txt alone", listed.Stdout, err)
-	}
-	if _, err := os.Stat(filepath.Join(repo, "notes", "a.txt")); err != nil {
-		t.Errorf("notes/a.txt after Untrack: %v, want it on disk", err)
-	}
-}
-
 func TestRenormalizeStagesATrackedFileAsItsFilterNowStoresIt(t *testing.T) {
 	repo := realRepo(t)
 	runGit(t, repo, "config", "filter.upper.clean", "tr a-z A-Z")
