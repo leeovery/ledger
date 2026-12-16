@@ -145,7 +145,7 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			return out.err
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print each access file's name and public key as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print each access file's name, public key and locks_ring as JSON: locks_ring is false for a file holding its public key alone, locking no ring")
 	return cmd
 }
 
@@ -155,9 +155,9 @@ type AccessListResult struct {
 	AccessFiles []AccessFileResult `json:"access_files"`
 }
 
-// AccessFileResult is an access file: its name, the public key it holds,
-// and whether it locks the ring for that key, as one that keeps only its
-// public key doesn't.
+// AccessFileResult is an access file: its name, its public key, and
+// whether it locks the ring. A file that holds only its public key locks
+// no ring.
 type AccessFileResult struct {
 	Name      string `json:"name"`
 	PublicKey string `json:"public_key"`

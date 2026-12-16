@@ -39,7 +39,7 @@ ledger access list [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | With `list`, prints each access file's name and public key as JSON |
+| `--json` | With `list`, prints each access file's name, public key and `locks_ring` as JSON. `locks_ring` is false for a file holding its public key alone, locking no ring |
 | `--help` | Prints the help of each |
 
 ## Taking access away

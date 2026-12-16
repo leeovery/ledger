@@ -21,10 +21,7 @@ func TestKeyListGivesEachKeysNameAndPublicKeyAndSaysWhatItSkipped(t *testing.T) 
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(string(l.keys), "notes.txt"), "not a key\n")
-	given, err := age.GenerateHybridIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	given := newIdentity(t)
 	l.given = keys.Given(given.String())
 
 	code, stdout, stderr := l.run(t.Context(), "", "key", "list")
@@ -49,12 +46,39 @@ func TestKeyListSaysWhereThereIsNoKey(t *testing.T) {
 	}
 }
 
+// newIdentity is a new key.
+func newIdentity(t *testing.T) *age.HybridIdentity {
+	t.Helper()
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// publicKey is the public half of a new key.
+func publicKey(t *testing.T) string {
+	t.Helper()
+	return newIdentity(t).Recipient().String()
+}
+
 // keyListJSON is what key list --json prints, as a script reads it.
 type keyListJSON struct {
-	Keys []struct {
-		Name      string `json:"name"`
-		PublicKey string `json:"public_key"`
-	} `json:"keys"`
+	Keys []keyJSON `json:"keys"`
+}
+
+type keyJSON struct {
+	Name      string `json:"name"`
+	PublicKey string `json:"public_key"`
+}
+
+// errorJSON is the document a command prints for its failure with --json.
+type errorJSON struct {
+	Error struct {
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+		Fix     string `json:"fix"`
+	} `json:"error"`
 }
 
 func TestKeyListAsJSONGivesEachKeysNameAndPublicKey(t *testing.T) {
@@ -64,10 +88,7 @@ func TestKeyListAsJSONGivesEachKeysNameAndPublicKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(string(l.keys), "notes.txt"), "not a key\n")
-	given, err := age.GenerateHybridIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	given := newIdentity(t)
 	l.given = keys.Given(given.String())
 
 	code, stdout, stderr := l.run(t.Context(), "", "key", "list", "--json")
@@ -75,16 +96,30 @@ func TestKeyListAsJSONGivesEachKeysNameAndPublicKey(t *testing.T) {
 	if code != 0 || !strings.HasPrefix(stderr, "ledger: skipped notes.txt in the keys folder, ") {
 		t.Fatalf("ledger key list --json = %d, stderr %q; want 0 and notes.txt named as skipped", code, stderr)
 	}
-	got := decodeJSON[keyListJSON](t, stdout)
-	var names, public []string
-	for _, k := range got.Keys {
-		names, public = append(names, k.Name), append(public, k.PublicKey)
+	got := decodeJSON[keyListJSON](t, stdout).Keys
+	want := []keyJSON{
+		{Name: "laptop", PublicKey: laptop.Recipient()},
+		{Name: "LEDGER_KEY", PublicKey: given.Recipient().String()},
 	}
-	if want := []string{"laptop", "LEDGER_KEY"}; !slices.Equal(names, want) {
-		t.Errorf("ledger key list --json names %q, want %q", names, want)
+	if !slices.Equal(got, want) {
+		t.Errorf("ledger key list --json gives %+v, want %+v", got, want)
 	}
-	if want := []string{laptop.Recipient(), given.Recipient().String()}; !slices.Equal(public, want) {
-		t.Errorf("ledger key list --json gives the public keys %q, want %q", public, want)
+}
+
+func TestKeyListAsJSONRefusesALedgerKeyThatIsntAKeyAsJSON(t *testing.T) {
+	l := newLedger(t)
+	l.given = keys.Given("not a key")
+
+	code, stdout, stderr := l.run(t.Context(), "", "key", "list", "--json")
+
+	if code != 1 || stderr != "" {
+		t.Fatalf("ledger key list --json with a bad LEDGER_KEY = %d, stderr %q; want 1 and nothing", code, stderr)
+	}
+	got := decodeJSON[errorJSON](t, stdout).Error
+	wantMessage := "LEDGER_KEY isn't a key Ledger can use: "
+	wantFix := "set LEDGER_KEY to the whole of a key file ledger key new made, or unset it"
+	if got.Kind != "failed" || !strings.HasPrefix(got.Message, wantMessage) || got.Fix != wantFix {
+		t.Errorf("ledger key list --json with a bad LEDGER_KEY gives %+v; want kind failed, a message starting %q and the fix %q", got, wantMessage, wantFix)
 	}
 }
 

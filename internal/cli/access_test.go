@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"filippo.io/age"
-
 	"github.com/leeovery/ledger/internal/access"
 )
 
@@ -18,16 +16,6 @@ type accessFileJSON struct {
 	Name      string `json:"name"`
 	PublicKey string `json:"public_key"`
 	LocksRing bool   `json:"locks_ring"`
-}
-
-// publicKey is the public half of a new key.
-func publicKey(t *testing.T) string {
-	t.Helper()
-	id, err := age.GenerateHybridIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id.Recipient().String()
 }
 
 func TestAccessListAsJSONGivesEachFilesNamePublicKeyAndWhetherItLocksTheRing(t *testing.T) {
