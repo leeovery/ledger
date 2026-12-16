@@ -112,6 +112,32 @@ func TestOpenPassesThroughEveryLineUnderAnEmptyRing(t *testing.T) {
 	}
 }
 
+func TestOpenedSaysWhetherItLeftALineSealed(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	underOlder := seal(t, ringOf(t, older), "secret\n")
+	forged := "L1:7a7b2a85:" + strings.TrimPrefix(underOlder, "L1:bebbd409:")
+	pastedAsText := sealOver(t, ringOf(t, older, newer), underOlder, "")
+	tests := []struct {
+		name   string
+		stored string
+		want   bool
+	}{
+		{"every line opened", seal(t, ringOf(t, newer), "one\ntwo\n"), false},
+		{"plain lines", "one\ntwo\n", false},
+		{"a line under a key the ring doesn't hold", "plain\n" + underOlder, true},
+		{"a line its key doesn't open", forged, true},
+		{"a stored line pasted in and sealed as text", pastedAsText, false},
+	}
+	ring := ringOf(t, newer)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, got := ring.Opened([]byte(tt.stored)); got != tt.want {
+				t.Errorf("Opened(%q) left a line sealed = %v, want %v", tt.stored, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSealLeavesAStoredLineUnderAKeyTheRingDoesntHoldAsItIs(t *testing.T) {
 	older, newer := fixtureKeys(t)
 	stored := seal(t, ringOf(t, older), "under the older key\n")

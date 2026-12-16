@@ -121,3 +121,24 @@ func TestOpenTreeOfPlainFilesReadsNoKeysAndAsksGitNothingMore(t *testing.T) {
 		t.Errorf("OpenTree() of plain files ran %d git commands, want none", ran-listed)
 	}
 }
+
+func TestOpenTreeTakesAPastedStoredLineAsTextNotLocked(t *testing.T) {
+	ring := ringMadeAt(t, made)
+	pasted := string(sealed(t, ring, "secret\n"))
+	stored := string(sealed(t, ring, pasted)) // sealed as text, as clean seals a stored line pasted in
+	fake := gittest.New().Tree(headTip, map[string]string{".ledger/now.md": stored})
+	f := finder(t, fake)
+	f.Keys = noKeys(t)
+	if _, err := f.Cache.Add(t.Context(), unlock.Opens(ring)); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, locked, err := f.Keyring().OpenTree(t.Context(), headTip, treeAt(t, fake))
+
+	if err != nil || locked {
+		t.Fatalf("OpenTree() of a pasted stored line = locked %v, %v; want it open", locked, err)
+	}
+	if got := readTree(t, opened, ".ledger/now.md"); got != pasted {
+		t.Errorf("the opened now.md = %q, want the pasted line as it was typed, %q", got, pasted)
+	}
+}

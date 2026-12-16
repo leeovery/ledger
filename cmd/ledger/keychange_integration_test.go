@@ -240,6 +240,24 @@ func TestAPastedStoredLineReadsBackAsTypedInAFreshClone(t *testing.T) {
 	}
 }
 
+// TestAPastedStoredLineLeavesTheRecordOpenToItsChecks: the pasted line
+// reads back as a line in stored form, under a key the machine holds; it is
+// text, and the record isn't locked.
+func TestAPastedStoredLineLeavesTheRecordOpenToItsChecks(t *testing.T) {
+	f := encryptedWithNow(t)
+	f.append(nowFile, storedLines(t, f.root, "HEAD", sessionFile)[0]+"\n")
+	f.git("add", "-A")
+
+	out, err := f.gitMay("commit", "-q", "-m", "a pasted line")
+
+	if err != nil || out != "" {
+		t.Errorf("git commit of a pasted stored line = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
+	}
+	if code, stdout, stderr := ledger(t, "", "check", "--commit", "HEAD"); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check --commit HEAD = %d, stdout %q, stderr %q; want 0 and nothing, the record open", code, stdout, stderr)
+	}
+}
+
 func TestRenormalizing400FilesOf40LinesAfterAKeyChangeTakesUnderASecond(t *testing.T) {
 	shipped := shippedLedger(t)
 	e := newEncrypted(t)

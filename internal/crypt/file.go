@@ -97,16 +97,28 @@ func (s sealer) keeps(text []byte) bool {
 // Open is the stored file's text: each line in stored form whose key the
 // ring holds is opened, and every other line passes through as it is.
 func (r Ring) Open(stored []byte) []byte {
+	text, _ := r.Opened(stored)
+	return text
+}
+
+// Opened is the stored file's text, as Open gives it, and whether it left a
+// line sealed: a line in stored form that no key in the ring opens. A line
+// that only reads as one once opened, as one pasted in and sealed as text,
+// is text.
+func (r Ring) Opened(stored []byte) ([]byte, bool) {
 	out := make([]byte, 0, len(stored))
+	left := false
 	for line := range bytes.Lines(stored) {
 		text, end := cutNewline(line)
 		if opened, ok := r.openLine(text); ok {
 			text = opened
+		} else {
+			left = left || isStored(text)
 		}
 		out = append(out, text...)
 		out = append(out, end...)
 	}
-	return out
+	return out, left
 }
 
 // Lacks are the ids of the keys that sealed lines in stored, the text of a

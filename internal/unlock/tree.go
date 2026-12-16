@@ -26,8 +26,8 @@ func (k *Keyring) OpenTree(ctx context.Context, commit string, t git.Tree) (git.
 		if err != nil {
 			return nil, fmt.Errorf("open %s: %w", p, err)
 		}
-		plain := ring.Open(data)
-		sealed = sealed || crypt.Sealed(plain)
+		plain, left := ring.Opened(data)
+		sealed = sealed || left
 		return plain, nil
 	})
 	return opened, sealed, err
