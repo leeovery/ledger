@@ -114,6 +114,15 @@ func TestAgentSaysNothingOfGitHooksThatAreOn(t *testing.T) {
 	}
 }
 
+func TestAgentSaysWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
+	l := newLedger(t)
+	l.removeClaudeSetup()
+
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	checkGolden(t, "agent-claude-setup-missing", stdout)
+}
+
 func TestAgentWordsThePracticeForTheProjectsOwner(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Sam\"\n")

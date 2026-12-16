@@ -41,6 +41,7 @@ The summary says:
 - what to read first;
 - whether today's session file is started;
 - whether the git hooks are off, and what to do;
+- whether Ledger's Claude Code hooks or `CLAUDE.md` section are missing, naming `ledger init` as the fix;
 - how much is in force and running;
 - what waits on the owner, with the first ten open questions, Claude's calls and affected entries;
 - every live spec, each with the decision signing it off and the open questions it cites;
@@ -49,13 +50,14 @@ The summary says:
 The practice follows. It covers:
 
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
+- running `ledger init` and committing what it wrote when the summary or a check names it;
 - when to record, and bringing in an area's past when work first touches that area;
 - when to write a spec;
 - how to keep each file and page;
 - what to do when a page runs past its limit;
 - whose decision it is;
 - how to read the record, and the note for a decision built but cited by no spec;
-- branches;
+- branches, and keeping the record on the default branch while work is built on another;
 - one example of each entry type;
 - what to do when Ledger lacks something a project needs.
 

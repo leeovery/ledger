@@ -12,6 +12,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/agent"
 	"github.com/leeovery/ledger/internal/check"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
@@ -29,7 +30,7 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 		Use:   "agent",
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
-			"hooks are off, what is in force and running, what waits on the owner, with the first ten of their open " +
+			"hooks are off or Ledger's Claude Code setup incomplete, what is in force and running, what waits on the owner, with the first ten of their open " +
 			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice. " +
@@ -75,7 +76,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, repo, hooks.Reports())
+	st, err := readStanding(ctx, p, repo, append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
 	if err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
@@ -132,7 +133,8 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 
 // standingView is what the summary shows: the record replayed, the days
 // with a session file, the live specs, the pages past their limits, and
-// what's wrong with git's hooks or the default branch, a line each.
+// what's wrong with git's hooks, Ledger's Claude Code setup or the default
+// branch, a line each.
 type standingView struct {
 	state     *record.State
 	days      []record.Date
@@ -144,7 +146,8 @@ type standingView struct {
 
 // readStanding replays the project's record, and finds the days with a
 // session file, the live specs and the pages past their limits; reports are
-// what's wrong with git's hooks or the default branch.
+// what's wrong with git's hooks, Ledger's Claude Code setup or the default
+// branch.
 func readStanding(ctx context.Context, p project.Project, repo git.Repo, reports []string) (standingView, error) {
 	state, err := p.Loader().Load(ctx)
 	if err != nil {

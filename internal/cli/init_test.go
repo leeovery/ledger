@@ -125,9 +125,10 @@ func TestInitInARepositoryAlreadySetUp(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	want := "already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty\n" +
+	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
 		"created .ledger/sessions/\ncreated .ledger/research/\n" +
-		"created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n" + hooksOn
+		"created .git/hooks/pre-commit\ncreated .git/hooks/pre-merge-commit\ncreated .git/hooks/pre-push\n" +
+		"created .claude/settings.json\ncreated CLAUDE.md\n" + hooksOn
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger init, set up already = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
 	}
@@ -155,6 +156,7 @@ func TestInitSaysWhatItDidWithGitLFSsPrePushAndAHookCallingAnotherLedger(t *test
 			t.Fatal(err)
 		}
 	}
+	writeClaudeSetup(t, l.root)
 	hooks := map[string]string{
 		"pre-commit":       githooks.Call{Binary: "/usr/local/Cellar/ledger/0.1.0/bin/ledger"}.Script(githooks.PreCommit),
 		"pre-merge-commit": githooks.Call{Binary: l.binary}.Script(githooks.PreMergeCommit),
@@ -171,11 +173,13 @@ func TestInitSaysWhatItDidWithGitLFSsPrePushAndAHookCallingAnotherLedger(t *test
 
 	code, stdout, stderr := l.run(t.Context(), "", "init")
 
-	want := "already set up: .ledger.toml is at the repository's root, so init writes no file but Ledger's git hooks that are missing or out of date, and makes the record's folders git dropped as empty\n" +
+	want := "already set up: .ledger.toml is at the repository's root, so init writes only what is missing of Ledger's own: its git hooks where missing or out of date, its Claude Code hooks, its section of CLAUDE.md and the record's folders git dropped as empty\n" +
 		"rewrote .git/hooks/pre-commit: Ledger's, to call " + l.binary + "\n" +
 		"skipped .git/hooks/pre-merge-commit: Ledger's hook is already there\n" +
 		"replaced .git/hooks/pre-push: Git LFS's, with Ledger's, which runs Git LFS's once its check passes; " +
-		"git lfs install will now say the pre-push hook already exists, which is expected\n" + hooksOn
+		"git lfs install will now say the pre-push hook already exists, which is expected\n" +
+		"skipped .claude/settings.json: Ledger's hooks are already there\n" +
+		"skipped CLAUDE.md: its section on the design record is already there\n" + hooksOn
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger init = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
 	}

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/claudehooks"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks"
@@ -34,6 +36,7 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 			root := t.TempDir()
 			fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
 			writeLedgersHooks(t, root, tt.hooks...)
+			writeClaudeSetup(t, root)
 
 			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
 
@@ -42,6 +45,33 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWhatIsMissingOfLedgersClaudeCodeSetupIsReportedInClaudesetupsWords(t *testing.T) {
+	root := t.TempDir()
+	fake := gittest.New().Exit(hooksPath, 1).Stdout(hooksDir, filepath.Join(root, ".git", "hooks")+"\n")
+	writeLedgersHooks(t, root, githooks.Names()...)
+
+	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
+
+	var want []Finding
+	for _, text := range claudesetup.Read(root).Reports() {
+		want = append(want, Finding{Text: text})
+	}
+	if err != nil || len(want) != 2 || !reflect.DeepEqual(got, want) {
+		t.Errorf("hooksReport() with no Claude Code setup = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// writeClaudeSetup writes Ledger's Claude Code setup at root, as init does.
+func writeClaudeSetup(t *testing.T, root string) {
+	t.Helper()
+	settings, _, err := claudehooks.Merge(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, filepath.FromSlash(claudehooks.SettingsFile)), string(settings))
+	writeFile(t, filepath.Join(root, claudesetup.File), claudesetup.Section)
 }
 
 // writeLedgersHooks writes Ledger's hooks of the names into git's own hooks
