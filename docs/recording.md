@@ -36,15 +36,16 @@ ledger: new entry: said sessions/2026-12-12.md#tax, but sessions/2026-12-12.md h
 
 ## What happens
 
-- A decision of yours lands once you agree it, and your leanings and open doubts go in the session file.
+- A decision of yours lands once you agree it, and your leanings and doubts go in the session file.
 - Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
   - the section of today's session file it settled in.
+- Claude commits each change to the record as soon as it's made, naming its files, then pushes.
 - Claude writes one session file a day, `.ledger/sessions/<date>.md`, with a section named for each topic.
 - A heading is never used twice in one file. Once the file is committed, Claude adds only at its end.
 - `ledger add` gives each entry its id and today's date.
-- Before a compaction, Claude records whatever has settled.
+- Before a compaction, Claude records what has settled.
 
 ## Older docs join by area
 
@@ -56,8 +57,7 @@ You steer the record:
 
 - talk the design through;
 - answer the questions Claude raises;
-- agree the calls Claude made without you, or replace them;
-- commit the record.
+- agree the calls Claude made without you, or replace them.
 
 ## Whose decision it is
 
@@ -75,11 +75,11 @@ Claude decides by itself only within limits, which [Claude's calls: see what Cla
 
 ## Thinking aloud stays open
 
-If you're thinking aloud, or you like an idea but still have a question, nothing is decided yet. Claude writes your leaning in today's session file and carries on talking.
+If you're thinking aloud, or like an idea but still have a question, nothing is decided. Claude writes your leaning in today's session file and carries on.
 
 ## The closing read
 
-Claude can miss a point while it talks, so a fresh agent checks the record against what was said. `ledger agent close` prints the brief for that agent, which [`ledger agent`: what Claude reads at each session start](commands/agent.md) covers.
+Claude can miss a point while talking, so a fresh agent checks the record against the talk. `ledger agent close` prints the brief for that agent, which [`ledger agent`: what Claude reads at each session start](commands/agent.md) covers.
 
 ## Good to know
 

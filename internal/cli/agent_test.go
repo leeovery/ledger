@@ -296,6 +296,36 @@ func TestCheckAndAgentEachSayTheyCantConfirmTheProjectsOwnHooks(t *testing.T) {
 	}
 }
 
+func TestGitHooksLeaveOutThatLedgerCantConfirmTheProjectsOwnHooks(t *testing.T) {
+	l, push := passing(t)
+	l.git.Stdout(hooksPath, ".husky\n").Stdout(hooksDir, filepath.Join(l.root, ".husky")+"\n")
+	for _, name := range []string{"pre-commit", "pre-merge-commit", "pre-push"} {
+		write(t, filepath.Join(l.root, ".husky", name), "npx lint-staged\nledger hook "+name+"\n")
+	}
+	runs := []struct {
+		stdin string
+		args  []string
+	}{
+		{"", []string{"hook", "pre-commit"}},
+		{"", []string{"hook", "pre-merge-commit"}},
+		{push, []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}},
+	}
+	for _, run := range runs {
+		code, stdout, stderr := l.run(t.Context(), run.stdin, run.args...)
+
+		if code != 0 || stdout != "" || stderr != "" {
+			t.Errorf("ledger %s with husky's hooks = %d, stdout %q, stderr %q; want 0 and nothing", strings.Join(run.args, " "), code, stdout, stderr)
+		}
+	}
+
+	_, checkOut, _ := l.run(t.Context(), "", "check", "--staged")
+
+	const report = "Ledger can't confirm git's hooks check the record: core.hooksPath is .husky; ledger init says what each must run\n"
+	if !strings.Contains(checkOut, report) {
+		t.Errorf("ledger check --staged with husky's hooks = %q, want it to say %q", checkOut, report)
+	}
+}
+
 func TestAgentNamesEachPagePastItsOwnLimitInOneLineAfterTheLiveSpecs(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), strings.Repeat("- A point.\n", 301))
