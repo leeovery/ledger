@@ -18,7 +18,11 @@ func newHookCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
 		Short: "Run what Ledger's git and Claude Code hooks run",
-		Args:  cobra.NoArgs,
+		Long: "Run what Ledger's git and Claude Code hooks run. Ledger's git hooks are three entries in the repository's own " +
+			"git config, hook.ledger-pre-commit, hook.ledger-pre-merge-commit and hook.ledger-pre-push, which ledger init " +
+			"writes: each runs ledger hook pre-commit, pre-merge-commit or pre-push, calling ledger by its whole path. " +
+			"Its Claude Code hooks in .claude/settings.json run ledger hook session-start and ledger hook guard.",
+		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(newSessionStartCommand(deps), newGuardCommand(deps))
 	cmd.AddCommand(newCommitHookCommand(deps, githooks.PreCommit), newCommitHookCommand(deps, githooks.PreMergeCommit))
@@ -38,7 +42,6 @@ func newCommitHookCommand(deps Deps, name string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rewriteOlderHooks(cmd, p.Git(deps.Git))
 			h := newHookCheck(cmd, deps, p)
 			refused, err := h.check(check.Index())
 			if err != nil {
@@ -53,8 +56,7 @@ func newCommitHookCommand(deps Deps, name string) *cobra.Command {
 }
 
 func newPrePushCommand(deps Deps) *cobra.Command {
-	var lfs bool
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "pre-push REMOTE URL",
 		Short: "Check each commit a push sends, as git's pre-push hook gives them: what that hook runs",
 		Long: "Read git's pre-push lines on stdin, one for each ref the push sends, and check each commit pushed as ledger " +
@@ -64,8 +66,7 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
 			"plain line, as history keeps it, each by the files it changed, a merge by those it resolved: the first is " +
 			"named, with how to rewrite it rather than cover it. It names each push that fails, on stderr, and exits " +
-			"1 if one does. With --lfs, once every tip passes, it runs git lfs pre-push REMOTE URL with the same lines on " +
-			"stdin, and exits as it does.",
+			"1 if one does.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			lines, err := io.ReadAll(cmd.InOrStdin())
@@ -76,35 +77,13 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			repo := p.Git(deps.Git)
-			rewriteOlderHooks(cmd, repo)
-			tips, err := githooks.PushedTips(cmd.Context(), repo, bytes.NewReader(lines))
+			tips, err := githooks.PushedTips(cmd.Context(), p.Git(deps.Git), bytes.NewReader(lines))
 			if err != nil {
 				return err
 			}
-			if err := checkPushed(cmd, deps, p, args[0], tips); err != nil || !lfs {
-				return err
-			}
-			return runLFSPrePush(cmd, deps, repo, args, lines)
+			return checkPushed(cmd, deps, p, args[0], tips)
 		},
 	}
-	cmd.Flags().BoolVar(&lfs, "lfs", false, "run git lfs pre-push once every tip passes, as the hook ledger init puts in place of Git LFS's does")
-	return cmd
-}
-
-// rewriteOlderHooks rewrites Ledger's git hooks an older Ledger wrote in
-// repo in the current form, before the check reads them, saying so on
-// stderr, so an upgrade reaches them without ledger init. It never fails
-// the hook it runs in: where it can't rewrite them, the check's report of
-// them stays, saying what to do. Where there's nothing to check, as on a
-// branch from before Ledger, it still rewrites them, as git's own hooks
-// folder serves every branch.
-func rewriteOlderHooks(cmd *cobra.Command, repo git.Repo) {
-	rewrote, err := githooks.RewriteOlder(cmd.Context(), repo)
-	if err != nil {
-		return
-	}
-	sayNotice(cmd.ErrOrStderr(), githooks.RewroteNotice(rewrote))
 }
 
 // checkPushed checks each tip a push to remote sends, naming on stderr each
@@ -196,41 +175,6 @@ func (c *pushCheck) checks(tip githooks.RefUpdate) (check.Result, error) {
 	return r, err
 }
 
-// runLFSPrePush runs Git LFS's pre-push, as the hook it took the place of
-// did, with git's arguments and lines, its output the person's, and exits
-// as it does. Where git-lfs isn't on the PATH, it stops the push, as Git
-// LFS's own hook does.
-func runLFSPrePush(cmd *cobra.Command, deps Deps, repo git.Repo, args []string, lines []byte) error {
-	stopped := shownError{exitedError{what: "git lfs pre-push", code: 2}}
-	installed, err := repo.LFSInstalled(cmd.Context())
-	if err != nil {
-		return err
-	}
-	if !installed {
-		_, err := io.WriteString(cmd.ErrOrStderr(), "pre-push: this repository uses Git LFS, but git-lfs isn't installed, so the push stops "+
-			"rather than leave its objects behind; install git-lfs, or, where the repository no longer uses Git LFS, remove git's "+
-			"pre-push hook, then ledger init\n")
-		if err != nil {
-			return err
-		}
-		return stopped
-	}
-	code, err := deps.GitLFS.RunAttached(cmd.Context(), git.Attached{
-		Dir:    repo.Dir,
-		Args:   append([]string{"lfs", "pre-push"}, args...),
-		Stdin:  lines,
-		Stdout: cmd.OutOrStdout(),
-		Stderr: cmd.ErrOrStderr(),
-	})
-	if err != nil {
-		return err
-	}
-	if code != 0 {
-		return shownError{exitedError{what: "git lfs pre-push", code: code}}
-	}
-	return nil
-}
-
 // hookCheck checks what a git hook runs on in the project p, located, with
 // the check of p's record for the process.
 type hookCheck struct {
@@ -252,8 +196,8 @@ func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
 // reports whether it refused. Where the record s holds is at an older
 // format, it says so first, and to migrate, and where it is locked on this
 // machine, it says so, each once however many subjects the hook checks.
-// Where there was nothing to check, as on a branch from before Ledger, or
-// in a repository without it under a global hooks folder, it says nothing.
+// Where there was nothing to check, as on a branch from before Ledger, it
+// says nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
 	result, err := h.judge(s)
 	return result.Refused(), err

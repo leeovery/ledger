@@ -18,7 +18,6 @@ const (
 	originHEAD = "symbolic-ref --quiet --short refs/remotes/origin/HEAD"
 	mergeBase  = "merge-base --end-of-options main feature"
 	unmerged   = "ls-files --unmerged --full-name -z -- :/"
-	hooksPath  = "config --get core.hooksPath"
 	originMain = "rev-parse --verify --quiet --end-of-options origin/main^{commit}"
 	gitPaths   = "rev-parse --git-path rebase-merge --git-path rebase-apply"
 	headCommit = "bb3bce3357bc55e7968c8a9bfea672264f410c28"
@@ -425,37 +424,6 @@ func TestUnmergedNamesEachPathInConflictOnce(t *testing.T) {
 
 	if want := []string{".ledger/record.jsonl"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("Unmerged() = %q, %v; want %q", got, err, want)
-	}
-}
-
-func TestHooksPath(t *testing.T) {
-	tests := []struct {
-		name   string
-		fake   *gittest.Runner
-		want   string
-		wantOK bool
-	}{
-		{"is core.hooksPath where it is set", gittest.New().Seed(hooksPath, git.Result{Stdout: sample(t, "config-hooks-path.stdout")}, nil), ".githooks", true},
-		{"is nothing where it is unset", gittest.New().Exit(hooksPath, 1), "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok, err := git.Repo{Runner: tt.fake}.HooksPath(t.Context())
-
-			if err != nil || got != tt.want || ok != tt.wantOK {
-				t.Errorf("HooksPath() = %q, %v, %v; want %q, %v", got, ok, err, tt.want, tt.wantOK)
-			}
-		})
-	}
-}
-
-func TestHooksPathFailsOnAConfigItCannotRead(t *testing.T) {
-	fake := gittest.New().Seed(hooksPath, git.Result{Stderr: sample(t, "config-bad.stderr")}, &gittest.ExitError{Code: 128})
-
-	_, _, err := git.Repo{Runner: fake}.HooksPath(t.Context())
-
-	if want := "git config: fatal: bad config line 8 in file .git/config"; err == nil || err.Error() != want {
-		t.Errorf("HooksPath() error = %v, want %q", err, want)
 	}
 }
 

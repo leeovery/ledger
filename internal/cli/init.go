@@ -60,7 +60,7 @@ func writeInit(w io.Writer, r setup.Report) error {
 	for _, s := range r.Steps {
 		out.say("%s", stepText(s))
 	}
-	for _, line := range r.Hooks.InitLines(r.Binary) {
+	for _, line := range r.Hooks.InitLines() {
 		out.say("%s", line)
 	}
 	if !r.AlreadySetUp {

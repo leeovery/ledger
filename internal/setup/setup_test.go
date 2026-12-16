@@ -81,7 +81,7 @@ func gitFor(root string) *gittest.Runner {
 func fakeLedger(t *testing.T) string {
 	t.Helper()
 	at := filepath.Join(t.TempDir(), "ledger")
-	if err := os.WriteFile(at, []byte("#!/bin/sh\n"), githooks.Perm); err != nil {
+	if err := os.WriteFile(at, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return at
@@ -200,7 +200,7 @@ var claudeThere = []setup.Step{
 func (r repo) gitHook(t *testing.T, name, script string) {
 	t.Helper()
 	r.write(t, ".git/hooks/"+name, script)
-	if err := os.Chmod(filepath.Join(r.root, ".git", "hooks", name), githooks.Perm); err != nil {
+	if err := os.Chmod(filepath.Join(r.root, ".git", "hooks", name), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -297,8 +297,7 @@ func TestInitSetsUpAFreshRepository(t *testing.T) {
 	}
 	created := func(p string) setup.Step { return setup.Step{Path: p, Action: setup.ActionCreated} }
 	want := setup.Report{
-		Owner:  "Lee",
-		Binary: r.binary,
+		Owner: "Lee",
 		Steps: append([]setup.Step{
 			created(".ledger.toml"),
 			created(".ledger/record.jsonl"),
@@ -538,7 +537,7 @@ func TestInitWritesEachEntryThatIsntAsLedgerWritesItNow(t *testing.T) {
 
 			want := append([]setup.Step{tt.want, kept(githooks.PreMergeCommit), kept(githooks.PrePush)}, claudeThere...)
 			if err != nil || !reflect.DeepEqual(got.Steps, want) || !got.Hooks.On() {
-				t.Errorf("Init() = %+v, %v, hooks %q; want %+v, and the hooks on", got.Steps, err, got.Hooks.InitReports(r.binary), want)
+				t.Errorf("Init() = %+v, %v, hooks %q; want %+v, and the hooks on", got.Steps, err, got.Hooks.Reports(), want)
 			}
 			if config := r.config(t); !maps.Equal(config, entries(r.binary, githooks.Names()...)) {
 				t.Errorf("git's config after init = %q, want Ledger's three entries, calling %s", config, r.binary)
@@ -565,7 +564,7 @@ func TestInitLeavesADisabledEntryDisabledAndSaysSo(t *testing.T) {
 	}
 	const report = "report: git hooks are off, so nothing checks the record before a commit: hook.ledger-pre-commit.enabled is false; " +
 		"unset it with git config --unset hook.ledger-pre-commit.enabled"
-	if lines := got.Hooks.InitLines(r.binary); !slices.Equal(lines, []string{report}) {
+	if lines := got.Hooks.InitLines(); !slices.Equal(lines, []string{report}) {
 		t.Errorf("Init() says %q, want %q", lines, report)
 	}
 }
@@ -640,7 +639,7 @@ func fakeLedgerIn(t *testing.T, root, name string) string {
 	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(at, []byte("#!/bin/sh\n"), githooks.Perm); err != nil {
+	if err := os.WriteFile(at, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return at
@@ -869,7 +868,6 @@ func TestInitInAFreshCloneWritesLedgersEntriesAndTheFoldersGitDroppedAndNothingE
 	}
 	want := setup.Report{
 		AlreadySetUp: true,
-		Binary:       r.binary,
 		Steps: append([]setup.Step{
 			{Path: ".ledger/research/", Action: setup.ActionCreated},
 			kept(githooks.PreCommit),
@@ -993,7 +991,7 @@ func TestInitInARepositoryAlreadySetUpAddsWhatIsMissingOfItsClaudeCodeSetup(t *t
 				}
 			}
 			if !got.Hooks.On() {
-				t.Errorf("Init() hooks = %q, want Ledger's git hooks written and on", strings.Join(got.Hooks.InitReports(r.binary), "\n"))
+				t.Errorf("Init() hooks = %q, want Ledger's git hooks written and on", strings.Join(got.Hooks.Reports(), "\n"))
 			}
 		})
 	}

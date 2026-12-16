@@ -60,7 +60,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},
-		GitLFS:      git.Exec{},
 		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrate.Migrations()},
 		Keys:        folder,
 		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),

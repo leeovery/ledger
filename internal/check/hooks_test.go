@@ -10,21 +10,18 @@ import (
 	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
-	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
 )
 
 func TestHooksAreReportedInGithooksWords(t *testing.T) {
 	const off = "git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push isn't in git's config; run ledger init"
 	tests := []struct {
-		name   string
-		hooks  []string // Ledger's entries in git's config, by hook
-		byHook bool     // the check is run by one of git's hooks
-		want   []Finding
+		name  string
+		hooks []string // Ledger's entries in git's config, by hook
+		want  []Finding
 	}{
 		{name: "turned on", hooks: []string{"pre-commit", "pre-merge-commit", "pre-push"}},
 		{name: "pre-push missing", hooks: []string{"pre-commit", "pre-merge-commit"}, want: []Finding{{Text: off}}},
-		{name: "pre-push missing, by a hook", hooks: []string{"pre-commit", "pre-merge-commit"}, byHook: true, want: []Finding{{Text: off}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -32,10 +29,10 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 			fake := gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Stdout(githookstest.Entries, githookstest.Ledgers(passingLedger(t), tt.hooks...))
 			writeClaudeSetup(t, root)
 
-			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root}, Checker{ByHook: tt.byHook}.hooksReports())
+			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
 
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("hooksReport(byHook %v) = %+v, %v; want %+v", tt.byHook, got, err, tt.want)
+				t.Errorf("hooksReport() = %+v, %v; want %+v", got, err, tt.want)
 			}
 		})
 	}
@@ -45,7 +42,7 @@ func TestWhatIsMissingOfLedgersClaudeCodeSetupIsReportedInClaudesetupsWords(t *t
 	root := t.TempDir()
 	fake := githookstest.On(gittest.New(), passingLedger(t))
 
-	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root}, githooks.Status.Reports)
+	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
 
 	var want []Finding
 	for _, text := range claudesetup.Read(root).Reports() {
@@ -81,7 +78,7 @@ func writeFile(t *testing.T, path, text string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(text), githooks.Perm); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
