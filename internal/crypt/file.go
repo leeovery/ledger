@@ -7,35 +7,51 @@ import (
 	"slices"
 )
 
-// ErrLocked is returned, wrapped, when a plain line must be sealed and the
-// ring holds no key to seal it with.
+// ErrLocked is returned, wrapped, when a line must be sealed and there is no
+// key to seal it with.
 var ErrLocked = errors.New("the record is locked")
 
-// File is a file to seal: its plain text, and the version git last stored for
-// the same path, empty where there is none.
+// File is a file to seal: its plain text, and what git last stored of the
+// same path, empty where there is none. Prior may hold several stored
+// versions, one after another, the one to keep lines from first.
 type File struct {
 	Plain []byte
 	Prior []byte
 }
 
-// Seal is the file in stored form, each line sealed on its own, every byte of
-// the file kept: blank lines, '\r' and a last line with no newline among
-// them. For each line:
-//   - a line already in stored form stays as it is;
-//   - a plain line whose text the prior version holds keeps that stored line,
-//     each taken once, in order, so a line nobody changed never changes;
-//   - any other plain line is sealed with the ring's newest key.
-//
-// With no key in the ring, a plain line is refused: the error matches
-// ErrLocked.
+// Seal is the file in stored form under the ring, which both opens what
+// it holds and seals: SealWith, the ring's own newest key sealing.
 func (r Ring) Seal(f File) ([]byte, error) {
-	kept := r.storedLines(f.Prior)
+	return r.SealWith(r, f)
+}
+
+// SealWith is the file in stored form, each line sealed on its own, every
+// byte of the file kept: blank lines, '\r' and a last line with no newline
+// among them. The ring is every key the machine holds: it opens the prior
+// version, and tells which stored lines a key here opens. For each line:
+//   - a line in stored form under a key the ring doesn't hold stays as it
+//     is, so a machine without the key passes it through;
+//   - a line in stored form that the prior version holds stays as it is, as
+//     one checked out before its key arrived does;
+//   - a line whose text the prior version holds keeps that stored line,
+//     each taken once, in order, so a line nobody changed never changes,
+//     whichever key sealed it (D102);
+//   - any other line is sealed with sealing's newest key. A line in stored
+//     form under a key here, that the prior version doesn't hold, is among
+//     them: typed or pasted in, it is sealed as text, and reads back as it
+//     was typed.
+//
+// With no key in sealing, a line to seal is refused: the error matches
+// ErrLocked.
+func (r Ring) SealWith(sealing Ring, f File) ([]byte, error) {
+	s := sealer{held: r, prior: r.priorLines(f.Prior)}
+	s.newest, s.canSeal = sealing.Newest()
 	out := make([]byte, 0, 2*len(f.Plain))
 	n := 0
 	for line := range bytes.Lines(f.Plain) {
 		n++
 		text, end := cutNewline(line)
-		stored, err := r.storeLine(text, kept)
+		stored, err := s.store(text)
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", n, err)
 		}
@@ -45,19 +61,37 @@ func (r Ring) Seal(f File) ([]byte, error) {
 	return out, nil
 }
 
-// storeLine is one line of a file in stored form, as Seal says.
-func (r Ring) storeLine(text []byte, kept storedLines) ([]byte, error) {
-	if isStored(text) {
+// sealer stores the lines of one file, as SealWith says.
+type sealer struct {
+	held    Ring // every key the machine holds
+	prior   priorLines
+	newest  Key // the key that seals, where canSeal
+	canSeal bool
+}
+
+// store is one line of the file in stored form.
+func (s sealer) store(text []byte) ([]byte, error) {
+	if s.keeps(text) {
 		return text, nil
 	}
-	if stored, ok := kept.take(text); ok {
+	if stored, ok := s.prior.take(text); ok {
 		return stored, nil
 	}
-	newest, ok := r.Newest()
-	if !ok {
+	if !s.canSeal {
 		return nil, ErrLocked
 	}
-	return sealLine(newest, text)
+	return sealLine(s.newest, text)
+}
+
+// keeps reports whether text is a line in stored form that stays as it is:
+// no key here opens it, or the prior version holds it.
+func (s sealer) keeps(text []byte) bool {
+	id, _, ok := parseStored(text)
+	if !ok {
+		return false
+	}
+	_, held := s.held.key(id)
+	return !held || s.prior.lines[string(text)]
 }
 
 // Open is the stored file's text: each line in stored form whose key the
@@ -104,28 +138,33 @@ func Sealed(text []byte) bool {
 	return false
 }
 
-// storedLines holds, for each text, the stored lines that hold it, in order.
-type storedLines map[string][][]byte
+// priorLines are the lines of a prior version: each line as it is stored,
+// and for each text, the stored lines the ring opens to it, in order.
+type priorLines struct {
+	lines  map[string]bool
+	byText map[string][][]byte
+}
 
-// storedLines are the lines of a stored file that the ring opens, by text.
-func (r Ring) storedLines(stored []byte) storedLines {
-	held := storedLines{}
-	for line := range bytes.Lines(stored) {
+// priorLines are the lines of prior, a stored file.
+func (r Ring) priorLines(prior []byte) priorLines {
+	p := priorLines{lines: map[string]bool{}, byText: map[string][][]byte{}}
+	for line := range bytes.Lines(prior) {
 		line, _ = cutNewline(line)
+		p.lines[string(line)] = true
 		if text, ok := r.openLine(line); ok {
-			held[string(text)] = append(held[string(text)], line)
+			p.byText[string(text)] = append(p.byText[string(text)], line)
 		}
 	}
-	return held
+	return p
 }
 
 // take is the first stored line holding text not yet taken.
-func (s storedLines) take(text []byte) ([]byte, bool) {
-	lines := s[string(text)]
+func (p priorLines) take(text []byte) ([]byte, bool) {
+	lines := p.byText[string(text)]
 	if len(lines) == 0 {
 		return nil, false
 	}
-	s[string(text)] = lines[1:]
+	p.byText[string(text)] = lines[1:]
 	return lines[0], true
 }
 

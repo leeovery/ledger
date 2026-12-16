@@ -112,7 +112,7 @@ func TestOpenPassesThroughEveryLineUnderAnEmptyRing(t *testing.T) {
 	}
 }
 
-func TestSealLeavesALineInStoredFormAsItIs(t *testing.T) {
+func TestSealLeavesAStoredLineUnderAKeyTheRingDoesntHoldAsItIs(t *testing.T) {
 	older, newer := fixtureKeys(t)
 	stored := seal(t, ringOf(t, older), "under the older key\n")
 
@@ -120,6 +120,21 @@ func TestSealLeavesALineInStoredFormAsItIs(t *testing.T) {
 
 	if got != stored {
 		t.Errorf("Seal(%q) under a ring without its key = %q, want it unchanged", stored, got)
+	}
+}
+
+// TestSealKeepsAStoredLineThePriorVersionHolds is a file checked out before
+// its key arrived, a line typed below its stored ones: once the key is
+// here, the stored lines stay as git holds them.
+func TestSealKeepsAStoredLineThePriorVersionHolds(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	prior := seal(t, ringOf(t, older), "one\ntwo\n")
+
+	got := sealOver(t, ringOf(t, older, newer), prior+"three\n", prior)
+
+	now := lines(got)
+	if strings.Join(now[:2], "\n")+"\n" != prior || !strings.HasPrefix(now[2], "L1:7a7b2a85:") {
+		t.Errorf("Seal(%q over %q) = %q, want the stored lines kept and the third sealed with 7a7b2a85", prior+"three\n", prior, got)
 	}
 }
 
@@ -245,33 +260,76 @@ func TestSealReusesNothingFromAPriorVersionNoKeyOpens(t *testing.T) {
 	}
 }
 
-func TestSealPassesThroughAPastedStoredLineAndOpenOpensIt(t *testing.T) {
-	_, newer := fixtureKeys(t)
-	ring := ringOf(t, newer)
-	pasted := lines(seal(t, ring, "secret\n"))[0]
+func TestSealSealsAPastedStoredLineAsText(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	ring := ringOf(t, older, newer)
+	pasted := lines(seal(t, ringOf(t, older), "secret\n"))[0]
 	plain := "before\n" + pasted + "\n"
 
-	sealed := seal(t, ring, plain)
+	sealed := sealOver(t, ring, plain, seal(t, ring, "before\n"))
 
-	if got := lines(sealed)[1]; got != pasted {
-		t.Errorf("Seal(%q) made line 2 %q, want the pasted stored line as it is", plain, got)
+	if got := lines(sealed)[1]; !strings.HasPrefix(got, "L1:7a7b2a85:") {
+		t.Errorf("Seal(%q) made line 2 %q, want the pasted line sealed as text with 7a7b2a85", plain, got)
 	}
-	if got, want := string(ring.Open([]byte(sealed))), "before\nsecret\n"; got != want {
-		t.Errorf("Open(Seal(%q)) = %q, want %q: the pasted line opened", plain, got, want)
+	if got := string(ring.Open([]byte(sealed))); got != plain {
+		t.Errorf("Open(Seal(%q)) = %q, want it back as it was typed", plain, got)
 	}
 }
 
-// FuzzSealThenOpen checks that Open gives back what Seal stored. It holds for
-// every text but one holding a genuine stored line, which Seal passes through
-// and Open then opens (TestSealPassesThroughAPastedStoredLineAndOpenOpensIt).
-// Making one needs the fixture's key, which the fuzzer can't find.
-func FuzzSealThenOpen(f *testing.F) {
-	for _, seed := range []string{"", "\n", "one\ntwo", "a\r\n\r\n", "\xff\x00\n", "L1:7a7b2a85:AAAAAAAAAAAAAAAAAAAAAA\n"} {
-		f.Add(seed)
+func TestSealKeepsTheCiphertextOfALinePastedEarlier(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	pasted := lines(seal(t, ringOf(t, older), "secret\n"))[0] + "\n"
+	prior := seal(t, ringOf(t, older), pasted)
+	if prior == pasted {
+		t.Fatalf("Seal(%q) left the pasted line as it is, want it sealed as text", pasted)
 	}
+
+	got := sealOver(t, ringOf(t, older, newer), pasted, prior)
+
+	if got != prior {
+		t.Errorf("Seal(%q over %q) = %q, want the pasted line's ciphertext kept", pasted, prior, got)
+	}
+}
+
+func TestSealWithSealsWithTheSealingRingsNewestAndKeepsLinesAnyKeyHereOpens(t *testing.T) {
+	older, newer := fixtureKeys(t)
+	held, sealing := ringOf(t, older, newer), ringOf(t, older)
+	prior := seal(t, ringOf(t, newer), "kept\n")
+
+	got, err := held.SealWith(sealing, crypt.File{Plain: []byte("kept\nnew\n"), Prior: []byte(prior)})
+
+	now := lines(string(got))
+	if err != nil || len(now) != 2 || now[0] != lines(prior)[0] || !strings.HasPrefix(now[1], "L1:bebbd409:") {
+		t.Errorf("SealWith(%v) = %q, %v; want line 1 kept under 7a7b2a85 and line 2 sealed with bebbd409, the sealing ring's newest", sealing, got, err)
+	}
+}
+
+func TestSealWithNoKeyThatSealsRefusesAPastedStoredLine(t *testing.T) {
+	_, newer := fixtureKeys(t)
+	held := ringOf(t, newer)
+	pasted := lines(seal(t, held, "secret\n"))[0] + "\n"
+
+	_, err := held.SealWith(crypt.Ring{}, crypt.File{Plain: []byte(pasted)})
+
+	if !errors.Is(err, crypt.ErrLocked) {
+		t.Errorf("SealWith(no key) of a pasted stored line error = %v, want ErrLocked", err)
+	}
+}
+
+// FuzzSealThenOpen checks that Open gives back what Seal stored, for every
+// text: a genuine stored line among them, which Seal seals as text, as no
+// prior version holds it.
+func FuzzSealThenOpen(f *testing.F) {
 	r, err := crypt.DecodeRing([]byte(fixtureRing))
 	if err != nil {
 		f.Fatalf("DecodeRing(the fixture) error = %v", err)
+	}
+	genuine, err := r.Seal(crypt.File{Plain: []byte("secret\n")})
+	if err != nil {
+		f.Fatalf("Seal(the fixture's line) error = %v", err)
+	}
+	for _, seed := range []string{"", "\n", "one\ntwo", "a\r\n\r\n", "\xff\x00\n", "L1:7a7b2a85:AAAAAAAAAAAAAAAAAAAAAA\n", "before\n" + string(genuine)} {
+		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, plain string) {
 		sealed, err := r.Seal(crypt.File{Plain: []byte(plain)})
