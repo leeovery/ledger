@@ -51,8 +51,9 @@ func TestKeyListSaysWhereThereIsNoKey(t *testing.T) {
 func TestKeyNewMakesAKeyAndSetsTheMachineUp(t *testing.T) {
 	l := newLedger(t)
 	process := "'" + l.binary + "' filter"
+	l.git.Exit(globalRead, 1)
 	for key, value := range map[string]string{"filter.ledger.process": process, "filter.ledger.required": "true", "diff.ledger.textconv": "cat"} {
-		l.git.Exit("config --global --get "+key, 1).Stdout("config --global --replace-all "+key+" "+value, "")
+		l.git.Stdout("config --global --replace-all "+key+" "+value, "")
 	}
 
 	code, stdout, stderr := l.run(t.Context(), "", "key", "new", "laptop")

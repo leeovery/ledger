@@ -672,6 +672,55 @@ func TestGlobalSettingsInARealGit(t *testing.T) {
 	}
 }
 
+func TestGlobalSettingsAreReadInOneGo(t *testing.T) {
+	repo := realRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	ctx := t.Context()
+	if held, err := r.GlobalSettings(ctx, `^filter\.ledger\.`); err != nil || len(held) != 0 {
+		t.Fatalf("GlobalSettings() with no global config = %v, %v; want none", held, err)
+	}
+	for key, value := range map[string]string{"filter.ledger.process": "'/opt/my ledger' filter", "filter.ledger.required": "true", "diff.ledger.textconv": "cat"} {
+		if err := r.SetGlobal(ctx, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	held, err := r.GlobalSettings(ctx, `^filter\.ledger\.`)
+
+	want := map[string]string{"filter.ledger.process": "'/opt/my ledger' filter", "filter.ledger.required": "true"}
+	if err != nil || !reflect.DeepEqual(held, want) {
+		t.Errorf("GlobalSettings(^filter.ledger.) = %v, %v; want %v", held, err, want)
+	}
+	if err := os.WriteFile(global, []byte("[broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.GlobalSettings(ctx, `^filter\.ledger\.`); err == nil {
+		t.Errorf("GlobalSettings() of a global config git can't read = no error, want one")
+	}
+}
+
+func TestUntrackTakesFilesOutOfTheIndexAndLeavesThemOnDisk(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "a\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "b\n")
+	runGit(t, repo, "add", "notes")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.Untrack(t.Context(), []string{"notes/a.txt", "notes/never.txt"}); err != nil {
+		t.Fatalf("Untrack(notes/a.txt, notes/never.txt) error = %v", err)
+	}
+
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/b.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want notes/b.txt alone", listed.Stdout, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "notes", "a.txt")); err != nil {
+		t.Errorf("notes/a.txt after Untrack: %v, want it on disk", err)
+	}
+}
+
 func TestRenormalizeStagesATrackedFileAsItsFilterNowStoresIt(t *testing.T) {
 	repo := realRepo(t)
 	runGit(t, repo, "config", "filter.upper.clean", "tr a-z A-Z")

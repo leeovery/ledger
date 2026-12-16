@@ -349,7 +349,7 @@ func TestEncryptOnThatCantStageLeavesEncryptionOffAndCanBeRunAgain(t *testing.T)
 
 	code, _, stderr := ledger(t, "", "encrypt", "on")
 
-	if code != 1 || !strings.HasPrefix(stderr, "ledger: can't stage .ledger/ encrypted, so encryption stays off: ") ||
+	if code != 1 || !strings.HasPrefix(stderr, "ledger: can't stage .ledger/access/lee, so encryption stays off: ") ||
 		!strings.Contains(stderr, "\nfix: once git can stage, as when another git command holding the index has finished, run ledger encrypt on again\n") {
 		t.Errorf("ledger encrypt on with the index locked = %d, stderr %q; want it to fail, saying encryption stays off, and the fix", code, stderr)
 	}
@@ -494,4 +494,128 @@ func shippedLedger(t *testing.T) string {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	return bin
+}
+
+func TestEncryptOnThatFailsStagingTheRecordAgainLeavesItPlain(t *testing.T) {
+	e := newPlain(t)
+	session := filepath.Join(e.root, sessionFile)
+	if err := os.Chmod(session, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := ledger(t, "", "encrypt", "on")
+
+	if err := os.Chmod(session, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 || !strings.HasPrefix(stderr, "ledger: can't stage .ledger/ encrypted, so encryption stays off: ") {
+		t.Errorf("ledger encrypt on, a file of the record unreadable = %d, stderr %q; want it to fail, encryption off", code, stderr)
+	}
+	e.offThenOnForAnotherKey()
+}
+
+func TestEncryptOnThatFailsWritingTheSettingsLeavesTheRecordPlain(t *testing.T) {
+	e := newPlain(t)
+	if err := os.Chmod(e.root, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := ledger(t, "", "encrypt", "on")
+
+	if err := os.Chmod(e.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 || !strings.HasPrefix(stderr, "ledger: can't write .ledger.toml, so encryption stays off: ") {
+		t.Errorf("ledger encrypt on, the settings unwritable = %d, stderr %q; want it to fail, encryption off", code, stderr)
+	}
+	e.offThenOnForAnotherKey()
+}
+
+// offThenOnForAnotherKey checks encryption is off after a failed encrypt
+// on: neither its attributes nor its access file are left, the index is
+// the plain commit's, and nothing of the record stages encrypted. Then encrypt on for another key works,
+// leaving no access file from the run that failed.
+func (e *encrypted) offThenOnForAnotherKey() {
+	t := e.t
+	t.Helper()
+	for _, gone := range []string{".ledger/.gitattributes", ".ledger/access/lee"} {
+		if _, err := os.Stat(filepath.Join(e.root, gone)); !os.IsNotExist(err) {
+			t.Errorf("%s after the failed encrypt on: %v; want it gone", gone, err)
+		}
+	}
+	if staged := e.git("diff", "--cached", "--name-only"); staged != "" {
+		t.Errorf("the index after the failed encrypt on differs from the plain commit in %q, want in nothing", staged)
+	}
+	e.git("add", "-A")
+	if status := e.git("status", "--porcelain"); status != "" {
+		t.Fatalf("git status after git add -A = %q; want nothing changed from the plain commit", status)
+	}
+
+	mustLedger(t, "key", "new", "desk")
+	stdout := mustLedger(t, "encrypt", "on", "--key", "desk")
+	e.git("add", "-A")
+	e.git("commit", "-q", "-m", "encrypted")
+
+	if got := e.git("ls-files", ".ledger/access"); got != ".ledger/access/desk\n" {
+		t.Errorf("git tracks %q under .ledger/access, want desk's access file alone", got)
+	}
+	key, _, _ := strings.Cut(strings.TrimPrefix(stdout, "made the project key "), ",")
+	for line := range strings.Lines(e.git("cat-file", "blob", "HEAD:"+nowFile)) {
+		if !strings.HasPrefix(line, "L1:"+key+":") {
+			t.Errorf("git stores the line %q, want it sealed with desk's project key, %s", line, key)
+		}
+	}
+}
+
+func TestAddingAfterEncryptOnThenGitResetTellsTheKeysMakerToStageItsAccessFile(t *testing.T) {
+	e := newPlain(t)
+	mustLedger(t, "encrypt", "on")
+	e.git("reset", "-q")
+
+	_, stderr, err := gitMay(t, e.root, "add", "-A")
+
+	if err == nil || !strings.Contains(stderr, "\nfix: stage the access file ledger encrypt on wrote first, with git add .ledger/access, then add again\n") {
+		t.Fatalf("git add -A after encrypt on, then git reset = %v, stderr %q; want it refused, with the fix to stage the access file first", err, stderr)
+	}
+	e.git("add", ".ledger/access")
+	e.git("add", "-A")
+	e.git("commit", "-q", "-m", "encrypted")
+	if blob := e.git("cat-file", "blob", "HEAD:"+nowFile); !allStored(blob) {
+		t.Errorf("git stores %s as %q, want every line sealed", nowFile, blob)
+	}
+}
+
+// TestALockedCleanAfterAFailedEncryptOnAsksForAccess: a clone's encrypt on
+// fails, then it pulls encryption turned on for someone else's key alone.
+// Writing a line is refused, and the fix is to ask for access: the failed
+// run's key, undone, is no key of the person's to stage.
+func TestALockedCleanAfterAFailedEncryptOnAsksForAccess(t *testing.T) {
+	e := newPlain(t)
+	lee := e.keys
+	x := filepath.Join(resolvedTemp(t), "x")
+	e.git("clone", "-q", e.root, x)
+	t.Chdir(x)
+	lock := filepath.Join(x, ".git", "index.lock")
+	write(t, lock, "")
+	if code, _, stderr := ledger(t, "", "encrypt", "on"); code != 1 {
+		t.Fatalf("ledger encrypt on with the index locked = %d, stderr %q; want it to fail", code, stderr)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Chdir(e.root)
+	mustLedger(t, "key", "new", "sam")
+	mustLedger(t, "encrypt", "on")
+	e.git("add", "-A")
+	e.git("commit", "-q", "-m", "encrypted for sam")
+	t.Setenv("XDG_CONFIG_HOME", lee)
+
+	gitAt(t, x, "pull", "-q", "--ff-only")
+	write(t, filepath.Join(x, nowFile), read(t, filepath.Join(x, nowFile))+"a plain line\n")
+	_, stderr, err := gitMay(t, x, "-c", "user.name=Lee", "-c", "user.email=lee@example.invalid", "commit", "-q", "-am", "a line")
+
+	if err == nil || !strings.Contains(stderr, "\nfix: ask someone who can read the record to give your key access; ledger key list prints its public key\n") {
+		t.Errorf("git commit of a plain line, with no access = %v, stderr %q; want it refused, with the fix to ask for access", err, stderr)
+	}
 }

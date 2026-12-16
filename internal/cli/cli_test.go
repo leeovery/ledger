@@ -81,6 +81,10 @@ func newLedger(t *testing.T) *ledger {
 	}
 }
 
+// globalRead is how git is asked for the filter's settings in the global
+// git config.
+const globalRead = `config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`
+
 const (
 	unmerged  = "ls-files --unmerged --full-name -z -- :/"
 	hooksPath = "config --get core.hooksPath"

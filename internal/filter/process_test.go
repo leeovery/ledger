@@ -101,10 +101,13 @@ func greeting(capabilities ...string) []string {
 // fakeKeyring gives ring to open and seal with, and notes each commit it was
 // asked to open a file of.
 type fakeKeyring struct {
-	ring    crypt.Ring
-	commits []string
-	err     error
+	ring     crypt.Ring
+	commits  []string
+	err      error
+	unstaged bool
 }
+
+func (k *fakeKeyring) Unstaged() bool { return k.unstaged }
 
 func (k *fakeKeyring) Opening(_ context.Context, commit string, _ []byte) (crypt.Ring, error) {
 	k.commits = append(k.commits, commit)
@@ -232,6 +235,20 @@ func TestALockedCleanAnswersStatusErrorAndServesTheNextFile(t *testing.T) {
 	}
 	if want := "can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored"; failed[0].Error() != want {
 		t.Errorf("the failure reads %q, want %q", failed[0], want)
+	}
+}
+
+func TestALockedCleanTellsAKeysMakerToStageItsAccessFileFirst(t *testing.T) {
+	g := new(gitSide).greet("clean").ask("clean", ".ledger/now.md", "a plain line\n")
+
+	_, failed, err := serve(t, g, &filter.Record{Keys: &fakeKeyring{unstaged: true}, Warn: func(error) {}})
+
+	locked, ok := errors.AsType[*filter.LockedError](errors.Join(failed...))
+	if err != nil || !ok || !locked.Unstaged {
+		t.Fatalf("Serve() of a clean with a key made here, unstaged, told of %v, %v; want a *LockedError, Unstaged", failed, err)
+	}
+	if want := "stage the access file ledger encrypt on wrote first, with git add .ledger/access, then add again"; locked.Fix() != want {
+		t.Errorf("Fix() = %q, want %q", locked.Fix(), want)
 	}
 }
 

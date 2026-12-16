@@ -6,13 +6,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/setup"
 )
 
-// globalGet and globalSet are how git is asked for a setting in the global
-// git config, and told to set one.
-func globalGet(key string) string { return "config --global --get " + key }
+// globalRead is how git is asked for the filter's settings in the global
+// git config, and globalSet how it is told to set one.
+const globalRead = `config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`
+
+// holding is what git answers globalRead with, where the global config
+// holds settings, each a key, then its value.
+func holding(settings ...string) string {
+	var out strings.Builder
+	for i := 0; i+1 < len(settings); i += 2 {
+		out.WriteString(settings[i] + "\n" + settings[i+1] + "\x00")
+	}
+	return out.String()
+}
 
 func globalSet(key, value string) string {
 	return "config --global --replace-all " + key + " " + value
@@ -35,9 +46,7 @@ func TestMachineSetUpSetsTheFilterTheGlobalConfigLacks(t *testing.T) {
 	binary := fakeLedger(t)
 	process := "'" + binary + "' filter"
 	fake := gittest.New().
-		Exit(globalGet("filter.ledger.process"), 1).
-		Stdout(globalGet("filter.ledger.required"), "true\n").
-		Stdout(globalGet("diff.ledger.textconv"), "less\n").
+		Stdout(globalRead, holding("filter.ledger.required", "true", "diff.ledger.textconv", "less")).
 		Stdout(globalSet("filter.ledger.process", process), "").
 		Stdout(globalSet("diff.ledger.textconv", "cat"), "")
 
@@ -52,9 +61,7 @@ func TestMachineSetUpSetsTheFilterTheGlobalConfigLacks(t *testing.T) {
 func TestMachineSetUpSetsNothingWhereTheFilterIsThere(t *testing.T) {
 	binary := fakeLedger(t)
 	fake := gittest.New().
-		Stdout(globalGet("filter.ledger.process"), "'"+binary+"' filter\n").
-		Stdout(globalGet("filter.ledger.required"), "true\n").
-		Stdout(globalGet("diff.ledger.textconv"), "cat\n")
+		Stdout(globalRead, holding("filter.ledger.process", "'"+binary+"' filter", "filter.ledger.required", "true", "diff.ledger.textconv", "cat"))
 
 	changed, err := setup.Machine{Git: fake, Binary: binary, Self: binary}.SetUp(t.Context())
 
@@ -100,27 +107,39 @@ func TestMachineSetUpRefusesWhereGitWouldCallAnotherLedgerOrNone(t *testing.T) {
 	}
 }
 
-func TestMachineMendSetsTheFilterUpWhereASettingIsMissing(t *testing.T) {
+func TestMachineMendSetsOnlyTheSettingsMissingLeavingThePersonsOwn(t *testing.T) {
 	binary := fakeLedger(t)
-	process := "'" + binary + "' filter"
 	fake := gittest.New().
-		Stdout(globalGet("filter.ledger.process"), process+"\n").
-		Exit(globalGet("filter.ledger.required"), 1).
-		Stdout(globalSet("filter.ledger.required", "true"), "").
-		Stdout(globalGet("diff.ledger.textconv"), "cat\n")
+		Stdout(globalRead, holding("filter.ledger.process", "'/opt/my ledger' filter", "diff.ledger.textconv", "less")).
+		Stdout(globalSet("filter.ledger.required", "true"), "")
 
 	changed, err := setup.Machine{Git: fake, Binary: binary, Self: binary}.Mend(t.Context())
 
 	if want := []string{"filter.ledger.required true"}; err != nil || !changed || !slices.Equal(sets(fake), want) {
+		t.Errorf("Mend() = %v, %v, setting %q; want true, setting %q alone", changed, err, sets(fake), want)
+	}
+	if reads := len(fake.Ran()) - len(sets(fake)); reads != 1 {
+		t.Errorf("Mend() read the global config with %d git commands, want 1", reads)
+	}
+}
+
+func TestMachineMendSetsAMissingProcessToTheLedgerOnThePath(t *testing.T) {
+	binary := fakeLedger(t)
+	process := "'" + binary + "' filter"
+	fake := gittest.New().
+		Stdout(globalRead, holding("filter.ledger.required", "true", "diff.ledger.textconv", "cat")).
+		Stdout(globalSet("filter.ledger.process", process), "")
+
+	changed, err := setup.Machine{Git: fake, Binary: binary, Self: binary}.Mend(t.Context())
+
+	if want := []string{"filter.ledger.process " + process}; err != nil || !changed || !slices.Equal(sets(fake), want) {
 		t.Errorf("Mend() = %v, %v, setting %q; want true, setting %q", changed, err, sets(fake), want)
 	}
 }
 
 func TestMachineMendLeavesAFilterSetOtherwiseAndRefusesNothing(t *testing.T) {
 	fake := gittest.New().
-		Stdout(globalGet("filter.ledger.process"), "'/opt/ledger' filter\n").
-		Stdout(globalGet("filter.ledger.required"), "true\n").
-		Stdout(globalGet("diff.ledger.textconv"), "cat\n")
+		Stdout(globalRead, holding("filter.ledger.process", "'/opt/ledger' filter", "filter.ledger.required", "false", "diff.ledger.textconv", "less"))
 
 	changed, err := setup.Machine{Git: fake, Binary: "", Self: fakeLedger(t)}.Mend(t.Context())
 
@@ -129,12 +148,45 @@ func TestMachineMendLeavesAFilterSetOtherwiseAndRefusesNothing(t *testing.T) {
 	}
 }
 
-func TestMachineMendRefusesAsSetUpDoesWhereItMustSetOne(t *testing.T) {
-	fake := gittest.New().Exit(globalGet("filter.ledger.process"), 1)
+func TestMachineMendSetsAMissingSettingThatCallsNoLedgerWhateverIsOnThePath(t *testing.T) {
+	fake := gittest.New().
+		Stdout(globalRead, holding("filter.ledger.process", "'/opt/ledger' filter", "diff.ledger.textconv", "cat")).
+		Stdout(globalSet("filter.ledger.required", "true"), "")
 
 	changed, err := setup.Machine{Git: fake, Binary: "", Self: fakeLedger(t)}.Mend(t.Context())
 
-	if err == nil || changed || len(sets(fake)) != 0 || !strings.HasPrefix(err.Error(), "ledger isn't on the PATH") {
-		t.Errorf("Mend() with the filter missing and no ledger on the PATH = %v, %v, setting %q; want refused, setting nothing", changed, err, sets(fake))
+	if want := []string{"filter.ledger.required true"}; err != nil || !changed || !slices.Equal(sets(fake), want) {
+		t.Errorf("Mend() with no ledger on the PATH, the process set = %v, %v, setting %q; want %q set", changed, err, sets(fake), want)
+	}
+}
+
+func TestMachineMendSaysWhy(t *testing.T) {
+	tests := []struct {
+		name    string
+		read    git.Result
+		readErr error
+		want    string
+	}{
+		{
+			name: "the process missing, and no ledger on the PATH",
+			want: "the global git config lacks Ledger's filter: ledger isn't on the PATH, ",
+		},
+		{
+			name:    "a global config git can't read",
+			read:    git.Result{Stderr: []byte("fatal: $HOME not set\n")},
+			readErr: &gittest.ExitError{Code: 128},
+			want:    "can't read the global git config, to see whether Ledger's filter is there: ",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := gittest.New().Seed(globalRead, tt.read, tt.readErr)
+
+			changed, err := setup.Machine{Git: fake, Binary: "", Self: fakeLedger(t)}.Mend(t.Context())
+
+			if err == nil || changed || len(sets(fake)) != 0 || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("Mend() = %v, %v, setting %q; want %q…, setting nothing", changed, err, sets(fake), tt.want)
+			}
+		})
 	}
 }

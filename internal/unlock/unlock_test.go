@@ -2,6 +2,7 @@ package unlock_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -389,6 +390,38 @@ func TestAKeyMadeHereSealsNothingOnceItsEncryptOnIsUndone(t *testing.T) {
 	}
 }
 
+func TestUnstagedIsAKeyMadeHereThatNoAccessFileInTheIndexLocks(t *testing.T) {
+	lee := newIdentity(t)
+	ring := ringMadeAt(t, made)
+	tests := []struct {
+		name  string
+		index map[string]string
+		ids   []age.Identity
+		want  bool
+	}{
+		{"the index locks it", map[string]string{".ledger/access/lee": accessFile(t, ring, lee)}, []age.Identity{lee}, false},
+		{"the index doesn't", map[string]string{}, []age.Identity{lee}, true},
+		{"no key on the machine to open an access file", map[string]string{}, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := finder(t, onlyMain().Exit(verify(mainTip), 1).Index(tt.index), tt.ids...)
+			if _, err := f.Cache.Add(t.Context(), unlock.MadeHere(ring)); err != nil {
+				t.Fatal(err)
+			}
+			keyring := f.Keyring()
+
+			if _, err := keyring.Sealing(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := keyring.Unstaged(); got != tt.want {
+				t.Errorf("Unstaged() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSealingReadsTheDefaultBranchAgainAfterAFailedRead(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)
@@ -526,6 +559,41 @@ func TestCacheAddReplacesACacheThatWontDecode(t *testing.T) {
 
 	if got, err := cache.Read(); err != nil || !slices.Equal(keyIDs(got.Opening()), keyIDs(ring)) {
 		t.Errorf("Read() after = %v, %v; want %v", got.Opening(), err, ring)
+	}
+}
+
+func TestCacheRemoveTakesTheKeysOutAndTheirMarks(t *testing.T) {
+	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
+	kept, undone := ringMadeAt(t, made), ringMadeAt(t, made.Add(time.Hour))
+	for _, r := range []unlock.Rings{unlock.MadeHere(kept), unlock.MadeHere(undone)} {
+		if _, err := cache.Add(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := cache.Remove(t.Context(), keyIDs(undone)); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+
+	got, err := cache.Read()
+	if want := keyIDs(kept); err != nil || !slices.Equal(keyIDs(got.Opening()), want) || !slices.Equal(keyIDs(got.Made()), want) {
+		t.Errorf("Read() after Remove() = %v, made here %v, %v; want %v alone, in both", got.Opening(), got.Made(), err, kept)
+	}
+}
+
+func TestCacheRemoveOfItsOnlyKeyLeavesNoCache(t *testing.T) {
+	cache := unlock.CacheIn(filepath.Join(t.TempDir(), ".git"))
+	undone := ringMadeAt(t, made)
+	if _, err := cache.Add(t.Context(), unlock.MadeHere(undone)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cache.Remove(t.Context(), keyIDs(undone)); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+
+	if _, err := os.Stat(string(cache)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the cache after its only key is removed: %v; want it gone", err)
 	}
 }
 

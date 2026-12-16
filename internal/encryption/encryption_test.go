@@ -1,6 +1,7 @@
 package encryption_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -25,11 +26,21 @@ const (
 	settingsText = "format = 4\nowner = \"Lee\"\n"
 	stageLee     = "add -- :(top,literal).ledger/access/lee"
 	stageAttrs   = "add -- :(top,literal).ledger/.gitattributes"
-	renormalize  = "add --renormalize -- :(top,literal).ledger"
+	untrackLee   = "rm --cached -r -f -q --ignore-unmatch -- :(top,literal).ledger/access/lee"
+	untrackBoth  = untrackLee + " :(top,literal).ledger/.gitattributes"
+	// restage stages again, plain, what the index holds sealed.
+	restage     = "add --renormalize -- :(top,literal).ledger/now.md"
+	renormalize = "add --renormalize -- :(top,literal).ledger"
 )
 
+// indexLocked is git refusing to stage, as another git command holds the
+// index.
+var indexLocked = git.Result{Stderr: []byte("fatal: Unable to create '.git/index.lock': File exists.\n")}
+
 // world is a project set up for Ledger in a folder of its own, a keys
-// folder beside it, and git faked, its global config holding nothing.
+// folder beside it, and git faked: its global config holding nothing, and
+// its index now.md sealed, as a renormalize may leave it, and plain.md
+// plain.
 type world struct {
 	root string
 	keys keys.Folder
@@ -45,10 +56,9 @@ func newWorld(t *testing.T) *world {
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Stdout(stageLee, "").
 		Stdout(stageAttrs, "").
-		Stdout(renormalize, "")
-	for _, key := range []string{"filter.ledger.process", "filter.ledger.required", "diff.ledger.textconv"} {
-		fake.Exit("config --global --get "+key, 1)
-	}
+		Stdout(renormalize, "").
+		Index(map[string]string{".ledger/now.md": "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n", ".ledger/plain.md": "plain\n"})
+	fake.Exit(`config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`, 1)
 	return &world{root: root, keys: keys.Folder(filepath.Join(t.TempDir(), "keys")), git: fake}
 }
 
@@ -169,36 +179,167 @@ func TestEnableStagesWhatItWritesAndTheRecordAgainThenTurnsTheSettingOn(t *testi
 	}
 }
 
-func TestEnableThatCantStageLeavesEncryptionOffAndCanBeRunAgain(t *testing.T) {
+func TestEnableThatFailsUndoesWhatItWroteAndCanBeRunAgainForAnotherKey(t *testing.T) {
+	tests := []struct {
+		name     string
+		fail     string // the git command that fails, if one does
+		lockRoot bool   // whether the repository's root can't be written, so the settings can't
+		untrack  string // how what it staged is taken out of the index, if it staged anything
+		restaged bool   // whether what the index holds sealed is staged again, plain
+	}{
+		{name: "staging the access file", fail: stageLee},
+		{name: "staging the attributes", fail: stageAttrs, untrack: untrackLee},
+		{name: "staging the record again", fail: renormalize, untrack: untrackBoth, restaged: true},
+		{name: "writing the settings", lockRoot: true, untrack: untrackBoth, restaged: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.newKey(t, "lee")
+			w.git.Stdout(untrackLee, "").Stdout(untrackBoth, "").Stdout(restage, "")
+			if tt.fail != "" {
+				w.git.Seed(tt.fail, indexLocked, &gittest.ExitError{Code: 128})
+			}
+			if tt.lockRoot {
+				lockRoot(t, w.root)
+			}
+
+			_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
+
+			fixer, ok := errors.AsType[interface {
+				error
+				Fix() string
+			}](err)
+			if !ok || !strings.Contains(err.Error(), "so encryption stays off") || !strings.HasSuffix(fixer.Fix(), "run ledger encrypt on again") {
+				t.Fatalf("Enable() failing at %s = %v; want encryption off, and the fix to run it again", tt.name, err)
+			}
+			for _, gone := range []string{".ledger/access", ".ledger/.gitattributes"} {
+				if _, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(gone))); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("%s after Enable() failed at %s: %v; want it gone", gone, tt.name, err)
+				}
+			}
+			if got := w.read(t, ".ledger.toml"); got != settingsText {
+				t.Errorf(".ledger.toml after Enable() failed at %s reads %q, want it as it was", tt.name, got)
+			}
+			untracked := slices.DeleteFunc(ran(w.git), func(c string) bool { return !strings.HasPrefix(c, "rm ") })
+			if want := slices.DeleteFunc([]string{tt.untrack}, func(c string) bool { return c == "" }); !slices.Equal(untracked, want) {
+				t.Errorf("Enable() failing at %s took %q out of the index, want %q: what it staged alone", tt.name, untracked, want)
+			}
+			if got := slices.Contains(ran(w.git), restage); got != tt.restaged {
+				t.Errorf("Enable() failing at %s staged what the index holds sealed again: %t, want %t", tt.name, got, tt.restaged)
+			}
+
+			unlockRoot(t, w.root)
+			if tt.fail != "" {
+				w.git.Stdout(tt.fail, "")
+			}
+			w.newKey(t, "desk")
+			w.git.Stdout("add -- :(top,literal).ledger/access/desk", "")
+			if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "desk")); err != nil {
+				t.Fatalf("Enable(--key desk) again = %v, want encryption on", err)
+			}
+			if _, err := os.Stat(filepath.Join(w.root, ".ledger", "access", "lee")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf(".ledger/access/lee after the run for desk: %v; want no access file left from the run that failed", err)
+			}
+		})
+	}
+}
+
+// interrupting is git, as next runs it, interrupted, as Ctrl-C would, as it
+// is asked to run at: it cancels the run's context and fails it. Like
+// exec, it runs nothing once the context it is given has ended.
+type interrupting struct {
+	next   git.Runner
+	at     string
+	cancel context.CancelFunc
+}
+
+func (r interrupting) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	if strings.Join(cmd.Args, " ") == r.at {
+		r.cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return git.Result{}, err
+	}
+	return r.next.Run(ctx, cmd)
+}
+
+func TestEnableInterruptedStillUndoesWhatItWrote(t *testing.T) {
 	w := newWorld(t)
 	w.newKey(t, "lee")
-	w.git.Seed(stageLee, git.Result{Stderr: []byte("fatal: Unable to create '.git/index.lock': File exists.\n")}, &gittest.ExitError{Code: 128})
+	w.git.Stdout(untrackBoth, "").Stdout(restage, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e := w.enabler(t)
+	e.Git = interrupting{next: w.git, at: renormalize, cancel: cancel}
+
+	_, err := e.Enable(ctx, w.project(t), w.on(t, ""))
+
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "so encryption stays off") {
+		t.Fatalf("Enable() interrupted at the renormalize = %v; want it interrupted, encryption off", err)
+	}
+	for _, gone := range []string{".ledger/access", ".ledger/.gitattributes"} {
+		if _, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(gone))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s after Enable() was interrupted: %v; want it gone", gone, err)
+		}
+	}
+	if got := ran(w.git); !slices.Contains(got, untrackBoth) || !slices.Contains(got, restage) {
+		t.Errorf("Enable() interrupted ran %q, want %q and %q all the same", got, untrackBoth, restage)
+	}
+}
+
+func TestEnableThatFailsTakesTheKeyItMadeOutOfTheCache(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Seed(stageLee, indexLocked, &gittest.ExitError{Code: 128})
+
+	if _, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, "")); err == nil {
+		t.Fatal("Enable() with the index locked = no error, want it failed")
+	}
+
+	cached, err := unlock.CacheIn(filepath.Join(w.root, ".git")).Read()
+	if err != nil || len(cached.Opening().Keys()) != 0 {
+		t.Errorf("the cache after a failed Enable() holds %v, made here %v, %v; want nothing", cached.Opening(), cached.Made(), err)
+	}
+}
+
+func TestEnableSaysWhereUndoingFailedToo(t *testing.T) {
+	w := newWorld(t)
+	w.newKey(t, "lee")
+	w.git.Seed(renormalize, indexLocked, &gittest.ExitError{Code: 128}).
+		Seed(untrackBoth, indexLocked, &gittest.ExitError{Code: 128}).
+		Stdout(restage, "")
 
 	_, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
 
-	if fixer, ok := errors.AsType[interface {
+	fixer, ok := errors.AsType[interface {
 		error
 		Fix() string
-	}](err); !ok || !strings.Contains(fixer.Fix(), "ledger encrypt on again") {
-		t.Fatalf("Enable() with the index locked = %v; want an error whose fix is to run it again", err)
+	}](err)
+	want := "once what stopped it is fixed, run ledger encrypt on again, which writes what it needs afresh"
+	if !ok || strings.Contains(err.Error(), "stays off") || !strings.Contains(err.Error(), "undoing it failed too, so encryption may be half on") || fixer.Fix() != want {
+		t.Errorf("Enable() whose undoing failed = %v; want it to say so, and the fix %q", err, want)
 	}
-	if got := w.read(t, ".ledger.toml"); got != settingsText {
-		t.Fatalf("Enable() that failed to stage left .ledger.toml reading %q, want encryption off, as it was", got)
-	}
-	w.git.Stdout(stageLee, "")
+}
 
-	got, err := w.enabler(t).Enable(t.Context(), w.project(t), w.on(t, ""))
-
-	if err != nil || !strings.Contains(w.read(t, ".ledger.toml"), "encrypt = true") {
-		t.Fatalf("Enable() again, once git can stage = %v; want encryption on", err)
-	}
-	lee, _ := w.keys.Read("")
-	ring, err := access.Parse([]byte(w.read(t, ".ledger/access/lee")))
-	if err != nil {
+// lockRoot takes writing away from the repository's root, so no file can be
+// made there, its git folder made first for the cache; unlockRoot gives it
+// back.
+func lockRoot(t *testing.T, root string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, ".git", "ledger"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if opened, err := ring.Open(lee.Identities()...); err != nil || keyID(opened) != got.Key {
-		t.Errorf("the access file opens %v, %v; want the key made by the run that worked, %s", opened, err, got.Key)
+	if err := os.Chmod(root, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unlockRoot(t, root) })
+}
+
+func unlockRoot(t *testing.T, root string) {
+	t.Helper()
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Error(err)
 	}
 }
 

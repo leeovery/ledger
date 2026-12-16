@@ -84,18 +84,35 @@ func (c Cache) Read() (Rings, error) {
 // owner alone in a folder only its owner can open. A cache that won't
 // decode is replaced.
 func (c Cache) Add(ctx context.Context, r Rings) (Rings, error) {
+	var merged Rings
+	err := c.underLock(ctx, "add to", func() (err error) {
+		merged, err = c.add(r)
+		return err
+	})
+	return merged, err
+}
+
+// Remove takes the keys ids names out of the cache, under its lock, as the
+// key a ledger encrypt on made, once it is undone, so it never counts as
+// one made here. A cache that won't decode is left to the next Add.
+func (c Cache) Remove(ctx context.Context, ids []crypt.KeyID) error {
+	return c.underLock(ctx, "take keys out of", func() error { return c.remove(ids) })
+}
+
+// underLock runs fn holding the cache's own lock, waiting a little for
+// another writer; doing is what fn does to the cache, for its errors.
+func (c Cache) underLock(ctx context.Context, doing string, fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(string(c)), 0o700); err != nil {
-		return Rings{}, fmt.Errorf("add to the keys cache: %w", err)
+		return fmt.Errorf("%s the keys cache: %w", doing, err)
 	}
 	unlock, err := filelock.Take(ctx, c.lock(), lockWait)
 	if errors.Is(err, filelock.ErrHeld) {
-		return Rings{}, fmt.Errorf("add to the keys cache: another ledger is still writing it, holding %s", c.lock())
+		return fmt.Errorf("%s the keys cache: another ledger is still writing it, holding %s", doing, c.lock())
 	}
 	if err != nil {
-		return Rings{}, fmt.Errorf("add to the keys cache: %w", err)
+		return fmt.Errorf("%s the keys cache: %w", doing, err)
 	}
-	merged, err := c.add(r)
-	return merged, errors.Join(err, unlock())
+	return errors.Join(fn(), unlock())
 }
 
 // add is Add, under the lock.
@@ -111,14 +128,45 @@ func (c Cache) add(r Rings) (Rings, error) {
 	if !merged.grew(held) {
 		return merged, nil
 	}
-	data, err := encodeCache(merged)
-	if err == nil {
-		err = atomicfile.Write(string(c), data, 0o600)
-	}
-	if err != nil {
+	if err := c.write(merged); err != nil {
 		return Rings{}, fmt.Errorf("add to the keys cache: %w", err)
 	}
 	return merged, nil
+}
+
+// remove is Remove, under the lock.
+func (c Cache) remove(ids []crypt.KeyID) error {
+	held, err := c.Read()
+	if _, unreadable := errors.AsType[*unreadableError](err); unreadable {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kept, err := held.less(ids)
+	if err == nil && held.grew(kept) {
+		err = c.write(kept)
+	}
+	if err != nil {
+		return fmt.Errorf("take keys out of the keys cache: %w", err)
+	}
+	return nil
+}
+
+// write writes r as the cache, readable by its owner alone; a cache of no
+// key is no cache, as a ring holds at least one.
+func (c Cache) write(r Rings) error {
+	if len(r.opening.Keys()) == 0 {
+		if err := os.Remove(string(c)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	data, err := encodeCache(r)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(string(c), data, 0o600)
 }
 
 func encodeCache(r Rings) ([]byte, error) {

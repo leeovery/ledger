@@ -40,8 +40,11 @@ type Keyring struct {
 	keysRead bool
 	// tips are the keys the access files on the default branch's tips lock,
 	// once read.
-	tips        crypt.Ring
-	tipsRead    bool
+	tips     crypt.Ring
+	tipsRead bool
+	// unstaged is whether, as Sealing last found, a key made here sealed
+	// nothing only as no access file in the index locks it.
+	unstaged    bool
 	unsavedSaid bool // a failed write of the cache has been warned of
 }
 
@@ -157,6 +160,7 @@ func (k *Keyring) atTips(ctx context.Context) (crypt.Ring, error) {
 // once it succeeds, and only where there is such a key.
 func (k *Keyring) madeSealing(ctx context.Context) (crypt.Ring, error) {
 	made := without(k.rings.Made(), k.tips)
+	k.unstaged = false
 	if len(made) == 0 {
 		return crypt.Ring{}, nil
 	}
@@ -164,8 +168,17 @@ func (k *Keyring) madeSealing(ctx context.Context) (crypt.Ring, error) {
 	if err != nil {
 		return crypt.Ring{}, err
 	}
-	return crypt.NewRing(within(made, indexed)...)
+	sealing := within(made, indexed)
+	k.unstaged = len(k.keys) > 0 && len(sealing) < len(made)
+	return crypt.NewRing(sealing...)
 }
+
+// Unstaged reports whether, as Sealing last found, a key made on the
+// machine seals nothing only because no access file in the index locks it
+// yet, as after ledger encrypt on, then git reset. With no key of the
+// machine's own to open an access file, staging one opens nothing, so it
+// is false.
+func (k *Keyring) Unstaged() bool { return k.unstaged }
 
 // without are r's keys that o doesn't hold.
 func without(r, o crypt.Ring) []crypt.Key {
