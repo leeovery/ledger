@@ -21,7 +21,13 @@ Ledger speaks in two ways:
 - [A pages entry matches no file](troubleshooting/pages-entry-matches-nothing.md): `pages entry "docs/design.md" matches no file`.
 - [The guard refuses an edit of the log](troubleshooting/guard-refuses-edit.md): `the record is written only by ledger add`.
 - [The record is at a newer format](troubleshooting/newer-format.md): `newer than this Ledger`.
-- [The record is at an older format](troubleshooting/older-format.md): `older than this Ledger`, `can be read but not written`.
+- [The record is at an older format](troubleshooting/older-format.md): `older than this Ledger`, `neither reads nor writes it`, or `lines from before format 7`.
+
+## People and contacts
+
+- `this machine's person isn't one of the project's people`, from `ledger add`: join first, as [`ledger join`: join a project as this machine's person](commands/join.md) shows. Claude does it for you at the session start.
+- `who isn't one of the people` or `who isn't one of the contacts`, from `ledger add`. A person joins on their own machine. Someone outside Ledger is a contact, as [`ledger contact`: add someone outside Ledger](commands/contact.md) shows.
+- `is listed twice`, in `.ledger/people.toml`: keep one of the two lines, as [Several people: one record, each with sessions of their own](people.md) says.
 
 ## An encrypted record
 

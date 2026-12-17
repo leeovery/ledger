@@ -30,6 +30,10 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 - The log and each session file only grow at their end. A change to a committed line is refused, with "put HEAD's text back", unless `ledger migrate` made it, or it mends a clash on a branch. A clash the default branch already holds is mended past the hooks, with `--no-verify`.
 - Two entries with one id, a clash, are refused, naming the line to rename. See [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md).
 - A heading used twice in one session file is refused.
+- A file in `.ledger/sessions/` outside the layout, `<year>/<month>/<day>-<person id>.md`, is refused, with where to move it.
+- Two research reports with one number, such as `01-a.md` and `01-b.md`, are refused, naming both. You rename one by hand.
+- An id listed twice in `.ledger/people.toml` is refused, until you keep one line.
+- While the record is at an older format, every commit is refused, until you run `ledger migrate`. Lines from before format 7 that a merge or rebase brings in are refused once, with how to undo it.
 - Each page is read for ids, a live spec among them. Citing an id that doesn't exist, a decision or finding out of force, an answered question or a finished experiment is refused. A finished experiment leads to a finding of what it measured, and a page cites that, or the decision it led to.
 - A built spec, in `.ledger/specs/built/`, is frozen: once committed, a change to it is refused.
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.

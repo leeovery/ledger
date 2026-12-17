@@ -1,6 +1,6 @@
 # Commands: every `ledger` command, by job
 
-Ledger has 17 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+Ledger has 19 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
 
 ```sh
 # List the commands
@@ -36,6 +36,13 @@ You paste the setup prompt into Claude Code, and Claude follows `ledger setup`, 
 - [`ledger init`: set a repository up for Ledger](commands/init.md)
 - [`ledger migrate`: bring the record to this format](commands/migrate.md)
 
+## People
+
+Claude runs `ledger join` for you at your first session in a project someone else set up, and `ledger contact add` once you confirm a name.
+
+- [`ledger join`: join a project as this machine's person](commands/join.md)
+- [`ledger contact`: add someone outside Ledger](commands/contact.md)
+
 ## Encrypting
 
 - [`ledger key`: make the key that opens encrypted records](commands/key.md)
@@ -63,7 +70,7 @@ Every command exits with one of these codes:
 Without `--json`, an error goes to standard error. Each line of it starts `ledger:`, then any fix follows on a line starting `fix:`. Here `.ledger.toml` names a format newer than this Ledger knows:
 
 ```text
-ledger: .ledger.toml: the record is format 7, newer than this Ledger, which knows format 6 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+ledger: .ledger.toml: the record is format 8, newer than this Ledger, which knows format 7 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
 fix: upgrade Ledger
 ```
 

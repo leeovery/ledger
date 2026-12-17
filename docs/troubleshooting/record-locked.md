@@ -69,6 +69,17 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 
 If you already have access, or have asked, with a key on another machine, copy that key into this keys folder instead. Joining refuses until you do, because each person keeps one key. `ledger key list` shows the public key of each key you have.
 
+## An older record waits on someone with access
+
+If the record is at an older format too, this machine can't migrate it, and no one joins an older record. The summary ends with:
+
+```text
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, which can't migrate it
+fix: its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
+```
+
+Ask someone with access to migrate the record and push it. Once you pull their commit, join as above.
+
 ## Related
 
 - [Encryption: a private record in a public repository](../encryption.md)

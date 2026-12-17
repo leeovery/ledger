@@ -66,7 +66,7 @@ before removing any other ledger in the way.
 
 Claude then sets Ledger up for you, and you don't need to learn any of it:
 
-- Claude asks you to confirm the owner, the person its questions and unagreed calls wait on, usually you.
+- Claude asks your name, which the record shows beside what you decide.
 - Claude runs `ledger init`, which writes the record and the hooks. If `CLAUDE.md` or `.claude/settings.json` is there already, init adds to that file and never replaces it.
 - If the product is already under way, Claude writes `product.md`, naming its areas and the docs you already keep for each. Your docs stay where they are.
 - Claude checks the record and the hooks, then commits what `ledger init` made.
@@ -81,10 +81,10 @@ From then on, the session-start hook tells Claude where the record stands and ho
 ## Questions you may have
 
 - **Does anything change in how I work?** Very little. You talk with Claude as before, Claude records what settles, and the hooks check the record each time you commit. [Recording](docs/recording.md)
-- **Does everyone on the project need Ledger?** Yes. After a fresh clone, each person pastes the same prompt into Claude Code, because a clone doesn't copy the git hooks. Claude then runs `ledger init`, which writes them. [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md)
-- **Can others decide too?** Yes. Name them in `people` in `.ledger.toml`, and entries can give them as `by`. [Settings](docs/settings.md)
+- **Does everyone on the project need Ledger?** Yes. After a fresh clone, each person pastes the same prompt into Claude Code, because a clone doesn't copy the git hooks. Claude then runs `ledger init`, which writes them, and asks their name. [`ledger setup`: Claude sets your project up for Ledger](docs/commands/setup.md)
+- **Can others decide too?** Yes, as equals, each in their own sessions. Claude onboards a teammate at their first session, and says whose decision it was before anyone changes it. [Several people](docs/people.md)
 - **Can I keep the design private in a public repository?** From then on, yes. `ledger encrypt on` keeps the record encrypted in git from that commit, while Claude and everyone you give access still read it as plain text. Commits from before it stay plain, and file names and commit messages still show. [Encryption](docs/encryption.md)
-- **What's in `.ledger/`?** The log of entries, and one session file for each day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `now.md`, a glossary, a roadmap once you have one, and a spec for each larger piece of work you build. All of it is plain text you commit. [The record](docs/the-record.md)
+- **What's in `.ledger/`?** The log of entries, the people, and a session file for each person's day of talk. Beside them sit a folder for research reports and the pages Claude keeps: `product.md`, `now.md`, a glossary, a roadmap once you have one, and a spec for each larger piece of work you build. All of it is plain text you commit. [The record](docs/the-record.md)
 - **Can I design on a branch?** Yes. Merge or rebase it as you would any branch. Each new entry takes a random id, such as `D7k2mx`. Git keeps both sides' lines of the log and the session files, so they don't conflict when you merge or rebase on your machine. [Branches](docs/branches.md)
 - **My project has its own git hooks. Is that a problem?** No. Ledger's git hooks are config entries in the repository's git config, so git runs them beside your own hooks and any hook manager's. [`ledger init`: set a repository up for Ledger](docs/commands/init.md)
 

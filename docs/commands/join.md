@@ -1,0 +1,71 @@
+# `ledger join`: join a project as this machine's person
+
+`ledger join` adds you to the people of a project someone else set up, so Claude knows whose session it is. Claude runs it for you at your first session, once the summary says to onboard you.
+
+## Example
+
+```sh
+# Claude runs this for Dana, in a fresh clone
+ledger join --name Dana
+```
+
+```text
+added Dana to the people in .ledger/people.toml, as p4x3sg, and staged it
+set ledger.person = p4x3sg in the global git config: every project knows this machine's person by it
+next: commit .ledger/people.toml, and push
+```
+
+It adds Dana to `.ledger/people.toml` with a new id, and gives this machine that id in your global git config. It stages what it wrote and commits nothing. Claude then commits `.ledger/people.toml` and pushes.
+
+## Usage
+
+```text
+ledger join --name NAME [--key KEY]
+```
+
+| Flag | What it does |
+|---|---|
+| `--name NAME` | The name you go by, or the id of the person you are. Required |
+| `--key KEY` | The key in your keys folder to ask for access with, if it holds several |
+| `--help` | Prints the help |
+
+## What it does
+
+Your machine knows its person by `ledger.person` in git's config. What `ledger join` does turns on that id:
+
+| If `ledger.person` | And `NAME` | Then |
+|---|---|---|
+| Isn't set | Is one of the people | The machine takes their id |
+| Isn't set | Is someone new | A new person, with a new id the machine takes |
+| Is an id the project doesn't know | Is someone new | A new person, with the machine's id |
+| Is an id the project doesn't know | Is one of the people | Refused, with the fix |
+| Is one of the people | Anything | Says so, and changes nothing |
+
+It sets `ledger.person` in your global git config only if none is set there, and never changes one. A repository's own git config can set another id, which wins in that repository.
+
+If `NAME` is a person already, under another id, `ledger join` refuses:
+
+```text
+ledger: Dana is one of the people already, as p4x3sg, and this machine's person is p9zzzz, whom the project doesn't know
+fix: where you're Dana, run git config ledger.person p4x3sg in this repository, so this project knows you by that id; else join under a name of your own
+```
+
+It refuses a name that a contact goes by, too, because a person and a contact never share a name.
+
+## Joining an encrypted record
+
+If the record is encrypted and no key on this machine opens it, `ledger join` also asks for access. It writes a request, `.ledger/access/<your id>.request`, holding the public key of your key. Without a key, it makes one first and prints the public half. Someone with access then grants the request, and the record opens for you once you pull. [Encryption: a private record in a public repository](../encryption.md) shows the whole path.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Joined, or joined already |
+| 1 | Refused, or `--name` missing |
+| 2 | A flag or argument it can't read |
+
+## Related
+
+- [Several people: one record, each with sessions of their own](../people.md)
+- [`ledger contact`: add someone outside Ledger](contact.md)
+- [`ledger access`: choose who can read the record](access.md)

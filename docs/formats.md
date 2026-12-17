@@ -4,11 +4,10 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 
 ## Format in the settings
 
-`ledger init` writes the format into `.ledger.toml`, beside the owner:
+`ledger init` writes the format into `.ledger.toml`:
 
 ```toml
-format = 6
-owner = "Sam"
+format = 7
 ```
 
 Ledger reads `format` before any other setting, and compares it with the format it writes itself. The answer decides what Ledger will do:
@@ -17,9 +16,9 @@ Ledger reads `format` before any other setting, and compares it with the format 
 |---|---|---|---|
 | The format this Ledger writes | Yes | Yes | None |
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
-| Older than this Ledger writes | Yes | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
+| Older than this Ledger writes | No | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-This Ledger writes format 6. A record set up by an earlier Ledger is at a format from 1 to 5 until you migrate it.
+This Ledger writes format 7. A record set up by an earlier Ledger is at a format from 1 to 6 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -32,9 +31,9 @@ If a teammate migrates the record with a newer Ledger, your Ledger stops:
 
 Your Ledger can't tell whether it would read the newer layout right, so it reads nothing. Upgrading Ledger is the only fix.
 
-## Older format: reads go on
+## Older format: migrate first
 
-If you upgrade Ledger and the new one writes a later format, every command that reads still works on the record as it stands. Each one prints a notice on stderr to run `ledger migrate` now, and so do the git hooks. Every command that writes refuses until you run it. The summary at each session start says so too, after where the record stands.
+If you upgrade Ledger and the new one writes a later format, every command that reads or writes the record refuses. Each names `ledger migrate`, and stops until you run it. The git hooks refuse every commit too, even one of code only. The summary at each session start says only to migrate, and Claude does it at once. A record locked on this machine is the exception: it can't migrate here, so it waits on someone with access.
 
 ## Running ledger migrate
 
@@ -47,6 +46,21 @@ git add -A && git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 7: people by id, and no owner
+
+The move from format 6 to format 7 rewrites the record to name people by id:
+
+- the owner becomes the first person, with an id such as `p8nbdy`, in `.ledger/people.toml`;
+- each other name in `people`, or in the log, becomes a contact;
+- the log names each of them by id, and each `said` by its day, person and heading;
+- each session file moves to `.ledger/sessions/<year>/<month>/<day>-<person id>.md`.
+
+There is no owner from format 7: the people are equals, as [Several people: one record, each with sessions of their own](people.md) shows. Each machine joins at its first session after the migration. [`ledger migrate`: bring the record to this format](commands/migrate.md) lists each step.
+
+## Branches made before format 7
+
+Each branch made before the migration runs `ledger migrate` itself, and commits, before it merges or is pushed. Every machine rewrites the log the same way, so the branch then merges with the default branch as one. Until then, a push of the branch is refused. So are lines from before format 7 that a merge, rebase or popped stash brings in. [The record is at an older format](troubleshooting/older-format.md) shows each refusal and its undo.
 
 ## Format 6: random ids and merging by union
 

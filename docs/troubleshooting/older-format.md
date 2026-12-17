@@ -1,25 +1,25 @@
 # The record is at an older format
 
-Every command that writes, such as `ledger add`, refuses:
+Every command that reads or writes the record refuses, `ledger show` included:
 
 ```console
 $ ledger add < entry.json
-ledger: .ledger.toml: the record is format 5, older than this Ledger, which writes format 6, so it can be read but not written until it's migrated
+ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 7, so it neither reads nor writes it until it's migrated
 fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
-Every command that reads, such as `ledger show`, goes on. It prints what you asked for, with one line on stderr first:
+The git hooks refuse every commit, even one that holds only code:
 
 ```console
-$ ledger show D1
-ledger: the record is format 5, older than this Ledger, which writes format 6: run ledger migrate now, do the steps it prints, and commit, then run this command again
+$ git commit -m "Fix the invoice total"
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit
 ```
 
-The git hooks print the line too, once a run, without "then run this command again", because the commit or push goes on. They pass or refuse it as before. The summary at each session start says the same, after where the record stands.
+The summary at each session start says the same, in place of where the record stands, then the practice follows. Only `ledger migrate`, `ledger init`, `ledger setup` and `ledger key` run as before.
 
 ## Cause: you upgraded Ledger
 
-The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. The reader's notice goes on stderr only, so `--json` output and exit codes stay as they were. No command writes until the record is in this Ledger's format.
+The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. Format 7 names people by id, so an older record can't be read right until it moves.
 
 ## Fix: run ledger migrate
 
@@ -45,13 +45,38 @@ What the migration does depends on the format it starts from:
 
 | If the record is at | The migration |
 |---|---|
-| Format 5 | Writes the union lines into `.ledger/.gitattributes`, and rewrites nothing else |
+| Format 6 | Gives each person an id, moves the session files, and names people by id in the log |
+| Format 5 | Writes the union lines into `.ledger/.gitattributes`, then goes on as from format 6 |
 | Format 2, 3 or 4 | Changes only the `format` line up to format 5, then goes on as from format 5 |
 | Format 1 | Renames `plan.md` to `now.md` and moves `page_limit` into `page_limits`, then goes on as from format 2 |
 
-Whatever the format, land your design branches first, as [Formats: the record keeps up with Ledger](../formats.md) says. [`ledger migrate`: bring the record to this format](../commands/migrate.md) says what to do if it stops.
+[`ledger migrate`: bring the record to this format](../commands/migrate.md) says what each move does, and what to do if it stops. Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
 
-Once you commit, everyone working on the record needs the newer Ledger too. Until they upgrade, their Ledger refuses the record, as [The record is at a newer format](newer-format.md) says.
+## A branch made before the migration
+
+Each branch migrates itself before it merges. A push of a branch that hasn't is refused:
+
+```text
+.ledger.toml: the branch old-branch is at format 6, older than this Ledger, which writes format 7: check it out, run ledger migrate and commit, then push it; or, where origin may hold it since you last fetched, run git fetch origin first
+```
+
+If a merge brings in lines from before format 7, the hooks and `ledger check` refuse them once, saying how to undo it:
+
+```text
+.ledger/record.jsonl: holds lines from before format 7, which came in from old-branch, a branch that hadn't migrated: undo the merge with git merge --abort; then run ledger migrate on old-branch and commit, and merge it again
+```
+
+A rebase, a cherry-pick, a squash or a popped stash is refused the same way, with an undo of its own. Every machine migrates a branch the same way, so the migrated branch then merges as one.
+
+## A record locked on this machine
+
+If the record is encrypted and no key here opens it, this machine can't migrate it. Commands that read show what they can, and say the migration waits:
+
+```text
+ledger: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, so its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
+```
+
+The git hooks let your commits through meanwhile. [The record is locked on this machine](record-locked.md) covers the rest.
 
 ## Related
 

@@ -6,7 +6,7 @@ An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists 
 # Sam changes their mind on billing
 ledger add <<'EOF'
 {"type": "decision", "by": "Sam",
- "said": "sessions/2026-12-16.md#billing",
+ "said": "billing",
  "area": "billing",
  "title": "Bill yearly",
  "text": "Each customer pays once a year.",
@@ -19,18 +19,22 @@ EOF
 `ledger add` prints the new id, `D5qmcp`, and the log gains this line:
 
 ```text
-{"type":"decision","id":"D5qmcp","date":"2026-12-16","by":"Sam","said":"sessions/2026-12-16.md#billing","area":"billing","title":"Bill yearly","text":"Each customer pays once a year.","why":"Customers asked for one bill a year.","replaces":["D7hdmh"],"reason":"changed-mind"}
+{"type":"decision","id":"D5qmcp","date":"2026-12-16","by":"p545sb","said":{"day":"2026-12-16","person":"p545sb","heading":"billing"},"area":"billing","title":"Bill yearly","text":"Each customer pays once a year.","why":"Customers asked for one bill a year.","replaces":["D7hdmh"],"reason":"changed-mind"}
 ```
 
-For a decision, question, finding or experiment, never give `id`. Never give `date`. `ledger add` gives both. A field the type doesn't take is refused, such as `unknown field colour on a decision`.
+The log holds Sam by id, `p545sb`, and `said` as the day, the person and the heading. Claude writes names and the heading, and `ledger add` stores the rest.
+
+For a decision, question, finding or experiment, never give `id`. Never give `date` or `with`. `ledger add` gives them all. A field the type doesn't take is refused, such as `unknown field colour on a decision`.
 
 ## Fields the types share
 
 | Field | Needed on | Holds |
 |---|---|---|
 | `type` | Every entry | One of the twelve types below |
-| `by` | Every entry | Who made it: the owner, `Claude`, or one of `people` |
+| `by` | Every entry | Who made it: a person, by name or id, or `Claude` |
 | `said` | Every entry but a retag | The heading where it settled, in a session file or a frozen file |
+| `with` | Never given | On each entry by Claude, the person whose session made it. `ledger add` gives it |
+| `from` | No | The contact whose word the entry records, by name or id |
 | `area` | A decision, question, finding or experiment | A free label, such as `billing` |
 | `id` | A note, answer, progress, keep or withdraw entry | The id of an existing entry it changes |
 | `date` | Never given | The day it was added, such as `2026-12-12`. `ledger add` gives it |
@@ -69,12 +73,12 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `reason` | With `replaces` | One of the four reasons below |
 | `updates` | No | A list of decisions in force that this one adds to. Both stay in force |
 | `relies_on` | No | A list of ids it rests on, of any of the four kinds |
-| `agreed` | No | A list holding the owner, if the owner agreed a decision by Claude as it stood |
-| `sources`, `evidence`, `related`, `cites` | No | See shared fields below |
+| `agreed` | No | A list of the people who agreed a decision by Claude as it stood |
+| `sources`, `evidence`, `specs`, `related`, `cites` | No | See shared fields below |
 | `product_wide` | No | `true` to mark it product-wide. Ledger keeps and shows it, but never acts on it |
 | `origin` | No | Any JSON, from an import. Ledger keeps and shows it. A `was` string in it is the old id, and Ledger reads nothing else of it |
 
-A decision by Claude without the owner in `agreed` is a Claude's call. It can't replace or update a decision. It should name what it rests on in `relies_on`, though Ledger doesn't enforce that.
+A decision by Claude with no one in `agreed` is a Claude's call, waiting on the person in `with`. It can't replace or update a decision. It should name what it rests on in `relies_on`, though Ledger doesn't enforce that.
 
 ### question
 
@@ -83,7 +87,8 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | Field | Needed | Holds |
 |---|---|---|
 | `text` | Yes | The question |
-| `for` | No | Who answers it. The owner if not given |
+| `for` | No | Who answers it: a person, or `Claude`. The person at the keyboard if not given |
+| `ask` | No | A contact the person asks, by name or id |
 | `part_of` | No | The question this one belongs to |
 | `relies_on`, `related`, `cites`, `origin` | No | As on a decision |
 
@@ -108,11 +113,7 @@ It also needs `type`, `by` and `said`. Never give `date`.
 | `decision`, `decisions` or `dropped` | One of the three | The decision, or list of decisions, that settle it; or why it's dropped |
 | `origin` | No | As on a decision |
 
-A question is answered once. If the question is for the owner, one of these closes it:
-
-- the owner, dropping it;
-- decisions the owner made;
-- decisions the owner has agreed.
+A question is answered once. Any person may answer any question. Claude answers only a question for Claude. A question for a person waits on a person, or on an assign that gives it to Claude.
 
 ### assign
 
@@ -121,7 +122,8 @@ It also needs `type`, `by` and `said`. Never give `date`.
 | Field | Needed | Holds |
 |---|---|---|
 | `ids` | Yes | A list of questions |
-| `for` | Yes | Who answers them now: the owner, `Claude`, or one of `people` |
+| `for` | Yes | Who answers them now: a person, or `Claude` |
+| `ask` | No | A contact the person asks |
 
 ### agree
 
@@ -129,9 +131,9 @@ It also needs `type`, `by` and `said`. Never give `date`.
 
 | Field | Needed | Holds |
 |---|---|---|
-| `ids` | Yes | A list of decisions the owner agrees |
+| `ids` | Yes | A list of decisions the person agrees |
 
-Only the owner makes an agree entry. It names decisions already in the log that the owner didn't make, usually Claude's calls.
+Any person makes an agree entry, never Claude. It names decisions already in the log that the person didn't make, usually Claude's calls.
 
 ### finding
 
@@ -144,7 +146,7 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `how`, `command`, `result` | No | How it was found, the command run, and what it printed |
 | `replaces` and `reason` | No | As on a decision, naming findings |
 | `relies_on`, `product_wide`, `origin` | No | As on a decision |
-| `sources`, `evidence`, `related`, `cites` | No | See shared fields below |
+| `sources`, `evidence`, `specs`, `related`, `cites` | No | See shared fields below |
 
 ### experiment
 
@@ -157,7 +159,7 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `prediction`, `rule` | To run | What you expect, and what you'll decide from the result |
 | `results` | When done | What it found |
 | `why` | When dropped | Why it stopped |
-| `relies_on`, `sources`, `evidence`, `related` | No | As on a decision |
+| `relies_on`, `sources`, `evidence`, `specs`, `related` | No | As on a decision |
 
 ### progress
 
@@ -169,7 +171,7 @@ It also needs `type`, `by` and `said`. Never give `date`.
 | `status` | No | `running`, `done` or `dropped` |
 | `results` | When done | What it found |
 | `why` | When dropped, or with no status | Why |
-| `sources`, `evidence`, `related` | No | See shared fields below |
+| `sources`, `evidence`, `specs`, `related` | No | See shared fields below |
 
 An experiment moves forward only:
 
@@ -225,10 +227,11 @@ Who may withdraw an entry depends on whose it is:
 
 | If the entry is | Who may withdraw it |
 |---|---|
-| Your decision, or one you agreed | You only |
-| Claude's call you haven't agreed | Anyone |
-| Another person's decision | Anyone but Claude |
+| A person's decision, or a call a person agreed | Any person, never Claude |
+| A Claude's call no one has agreed | Anyone |
 | A question, finding or experiment | Anyone |
+
+A withdrawal is by whoever makes it, in their own name. Claude withdraws a person's decision only on the word of the person at the keyboard, and says whose it was.
 
 `ledger add` refuses a withdraw naming an entry no longer in force or open. Once an entry is withdrawn, `ledger add` also refuses:
 
@@ -243,12 +246,13 @@ Who may withdraw an entry depends on whose it is:
 |---|---|
 | `sources` | A list of research reports, such as `["R1"]` |
 | `related` | A list of ids of any kind, or research reports |
-| `evidence` | A list of files or folders, each a path from `.ledger/` that must exist. A web address or a path starting `~` is kept, never checked. An absolute path, or one outside the repository, is refused |
+| `evidence` | A list of files or folders Ledger doesn't place, such as code, each a path from `.ledger/` that must exist. A web address or a path starting `~` is kept, never checked. An absolute path, or one outside the repository, is refused |
+| `specs` | A list of specs by name, such as `["billing"]` for `specs/billing.md`, live or built |
 | `cites` | A list of further places, in the same form as `said` |
 
 `ledger add` refuses an `evidence` path that isn't there. Later, `ledger check` reports a missing path only for an entry in force. A replaced entry's evidence is history, so Ledger stops looking for its files.
 
-A path in `evidence` or `cites` naming a spec, such as `specs/billing.md`, still finds the spec once it moves into `specs/built/`. So a sign-off keeps pointing at its spec after the work is built.
+A spec named in `specs` is found in `specs/` or `specs/built/`. So a sign-off keeps pointing at its spec after the work is built.
 
 ## Replacing an entry
 
@@ -265,19 +269,22 @@ A replaced entry stays in the log, out of force. `ledger show` says what replace
 
 ## Where `said` points
 
-`said` names a heading in a session file, or in a frozen file under `.ledger/`. The part after `#` is a slug: the heading in lower case, with punctuation dropped and spaces turned to hyphens. So `## Billing` is `#billing`.
+`said` names a heading in a session file, or in a frozen file under `.ledger/`. A heading is a slug: the heading in lower case, with punctuation dropped and spaces turned to hyphens. So `## Billing` is `billing`.
 
 | Form | Points to |
 |---|---|
-| `sessions/2026-12-12.md#billing` | The heading Billing in that session file |
-| `history/notes.md#tax/refunds` | Refunds under Tax, in the frozen file `.ledger/history/notes.md` |
-| `history/notes.md#refunds~2` | The second heading Refunds, in that frozen file |
+| `"billing"` | Billing in today's session file of the person at the keyboard |
+| `{"day": "2026-12-12", "heading": "billing"}` | Billing in that day's session file of the same person |
+| `"history/notes.md#tax/refunds"` | Refunds under Tax, in the frozen file `.ledger/history/notes.md` |
+| `"history/notes.md#refunds~2"` | The second Refunds, in that frozen file |
+
+The log stores a session section as its day, its person's id and its heading, and Ledger builds the path when it reads. `ledger show` prints it from the root of the repository, such as `.ledger/sessions/2026/12/12-p545sb.md#billing`. A `said` that gives a session file by its path is refused, naming the heading to give instead.
 
 `ledger add` refuses a `said` whose heading isn't there yet, so Claude writes the session file first. A heading inside fenced code doesn't count. A frozen file is one `frozen` names, as [Settings: what `.ledger.toml` holds](settings.md) says.
 
 ## Paths start inside `.ledger/`
 
-Every path in an entry starts inside `.ledger/`: `said`, `cites` and `evidence`. A session file is `sessions/2026-12-12.md`, not `.ledger/sessions/2026-12-12.md`. A file at the root of the repository is `../main.go`.
+Every path in an entry starts inside `.ledger/`: `evidence`, and a `said` or `cites` naming a frozen file. A frozen file is `history/notes.md`, not `.ledger/history/notes.md`. A file at the root of the repository is `../main.go`. Session files and specs have no path in an entry, because Ledger places them itself.
 
 ## Related
 

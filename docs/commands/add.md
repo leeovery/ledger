@@ -9,7 +9,7 @@
 # Ledger prints its id.
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
- "said": "sessions/2026-12-16.md#billing",
+ "said": "billing",
  "area": "billing",
  "text": "Do refunds pro-rate?"}
 EOF
@@ -37,9 +37,11 @@ ledger add [--json] < entry.json
 `ledger add` reads one JSON object on standard input. It then:
 
 1. gives the entry the date, and gives a decision, question, finding or experiment a random id the log doesn't hold;
-2. checks the entry against every rule, with the whole log before it;
-3. checks that the section its `said` names exists;
-4. appends the entry as one line at the end of `.ledger/record.jsonl`.
+2. reads each name in `by`, `for`, `agreed`, `ask` and `from` as a person or a contact, and stores their id;
+3. gives each entry by Claude the person at the keyboard in `with`, and gives each question for no one that person in `for`;
+4. checks the entry against every rule, with the whole log before it;
+5. checks that the section its `said` names exists, in the session file of the person at the keyboard;
+6. appends the entry as one line at the end of `.ledger/record.jsonl`.
 
 If the entry breaks a rule, `ledger add` refuses it and writes nothing. The message says why:
 
@@ -47,7 +49,14 @@ If the entry breaks a rule, `ledger add` refuses it and writes nothing. The mess
 ledger: new entry: id is given, but add gives it
 ```
 
-It also refuses an entry the log already holds word for word. Union can leave a line twice, so Ledger reads two identical lines as one entry. A note made twice on one day is such an entry:
+It refuses a name that matches no one, naming the command that adds them:
+
+```text
+ledger: new entry: ask names accountant, who isn't one of the contacts
+fix: where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add accountant
+```
+
+Until this machine's person joins the project, it refuses every entry, naming `ledger join`. It also refuses an entry the log already holds word for word. Union can leave a line twice, so Ledger reads two identical lines as one entry. A note made twice on one day is such an entry:
 
 ```text
 ledger: new entry: line 17 of the log is this line already, and a line written twice is read as one entry

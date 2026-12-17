@@ -9,13 +9,13 @@ In practice you talk, and Claude runs these. To run them yourself, carry on from
 ```sh
 # Add a section to today's session file
 printf '\n## Refunds\n' \
-  >> .ledger/sessions/2026-12-16.md
+  >> .ledger/sessions/2026/12/16-p545sb.md
 
 # Claude raises a question.
 # Ledger prints its id, Q3arcf.
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
- "said": "sessions/2026-12-16.md#refunds",
+ "said": "refunds",
  "area": "billing",
  "text": "Do refunds pro-rate?"}
 EOF
@@ -23,29 +23,28 @@ EOF
 # Cite a section not yet written: refused
 ledger add <<'EOF'
 {"type": "question", "by": "Claude",
- "said": "sessions/2026-12-16.md#tax",
+ "said": "tax",
  "area": "billing",
  "text": "Do prices include VAT?"}
 EOF
 ```
 
-The first `ledger add` prints `Q3arcf`, a question for Sam, the owner. The second is refused, and nothing is written:
+The first `ledger add` prints `Q3arcf`, a question for Sam, the person at the keyboard. The second is refused, and nothing is written:
 
 ```text
-ledger: new entry: said sessions/2026-12-16.md#tax, but sessions/2026-12-16.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)
+ledger: new entry: said sessions/2026/12/16-p545sb.md#tax, but sessions/2026/12/16-p545sb.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)
 ```
 
 ## What happens
 
+- Claude pulls before it records, and pushes once it commits.
 - A decision of yours lands once you agree it, and your leanings and doubts go in the session file.
 - Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
   - the section of today's session file it settled in.
-- Claude commits each change to the record as soon as it's made, naming its files, then pushes.
-- Claude writes one session file a day, `.ledger/sessions/<date>.md`, with a section named for each topic.
-- A heading is never used twice in one file. Once the file is committed, Claude adds only at its end.
-- `ledger add` gives each entry its id and today's date.
+- Claude commits each change to the record as soon as it's made, naming its files.
+- Each person has a session file a day, `.ledger/sessions/<year>/<month>/<day>-<person id>.md`, a section for each topic. Once it's committed, Claude adds only at its end.
 - Before a compaction, Claude records what has settled.
 
 ## Older docs join by area
@@ -72,11 +71,7 @@ Every entry names who made it in `by`. A decision is yours if you made it, or re
 | Claude made it, and Sam hasn't agreed it | Claude (a Claude's call) |
 | It's unclear whose it is | Claude |
 
-Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
-
-## Thinking aloud stays open
-
-If you're thinking aloud, or like an idea but still have a question, nothing is decided. Claude writes your leaning in today's session file and carries on.
+If you change a decision someone else made, Claude says whose it was first, such as "Dana made this decision". The new entry is yours. Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
 
 ## The closing read
 
@@ -87,8 +82,8 @@ Claude can miss a point while talking, so a fresh agent checks the record agains
 - `ledger add` refuses a bad entry, says why, and exits 1. It refuses, for example:
   - a field the entry type doesn't take, such as `colour`;
   - a missing field, such as a decision with no `title`;
-  - an `id` or `date` you give, because `add` gives them;
-  - a `by` that isn't the owner, Claude, or one of `people` in `.ledger.toml`.
+  - a name in `by` that isn't Claude or one of the people;
+  - any entry while this machine's person hasn't joined.
 - A change of mind is a new entry that replaces the old one, never an edit. In a session file, the change of mind is new text at the end.
 - An entry recorded too soon is withdrawn, with nothing in its place.
 - Claude reads the practice, these rules in full, at every session start. See [Session start: Claude begins where you left off](session-start.md).
