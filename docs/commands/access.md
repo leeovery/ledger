@@ -39,7 +39,7 @@ ledger access list [--json]
 |---|---|
 | `add NAME` | Grants the request of `NAME`: renames it to their access file, and encrypts the ring for its public key |
 | `add NAME KEY` | Encrypts the ring for the public key `KEY`, in the access file of `NAME`, who has no request |
-| `remove NAME` | Deletes the access file of `NAME`, adds a new project key, and encrypts the ring again for everyone left |
+| `remove NAME` | Deletes the access file of `NAME`, adds a new project key, and encrypts the ring again for everyone left. `NAME` may be the id of someone taken out of the people |
 | `rotate` | Adds a new project key, and encrypts the ring again for each access file |
 | `list` | Prints each access file and request by name, with its public key |
 
@@ -70,6 +70,24 @@ New lines seal with the new key on your machine at once. On other machines, they
 
 Key changes on two branches at once conflict on the access files. To settle it, take both rings, then change the key again with `ledger access rotate`.
 
+## Taking someone out of the people
+
+To take someone out of an encrypted project, run `ledger access remove NAME` first, then delete their line in `.ledger/people.toml`. If you delete the line first, their access file names no one, and their key still opens the record. `ledger check` refuses the file, and so does every change of access but one:
+
+```text
+ledger: .ledger/access/p57dyh is the access file of p57dyh, who isn't one of the people, and their key opens the record while it is here
+fix: take their access away with ledger access remove p57dyh, which takes the file out and makes a new project key, so their key opens nothing recorded after; then run the command again
+```
+
+`ledger access remove` takes their id instead of a name, and does what it does for one of the people:
+
+```text
+removed .ledger/access/p57dyh, p57dyh's access file
+made the project key 0fcf3db8, and locked the ring again for Sam
+staged .ledger/access/
+next: commit .ledger/access/; new lines seal with 0fcf3db8 here at once, and on other machines once it reaches the default branch
+```
+
 ## Requests give no access
 
 A request holds a public key and no ring, so it opens nothing. Only `ledger access add NAME` makes it an access file. `ledger access list` marks each request:
@@ -97,7 +115,7 @@ That covers only the request in your checkout. If Dana asked on another branch, 
 
 ## What it refuses
 
-Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Those that change access also refuse if the record is locked on this machine:
+Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Each but `ledger access remove ID` refuses the access file of someone taken out of the people. Those that change access also refuse if the record is locked on this machine:
 
 ```text
 ledger: the record is locked on this machine: no key here opens an access file in .ledger/access
@@ -108,7 +126,7 @@ Access goes only to one of the people. `ledger access add` refuses anyone else, 
 
 ```text
 ledger: Pat isn't one of the people, and access is given only to one of them
-fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat
+fix: Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME
 ```
 
 `ledger access add` refuses these too:

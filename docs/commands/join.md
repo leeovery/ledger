@@ -40,7 +40,7 @@ Your machine knows you by `ledger.person` in git's config. What `ledger join` do
 | Is an id the project doesn't know | Is one of the people | Refused, with the fix |
 | Is one of the people | Anything | Says so, and changes nothing |
 
-It sets `ledger.person` in your global git config only if none is set there, and never changes one. A repository's own git config can set another id, which wins in that repository.
+It sets `ledger.person` in your global git config if none is set there, even if this repository's own git config names you. It never changes one set. A repository's own git config can set another id, which wins in that repository.
 
 If `NAME` is a person already, under another id, `ledger join` refuses:
 
@@ -49,11 +49,25 @@ ledger: Dana is one of the people already, as p57dyh, and this machine's person 
 fix: where you're Dana, run git config ledger.person p57dyh in this repository, so this project knows you by that id; else join under a name of your own
 ```
 
-It refuses a name that a contact goes by, too, because a person and a contact never share a name.
+It refuses a name that a contact goes by, too, because a person and a contact never share a name. It refuses a name no one can go by, such as Claude, or one shaped as an id. An id is taken only as the id of one of the people:
+
+```text
+ledger: p6kmrt is a person's id, and no one of the project's people has it
+fix: join with the name you go by, or with your id as .ledger/people.toml lists it
+```
 
 ## Joining an encrypted record
 
 If the record is encrypted and no key on this machine opens it, `ledger join` also asks for access. It writes a request, `.ledger/access/<your id>.request`, holding the public key of your key. Without a key, it makes one first and prints the public half. Someone with access then grants the request, and the record opens for you once you pull. [Encryption: a private record in a public repository](../encryption.md) shows the whole path.
+
+On a second machine of yours, your access file or request holds the key on your first. `ledger join` sets `ledger.person` here, then refuses until you bring that key:
+
+```text
+ledger: Dana has asked for access already, from another machine: .ledger/access/p57dyh.request holds the public key of a key there, and no key here is it
+fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it; this machine knows you as Dana, by ledger.person = p57dyh in git's config, so once the key is here, carry on: the record opens
+```
+
+Once the key is in your keys folder, the summary names you at the keyboard, and the record opens.
 
 ## Exit codes
 

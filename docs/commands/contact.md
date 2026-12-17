@@ -12,7 +12,7 @@ ledger contact add counsel
 
 ```text
 added counsel to the contacts in .ledger/people.toml, as c5ax4c, and staged it
-next: commit .ledger/people.toml
+next: commit .ledger/people.toml, and push
 ```
 
 It gives the contact a new id, such as `c5ax4c`, and adds them to `.ledger/people.toml`. It stages the file and commits nothing.
@@ -44,12 +44,14 @@ Q2auf3 2026-12-16, billing, open, for Sam, ask counsel: Must a refund show VAT?
 
 ## What it refuses
 
-`ledger contact add` refuses a name that is taken:
+`ledger contact add` refuses a name that is taken, or that no one can go by:
 
 | If `NAME` is | Then |
 |---|---|
 | A contact already | Refused: use their name as it is, or another |
 | One of the people | Refused: a person and a contact never share a name |
+| Shaped as an id, such as `p57dyh` | Refused: no one goes by an id as their name |
+| Claude | Refused: no one but Claude goes by it |
 
 ## Exit codes
 

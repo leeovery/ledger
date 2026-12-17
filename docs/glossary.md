@@ -61,7 +61,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
-**Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
+**Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 
 **`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 

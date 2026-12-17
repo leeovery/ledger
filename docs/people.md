@@ -51,10 +51,10 @@ An entry recording what counsel said names them in `from`, and `ledger show` pri
 
 ## Good to know
 
-- `.ledger/people.toml` lists the people and the contacts, one a line. Git merges it by union, so two people joining on one day both stay.
-- Because of that union, removing a person by hand can fail. If another branch adds someone on the line beside them, the person comes back when it merges. So remove someone on the default branch, while no join waits to merge.
-- Two renames of neighbouring lines on two branches leave each id listed twice, once under its old name and once under its new one. Every command refuses that until you keep the line with the new name.
-- In an encrypted record, `ledger join` also asks for access, which someone with access grants.
+- `.ledger/people.toml` lists each person and contact on a line of their own. Git merges it by union, so two joins on one day both stay, and so do a rename and a join.
+- One person renamed two ways on two branches is listed twice. Every command refuses that until you keep the line with the name they go by now.
+- To take someone out, delete their line on the default branch, while nothing waits to merge. A change beside their line on another branch can bring them back.
+- In an encrypted record, `ledger join` asks for access. To take someone out, run `ledger access remove NAME` before you delete their line, so their key opens nothing recorded after.
 
 ## Reference
 
