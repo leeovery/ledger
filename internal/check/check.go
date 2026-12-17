@@ -170,7 +170,12 @@ type Checker struct {
 // the record encrypted, by its own settings, it refuses a file of it that
 // git stored with a line left plain (D104), read as git stores it; but a
 // commit checked by git's pre-push hook leaves them to StoredPlainSent,
-// which reads every commit the push sends, as history keeps them. What it
+// which reads every commit the push sends, as history keeps them. A subject
+// of Since judges too, on a record kept encrypted, every commit it brings,
+// as pre-push does: the first that stored a line plain, which stands for
+// the tip's own, and each merge among them but the tip that crossed access
+// unrotated. Hosted, it reports no hooks off, and a merge it refuses is
+// mended on a machine with them, as mendHosted says. What it
 // reads out of git of a record kept encrypted is opened with c.Keys first,
 // as is the working tree where the subject is it; where a line of either
 // stays sealed, the record is locked on this machine, as on a check run
