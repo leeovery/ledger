@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"filippo.io/age"
@@ -32,15 +35,21 @@ const (
 // neither, and a request is needed. It refuses where their access file or
 // request is for a key on another machine, as a person keeps one key, which
 // is brought here, never another made (D101, D34w9t); a project whose
-// record isn't encrypted; and as reading .ledger/access does.
+// record isn't encrypted; and as reading .ledger/access does. In a merge
+// that left access files in conflict, their request is read alone, as it
+// needs none of them; without one, it refuses as reading them does.
 func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, person record.Named[record.Person]) (Requested, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return RequestedUnknown, err
 	}
 	repo := p.Git(a.Git)
-	if _, err := opened(ctx, repo, p, held.Identities(), readAccess); err == nil {
+	_, err := opened(ctx, repo, p, held.Identities(), readAccess)
+	switch {
+	case err == nil:
 		return RequestedHeld, nil
-	} else if !errors.Is(err, errLockedHere) {
+	case isUnsettled(err):
+		return askedInMerge(p, held, person, err)
+	case !errors.Is(err, errLockedHere):
 		return RequestedUnknown, err
 	}
 	entries, err := readAccess(ctx, repo, p)
@@ -51,9 +60,35 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 	if !ok {
 		mine, ok = find(entries, access.Entry{Person: person.ID, Request: true})
 	}
-	switch {
-	case !ok:
+	if !ok {
 		return RequestedNeeded, nil
+	}
+	return asked(held, person, mine)
+}
+
+// askedInMerge is what Asking finds of person in a merge that left access
+// files in conflict, as unsettled refuses them: their request, read alone,
+// as it needs none of them; unsettled where they have none.
+func askedInMerge(p project.Project, held keys.Held, person record.Named[record.Person], unsettled error) (Requested, error) {
+	request := access.Entry{Person: person.ID, Request: true}
+	if _, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(request.Path()))); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return RequestedUnknown, unsettled
+		}
+		return RequestedUnknown, err
+	}
+	entries, err := readEntries(p, []access.Entry{request})
+	if err != nil {
+		return RequestedUnknown, err
+	}
+	return asked(held, person, entries[0])
+}
+
+// asked is what Asking finds of person by mine, their access file or
+// request: held, or asked already, where it is for a key of held; refused
+// with *KeyElsewhereError where it is for a key on another machine.
+func asked(held keys.Held, person record.Named[record.Person], mine entry) (Requested, error) {
+	switch {
 	case !holdsKey(held, mine.file.Recipient()):
 		return RequestedUnknown, &KeyElsewhereError{Person: person.Name, Path: mine.Path(), Request: mine.Request}
 	case mine.Request:
@@ -142,18 +177,29 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 
 // Waiting are the people of p still on the project who have asked for
 // access, each by their request, in the order the files are named: one who
-// has left is granted nothing (D3nyz2). It refuses as List does.
-func (a Access) Waiting(ctx context.Context, p project.Project) ([]record.Person, error) {
-	holders, err := a.List(ctx, p)
+// has left is granted nothing (D3nyz2). It refuses as List does, but reads
+// only the requests, so a merge that left access files in conflict hides
+// no one waiting.
+func (a Access) Waiting(p project.Project) ([]record.Person, error) {
+	if err := ensureEncrypted(p); err != nil {
+		return nil, err
+	}
+	names, err := accessNames(p)
 	if err != nil {
 		return nil, err
 	}
-	people := p.Rules().People
-	var out []record.Person
-	for _, h := range holders {
-		if h.Request && !people.HasLeft(h.Person) {
-			out = append(out, h.Person)
-		}
+	listed := access.Entries(names, p.Rules().People)
+	listed.Departed = nil
+	if refused := listed.Refused(); len(refused) > 0 {
+		return nil, faulty(refused[0])
+	}
+	requests := slices.DeleteFunc(listed.Entries, func(e access.Entry) bool { return !e.Request })
+	if _, err := readEntries(p, requests); err != nil {
+		return nil, err
+	}
+	out := make([]record.Person, len(requests))
+	for i, e := range requests {
+		out[i] = e.Person
 	}
 	return out, nil
 }

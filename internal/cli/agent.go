@@ -104,7 +104,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		st.me, st.asking, st.older = me, askingForAccess(ctx, deps, p, st.lock), p.Older()
+		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
 		if st.lock.Locked() {
 			st.mine = readMyAccess(ctx, deps, p, me)
 		}
@@ -180,11 +180,11 @@ func keyboardOf(ctx context.Context, deps Deps, p project.Project) (keyboard, er
 // its encrypted record, where the record opens on this machine, so the
 // person here can grant it; none otherwise. A file it can't read is left to
 // the commands that change access, which say why.
-func askingForAccess(ctx context.Context, deps Deps, p project.Project, lock project.Lock) []record.Person {
+func askingForAccess(deps Deps, p project.Project, lock project.Lock) []record.Person {
 	if !p.Settings.Encrypt || lock.Locked() {
 		return nil
 	}
-	asking, err := deps.Access.Waiting(ctx, p)
+	asking, err := deps.Access.Waiting(p)
 	if err != nil {
 		return nil
 	}
@@ -323,8 +323,9 @@ func writePractice(out *lines, me keyboard, kinds record.Kinds) {
 // access comes, naming the keys folder. A record locked here it sums up no
 // further than what to read first and the reports, as what it holds, and
 // so its counts, what waits, the specs' sign-offs and the pages' sizes,
-// can't be read. Where the machine's person has left, nothing waits on
-// them: what did is listed for the others to hand on (D3nyz2).
+// can't be read. Where the machine's person has left, it lists nothing
+// waiting, on them or on anyone else who has left: nothing is recorded on
+// their machine, and the others hand it on from theirs (D3nyz2).
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
@@ -348,8 +349,8 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	if !st.me.left() {
 		writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
+		writeLeftWaiting(out, st.state)
 	}
-	writeLeftWaiting(out, st.state)
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
 }

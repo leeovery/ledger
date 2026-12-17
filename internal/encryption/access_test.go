@@ -456,7 +456,7 @@ func TestTheChangesOfAccessPassOverARequestBesideItsPersonsAccessFile(t *testing
 				_, err = a.Grant(t.Context(), p, e.held(), "Sam")
 			case "waiting":
 				var got []record.Person
-				got, err = a.Waiting(t.Context(), p)
+				got, err = a.Waiting(p)
 				if len(got) != 0 {
 					t.Errorf("Waiting() = %v, want no one: Sam has access", got)
 				}
@@ -486,7 +486,7 @@ func TestRemoveTakesOutTheRequestBesideTheAccessFileItRemoves(t *testing.T) {
 			t.Errorf("access/%s after Remove(Sam): %v, want it gone, so Sam asks for nothing", name, err)
 		}
 	}
-	if waiting, err := e.access().Waiting(t.Context(), e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID || !got.Answered {
+	if waiting, err := e.access().Waiting(e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID || !got.Answered {
 		t.Errorf("Remove(Sam) = %+v, then Waiting() = %v, %v; want Sam removed, the request with it, and no one waiting", got, waiting, err)
 	}
 }

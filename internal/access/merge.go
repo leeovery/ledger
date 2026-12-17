@@ -45,18 +45,24 @@ func FilesIn(t Tree) (Files, error) {
 // changed on both sides ends with a rotate run in it, as such changes
 // crossing can leave the newest project key with someone who has left, or
 // whose access was taken away, or a ring short of the other side's key
-// (D529g4). A request locks no ring, so carries no key to anyone: one
+// (D3vqfn). A request locks no ring, so carries no key to anyone: one
 // added or taken out changes no access, and two joins on two branches
 // merge with no rotate, which neither joiner, holding no access, could run.
 func Crossed(base, ours, theirs Files) bool {
-	rings := base.accessFiles()
-	return !maps.Equal(rings, ours.accessFiles()) && !maps.Equal(rings, theirs.accessFiles())
+	return Changed(base, ours) && Changed(base, theirs)
+}
+
+// Changed reports whether side, one side of a merge, changed the access
+// files in Dir since base, where the sides parted, as Crossed counts a
+// change.
+func Changed(base, side Files) bool {
+	return !maps.Equal(base.accessFiles(), side.accessFiles())
 }
 
 // Unrotated are the names of the access files merged, what a merge of ours
 // and theirs holds, holds as either side holds them, in order: a rotate in
 // the merge writes every access file afresh, so where one stands as a side
-// left it, none has run (D529g4).
+// left it, none has run (D3vqfn).
 func Unrotated(merged, ours, theirs Files) []string {
 	var out []string
 	for name, text := range merged.accessFiles() {
@@ -109,7 +115,7 @@ func (f Files) Held(people record.People) (Held, []Fault) {
 }
 
 // Merged is the access a merge of ours and theirs keeps, base being where
-// they parted, each as Held reads it, by the merge's people (D529g4):
+// they parted, each as Held reads it, by the merge's people (D3vqfn):
 //   - each access file and request either side holds, but one base held
 //     that a side has taken out since, as taking access away, leaving and
 //     granting a request take it out;

@@ -8,9 +8,11 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
@@ -291,9 +293,10 @@ func unset(v subjectView, held lineage) (Result, error) {
 }
 
 // conflictedAt is what a check of the working tree or the index of p finds
-// where the index holds paths unmerged: the conflict, alone; but where a
-// rebase under way stopped on it, having replayed lines from before format
-// 7, those, as rebasedInConflict says, as git rebase --abort undoes both.
+// where the index holds paths unmerged: the conflict, alone, as inConflict
+// says; but where a rebase under way stopped on it, having replayed lines
+// from before format 7, those, as rebasedInConflict says, as git rebase
+// --abort undoes both.
 func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths []string) (Result, error) {
 	problem, err := rebasedInConflict(ctx, repo, p.WorkingTree())
 	if err != nil {
@@ -302,13 +305,38 @@ func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths [
 	if problem != nil {
 		return Result{Problems: []Finding{problem.finding()}}, nil
 	}
-	return Result{Problems: []Finding{inConflict(paths)}}, nil
+	merging, err := repo.Merging(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	var byRotate []string
+	if merging {
+		byRotate = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return path.Dir(p) != access.Dir })
+	}
+	return Result{Problems: []Finding{inConflict(paths, byRotate)}}, nil
 }
 
-func inConflict(paths []string) Finding {
-	return Finding{Text: fmt.Sprintf("the index has unmerged entries, a conflict in %s: resolve it, then check again",
-		strings.Join(paths, ", "))}
+// inConflict is the problem with an index holding paths unmerged, which are
+// resolved by hand, but for those of byRotate: access files a merge under
+// way left in conflict, which ledger access rotate settles, writing each
+// afresh from both sides of the merge, as git holds them (D3vqfn).
+func inConflict(paths, byRotate []string) Finding {
+	byHand := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(byRotate, p) })
+	text := "the index has unmerged entries, a conflict in " + strings.Join(paths, ", ") + ": "
+	switch {
+	case len(byRotate) == 0:
+		text += "resolve it, then check again"
+	case len(byHand) == 0:
+		text += rotateInMerge
+	default:
+		text += "resolve " + strings.Join(byHand, ", ") + " by hand; for the access files, " + rotateInMerge
+	}
+	return Finding{Text: text}
 }
+
+// rotateInMerge is how a merge whose access files are in conflict is
+// settled.
+const rotateInMerge = "run ledger access rotate, which writes every access file afresh from both sides of the merge, then commit the merge"
 
 // subjectView is what a check judges: the subject's files, the project by
 // the settings it holds, and the commit it builds on: HEAD for the working

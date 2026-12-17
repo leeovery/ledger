@@ -1,6 +1,6 @@
 # `ledger leave`: mark someone as having left the project
 
-`ledger leave` marks one of the people as having left, when they stop working on the design. Their name stays on every entry they made, and what waits on them shows in the summary. Their access goes in the same step, so they read nothing recorded after.
+`ledger leave` marks one of the people as having left, when they stop working on the design. Their name stays on every entry they made, and what waits on them shows in the summary. Their access goes in the same step, so they read nothing recorded after, except lines on a branch cut before they left, until it merges.
 
 ## Example
 
@@ -50,7 +50,7 @@ Q4atvc question, 2026-12-17, by Dana (left), in billing
 
 ## What waits on them
 
-The summary lists, a line for each person who has left, their open questions and the calls Claude made in their sessions:
+The summary of each person still on the project lists, a line for each person who has left, their open questions and the calls Claude made in their sessions:
 
 ```text
 Dana has left: open questions for them: Q3nfjz; Claude's calls from their sessions, not agreed: D6afqj; assign each question; agree, replace or withdraw each call, as ledger agent people says
@@ -60,7 +60,7 @@ Hand each question on to someone else with an `assign` entry. A call from their 
 
 ## Taking their access
 
-`ledger leave` first takes their access file and their request for access, on every record. Encryption turned off keeps both, so without this they would get access back once it is turned on again. On an encrypted record, it then makes a new project key, so their key opens nothing recorded after. It makes the key even if they had neither file. Access and leaving can't happen in the wrong order, because one command does both.
+`ledger leave` first takes their access file and their request for access, on every record. Encryption turned off keeps both, so without this they would get access back once it is turned on again. On an encrypted record, it then makes a new project key, which their key doesn't open. It makes the key even if they had neither file. A branch cut before they left keeps their key until it merges, so lines recorded on it in between stay open to them. Access and leaving can't happen in the wrong order, because one command does both.
 
 Their key still opens every line sealed before, as [`ledger access`: choose who can read the record](access.md) explains.
 
@@ -69,7 +69,7 @@ Their key still opens every line sealed before, as [`ledger access`: choose who 
 Someone who has left holds no access file and no request. A grant made on a branch cut before they left brings one back when it merges. The git hooks and `ledger check` refuse it:
 
 ```text
-.ledger/access/p57dyh: is an access file: Dana left the project on 2026-12-17, and only the people still on it join or hold access; take it out with ledger access remove Dana, which makes a new project key on an encrypted record, so their key opens nothing recorded after
+.ledger/access/p57dyh: is an access file: Dana left the project on 2026-12-17, and only the people still on it join or hold access; take it out with ledger access remove Dana, which makes a new project key on an encrypted record, which their key doesn't open
 ```
 
 Until it goes, every change of access refuses too, `ledger encrypt on` among them. Run `ledger access remove Dana`, then commit what it staged.
@@ -95,7 +95,7 @@ at the keyboard: Dana
 Dana has left this project, so record nothing on this machine; whether Dana comes back is for the people still on it, one of whom takes left off their line
 ```
 
-The summary on her machine lists nothing as waiting on her, and no session file for today. `ledger add` there refuses with the same line.
+The summary on her machine lists nothing waiting, on her or anyone, and no session file for today. `ledger add` there refuses with the same line.
 
 ## Exit codes
 

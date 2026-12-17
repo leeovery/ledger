@@ -59,7 +59,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 | Finding | F | F5tw7p |
 | Experiment | E | E8mj3d |
 
-**Left:** marked as having left the project, by `ledger leave`. Their line in `.ledger/people.toml` keeps its id and name, and gains `left`, the day they left. Ledger prints them as Dana (left), and no new entry names them. They hold no access file and no request, so they read nothing recorded after. The summary lists what still waits on them.
+**Left:** marked as having left the project, by `ledger leave`. Their line in `.ledger/people.toml` keeps its id and name, and gains `left`, the day they left. Ledger prints them as Dana (left), and no new entry names them. They hold no access file and no request, so they read nothing recorded after, except lines on a branch cut before they left, until it merges. The summary lists what still waits on them.
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 

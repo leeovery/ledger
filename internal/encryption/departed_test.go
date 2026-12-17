@@ -26,7 +26,7 @@ var kim = record.Named[record.Person]{ID: kimID, Name: "Kim"}
 // access file and no request (D3nyz2).
 func kimsRefused(path, kind string) (why, fix string) {
 	return path + " is " + kind + ": Kim left the project on 2026-12-17, and only the people still on it join or hold access",
-		"take it out with ledger access remove Kim, which makes a new project key on an encrypted record, so their key opens nothing recorded after; then run the command again"
+		"take it out with ledger access remove Kim, which makes a new project key on an encrypted record, which their key doesn't open; then run the command again"
 }
 
 // A grant on a branch cut before Kim left, merged after, leaves Kim's
@@ -170,7 +170,7 @@ func TestWaitingLeavesOutTheRequestOfOneWhoHasLeftWhichListShows(t *testing.T) {
 	e.kimLeft(t)
 	writeFile(t, filepath.Join(e.root, ".ledger", "access", kimID+".request"), "recipient: "+newIdentity(t).Recipient().String()+"\n")
 
-	waiting, err := e.access().Waiting(t.Context(), e.project(t))
+	waiting, err := e.access().Waiting(e.project(t))
 	if want := []record.Person{samID}; err != nil || !slices.Equal(waiting, want) {
 		t.Errorf("Waiting() = %v, %v; want %v: Kim has left", waiting, err, want)
 	}

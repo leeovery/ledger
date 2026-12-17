@@ -109,7 +109,7 @@ func TestAccessFindingsRefuseTheAccessFileOrRequestOfOneWhoHasLeftNamingAccessRe
 		problems, _, err := accessFindings(v)
 
 		const why = ": Natasha left the project on 2026-12-05, and only the people still on it join or hold access; " +
-			"take it out with ledger access remove Natasha, which makes a new project key on an encrypted record, so their key opens nothing recorded after"
+			"take it out with ledger access remove Natasha, which makes a new project key on an encrypted record, which their key doesn't open"
 		want := []Finding{
 			{File: ".ledger/access/" + natasha, Text: "is an access file" + why},
 			{File: ".ledger/access/" + natasha + ".request", Text: "is a request for access" + why},

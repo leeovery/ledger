@@ -131,7 +131,7 @@ func (tr *trio) opensAll(clone string, as func(func()), titles ...string) {
 // Run 1: encryption is off when Dana leaves on a branch, and turned on on
 // main, locking the ring for her kept file. The merge, settled by taking
 // her file out, is refused until a rotate, so she opens nothing recorded
-// after (D529g4).
+// after (D3vqfn).
 func TestEncryptionTurnedOnCrossingALeaveMergesOnlyOnceRotated(t *testing.T) {
 	t.Parallel()
 	tr := newTrio(t)
@@ -217,6 +217,11 @@ func TestARotateInAMergeInConflictSettlesTheAccessFilesFromBothSides(t *testing.
 	if code, _, stderr := tr.ledger("", "access", "list"); code != 1 || stderr != conflicted {
 		t.Errorf("ledger access list in the merge in conflict = %d, stderr %q; want 1, %q", code, stderr, conflicted)
 	}
+	checked := "the index has unmerged entries, a conflict in .ledger/access/" + danaID + ", .ledger/access/" + lee + ", .ledger/access/" + samID +
+		": run ledger access rotate, which writes every access file afresh from both sides of the merge, then commit the merge\n"
+	if code, stdout, _ := tr.ledger("", "check"); code != 1 || stdout != checked {
+		t.Errorf("ledger check in the merge in conflict = %d, stdout %q; want 1, %q", code, stdout, checked)
+	}
 	stdout := tr.mustLedger("access", "rotate")
 	key := newestKey(t, stdout)
 	want := "removed .ledger/access/" + danaID + ", Dana's access file\n" +
@@ -270,7 +275,7 @@ func TestAccessTakenAwayCrossingARotateStaysTakenOnceRotatedInTheMerge(t *testin
 }
 
 // A merge keeping the record plain, both sides having changed access,
-// passes: no ring locks anything for a rotate to change (D529g4).
+// passes: no ring locks anything for a rotate to change (D3vqfn).
 func TestAPlainMergeWhereBothSidesChangedAccessPasses(t *testing.T) {
 	t.Parallel()
 	tr := newTrio(t)
@@ -340,7 +345,7 @@ func TestPrePushRefusesAMergeCommitWhoseSidesBothChangedAccessUnrotated(t *testi
 	}
 }
 
-// A merge where only one side changed access passes, as before (D529g4).
+// A merge where only one side changed access passes, as before (D3vqfn).
 func TestAMergeWhereOneSideChangedAccessPasses(t *testing.T) {
 	t.Parallel()
 	tr := newTrio(t)
@@ -404,4 +409,117 @@ func TestAGrantOnOneSideAndAJoinOnTheOtherMergeWithNoRotate(t *testing.T) {
 	f.git("push", "-q", "origin", "main")
 
 	mergesUnrotated(t, sam, samsClone)
+}
+
+// grantCrossingARotate has Dana given access on the branch grant while
+// main rotates, and the two merged past the hooks, as a host's merge button
+// merges them, on the branch checked out; it gives the merge commit.
+func (tr *trio) grantCrossingARotate() string {
+	tr.t.Helper()
+	tr.git("checkout", "-q", "-b", "grant")
+	tr.mustLedger("access", "add", "Dana", tr.danaKey)
+	tr.commit("Dana given access")
+	tr.git("checkout", "-q", "main")
+	tr.mustLedger("access", "rotate")
+	tr.commit("rotated")
+	tr.git("merge", "-q", "--no-verify", "--no-edit", "grant")
+	return strings.TrimSpace(tr.git("rev-parse", "HEAD"))
+}
+
+// An unrotated merge made past the hooks, with a commit on top, is refused
+// by pre-push, which judges every merge it sends, not only its tip; the fix
+// undoes the merge itself, and says the commit after it goes too.
+func TestPrePushRefusesAnUnrotatedMergeUnderACommitOnTop(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	merge := tr.grantCrossingARotate()
+	tr.decide("after the merge", "the-ipad-key", "")
+	tr.commit("after the merge")
+
+	out, err := tr.gitMay("push", "-q", "origin", "main")
+
+	undo := "undo the merge before it's pushed, keeping what isn't committed, with git reset --keep " + merge +
+		"^, which undoes any commits made after it too; then merge again, run ledger access rotate in the merge, and commit it"
+	if err == nil || !strings.Contains(out, crossingRefused) || !strings.Contains(out, undo) {
+		t.Errorf("git push of an unrotated merge with a commit on top = %v, %q; want pre-push to refuse it, saying %q", err, out, undo)
+	}
+	if code, stdout, _ := tr.ledger("", "check", "--commit", merge); code != 1 || !strings.Contains(stdout, undo) {
+		t.Errorf("ledger check --commit of that merge, HEAD^ = %d, %q; want it refused, saying %q", code, stdout, undo)
+	}
+}
+
+// Pre-push of a branch not checked out, whose last commit is an unrotated
+// merge, says to check it out, and names the merge, not HEAD^.
+func TestPrePushOfAnotherBranchNamesItAndTheMergeInTheFix(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	merge := tr.grantCrossingARotate()
+	tr.git("branch", "-q", "m")
+	tr.git("reset", "-q", "--hard", "HEAD^")
+
+	out, err := tr.gitMay("push", "-q", "origin", "m")
+
+	undo := "check out m; then undo the merge before it's pushed, keeping what isn't committed, with git reset --keep " + merge +
+		"^; then merge again, run ledger access rotate in the merge, and commit it"
+	if err == nil || !strings.Contains(out, crossingRefused) || !strings.Contains(out, undo) {
+		t.Errorf("git push of m, an unrotated merge, from main = %v, %q; want pre-push to refuse it, saying %q", err, out, undo)
+	}
+}
+
+// A merge of three commits, one of them a grant, crossing a rotate on
+// main, is refused by pre-merge-commit, and by pre-push where it was made
+// past the hooks: a rotate locks two sides' rings, so they merge one at a
+// time.
+func TestAMergeOfThreeCommitsOneChangingAccessIsRefused(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	tr.git("checkout", "-q", "-b", "grant")
+	tr.mustLedger("access", "add", "Dana", tr.danaKey)
+	tr.commit("Dana given access")
+	tr.git("checkout", "-q", "-b", "other", "main")
+	write(t, filepath.Join(tr.root, "README.md"), "# Shop\n")
+	tr.commit("a readme")
+	tr.git("checkout", "-q", "main")
+	tr.mustLedger("access", "rotate")
+	tr.commit("rotated")
+	const joins = "this merge joins 3 commits, and the access files in .ledger/access changed on at least one since they parted"
+
+	out, err := tr.gitMay("merge", "-q", "--no-edit", "grant", "other")
+	if err == nil || !strings.Contains(out, joins) || !strings.Contains(out, "undo it with git merge --abort, then merge one branch at a time") {
+		t.Fatalf("git merge of a grant and a readme into a rotate = %v, %q; want pre-merge-commit to refuse it, saying to merge one at a time", err, out)
+	}
+	tr.git("merge", "--abort")
+	tr.git("merge", "-q", "--no-verify", "--no-edit", "grant", "other")
+	if out, err := tr.gitMay("push", "-q", "origin", "main"); err == nil || !strings.Contains(out, joins) || !strings.Contains(out, "git reset --keep HEAD^") {
+		t.Errorf("git push of that merge, made past the hooks = %v, %q; want pre-push to refuse it", err, out)
+	}
+}
+
+// Dana's request is turned down on main while a branch grants it: the
+// grant is the only change of access files, so the merge passes with no
+// rotate, and Dana has access.
+func TestARequestTurnedDownOnOneSideAndGrantedOnTheOtherEndsWithAccess(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	request := ".ledger/access/" + danaID + ".request"
+	write(t, filepath.Join(tr.root, filepath.FromSlash(request)), "recipient: "+tr.danaKey+"\n")
+	tr.commit("Dana asks")
+	tr.git("push", "-q", "origin", "main")
+	dana := tr.danasClone()
+	tr.git("checkout", "-q", "-b", "grant")
+	tr.mustLedger("access", "add", "Dana")
+	tr.commit("Dana's request granted")
+	tr.git("checkout", "-q", "main")
+	tr.git("rm", "-q", request)
+	tr.commit("Dana's request turned down")
+
+	if out, err := tr.gitMay("merge", "-q", "--no-edit", "grant"); err != nil {
+		t.Fatalf("git merge of a grant into the request turned down = %v, %q; want it through", err, out)
+	}
+	if _, err := tr.gitMay("cat-file", "-e", "HEAD:.ledger/access/"+danaID); err != nil {
+		t.Errorf("the merge holds no access file for Dana; want her granted")
+	}
+
+	title := tr.recordAfter("grant")
+	tr.opensAll(dana, tr.asDana, title)
 }

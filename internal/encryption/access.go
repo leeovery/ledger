@@ -63,7 +63,7 @@ type Changed struct {
 	// request, renamed.
 	Granted bool
 	// Merged is whether it rotated in a merge under way, reading both
-	// sides' access from git (D529g4).
+	// sides' access from git (D3vqfn).
 	Merged bool
 	// Dropped are the access files and requests a rotate in a merge took
 	// out, as the merge keeps none of them.
@@ -301,7 +301,7 @@ func ensureAccess(cur current, person record.Named[record.Person]) error {
 // Rotate adds a new project key to p's ring, as held opens it, and locks the
 // ring again for every access file, then stages .ledger/access (D102). In a
 // merge under way, it reads both sides' access from git instead, as
-// rotateMerge says (D529g4). It refuses as opening the ring does.
+// rotateMerge says (D3vqfn). It refuses as opening the ring does.
 func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identity) (Changed, error) {
 	sides, merging, err := p.Git(a.Git).MergeSides(ctx, "")
 	if err != nil {
@@ -763,7 +763,7 @@ func accessNames(p project.Project) ([]string, error) {
 // ensureSettled refuses reading .ledger/access in a merge under way that
 // left a file there in conflict: it holds both sides' text, or one side's
 // where the other took it out, and ledger access rotate writes every access
-// file afresh from both sides, as git holds them (D529g4). A conflict
+// file afresh from both sides, as git holds them (D3vqfn). A conflict
 // outside a merge, as a rebase or a cherry-pick stops on, it leaves to
 // reading each file, as branches whose access changed merge.
 func ensureSettled(ctx context.Context, repo git.Repo) error {
@@ -775,13 +775,23 @@ func ensureSettled(ctx context.Context, repo git.Repo) error {
 	if len(conflicted) == 0 {
 		return nil
 	}
-	if _, merging, err := repo.Commit(ctx, "MERGE_HEAD"); err != nil || !merging {
+	if merging, err := repo.Merging(ctx); err != nil || !merging {
 		return err
 	}
-	return &refusedError{
+	return &unsettledError{refusedError{
 		why: fmt.Sprintf("the merge under way left %s in conflict, as both sides changed who holds access", strings.Join(conflicted, ", ")),
 		fix: "run ledger access rotate, which writes every access file afresh from both sides of the merge, then run the command again",
-	}
+	}}
+}
+
+// unsettledError refuses reading .ledger/access in a merge under way that
+// left a file there in conflict, as ensureSettled says.
+type unsettledError struct{ refusedError }
+
+// isUnsettled reports whether err refuses as unsettledError does.
+func isUnsettled(err error) bool {
+	_, ok := errors.AsType[*unsettledError](err)
+	return ok
 }
 
 // readEntries is what each of entries, files in p's .ledger/access, holds.

@@ -1,71 +1,143 @@
 package git
 
-import "context"
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"strings"
+)
 
-// Sides are the two commits a merge joins, and where they parted.
+// Sides are the commits a merge joins, and where they parted.
 type Sides struct {
-	Ours   string // the commit the merge is made on: HEAD, or a merge commit's first parent
-	Theirs string // the commit it joins
-	Base   string // their merge base; "" where they share no commit
+	Ours   string   // the commit the merge is made on: HEAD, or a merge commit's first parent
+	Theirs string   // the commit it joins, the first of them in a merge of several
+	Others []string // the further commits a merge of several joins, as an octopus merge does
+	Base   string   // where they all parted; "" where they share no commit
+}
+
+// Commits are every commit s joins, ours first.
+func (s Sides) Commits() []string {
+	return append([]string{s.Ours, s.Theirs}, s.Others...)
 }
 
 // MergeSides are the sides of the merge under way, and whether one is:
-// HEAD, and the commit MergedCommit says it joins, as action names it.
+// HEAD, and the commits MERGE_HEAD lists; or, before git has written it, as
+// git's hooks of a merge run, those action names, action being
+// GIT_REFLOG_ACTION as git sets it for them: "merge X Y" names the commits
+// X and Y name, branch, tag or id, and a pull the branch it pulls, as
+// MergedBranch reads it.
 func (r Repo) MergeSides(ctx context.Context, action string) (Sides, bool, error) {
-	theirs, merging, err := r.MergedCommit(ctx, action)
-	if err != nil || !merging {
+	joins, err := r.mergeHeads(ctx)
+	if err == nil && len(joins) == 0 {
+		joins, err = r.actionJoins(ctx, action)
+	}
+	if err != nil || len(joins) == 0 {
 		return Sides{}, false, err
 	}
 	ours, ok, err := r.Commit(ctx, "HEAD")
 	if err != nil || !ok {
 		return Sides{}, false, err
 	}
-	return r.sides(ctx, ours, theirs)
+	return r.sides(ctx, ours, joins)
 }
 
-// ParentSides are the sides of commit, a merge of two commits: its first
-// parent and its second; and whether it is such a merge. A commit of one
-// parent, and a merge of more than two, has none.
+// ParentSides are the sides of commit, a merge: its first parent, and the
+// others it joins; and whether it is a merge. A commit of one parent has
+// none.
 func (r Repo) ParentSides(ctx context.Context, commit string) (Sides, bool, error) {
-	if _, octopus, err := r.Commit(ctx, commit+"^3"); err != nil || octopus {
-		return Sides{}, false, err
-	}
-	theirs, merge, err := r.Commit(ctx, commit+"^2")
-	if err != nil || !merge {
-		return Sides{}, false, err
-	}
-	ours, _, err := r.Commit(ctx, commit+"^1")
+	out, err := r.git(ctx, "rev-list", "--parents", "--max-count=1", "--end-of-options", commit)
 	if err != nil {
 		return Sides{}, false, err
 	}
-	return r.sides(ctx, ours, theirs)
+	parents := strings.Fields(string(out))
+	if len(parents) < 3 {
+		return Sides{}, false, nil
+	}
+	return r.sides(ctx, parents[1], parents[2:])
 }
 
-// sides are the sides of a merge of theirs into ours.
-func (r Repo) sides(ctx context.Context, ours, theirs string) (Sides, bool, error) {
-	base, _, err := r.MergeBase(ctx, ours, theirs)
+// Merging reports whether a merge is under way: git has written
+// MERGE_HEAD, as where it stopped on a conflict.
+func (r Repo) Merging(ctx context.Context) (bool, error) {
+	heads, err := r.mergeHeads(ctx)
+	return len(heads) > 0, err
+}
+
+// mergeHeads are the commits MERGE_HEAD lists, a line each: none where no
+// merge is under way.
+func (r Repo) mergeHeads(ctx context.Context) ([]string, error) {
+	out, err := r.git(ctx, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(strings.TrimSpace(string(out)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return strings.Fields(string(data)), err
+}
+
+// actionJoins are the commits action, GIT_REFLOG_ACTION as MergeSides
+// reads it, names: none where it names no merge, or a name in it no commit.
+func (r Repo) actionJoins(ctx context.Context, action string) ([]string, error) {
+	verb, args := readAction(action)
+	if verb != "merge" {
+		ref, err := r.branchActing(ctx, action)
+		if err != nil || ref == "" {
+			return nil, err
+		}
+		args = []string{ref}
+	}
+	joins := make([]string, len(args))
+	for i, name := range args {
+		commit, ok, err := r.Commit(ctx, name)
+		if err != nil || !ok {
+			return nil, err
+		}
+		joins[i] = commit
+	}
+	return joins, nil
+}
+
+// sides are the sides of a merge of joins, one commit or more, into ours.
+func (r Repo) sides(ctx context.Context, ours string, joins []string) (Sides, bool, error) {
+	s := Sides{Ours: ours, Theirs: joins[0], Others: joins[1:]}
+	out, ok, err := r.query(ctx, append([]string{"merge-base", "--octopus", "--end-of-options"}, s.Commits()...)...)
 	if err != nil {
 		return Sides{}, false, err
 	}
-	return Sides{Ours: ours, Theirs: theirs, Base: base}, true, nil
+	if ok {
+		s.Base = strings.TrimSpace(string(out))
+	}
+	return s, true, nil
 }
 
 // SideTrees are the files under paths, each from the repository's root,
 // that s's base, ours and theirs hold, each read: base's empty where they
 // share no commit.
 func (r Repo) SideTrees(ctx context.Context, s Sides, paths []string) (base, ours, theirs Tree, err error) {
+	trees, err := r.Trees(ctx, []string{s.Base, s.Ours, s.Theirs}, paths)
+	if err != nil {
+		return Tree{}, Tree{}, Tree{}, err
+	}
+	return trees[0], trees[1], trees[2], nil
+}
+
+// Trees are the files under paths, each from the repository's root, that
+// each of commits holds, each read: empty for a commit given as "".
+func (r Repo) Trees(ctx context.Context, commits, paths []string) ([]Tree, error) {
 	everything := func(string) bool { return true }
-	base = newTree()
-	if s.Base != "" {
-		if base, err = r.CommitTree(ctx, s.Base, paths, everything); err != nil {
-			return Tree{}, Tree{}, Tree{}, err
+	trees := make([]Tree, len(commits))
+	for i, c := range commits {
+		trees[i] = newTree()
+		if c == "" {
+			continue
+		}
+		var err error
+		if trees[i], err = r.CommitTree(ctx, c, paths, everything); err != nil {
+			return nil, err
 		}
 	}
-	if ours, err = r.CommitTree(ctx, s.Ours, paths, everything); err != nil {
-		return Tree{}, Tree{}, Tree{}, err
-	}
-	if theirs, err = r.CommitTree(ctx, s.Theirs, paths, everything); err != nil {
-		return Tree{}, Tree{}, Tree{}, err
-	}
-	return base, ours, theirs, nil
+	return trees, nil
 }

@@ -18,7 +18,8 @@ func newLeaveCommand(deps Deps) *cobra.Command {
 		Long: "Mark one of the people as having left the project, NAME being their name or id: their line in .ledger/people.toml keeps its id and name, " +
 			"and gains left = and today's date, so every entry naming them still prints their name, as \"Dana (left)\". " +
 			"It first takes away their access file, .ledger/access/ID, and their request, .ledger/access/ID.request, where either is there, as encryption turned off keeps them; " +
-			"where the record is encrypted, it adds a new project key to the ring and locks the ring again for every access file left, so they read nothing recorded after. " +
+			"where the record is encrypted, it adds a new project key to the ring and locks the ring again for every access file left, so they read nothing recorded after, " +
+			"except lines on a branch cut before they left, until it merges. " +
 			"It stages what it writes, and commits nothing. " +
 			"It refuses Claude, a contact, a name no one goes by, someone who has left already, and the person at the keyboard, whom someone else marks; " +
 			"where the record is encrypted, it refuses as ledger access remove does, where the record is locked on this machine, and where theirs is the last access file.",

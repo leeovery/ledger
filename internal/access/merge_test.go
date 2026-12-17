@@ -30,6 +30,8 @@ func TestCrossedIsEachSideChangingTheAccessFilesSinceTheyParted(t *testing.T) {
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "p3t6h5.request": "dana"}, false},
 		{"ours added a request and theirs granted one", access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "p3t6h5.request": "dana"},
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, false},
+		{"ours turned a request down and theirs granted it", access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, false},
 		{"ours rotated and theirs granted a request", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"},
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, true},
 	}
@@ -164,6 +166,8 @@ func TestMergedKeepsWhatEitherSideHoldsButWhatOneTookOutSinceTheyParted(t *testi
 		{"keeps a request one side added", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z.request": "kim"}, both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z.request": "kim"}},
 		{"takes out a request one side granted, keeping the grant", keyed{"p4tq8n": "lee", "p6gc8z.request": "kim"}, keyed{"p4tq8n": "lee", "p6gc8z": "kim"},
 			keyed{"p4tq8n": "lee", "p6gc8z.request": "kim"}, keyed{"p4tq8n": "lee", "p6gc8z": "kim"}},
+		{"keeps a grant of a request the other side turned down", keyed{"p4tq8n": "lee", "p6gc8z.request": "kim"}, keyed{"p4tq8n": "lee"},
+			keyed{"p4tq8n": "lee", "p6gc8z": "kim"}, keyed{"p4tq8n": "lee", "p6gc8z": "kim"}},
 		{"takes out a request beside an access file kept, answered", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"},
 			keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z.request": "kim"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"}},
 		{"keeps the key one side changed", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam's new"}, both, keyed{"p4tq8n": "lee", "p8nbdy": "sam's new"}},

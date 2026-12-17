@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,22 @@ import (
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/record"
 )
+
+// joining has w in a merge under way of joins, the commits MERGE_HEAD
+// lists.
+func (w *world) joining(t *testing.T, joins ...string) {
+	t.Helper()
+	writeFile(t, filepath.Join(w.root, ".git", "MERGE_HEAD"), strings.Join(joins, "\n")+"\n")
+}
+
+// accessInConflict has e in a merge under way that left Lee's access file
+// in conflict, as git leaves it.
+func (e *encryptedWorld) accessInConflict(t *testing.T) {
+	t.Helper()
+	e.joining(t, "theirs")
+	e.git.Stdout(listUnmerged, "100644 aaaa 2\t.ledger/access/"+leeID+"\x00100644 bbbb 3\t.ledger/access/"+leeID+"\x00")
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", leeID), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> theirs\n")
+}
 
 // merging has e in a merge under way of the commit theirs into HEAD,
 // head, where they parted at base, each holding the files given in
@@ -31,8 +48,8 @@ func (e *encryptedWorld) merging(t *testing.T, base, ours, theirs map[string]str
 	}
 	head := under(ours)
 	head[".ledger/now.md"] = sealed(t, e.ring, "# Now\n")
-	e.git.Stdout(mergeHead, "theirs\n").
-		Stdout("merge-base --end-of-options head theirs", "base\n").
+	e.joining(t, "theirs")
+	e.git.Stdout("merge-base --octopus --end-of-options head theirs", "base\n").
 		Tree("head", head).Tree("theirs", under(theirs)).Tree("base", under(base))
 }
 
@@ -112,10 +129,24 @@ func TestRotateInAMergeRefusesAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		name               string
 		base, ours, theirs []string          // who holds access on each side, by id
+		theirsAlso         map[string]string // files beside theirs, by name
 		disk               map[string]string // files beside them in .ledger/access, by name
 		held               []string          // whose keys this machine holds, by id
 		want, wantFix      string
 	}{
+		{
+			name: "rings the keys here open on neither side",
+			base: []string{leeID}, ours: []string{leeID, samID}, theirs: []string{leeID}, held: []string{kimID},
+			want:    "the keys here open neither side's ring, and a rotate in a merge locks both sides' rings",
+			wantFix: "undo the merge here with git merge --abort, and leave it to someone with access on both sides: Lee",
+		},
+		{
+			name: "a side holding an access file of an id the people don't list",
+			base: []string{leeID}, ours: []string{leeID}, theirs: []string{leeID}, theirsAlso: map[string]string{"p9zzzz": "recipient: age1\n"}, held: []string{leeID},
+			want: ".ledger/access/p9zzzz, as MERGE_HEAD holds it, is an access file of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it",
+			wantFix: "undo the merge with git merge --abort; on the branch that holds it, put their line back in .ledger/people.toml as it was, " +
+				"as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz, and commit it; then merge again",
+		},
 		{
 			name: "a ring the keys here open on one side alone",
 			base: []string{leeID}, ours: []string{leeID, samID}, theirs: []string{leeID}, held: []string{samID},
@@ -139,7 +170,7 @@ func TestRotateInAMergeRefusesAndWritesNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			keys := map[string]age.Identity{leeID: e.lee.Identity(), samID: sam}
+			keys := map[string]age.Identity{leeID: e.lee.Identity(), samID: sam, kimID: newIdentity(t)}
 			recipients := map[string]string{leeID: e.lee.Recipient(), samID: sam.Recipient().String()}
 			locked := func(holders []string) map[string]string {
 				files := make(map[string]string)
@@ -148,7 +179,9 @@ func TestRotateInAMergeRefusesAndWritesNothing(t *testing.T) {
 				}
 				return files
 			}
-			e.merging(t, locked(tt.base), locked(tt.ours), locked(tt.theirs))
+			theirs := locked(tt.theirs)
+			maps.Copy(theirs, tt.theirsAlso)
+			e.merging(t, locked(tt.base), locked(tt.ours), theirs)
 			for name, text := range tt.disk {
 				writeFile(t, filepath.Join(e.root, ".ledger", "access", name), text)
 			}
@@ -187,9 +220,7 @@ func TestEveryOtherChangeOfAccessInAMergeLeavingAccessInConflictSaysToRotate(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			e.git.Stdout(mergeHead, "theirs\n").
-				Stdout(listUnmerged, "100644 aaaa 2\t.ledger/access/"+leeID+"\x00100644 bbbb 3\t.ledger/access/"+leeID+"\x00")
-			writeFile(t, filepath.Join(e.root, ".ledger", "access", leeID), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> theirs\n")
+			e.accessInConflict(t)
 
 			err := tt.act(e)
 
@@ -199,5 +230,19 @@ func TestEveryOtherChangeOfAccessInAMergeLeavingAccessInConflictSaysToRotate(t *
 				t.Errorf("%s in a merge in conflict = %v, fix %q; want %q, fix %q", tt.name, err, fixOf(err), want, fix)
 			}
 		})
+	}
+}
+
+// Reading who waits needs only the requests, so a merge that left access
+// files in conflict hides no one.
+func TestWaitingInAMergeThatLeftAccessFilesInConflictListsEachRequest(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.ask(t, newIdentity(t).Recipient().String())
+	e.accessInConflict(t)
+
+	got, err := e.access().Waiting(e.project(t))
+
+	if err != nil || !slices.Equal(got, []record.Person{samID}) {
+		t.Errorf("Waiting() in a merge in conflict = %v, %v; want Sam, by the request", got, err)
 	}
 }

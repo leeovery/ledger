@@ -168,7 +168,7 @@ func TestEncryptionHoldsNoAccessForSomeoneWhoHasLeft(t *testing.T) {
 	got := agent.Encryption("Sam")
 
 	for _, want := range []string{
-		"A person who has left reads nothing recorded after.",
+		"A person who has left reads nothing recorded after, except lines on a branch cut before they left, until it merges.",
 		"Someone who has left holds no access file and no request.",
 		"The fix is `ledger access remove NAME`",
 		"If the summary says this machine's person has left, it gives no fix for access",
@@ -180,13 +180,18 @@ func TestEncryptionHoldsNoAccessForSomeoneWhoHasLeft(t *testing.T) {
 }
 
 // Access changed on two branches is settled by a rotate in the merge,
-// which locks both rings itself (D529g4): nothing is left to take by hand.
+// which locks both rings itself (D3vqfn): nothing is left to take by hand.
 func TestEncryptionSettlesAccessChangedOnTwoBranchesWithARotateInTheMerge(t *testing.T) {
 	got := agent.Encryption("Sam")
 
-	if want := "When Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge. " +
-		"Branches with access changes merge, never rebase or cherry-pick, which isn't caught."; !strings.Contains(got, want) {
-		t.Errorf("Encryption() never says %q", want)
+	for _, want := range []string{
+		"When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge.",
+		"Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. " +
+			"Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never says %q", want)
+		}
 	}
 	for _, gone := range []string{"Take both rings", "git rm, since nothing locks a ring"} {
 		if strings.Contains(got, gone) {

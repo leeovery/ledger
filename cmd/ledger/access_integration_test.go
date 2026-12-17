@@ -231,7 +231,7 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 // TestAStaleRingIsRefusedRatherThanLockedForEveryone: on one branch Lee
 // rotates and writes a line under the new key; on main Lee gives Sam
 // access with the ring before it, then rebases it onto the rotation, which
-// no check catches, as branches whose access changed merge (D529g4). Sam's
+// no check catches, as branches whose access changed merge (D3vqfn). Sam's
 // file then locks the older ring, and Sam's rotation, which would lock it
 // for Lee too and lose the newer key, is refused.
 func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {

@@ -94,7 +94,7 @@ func TestEntriesRefusesEachAccessFileAndRequestOfOneWhoHasLeftSayingToRemoveThem
 		return access.Fault{
 			Path: path,
 			Why:  "is " + kind + ": Dana left the project on 2026-12-05, and only the people still on it join or hold access",
-			Fix:  "take it out with ledger access remove Dana, which makes a new project key on an encrypted record, so their key opens nothing recorded after",
+			Fix:  "take it out with ledger access remove Dana, which makes a new project key on an encrypted record, which their key doesn't open",
 		}
 	}
 	want := []access.Fault{fault(".ledger/access/p3t6h5", "an access file"), fault(".ledger/access/p3t6h5.request", "a request for access")}

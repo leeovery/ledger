@@ -23,14 +23,21 @@ import (
 // locking both sides' rings, as held opens them, and a new project key, and
 // each request it keeps; takes out every other access file and request
 // there; and stages .ledger/access, which settles any conflict git left
-// there (D529g4). It refuses a record that isn't encrypted, a file there
+// there (D3vqfn). It refuses a record that isn't encrypted, a file there
 // named as no one's access file or request, or of an id the people don't
-// list, as reading .ledger/access does; as access.Merged refuses; where the
-// keys here open neither side's ring, or one side's alone; and where the
-// merge keeps no access file.
+// list, as reading .ledger/access does; a merge of three or more commits;
+// a fault in a side's access files, naming the side; as access.Merged
+// refuses; where the keys here open neither side's ring, or one side's
+// alone; and where the merge keeps no access file.
 func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.Identity, s git.Sides) (Changed, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return Changed{}, err
+	}
+	if len(s.Others) > 0 {
+		return Changed{}, &refusedError{
+			why: fmt.Sprintf("this merge joins %d commits, and a rotate in a merge locks the rings of its two sides, never more", len(s.Commits())),
+			fix: "undo it with git merge --abort, then merge one branch at a time, running ledger access rotate in each merge whose sides both changed the access files",
+		}
 	}
 	names, err := accessNames(p)
 	if err != nil {
@@ -98,11 +105,10 @@ type merge struct {
 }
 
 // readMerge reads the access the sides s hold, as repo holds them, by
-// people. It refuses as access.Held does.
+// people. It refuses as access.Held does, naming the side.
 func readMerge(ctx context.Context, repo git.Repo, s git.Sides, people record.People) (merge, error) {
-	trees := make([]git.Tree, 3)
-	var err error
-	if trees[0], trees[1], trees[2], err = repo.SideTrees(ctx, s, []string{access.Dir}); err != nil {
+	trees, err := repo.Trees(ctx, []string{s.Base, s.Ours, s.Theirs}, []string{access.Dir})
+	if err != nil {
 		return merge{}, err
 	}
 	held := make([]access.Held, len(trees))
@@ -113,35 +119,50 @@ func readMerge(ctx context.Context, repo git.Repo, s git.Sides, people record.Pe
 		}
 		var faults []access.Fault
 		if held[i], faults = files.Held(people); len(faults) > 0 {
-			return merge{}, faulty(faults[0])
+			return merge{}, sideFault(sideNames[i], faults[0])
 		}
 	}
 	return merge{base: held[0], ours: held[1], theirs: held[2]}, nil
 }
 
+// sideNames name the base, ours and theirs of a merge under way, as git
+// does.
+var sideNames = [...]string{"the merge base", "HEAD", "MERGE_HEAD"}
+
+// sideFault refuses a rotate in a merge whose side, as git names it, holds
+// a file fault finds wrong: it is mended on that side's branch, and the
+// merge made again.
+func sideFault(side string, fault access.Fault) error {
+	return &refusedError{
+		why: fmt.Sprintf("%s, as %s holds it, %s", fault.Path, side, fault.Why),
+		fix: "undo the merge with git merge --abort; on the branch that holds it, " + fault.Fix + ", and commit it; then merge again",
+	}
+}
+
 // rings is the ring both sides of m lock, ours and theirs merged, as a key
 // of held opens each side's access files: a side kept plain locks none. It
-// refuses where held opens no ring at all, and where it opens one side's
-// and not the other's, naming those of people who hold access on both.
+// refuses where held opens neither side's ring, or one side's and not the
+// other's, naming those of people who hold access on both; and a ring that
+// fails to open, naming its side.
 func (m merge) rings(held []age.Identity, people record.People) (crypt.Ring, error) {
 	ours, err := ringOf(entriesOf(m.ours), held)
 	if err != nil {
-		return crypt.Ring{}, err
+		return crypt.Ring{}, fmt.Errorf("%s's %w", sideNames[1], err)
 	}
 	theirs, err := ringOf(entriesOf(m.theirs), held)
 	if err != nil {
-		return crypt.Ring{}, err
+		return crypt.Ring{}, fmt.Errorf("%s's %w", sideNames[2], err)
 	}
 	both, err := ours.Merge(theirs)
 	switch {
 	case err != nil:
 		return crypt.Ring{}, err
 	case len(both.Keys()) == 0:
-		return crypt.Ring{}, errLockedHere
+		return crypt.Ring{}, notOpened("the keys here open neither side's ring", m.onBoth(people))
 	case locksRing(m.ours) && len(ours.Keys()) == 0:
-		return crypt.Ring{}, oneSideOpens("MERGE_HEAD", "HEAD", m.onBoth(people))
+		return crypt.Ring{}, notOpened("the keys here open the ring MERGE_HEAD's access files lock, and not HEAD's", m.onBoth(people))
 	case locksRing(m.theirs) && len(theirs.Keys()) == 0:
-		return crypt.Ring{}, oneSideOpens("HEAD", "MERGE_HEAD", m.onBoth(people))
+		return crypt.Ring{}, notOpened("the keys here open the ring HEAD's access files lock, and not MERGE_HEAD's", m.onBoth(people))
 	}
 	return both, nil
 }
@@ -170,18 +191,15 @@ func locksRing(h access.Held) bool {
 	return slices.ContainsFunc(slices.Collect(maps.Values(h)), access.File.HasRing)
 }
 
-// oneSideOpens refuses a rotate in a merge whose ring the keys here open
-// on the side opens, and not on the side shut, naming those who hold access
-// on both.
-func oneSideOpens(opens, shut string, both []string) error {
+// notOpened refuses a rotate in a merge whose sides' rings the keys here
+// don't both open, as opened says, naming those who hold access on both,
+// both.
+func notOpened(opened string, both []string) error {
 	fix := "undo the merge here with git merge --abort, and leave it to someone whose key opens both sides' rings"
 	if len(both) > 0 {
 		fix = "undo the merge here with git merge --abort, and leave it to someone with access on both sides: " + record.OrList(both)
 	}
-	return &refusedError{
-		why: fmt.Sprintf("the keys here open the ring %s's access files lock, and not %s's, and a rotate in a merge locks both sides' rings", opens, shut),
-		fix: fix,
-	}
+	return &refusedError{why: opened + ", and a rotate in a merge locks both sides' rings", fix: fix}
 }
 
 // entriesOf are h's entries, each with its file, in the order of their

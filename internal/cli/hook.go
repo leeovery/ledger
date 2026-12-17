@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -71,7 +72,10 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 			"format older than this Ledger writes that REMOTE doesn't hold yet, as its refs stood when last fetched, saying to migrate it, or to fetch first, " +
 			"unless the record is locked on this machine: " +
 			"a tag, and a commit REMOTE holds, are read through the migrations, as ledger check --commit reads them. Only tips are " +
-			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every " +
+			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every merge " +
+			"commit the push sends that no ref of the remote holds is judged as ledger check --commit judges one whose sides both " +
+			"changed the access files, with no rotate in it, or that joins three or more commits, one of which changed them, the first " +
+			"refused named, with how to undo it; and every " +
 			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
 			"plain line, as history keeps it, each by the files it changed, a merge by those it resolved: the first is " +
 			"named, with how to rewrite it rather than cover it. It names each push that fails, on stderr, and exits " +
@@ -107,7 +111,7 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 	}
 	c := pushCheck{
 		hook: newHookCheck(cmd, deps, p), repo: p.Git(deps.Git), remote: remote, held: held,
-		alone: make(map[string]check.Result), plain: make(map[string]bool),
+		alone: make(map[string]check.Result), said: make(map[string]bool),
 	}
 	failed := false
 	for _, tip := range tips {
@@ -131,20 +135,22 @@ func checkPushed(cmd *cobra.Command, deps Deps, p project.Project, remote string
 
 // pushCheck checks the tips of one push to remote, whose held ref is held,
 // each commit whose check doesn't depend on the ref it's pushed to checked
-// once, however many refs push it, and the commits each sends for a line of
-// the record stored plain, each such commit named once.
+// once, however many refs push it, and the commits each sends for a merge
+// whose access check.UnrotatedSent refuses, and for a line of the record
+// stored plain, each such commit named once.
 type pushCheck struct {
 	hook         *hookCheck
 	repo         git.Repo
 	remote, held string
 	alone        map[string]check.Result // what each commit checked alone found, by its id
-	plain        map[string]bool         // each commit named as storing a plain line, by the finding
+	said         map[string]bool         // each finding of a commit the push sends, as said
 }
 
 // refuses reports whether the check refuses the tip: its check refuses it;
 // it pushes a branch at an older format, as olderBranch says; or, where it
-// keeps the record encrypted, a commit it sends stored a line of the record
-// plain.
+// keeps the record encrypted, a merge it sends is refused, as
+// check.UnrotatedSent says, or a commit it sends stored a line of the
+// record plain.
 func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 	r, err := c.checks(tip)
 	if err != nil {
@@ -163,8 +169,13 @@ func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 	if !r.Encrypted {
 		return r.Refused() || older, nil
 	}
-	plain, err := c.sendsPlain(tip)
-	return r.Refused() || older || plain, err
+	sent := check.Sent{Ref: tip.LocalRef, Tip: tip.LocalSHA, Held: tip.RemoteSHA, Remote: c.remote}
+	crossed, err := c.sends(check.UnrotatedSent, sent)
+	if err != nil {
+		return false, err
+	}
+	plain, err := c.sends(check.StoredPlainSent, sent)
+	return r.Refused() || older || crossed || plain, err
 }
 
 // olderBranch is what refuses the tip where it pushes a branch whose record
@@ -194,16 +205,15 @@ func (c *pushCheck) olderBranch(tip githooks.RefUpdate, r check.Result) (string,
 	return project.OlderBranchNotice(branch, from, r.Format, writes), nil
 }
 
-// sendsPlain reports whether a commit the tip sends stored a line of the
-// record plain, naming the first on stderr, once a push.
-func (c *pushCheck) sendsPlain(tip githooks.RefUpdate) (bool, error) {
-	sent := check.Sent{Ref: tip.LocalRef, Tip: tip.LocalSHA, Held: tip.RemoteSHA, Remote: c.remote}
-	f, ok, err := check.StoredPlainSent(c.hook.cmd.Context(), c.repo, sent)
+// sends reports whether judge finds a commit sent refused, naming the
+// first on stderr, once a push.
+func (c *pushCheck) sends(judge func(context.Context, git.Repo, check.Sent) (check.Finding, bool, error), sent check.Sent) (bool, error) {
+	f, ok, err := judge(c.hook.cmd.Context(), c.repo, sent)
 	if err != nil || !ok {
 		return false, err
 	}
-	if said := findingText(f); !c.plain[said] {
-		c.plain[said] = true
+	if said := findingText(f); !c.said[said] {
+		c.said[said] = true
 		if _, err := fmt.Fprintln(c.hook.cmd.ErrOrStderr(), said); err != nil {
 			return false, err
 		}

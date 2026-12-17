@@ -25,13 +25,14 @@ Only when Lee asks.
 Change it only when Lee says to. Each command stages .ledger/access/ and commits nothing: commit it and push, on the default branch.
 - `ledger access add NAME` grants the request of one of the people: the summary names each one waiting, with this command. Whoever is granted reads everything the record holds, history included.
 - `ledger access add NAME KEY` gives access to one of the people who hasn't asked, for the public key they give. Ledger gives access to no contact, and to no Claude: Claude works with the key of the person at the keyboard.
-- Someone leaving the project leaves with `ledger leave NAME`, which takes their access too, as `ledger agent people` says. A person who has left reads nothing recorded after.
+- Someone leaving the project leaves with `ledger leave NAME`, which takes their access too, as `ledger agent people` says. A person who has left reads nothing recorded after, except lines on a branch cut before they left, until it merges.
 - Someone who has left holds no access file and no request. While one is there, as a grant merged from a branch cut before they left brings back, the check refuses it, and so does every other change of access, `ledger leave` and `ledger encrypt on` among them. The fix is `ledger access remove NAME`, which takes it, with a new project key.
 - `ledger access remove NAME` takes access from someone who stays one of the people, as when their key has leaked. It deletes their access file and makes a new project key for everyone left. It refuses the last access file, which would lock everyone out.
 - `ledger access rotate` adds a new project key, removing no one, as when a project key may have leaked.
 - Removing and rotating work forward. Nothing is sealed again: a key taken off still opens every line sealed before, until that line changes.
 - New lines seal with a new project key here at once, and on other machines once the commit reaches the default branch and they fetch it. So commit and push a change of access straight away.
-- When Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge. Branches with access changes merge, never rebase or cherry-pick, which isn't caught.
+- When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge.
+- Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.
 - A request opens nothing until it is granted, even if encryption is turned off and on again. To turn one down, take it out with git rm.
 - `ledger access list` prints who holds access, and each request.
 
@@ -43,7 +44,7 @@ The record is locked when a line holds a project key no key here opens. The summ
 - "... is for a key on another machine: bring that key into ...": their key is elsewhere. Lee brings it into this machine's keys folder; never make another.
 - "isn't made yet: ... mkdir -m 700 -p ...": the keys folder is missing. Joining makes it with a key; make it by hand only to bring a key in.
 - "its migration waits on someone with access": the record is at an older format, and only a machine that opens it can migrate it. Someone with access runs `ledger migrate`, commits and pushes; then join here.
-If the summary says this machine's person has left, it gives no fix for access: a person who has left reads nothing recorded after. Tell Lee, and record nothing.
+If the summary says this machine's person has left, it gives no fix for access: no one who has left is given access. Tell Lee, and record nothing.
 Once access arrives, any ledger command that reads the record checks out again, plain, the files a checkout left sealed.
 
 ## A cloud session

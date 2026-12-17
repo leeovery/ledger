@@ -202,9 +202,9 @@ func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftSaysSoWithNoFix(t *testing.T) {
 	}
 }
 
-// What waited on Dalia waits on no one at her keyboard: the summary lists
-// it for the others to hand on, and none of it as hers to do.
-func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftListsNothingWaitingOnThem(t *testing.T) {
+// Nothing is recorded at Dalia's keyboard, so the summary there lists
+// nothing waiting: what waited on her the others hand on, from theirs.
+func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftListsNothingWaiting(t *testing.T) {
 	l := newLedger(t)
 	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "for", q("Dalia")))
 	l.markDaliaLeft()
@@ -212,13 +212,10 @@ func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftListsNothingWaitingOnThem(t *test
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
 
-	for _, line := range []string{"today's session file:", "waiting on Dalia:", "open questions for Dalia:", "Claude's calls from their sessions, not agreed: none"} {
+	for _, line := range []string{"today's session file:", "waiting on Dalia:", "open questions for Dalia:", "Claude's calls from their sessions", "Dalia has left:"} {
 		if strings.Contains(summary, line) {
 			t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant no %q", summary, line)
 		}
-	}
-	if want := "\nDalia has left: open questions for them: Q1; assign each question, as ledger agent people says\n"; !strings.Contains(summary, want) {
-		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant what waited on her listed for the others, %q", summary, want)
 	}
 }
 
@@ -287,5 +284,20 @@ func TestShowOfACallFromTheSessionOfOneWhoHasLeftSaysItWaitsOnNoOne(t *testing.T
 
 	if want := "Claude's call, not yet agreed: Dalia, whose session made it, has left, so it waits on no one, and any of the people may agree it\n"; !strings.Contains(shown, want) {
 		t.Errorf("ledger show D1, a call from Dalia's session, Dalia having left:\n%s\nwant it to hold %q", shown, want)
+	}
+}
+
+// A contact is recorded in people.toml, so contact add refuses at Dalia's
+// keyboard as add does.
+func TestContactAddRefusesAtTheKeyboardOfOneWhoHasLeft(t *testing.T) {
+	l := newLedger(t)
+	l.markDaliaLeft()
+	l.git.Stdout(personRead, "global\t"+dalia+"\n")
+	before := read(t, l.root, peopleFile)
+
+	code, _, stderr := l.run(t.Context(), "", "contact", "add", "the accountant")
+
+	if want := "ledger: " + leftHere + "\n"; code != 1 || stderr != want || read(t, l.root, peopleFile) != before {
+		t.Errorf("ledger contact add at Dalia's keyboard, Dalia having left = %d, stderr %q; want 1, %q, and people.toml as it was", code, stderr, want)
 	}
 }

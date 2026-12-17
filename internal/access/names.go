@@ -241,7 +241,7 @@ func departed(e Entry, people record.People) Fault {
 	return Fault{
 		Path: e.Path(),
 		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(e.Person)),
-		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Person))) + ", which makes a new project key on an encrypted record, so their key opens nothing recorded after",
+		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Person))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
 	}
 }
 

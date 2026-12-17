@@ -461,27 +461,6 @@ func (r Repo) branchActing(ctx context.Context, action string) (string, error) {
 	return "", nil
 }
 
-// MergedCommit is the commit a merge under way joins, and whether git says
-// which: MERGE_HEAD once git has written it; before then, as git's hooks of
-// a merge run, the commit action names, action being GIT_REFLOG_ACTION as
-// MergedBranch reads it: "merge X" names the commit X names, branch, tag or
-// id, and a pull the branch it pulls, as MergedBranch reads it. A merge of
-// several commits at once names none.
-func (r Repo) MergedCommit(ctx context.Context, action string) (string, bool, error) {
-	merged, merging, err := r.Commit(ctx, "MERGE_HEAD")
-	if err != nil || merging {
-		return merged, merging, err
-	}
-	if verb, args := readAction(action); verb == "merge" && len(args) == 1 {
-		return r.Commit(ctx, args[0])
-	}
-	ref, err := r.branchActing(ctx, action)
-	if err != nil || ref == "" {
-		return "", false, err
-	}
-	return r.Commit(ctx, ref)
-}
-
 // readAction reads action, GIT_REFLOG_ACTION as git sets it for the hooks
 // of a merge, as the command, such as "merge" or "pull", and its arguments,
 // its options aside.

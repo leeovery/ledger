@@ -92,6 +92,17 @@ func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 			want: encryption.RequestedAlready,
 		},
 		{
+			name: "the person has asked already, in a merge that left access files in conflict",
+			arrange: func(t *testing.T, e *encryptedWorld) keys.Held {
+				t.Helper()
+				k := e.newKey(t, "laptop")
+				e.ask(t, k.Recipient())
+				e.accessInConflict(t)
+				return keys.Held{Keys: []keys.Key{k}}
+			},
+			want: encryption.RequestedAlready,
+		},
+		{
 			name: "the person has neither, though another has asked",
 			arrange: func(t *testing.T, e *encryptedWorld) keys.Held {
 				t.Helper()
@@ -240,7 +251,7 @@ func TestWaitingNamesEachPersonWithARequestAndNoOneElse(t *testing.T) {
 	e.ask(t, newIdentity(t).Recipient().String())
 	e.lock(t, kimID, newIdentity(t).Recipient().String())
 
-	got, err := e.access().Waiting(t.Context(), e.project(t))
+	got, err := e.access().Waiting(e.project(t))
 
 	if want := []record.Person{samID}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("Waiting() = %v, %v; want %v: Sam asks, and Lee and Kim have access", got, err, want)

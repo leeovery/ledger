@@ -41,7 +41,7 @@ When the summary says to onboard first, this machine's person isn't one of the p
 
 ## Leaving
 - When someone leaves the project, run `ledger leave NAME` once Lee says to. Their line in people.toml stays, its id and name kept, and gains the day they left. So every entry, list and summary naming them still shows their name, as "Dana (left)".
-- It takes their access file and their request too, on every record, since encryption turned off keeps them. In an encrypted project, it also makes a new project key, so a person who has left reads nothing recorded after. Their key still opens every line sealed before, until that line changes: leaving works forward.
+- It takes their access file and their request too, on every record, since encryption turned off keeps them. In an encrypted project, it also makes a new project key, so a person who has left reads nothing recorded after, except lines on a branch cut before they left, until it merges. Their key still opens every line sealed before, until that line changes: leaving works forward.
 - Commit what it says, people.toml, and .ledger/access/ where it changed, then push.
 - It refuses the person at the keyboard, whom someone else marks; a contact; Claude; and someone who has left already.
 - Someone who has left holds no access file and no request. A grant from a branch cut before they left can bring one back when it merges: the check refuses it, and its fix is `ledger access remove NAME`.
