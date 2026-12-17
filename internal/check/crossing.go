@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,12 +19,14 @@ import (
 // refuses (D3vqfn). Its sides are HEAD and the commits a merge under way
 // joins: MERGE_HEAD's, or, as git's pre-merge-commit hook runs, before git
 // writes it, those c.ReflogAction names; and a merge commit's parents. Only
-// a record held to it, as heldToRotate says, by v's settings, is judged. A
+// a record held to it, as access.Rotates says, by v's settings, is judged. A
 // rebase, a squash or a cherry-pick has one side, and passes. A commit
 // pre-push checks it leaves to UnrotatedSent, which judges every merge the
 // push sends, once. None where it finds nothing.
 func (c Checker) crossing(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]Finding, error) {
-	if (c.ByHook && s.isCommit()) || !heldToRotate(v.format, v.p.Settings.Encrypt) {
+	held := v.p.Settings
+	held.Format = v.format
+	if (c.ByHook && s.isCommit()) || !access.Rotates(held) {
 		return nil, nil
 	}
 	sides, merge, err := c.sidesOf(ctx, repo, v, s)
@@ -43,12 +46,14 @@ func (c Checker) crossing(ctx context.Context, repo git.Repo, v subjectView, s S
 	return []Finding{{Text: fault.why + "; " + fix}}, nil
 }
 
-// heldToRotate reports whether a record at format, kept encrypted where
-// encrypt, is held to the rule judgeMerge keeps: from format 7, whose
-// access files are named by person, and only kept encrypted, as a rotate
-// needs a ring.
-func heldToRotate(format int, encrypt bool) bool {
-	return format >= settings.PeopleFormat && encrypt
+// settingsIn are the format and encrypt settings text, a .ledger.toml,
+// gives, each read alone, judging no other: all a merge's access is judged
+// by, as access.Rotates says. Text that doesn't read, as in conflict, gives
+// neither.
+func settingsIn(text []byte) settings.Settings {
+	format, _ := settings.FormatOf(text)
+	encrypt, _, err := settings.EncryptOf(text)
+	return settings.Settings{Format: format, Encrypt: encrypt && err == nil}
 }
 
 // sidesOf are the sides of s, as crossing says, and whether it is a merge.
@@ -69,7 +74,7 @@ func (c Checker) sidesOf(ctx context.Context, repo git.Repo, v subjectView, s Su
 // the hooks is caught with commits on top of it, before the remote holds
 // it. False where none is refused.
 func UnrotatedSent(ctx context.Context, repo git.Repo, s Sent) (Finding, bool, error) {
-	merges, err := repo.MergesSent(ctx, s.Tip, s.Held, s.Remote)
+	merges, err := repo.MergesSent(ctx, s.Tip, s.Held)
 	if err != nil {
 		return Finding{}, false, err
 	}
@@ -87,7 +92,7 @@ func UnrotatedSent(ctx context.Context, repo git.Repo, s Sent) (Finding, bool, e
 }
 
 // judgeMergeCommit is what judgeMerge finds of merge, a merge commit, where
-// its own settings hold it to the rule, as heldToRotate says.
+// its own settings hold it to the rule, as access.Rotates says.
 func judgeMergeCommit(ctx context.Context, repo git.Repo, merge string) (mergeFault, bool, error) {
 	trees, err := repo.Trees(ctx, []string{merge}, []string{settings.File, access.Dir})
 	if err != nil {
@@ -100,10 +105,8 @@ func judgeMergeCommit(ctx context.Context, repo git.Repo, merge string) (mergeFa
 	if err != nil {
 		return mergeFault{}, false, err
 	}
-	format, _ := settings.FormatOf(text)
-	encrypt, _, err := settings.EncryptOf(text)
-	if err != nil || !heldToRotate(format, encrypt) {
-		return mergeFault{}, false, err
+	if !access.Rotates(settingsIn(text)) {
+		return mergeFault{}, false, nil
 	}
 	sides, _, err := repo.ParentSides(ctx, merge)
 	if err != nil {
@@ -174,15 +177,10 @@ func unrotatedMerge(names []string) mergeFault {
 }
 
 // manyJoined is the fault of a merge of joined commits, three or more,
-// one of which changed the access files.
+// one of which changed the access files, as access.ManyJoined refuses it.
 func manyJoined(joined int) mergeFault {
-	return mergeFault{
-		why: fmt.Sprintf("this merge joins %d commits, and the access files in %s changed on at least one since they parted: "+
-			"a rotate locks the rings of a merge's two sides, never more, so such a merge can leave someone who has left the newest project key, or a ring short of a side's key",
-			joined, access.Dir),
-		fix:   "undo it with git merge --abort, then merge one branch at a time, running ledger access rotate in each merge whose sides both changed the access files",
-		again: "merge one branch at a time, running ledger access rotate in each merge whose sides both changed the access files",
-	}
+	many := access.ManyJoined(joined)
+	return mergeFault{why: many.Why, fix: many.Fix, again: access.OneAtATime}
 }
 
 // undoChecked is how to undo merge, the merge commit ledger check
@@ -199,7 +197,11 @@ func undoChecked(ctx context.Context, repo git.Repo, merge string, fault mergeFa
 			return "", err
 		}
 	}
-	return undoMerge(merge, "", onIt, merge == head, fault.again), nil
+	at := undoing{onIt: onIt}
+	if onIt {
+		at.tip = head
+	}
+	return at.fix(merge, fault.again), nil
 }
 
 // undoSent is how to undo merge, a merge commit s sends, before it's
@@ -209,35 +211,60 @@ func undoSent(ctx context.Context, repo git.Repo, merge string, s Sent, fault me
 	if err != nil {
 		return "", err
 	}
-	branch, _ := strings.CutPrefix(s.Ref, "refs/heads/")
-	if branch == s.Ref {
-		branch = ""
+	at := undoing{onIt: checkedOut == s.Ref}
+	if branch, ok := strings.CutPrefix(s.Ref, "refs/heads/"); ok {
+		at.branch, at.tip = branch, s.Tip
 	}
-	return undoMerge(merge, branch, checkedOut == s.Ref, merge == s.Tip, fault.again), nil
+	at.tag, _ = strings.CutPrefix(s.Ref, "refs/tags/")
+	if at.tag == s.Ref {
+		at.tag = ""
+	}
+	return at.fix(merge, fault.again), nil
 }
 
-// undoMerge is how to undo merge, a merge commit, on branch, by its name,
-// "" where unknown, before it's pushed, then make it again as again says:
-// a reset to before it, keeping what isn't committed, on the branch, which
-// is checked out first unless onIt says it is. Where the merge is the
-// branch's last commit, last, and checked out, the reset names HEAD^;
-// otherwise the merge itself, undoing any commits after it too unless it
-// is the last.
-func undoMerge(merge, branch string, onIt, last bool, again string) string {
-	var first string
+// undoing is where a merge commit to undo stands: on branch, by its name,
+// "" where unknown; checked out, where onIt; under tip, the branch's last
+// commit, the merge itself where nothing follows it, "" where unknown; and
+// at tag, a tag pushed at it, where one is.
+type undoing struct {
+	branch, tip, tag string
+	onIt             bool
+}
+
+// fix is how to undo merge before it's pushed, then make it again as again
+// says: on the branch, checked out first unless it is, a reset to before
+// the merge, keeping what isn't committed, which takes the commits after
+// it off the branch too, to be picked again onto the new merge; and the
+// tag moved to the new merge. A reset names HEAD^ only where the merge is
+// HEAD. Each revision holding ^ is quoted, as zsh's extended globs read ^.
+func (u undoing) fix(merge, again string) string {
+	var b strings.Builder
+	if !u.onIt {
+		b.WriteString("check out " + cmp.Or(u.branch, "the branch that holds it") + "; then ")
+	}
+	last := u.tip == merge
+	reset := "'" + merge + "^'"
+	if u.onIt && last {
+		reset = "'HEAD^'"
+	}
+	b.WriteString("undo the merge before it's pushed, keeping what isn't committed, with git reset --keep " + reset)
 	switch {
-	case onIt:
-	case branch == "":
-		first = "check out the branch that holds it; then "
+	case last:
+	case u.tip == "":
+		b.WriteString(", which takes any commits after it off the branch too, so note its last commit first")
 	default:
-		first = "check out " + branch + "; then "
+		b.WriteString(", which takes the commits after it, up to " + u.tip + ", off the branch too")
 	}
-	reset := "git reset --keep " + merge + "^"
+	b.WriteString("; then " + again)
 	switch {
-	case onIt && last:
-		reset = "git reset --keep HEAD^"
-	case !last:
-		reset += ", which undoes any commits made after it too"
+	case last:
+	case u.tip == "":
+		b.WriteString("; then put the commits after it back with git cherry-pick " + merge + "..LAST, LAST being the commit you noted")
+	default:
+		b.WriteString("; then put the commits after it back with git cherry-pick " + merge + ".." + u.tip)
 	}
-	return first + "undo the merge before it's pushed, keeping what isn't committed, with " + reset + "; then " + again
+	if u.tag != "" {
+		b.WriteString("; then move the tag " + u.tag + " to the new merge with git tag -f " + u.tag + ", or delete it with git tag -d " + u.tag)
+	}
+	return b.String()
 }

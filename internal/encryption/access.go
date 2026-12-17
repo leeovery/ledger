@@ -725,7 +725,7 @@ func readAccessOf(person record.Person) reader {
 // accessNames does, and as ensureSettled does a file a merge under way
 // left in conflict.
 func listAccess(ctx context.Context, repo git.Repo, p project.Project) (access.Listing, error) {
-	if err := ensureSettled(ctx, repo); err != nil {
+	if err := ensureSettled(ctx, repo, p); err != nil {
 		return access.Listing{}, err
 	}
 	names, err := accessNames(p)
@@ -762,11 +762,11 @@ func accessNames(p project.Project) ([]string, error) {
 
 // ensureSettled refuses reading .ledger/access in a merge under way that
 // left a file there in conflict: it holds both sides' text, or one side's
-// where the other took it out, and ledger access rotate writes every access
-// file afresh from both sides, as git holds them (D3vqfn). A conflict
-// outside a merge, as a rebase or a cherry-pick stops on, it leaves to
-// reading each file, as branches whose access changed merge.
-func ensureSettled(ctx context.Context, repo git.Repo) error {
+// where the other took it out, and is settled as access.Settling says, by
+// p's settings (D3vqfn). A conflict outside a merge, as a rebase or a
+// cherry-pick stops on, it leaves to reading each file, as branches whose
+// access changed merge.
+func ensureSettled(ctx context.Context, repo git.Repo, p project.Project) error {
 	unmerged, err := repo.Unmerged(ctx)
 	if err != nil {
 		return err
@@ -780,7 +780,7 @@ func ensureSettled(ctx context.Context, repo git.Repo) error {
 	}
 	return &unsettledError{refusedError{
 		why: fmt.Sprintf("the merge under way left %s in conflict, as both sides changed who holds access", strings.Join(conflicted, ", ")),
-		fix: "run ledger access rotate, which writes every access file afresh from both sides of the merge, then run the command again",
+		fix: access.Settling(p.Settings) + ", then run the command again",
 	}}
 }
 

@@ -188,6 +188,9 @@ func TestEncryptionSettlesAccessChangedOnTwoBranchesWithARotateInTheMerge(t *tes
 		"When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge.",
 		"Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. " +
 			"Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.",
+		"A change of access committed here, behind the remote, is brought up to date with a merge, `git pull --no-rebase`, never a rebase. " +
+			"A rebase most often locks someone out: a grant replayed onto a rotate locks the ring from before it, short of the new key. " +
+			"More rarely, it leaves someone who has left holding the newest key.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Encryption() never says %q", want)
@@ -209,6 +212,7 @@ func TestEncryptionSaysWhatEachLockedFixLineMeans(t *testing.T) {
 		`"your request ... waits on someone with access"`,
 		`"... is for a key on another machine: bring that key into ..."`,
 		`"its migration waits on someone with access"`,
+		`"your access opens here, but lacks key ..."`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Encryption() never explains the fix line %s", want)

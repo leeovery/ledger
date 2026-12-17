@@ -41,10 +41,12 @@ func (r Repo) ChangesSent(ctx context.Context, local, held, remote string, paths
 	return changes(string(out)), nil
 }
 
-// MergesSent are the merge commits a push of local, a commit, sends to a
-// remote, oldest first: those ChangesSent counts as sent.
-func (r Repo) MergesSent(ctx context.Context, local, held, remote string) ([]string, error) {
-	args := []string{"rev-list", "--merges", "--reverse", local, "--not", "--remotes=" + remote}
+// MergesSent are the merge commits a push of local, a commit, sends, oldest
+// first, that no remote holds, by any of its refs as fetched, nor held, the
+// commit the remote pushed to holds at the ref: a merge another remote
+// holds is published already, and the push brings it nowhere new.
+func (r Repo) MergesSent(ctx context.Context, local, held string) ([]string, error) {
+	args := []string{"rev-list", "--merges", "--reverse", local, "--not", "--remotes"}
 	known, err := r.holdsCommit(ctx, held)
 	if err != nil {
 		return nil, err

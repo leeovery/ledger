@@ -301,3 +301,18 @@ func TestContactAddRefusesAtTheKeyboardOfOneWhoHasLeft(t *testing.T) {
 		t.Errorf("ledger contact add at Dalia's keyboard, Dalia having left = %d, stderr %q; want 1, %q, and people.toml as it was", code, stderr, want)
 	}
 }
+
+// A machine whose person has left grants no one access, so its summary
+// names no one waiting for it.
+func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftNamesNoOneWaitingForAccess(t *testing.T) {
+	ours := ringOf(t)
+	l := sealedLedger(t, ours, ours)
+	l.leeLeft()
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia+".request"), "recipient: "+publicKey(t)+"\n")
+
+	_, summary, _ := l.run(t.Context(), "", "agent")
+
+	if !strings.Contains(summary, "Lee has left this project") || strings.Contains(summary, "Dalia is waiting for access") {
+		t.Errorf("ledger agent at the keyboard of Lee, who has left, Dalia asking for access:\n%s\nwant Lee's leaving said, and no one named waiting", summary)
+	}
+}

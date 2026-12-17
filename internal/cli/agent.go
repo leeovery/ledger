@@ -343,8 +343,8 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	if st.lock.Locked() {
 		return
 	}
-	for _, who := range st.asking {
-		out.say("%s is waiting for access, to grant as ledger agent people says: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
+	if !st.me.left() {
+		writeAsking(out, st.asking)
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	if !st.me.left() {
@@ -353,6 +353,14 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	}
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
+}
+
+// writeAsking says, a line each, who is waiting for access, and how it is
+// granted.
+func writeAsking(out *lines, asking []record.Person) {
+	for _, who := range asking {
+		out.say("%s is waiting for access, to grant as ledger agent people says: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
+	}
 }
 
 // writeLeftWaiting says what waits on each of the people who has left, a

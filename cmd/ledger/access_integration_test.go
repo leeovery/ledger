@@ -228,17 +228,15 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 	}
 }
 
-// TestAStaleRingIsRefusedRatherThanLockedForEveryone: on one branch Lee
-// rotates and writes a line under the new key; on main Lee gives Sam
-// access with the ring before it, then rebases it onto the rotation, which
-// no check catches, as branches whose access changed merge (D3vqfn). Sam's
-// file then locks the older ring, and Sam's rotation, which would lock it
-// for Lee too and lose the newer key, is refused.
-func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
-	t.Parallel()
-	p := newPair(t)
+// grantRebasedOntoRotate rotates on a branch and writes a line under the
+// new key; on main gives Sam access with the ring before it, then rebases
+// the grant onto the rotation, which no check catches, as branches whose
+// access changed merge (D3vqfn), and pushes it. Sam's file then locks the
+// older ring. It is the new key, and Sam's clone, Sam at its keyboard.
+func (p *pair) grantRebasedOntoRotate() (key, clone string) {
+	p.t.Helper()
 	p.git("switch", "-q", "-c", "rotated")
-	key := newestKey(t, p.mustLedger("access", "rotate"))
+	key = newestKey(p.t, p.mustLedger("access", "rotate"))
 	p.commit("rotated")
 	p.decide("second", "the-ipad-key", "")
 	p.commit("D2")
@@ -247,7 +245,18 @@ func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	p.commit("Sam given access")
 	p.git("rebase", "-q", "rotated")
 	p.git("push", "-q", "origin", "main")
-	clone := p.samsClone()
+	clone = p.samsClone()
+	p.gitAt(clone, "config", "ledger.person", samID)
+	return key, clone
+}
+
+// TestAStaleRingIsRefusedRatherThanLockedForEveryone: Sam's rotation of a
+// ring short of a key, which would lock it for Lee too and lose the newer
+// key, is refused.
+func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	key, clone := p.grantRebasedOntoRotate()
 
 	var code int
 	var stdout, stderr string
@@ -263,6 +272,46 @@ func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	}
 	if status := p.gitAt(clone, "status", "--porcelain", "--", ".ledger/access"); status != "" {
 		t.Errorf("git status of .ledger/access in Sam's clone after the refusal = %q, want nothing changed", status)
+	}
+}
+
+// TestARingShortOfAKeyAddedOnAnotherBranchSaysSoAndARotateMendsIt: Sam's
+// access opens on Sam's machine, though the record doesn't, so the summary
+// and ledger add say which key the ring lacks, and who mends it; Lee's
+// rotate locks every key Lee holds for Sam, and the record opens.
+func TestARingShortOfAKeyAddedOnAnotherBranchSaysSoAndARotateMendsIt(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	key, clone := p.grantRebasedOntoRotate()
+	fix := "your access opens here, but lacks key " + key + ", added on another branch: someone with access runs ledger access rotate, " +
+		"which locks every key they hold for you; once you pull that, the record opens here"
+
+	var summary, addOut string
+	p.asSam(func() {
+		p.cd(clone)
+		_, summary, _ = p.ledger("", "agent")
+		_, _, addOut = p.ledger(`{"type":"finding","by":"Sam","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"t","text":"x"}`, "add")
+	})
+	if !strings.Contains(summary, "\nfix: "+fix+"\n") {
+		t.Errorf("Sam's summary, Sam's ring lacking %s:\n%s\nwant it to hold fix: %q", key, summary, fix)
+	}
+	if !strings.HasSuffix(addOut, "\nfix: "+fix+"\n") {
+		t.Errorf("Sam's ledger add, Sam's ring lacking %s = stderr %q; want the fix %q", key, addOut, fix)
+	}
+
+	p.cd(p.root)
+	p.mustLedger("access", "rotate")
+	p.commit("rotated for Sam")
+	p.git("push", "-q", "origin", "main")
+	var code int
+	var stdout, stderr string
+	p.asSam(func() {
+		p.gitAt(clone, "pull", "-q", "--ff-only")
+		p.cd(clone)
+		code, stdout, stderr = p.ledger("", "list")
+	})
+	if code != 0 || !strings.Contains(stdout, "second") {
+		t.Errorf("Sam's ledger list, a line sealed with %s, after Lee's rotate = %d, stdout %q, stderr %q; want it read", key, code, stdout, stderr)
 	}
 }
 

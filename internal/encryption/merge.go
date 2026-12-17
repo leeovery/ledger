@@ -34,10 +34,8 @@ func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.I
 		return Changed{}, err
 	}
 	if len(s.Others) > 0 {
-		return Changed{}, &refusedError{
-			why: fmt.Sprintf("this merge joins %d commits, and a rotate in a merge locks the rings of its two sides, never more", len(s.Commits())),
-			fix: "undo it with git merge --abort, then merge one branch at a time, running ledger access rotate in each merge whose sides both changed the access files",
-		}
+		many := access.ManyJoined(len(s.Commits()))
+		return Changed{}, &refusedError{why: many.Why, fix: many.Fix}
 	}
 	names, err := accessNames(p)
 	if err != nil {

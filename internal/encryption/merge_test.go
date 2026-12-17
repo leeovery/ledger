@@ -49,7 +49,8 @@ func (e *encryptedWorld) merging(t *testing.T, base, ours, theirs map[string]str
 	head := under(ours)
 	head[".ledger/now.md"] = sealed(t, e.ring, "# Now\n")
 	e.joining(t, "theirs")
-	e.git.Stdout("merge-base --octopus --end-of-options head theirs", "base\n").
+	e.git.Stdout("merge-base --independent --end-of-options head theirs", "head\ntheirs\n").
+		Stdout("merge-base --octopus --end-of-options head theirs", "base\n").
 		Tree("head", head).Tree("theirs", under(theirs)).Tree("base", under(base))
 }
 
@@ -244,5 +245,25 @@ func TestWaitingInAMergeThatLeftAccessFilesInConflictListsEachRequest(t *testing
 
 	if err != nil || !slices.Equal(got, []record.Person{samID}) {
 		t.Errorf("Waiting() in a merge in conflict = %v, %v; want Sam, by the request", got, err)
+	}
+}
+
+// A rotate locks two sides' rings, so a merge of three commits under way
+// is refused, as the check refuses it, and nothing written.
+func TestRotateInAMergeOfThreeCommitsRefusesAndWritesNothing(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.joining(t, "theirs", "other")
+	e.git.Stdout("merge-base --independent --end-of-options head theirs other", "head\ntheirs\nother\n").
+		Stdout("merge-base --octopus --end-of-options head theirs other", "base\n")
+	before := e.accessFiles(t)
+
+	_, err := e.access().Rotate(t.Context(), e.project(t), e.held())
+
+	many := access.ManyJoined(3)
+	if err == nil || err.Error() != many.Why || fixOf(err) != many.Fix {
+		t.Errorf("Rotate() in a merge of three commits = %v, fix %q; want %q, fix %q", err, fixOf(err), many.Why, many.Fix)
+	}
+	if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {
+		t.Errorf("Rotate() in a merge of three commits, refused, changed .ledger/access or staged it: ran %q", ran(e.git))
 	}
 }

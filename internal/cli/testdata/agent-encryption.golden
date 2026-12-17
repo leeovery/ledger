@@ -33,6 +33,7 @@ Change it only when Lee says to. Each command stages .ledger/access/ and commits
 - New lines seal with a new project key here at once, and on other machines once the commit reaches the default branch and they fetch it. So commit and push a change of access straight away.
 - When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge.
 - Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.
+- A change of access committed here, behind the remote, is brought up to date with a merge, `git pull --no-rebase`, never a rebase. A rebase most often locks someone out: a grant replayed onto a rotate locks the ring from before it, short of the new key. More rarely, it leaves someone who has left holding the newest key.
 - A request opens nothing until it is granted, even if encryption is turned off and on again. To turn one down, take it out with git rm.
 - `ledger access list` prints who holds access, and each request.
 
@@ -44,6 +45,7 @@ The record is locked when a line holds a project key no key here opens. The summ
 - "... is for a key on another machine: bring that key into ...": their key is elsewhere. Lee brings it into this machine's keys folder; never make another.
 - "isn't made yet: ... mkdir -m 700 -p ...": the keys folder is missing. Joining makes it with a key; make it by hand only to bring a key in.
 - "its migration waits on someone with access": the record is at an older format, and only a machine that opens it can migrate it. Someone with access runs `ledger migrate`, commits and pushes; then join here.
+- "your access opens here, but lacks key ...": a change of access on another branch crossed theirs, as when a grant is rebased onto a rotate. Someone with access runs `ledger access rotate`, which locks every key they hold for Lee, commits and pushes; once Lee pulls it, the record opens.
 If the summary says this machine's person has left, it gives no fix for access: no one who has left is given access. Tell Lee, and record nothing.
 Once access arrives, any ledger command that reads the record checks out again, plain, the files a checkout left sealed.
 

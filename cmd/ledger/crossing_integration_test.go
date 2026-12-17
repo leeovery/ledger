@@ -294,6 +294,37 @@ func TestAPlainMergeWhereBothSidesChangedAccessPasses(t *testing.T) {
 	}
 }
 
+// A branch turning encryption off, merged into a rotate, leaves the access
+// files in conflict in a merge kept plain, where a rotate is refused: the
+// check says to settle them by hand, and, so settled, the merge commits.
+func TestAccessFilesInConflictInAPlainMergeAreSettledByHand(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	tr.git("checkout", "-q", "-b", "plain")
+	tr.turnEncryptionOff()
+	tr.commit("encryption off")
+	tr.git("checkout", "-q", "main")
+	tr.mustLedger("access", "rotate")
+	tr.commit("rotated")
+	if _, err := tr.gitMay("merge", "-q", "--no-edit", "plain"); err == nil {
+		t.Fatal("git merge of encryption off into a rotate went through; want it stopped on the access files in conflict")
+	}
+
+	code, stdout, _ := tr.ledger("", "check")
+
+	conflict := "the index has unmerged entries, a conflict in .ledger/access/" + lee + ", .ledger/access/" + samID + ": " +
+		"settle each by hand, as the record is kept plain: where a side took the file out, as for someone who has left, take it out with git rm; " +
+		"otherwise keep the side holding the person's public key now, with git checkout --ours or --theirs, and git add it, then commit the merge\n"
+	if code != 1 || stdout != conflict {
+		t.Errorf("ledger check of the plain merge, access files in conflict = %d, %q; want %q", code, stdout, conflict)
+	}
+	tr.git("checkout", "--theirs", ".ledger/access")
+	tr.git("add", ".ledger/access")
+	if out, err := tr.gitMay("commit", "-q", "--no-edit"); err != nil {
+		t.Errorf("git commit of the plain merge, settled by hand = %v, %q; want it through", err, out)
+	}
+}
+
 // F3xyxk: Dana is given access on one branch while main rotates. The
 // merge git makes is refused by pre-merge-commit until a rotate, so Dana's
 // ring holds main's key, and she opens what each side sealed.
@@ -337,7 +368,7 @@ func TestPrePushRefusesAMergeCommitWhoseSidesBothChangedAccessUnrotated(t *testi
 	tr.git("merge", "-q", "--no-verify", "--no-edit", "grant")
 
 	out, err := tr.gitMay("push", "-q", "origin", "main")
-	if err == nil || !strings.Contains(out, crossingRefused) || !strings.Contains(out, "git reset --keep HEAD^") {
+	if err == nil || !strings.Contains(out, crossingRefused) || !strings.Contains(out, "git reset --keep 'HEAD^'") {
 		t.Errorf("git push of a merge commit whose sides both changed access, unrotated = %v, %q; want pre-push to refuse it, saying to undo and merge again", err, out)
 	}
 	if code, stdout, _ := tr.ledger("", "check", "--commit", "HEAD"); code != 1 || !strings.Contains(stdout, crossingRefused) {
@@ -428,23 +459,86 @@ func (tr *trio) grantCrossingARotate() string {
 
 // An unrotated merge made past the hooks, with a commit on top, is refused
 // by pre-push, which judges every merge it sends, not only its tip; the fix
-// undoes the merge itself, and says the commit after it goes too.
+// undoes the merge itself, and says how the commit after it comes back.
+// Followed, it leaves the commit on top of a rotated merge, and the push
+// through.
 func TestPrePushRefusesAnUnrotatedMergeUnderACommitOnTop(t *testing.T) {
 	t.Parallel()
 	tr := newTrio(t)
 	merge := tr.grantCrossingARotate()
 	tr.decide("after the merge", "the-ipad-key", "")
 	tr.commit("after the merge")
+	tip := strings.TrimSpace(tr.git("rev-parse", "HEAD"))
 
 	out, err := tr.gitMay("push", "-q", "origin", "main")
 
-	undo := "undo the merge before it's pushed, keeping what isn't committed, with git reset --keep " + merge +
-		"^, which undoes any commits made after it too; then merge again, run ledger access rotate in the merge, and commit it"
+	undo := "undo the merge before it's pushed, keeping what isn't committed, with git reset --keep '" + merge +
+		"^', which takes the commits after it, up to " + tip + ", off the branch too; then merge again, run ledger access rotate in the merge, and commit it; " +
+		"then put the commits after it back with git cherry-pick " + merge + ".." + tip
 	if err == nil || !strings.Contains(out, crossingRefused) || !strings.Contains(out, undo) {
 		t.Errorf("git push of an unrotated merge with a commit on top = %v, %q; want pre-push to refuse it, saying %q", err, out, undo)
 	}
 	if code, stdout, _ := tr.ledger("", "check", "--commit", merge); code != 1 || !strings.Contains(stdout, undo) {
 		t.Errorf("ledger check --commit of that merge, HEAD^ = %d, %q; want it refused, saying %q", code, stdout, undo)
+	}
+
+	tr.git("reset", "-q", "--keep", merge+"^")
+	if _, err := tr.gitMay("merge", "-q", "--no-edit", "grant"); err == nil {
+		t.Fatal("git merge again of the grant into the rotate went through; want it refused until a rotate")
+	}
+	tr.rotateAndCommit()
+	tr.git("cherry-pick", merge+".."+tip)
+	if out, err := tr.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Errorf("git push after the fix = %v, %q; want it through", err, out)
+	}
+	if log := tr.git("log", "-1", "--format=%s"); log != "after the merge\n" {
+		t.Errorf("the last commit after the fix is %q, want the commit on top picked back", log)
+	}
+}
+
+// A merge with no rotate that a remote holds already, as one pushed past
+// the hooks, is published: a push of it to another remote, as a fork,
+// passes.
+func TestPrePushPassesAnUnrotatedMergeAnotherRemoteHolds(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	tr.grantCrossingARotate()
+	tr.git("push", "-q", "--no-verify", "origin", "main")
+	fork := filepath.Join(t.TempDir(), "fork.git")
+	tr.git("init", "-q", "--bare", fork)
+	tr.git("remote", "add", "fork", fork)
+
+	if out, err := tr.gitMay("push", "-q", "fork", "main"); err != nil {
+		t.Errorf("git push to a fork of a merge origin holds = %v, %q; want it through", err, out)
+	}
+}
+
+// A merge naming three commits, one of which holds HEAD, makes a commit of
+// two parents, as git drops HEAD from them: its sides are the two left,
+// which both changed access, so it is refused for no rotate, never for
+// joining three, as the check of its commit says too.
+func TestAMergeOfCommitsOneHoldingHEADIsJudgedByTheParentsItWillHave(t *testing.T) {
+	t.Parallel()
+	tr := newTrio(t)
+	tr.git("checkout", "-q", "-b", "grant")
+	tr.mustLedger("access", "add", "Dana", tr.danaKey)
+	tr.commit("Dana given access")
+	tr.git("checkout", "-q", "-b", "rotated", "main")
+	tr.mustLedger("access", "rotate")
+	tr.commit("rotated")
+	tr.git("checkout", "-q", "main")
+
+	out, err := tr.gitMay("merge", "-q", "--no-edit", "grant", "rotated")
+	if err == nil || !strings.Contains(out, crossingRefused) || strings.Contains(out, "joins 3 commits") {
+		t.Fatalf("git merge of a grant and a rotate, both ahead of HEAD = %v, %q; want it refused for no rotate, as a merge of two", err, out)
+	}
+	tr.git("merge", "--abort")
+	tr.git("merge", "-q", "--no-verify", "--no-edit", "grant", "rotated")
+	if parents := strings.Fields(tr.git("rev-list", "--parents", "-n", "1", "HEAD")); len(parents) != 3 {
+		t.Fatalf("HEAD after the merge is %q, want a merge of two parents", parents)
+	}
+	if code, stdout, _ := tr.ledger("", "check", "--commit", "HEAD"); code != 1 || !strings.Contains(stdout, crossingRefused) {
+		t.Errorf("ledger check --commit HEAD of that merge = %d, %q; want it refused for no rotate", code, stdout)
 	}
 }
 
@@ -459,8 +553,8 @@ func TestPrePushOfAnotherBranchNamesItAndTheMergeInTheFix(t *testing.T) {
 
 	out, err := tr.gitMay("push", "-q", "origin", "m")
 
-	undo := "check out m; then undo the merge before it's pushed, keeping what isn't committed, with git reset --keep " + merge +
-		"^; then merge again, run ledger access rotate in the merge, and commit it"
+	undo := "check out m; then undo the merge before it's pushed, keeping what isn't committed, with git reset --keep '" + merge +
+		"^'; then merge again, run ledger access rotate in the merge, and commit it"
 	if err == nil || !strings.Contains(out, crossingRefused) || !strings.Contains(out, undo) {
 		t.Errorf("git push of m, an unrotated merge, from main = %v, %q; want pre-push to refuse it, saying %q", err, out, undo)
 	}
@@ -482,7 +576,7 @@ func TestAMergeOfThreeCommitsOneChangingAccessIsRefused(t *testing.T) {
 	tr.git("checkout", "-q", "main")
 	tr.mustLedger("access", "rotate")
 	tr.commit("rotated")
-	const joins = "this merge joins 3 commits, and the access files in .ledger/access changed on at least one since they parted"
+	const joins = "this merge joins 3 commits, and a rotate locks the rings of a merge's two sides, never more"
 
 	out, err := tr.gitMay("merge", "-q", "--no-edit", "grant", "other")
 	if err == nil || !strings.Contains(out, joins) || !strings.Contains(out, "undo it with git merge --abort, then merge one branch at a time") {
@@ -490,7 +584,7 @@ func TestAMergeOfThreeCommitsOneChangingAccessIsRefused(t *testing.T) {
 	}
 	tr.git("merge", "--abort")
 	tr.git("merge", "-q", "--no-verify", "--no-edit", "grant", "other")
-	if out, err := tr.gitMay("push", "-q", "origin", "main"); err == nil || !strings.Contains(out, joins) || !strings.Contains(out, "git reset --keep HEAD^") {
+	if out, err := tr.gitMay("push", "-q", "origin", "main"); err == nil || !strings.Contains(out, joins) || !strings.Contains(out, "git reset --keep 'HEAD^'") {
 		t.Errorf("git push of that merge, made past the hooks = %v, %q; want pre-push to refuse it", err, out)
 	}
 }

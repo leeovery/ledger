@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -26,7 +27,8 @@ func (s Sides) Commits() []string {
 // git's hooks of a merge run, those action names, action being
 // GIT_REFLOG_ACTION as git sets it for them: "merge X Y" names the commits
 // X and Y name, branch, tag or id, and a pull the branch it pulls, as
-// MergedBranch reads it.
+// MergedBranch reads it. Of them, it keeps those the merge commit will
+// have as parents, as independent says: none, where git fast-forwards.
 func (r Repo) MergeSides(ctx context.Context, action string) (Sides, bool, error) {
 	joins, err := r.mergeHeads(ctx)
 	if err == nil && len(joins) == 0 {
@@ -35,11 +37,34 @@ func (r Repo) MergeSides(ctx context.Context, action string) (Sides, bool, error
 	if err != nil || len(joins) == 0 {
 		return Sides{}, false, err
 	}
-	ours, ok, err := r.Commit(ctx, "HEAD")
+	head, ok, err := r.Commit(ctx, "HEAD")
 	if err != nil || !ok {
 		return Sides{}, false, err
 	}
-	return r.sides(ctx, ours, joins)
+	parents, err := r.independent(ctx, append([]string{head}, joins...))
+	if err != nil || len(parents) < 2 {
+		return Sides{}, false, err
+	}
+	return r.sides(ctx, parents[0], parents[1:])
+}
+
+// independent are commits, in their order, but those another of them
+// holds, as git drops them from the parents of the merge it makes: HEAD
+// too, where a commit it joins holds it, as git then fast-forwards, or
+// merges the rest alone.
+func (r Repo) independent(ctx context.Context, commits []string) ([]string, error) {
+	out, err := r.git(ctx, append([]string{"merge-base", "--independent", "--end-of-options"}, commits...)...)
+	if err != nil {
+		return nil, err
+	}
+	kept := strings.Fields(string(out))
+	var parents []string
+	for _, c := range commits {
+		if slices.Contains(kept, c) && !slices.Contains(parents, c) {
+			parents = append(parents, c)
+		}
+	}
+	return parents, nil
 }
 
 // ParentSides are the sides of commit, a merge: its first parent, and the

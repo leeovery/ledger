@@ -6,9 +6,12 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -306,37 +309,34 @@ func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths [
 		return Result{Problems: []Finding{problem.finding()}}, nil
 	}
 	merging, err := repo.Merging(ctx)
-	if err != nil {
+	if err != nil || !merging {
+		return Result{Problems: []Finding{inConflict(paths, nil, "")}}, err
+	}
+	held := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return path.Dir(p) != access.Dir })
+	text, err := os.ReadFile(filepath.Join(p.Root, settings.File))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Result{}, err
 	}
-	var byRotate []string
-	if merging {
-		byRotate = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return path.Dir(p) != access.Dir })
-	}
-	return Result{Problems: []Finding{inConflict(paths, byRotate)}}, nil
+	return Result{Problems: []Finding{inConflict(paths, held, access.Settling(settingsIn(text)))}}, nil
 }
 
 // inConflict is the problem with an index holding paths unmerged, which are
-// resolved by hand, but for those of byRotate: access files a merge under
-// way left in conflict, which ledger access rotate settles, writing each
-// afresh from both sides of the merge, as git holds them (D3vqfn).
-func inConflict(paths, byRotate []string) Finding {
-	byHand := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(byRotate, p) })
+// resolved by hand, but for those of held: access files a merge under way
+// left in conflict, settled as settling says, as access.Settling words it
+// for the merged settings (D3vqfn).
+func inConflict(paths, held []string, settling string) Finding {
+	byHand := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(held, p) })
 	text := "the index has unmerged entries, a conflict in " + strings.Join(paths, ", ") + ": "
 	switch {
-	case len(byRotate) == 0:
+	case len(held) == 0:
 		text += "resolve it, then check again"
 	case len(byHand) == 0:
-		text += rotateInMerge
+		text += settling + ", then commit the merge"
 	default:
-		text += "resolve " + strings.Join(byHand, ", ") + " by hand; for the access files, " + rotateInMerge
+		text += "resolve " + strings.Join(byHand, ", ") + " by hand; for the access files, " + settling + ", then commit the merge"
 	}
 	return Finding{Text: text}
 }
-
-// rotateInMerge is how a merge whose access files are in conflict is
-// settled.
-const rotateInMerge = "run ledger access rotate, which writes every access file afresh from both sides of the merge, then commit the merge"
 
 // subjectView is what a check judges: the subject's files, the project by
 // the settings it holds, and the commit it builds on: HEAD for the working

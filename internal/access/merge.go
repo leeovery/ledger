@@ -9,7 +9,42 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
+
+// Rotates reports whether a record of settings s is held to the rule a
+// merge's access keeps (D3vqfn): from format 7, whose access files are
+// named by person, and only kept encrypted, as a rotate needs a ring.
+func Rotates(s settings.Settings) bool {
+	return s.Format >= settings.PeopleFormat && s.Encrypt
+}
+
+// Settling is how the access files a merge under way left in conflict are
+// settled, in a record of settings s: by ledger access rotate, which writes
+// each afresh from both sides of the merge, as git holds them, where
+// Rotates says; otherwise by hand, as a record kept plain holds a public
+// key alone in each.
+func Settling(s settings.Settings) string {
+	if Rotates(s) {
+		return "run ledger access rotate, which writes every access file afresh from both sides of the merge"
+	}
+	return "settle each by hand, as the record is kept plain: where a side took the file out, as for someone who has left, take it out with git rm; " +
+		"otherwise keep the side holding the person's public key now, with git checkout --ours or --theirs, and git add it"
+}
+
+// ManyJoined refuses a merge of joined commits, three or more, where one
+// of them changed an access file: a rotate locks two sides' rings. Its fix
+// is the one while the merge is under way.
+func ManyJoined(joined int) Fault {
+	return Fault{
+		Why: fmt.Sprintf("this merge joins %d commits, and a rotate locks the rings of a merge's two sides, never more, so where one of them changed the access files, "+
+			"someone who has left can keep the newest project key, or a ring miss a side's key", joined),
+		Fix: "undo it with git merge --abort, then " + OneAtATime,
+	}
+}
+
+// OneAtATime is how a merge ManyJoined refuses is made instead.
+const OneAtATime = "merge one branch at a time, running ledger access rotate in each merge whose sides both changed the access files"
 
 // Files are the files a tree holds directly in Dir, each one's text by its
 // name there, those Ignored passed over: who a side of a merge gives

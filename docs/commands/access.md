@@ -93,11 +93,28 @@ new lines seal with ea3798f7 here at once, and on other machines once it reaches
 - Anyone who left, or whose access was taken, on either side, gets no file and no new key.
 - A request gives no access, so it counts on neither side. Two people joining on two branches at once merge as usual.
 
-Merge a branch that changes access with `git merge`, on a machine with Ledger's hooks, one branch at a time. A push of a merge made past the hooks is refused, with how to undo it. Ledger doesn't catch these, which can leave someone who has left holding the newest key:
+Merge a branch that changes access with `git merge`, on a machine with Ledger's hooks, one branch at a time. A push of a merge made past the hooks is refused, with how to undo it. Ledger doesn't catch these, which most often lock out someone given access, and more rarely leave someone who has left holding the newest key:
 
 - a rebase or a cherry-pick;
 - a squash merge;
 - a merge made on a host, such as a pull request's merge button.
+
+## Pull access changes with a merge
+
+If you committed a change of access and the remote has moved on, bring your branch up to date with a merge, never a rebase:
+
+```sh
+# Merge what the remote holds into your branch
+git pull --no-rebase
+```
+
+A rebase replays your change on top of the remote's. A grant replayed onto a rotate locks the ring from before the rotate, so the person granted can't open what the new key seals. Their summary and `ledger add` say so:
+
+```text
+fix: your access opens here, but lacks key 67965541, added on another branch: someone with access runs ledger access rotate, which locks every key they hold for you; once you pull that, the record opens here
+```
+
+Anyone with access then runs `ledger access rotate`, commits and pushes. The rotate locks every key in their ring for each person, the missing key included.
 
 ## Someone leaving the project
 

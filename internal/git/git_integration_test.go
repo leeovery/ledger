@@ -977,8 +977,14 @@ func TestTheCommitsAMergeUnderWayJoinsAreMergeHeadsOrThoseTheActionNames(t *test
 	writeFile(t, filepath.Join(repo, "c.md"), "other\n")
 	commitAll(t, repo, "other")
 	other := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "ahead", "feature")
+	writeFile(t, filepath.Join(repo, "e.md"), "ahead\n")
+	commitAll(t, repo, "ahead")
+	ahead := commitOf(t, r, "HEAD")
 	runGit(t, repo, "checkout", "-q", "main")
 	runGit(t, repo, "tag", "v1", "feature")
+	writeFile(t, filepath.Join(repo, "d.md"), "main\n")
+	commitAll(t, repo, "main's own")
 	main := commitOf(t, r, "HEAD")
 
 	tests := []struct {
@@ -986,13 +992,14 @@ func TestTheCommitsAMergeUnderWayJoinsAreMergeHeadsOrThoseTheActionNames(t *test
 		want   []string // none where git names no commit for sure
 	}{
 		{"merge feature", []string{feature}},
+		{"merge feature ahead", []string{ahead}},
 		{"merge v1", []string{feature}},
 		{"merge " + feature, []string{feature}},
 		{"merge origin/feature", []string{feature}},
 		{"merge feature other", []string{feature, other}},
 		{"merge feature nowhere", nil},
 		{"pull origin feature", []string{feature}},
-		{"pull", []string{commitOf(t, r, "origin/main")}},
+		{"pull", nil}, // origin/main is behind HEAD, so nothing is merged
 		{"rebase (pick)", nil},
 		{"", nil},
 	}
@@ -1095,10 +1102,14 @@ func TestMergesSentAreTheMergeCommitsNoRefOfTheRemoteHolds(t *testing.T) {
 	commitAll(t, repo, "on top")
 	tip := commitOf(t, r, "HEAD")
 
-	got, err := r.MergesSent(t.Context(), tip, pushed, "origin")
+	got, err := r.MergesSent(t.Context(), tip, pushed)
 
 	if err != nil || !slices.Equal(got, []string{second, third}) {
-		t.Errorf("MergesSent() = %q, %v; want the two merges the remote lacks, oldest first, %q", got, err, []string{second, third})
+		t.Errorf("MergesSent() = %q, %v; want the two merges no remote holds, oldest first, %q", got, err, []string{second, third})
+	}
+	runGit(t, repo, "push", "-q", "origin", "main")
+	if got, err := r.MergesSent(t.Context(), tip, "0000000000000000000000000000000000000000"); err != nil || len(got) != 0 {
+		t.Errorf("MergesSent() of what origin holds, pushed to a remote that holds nothing = %q, %v; want none, as a remote holds them", got, err)
 	}
 }
 
