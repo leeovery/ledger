@@ -878,6 +878,33 @@ func TestATagOfACommitAtAnOlderFormatPushes(t *testing.T) {
 	}
 }
 
+func TestTheMigrationSaysWhoJoinsAsThisMachineStands(t *testing.T) {
+	t.Parallel()
+	const each = "then each person joins at their first session after this, as the summary says, this machine's among them, as git's config names "
+	for _, tt := range []struct {
+		name string
+		seat func(f *flow)
+		want string
+	}{
+		{"no person", func(f *flow) { f.unseat() }, each + "no ledger.person"},
+		{"a person the record doesn't know", func(*flow) {}, each + lee + ", whom the project doesn't know"},
+		{"Lee, as the migration names him", func(f *flow) { f.git("config", "ledger.person", "p938es") },
+			"then each other person joins at their first session after this, as the summary says; this machine's person is Lee, one of the people already"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := plainFormat6(t)
+			tt.seat(f)
+
+			out := f.mustLedger("migrate")
+
+			if !strings.Contains(out, "\n"+tt.want+"\n") || strings.Contains(out, "no machine knows its person yet") {
+				t.Errorf("ledger migrate printed\n%s\nwant the line %q", out, tt.want)
+			}
+		})
+	}
+}
+
 func TestTheFirstSessionAfterTheMigrationOnboardsAMachineWithNoPerson(t *testing.T) {
 	t.Parallel()
 	f := plainFormat6(t)

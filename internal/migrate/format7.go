@@ -11,6 +11,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/attributes"
+	"github.com/leeovery/ledger/internal/claudesetup"
 	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
@@ -48,8 +49,8 @@ func toFormat7() Migration {
 		Brings: "people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, " +
 			"and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; " +
 			"and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name",
-		Reads: []Part{Log, Settings, Access, Sessions, Specs},
-		Files: []string{attributes.File, settings.PeopleFile},
+		Reads: []Part{Log, Settings, Access, Sessions, Specs, Pages},
+		Files: []string{attributes.File, settings.PeopleFile, claudesetup.File, claudesetup.DirFile},
 		Apply: applyFormat7,
 	}
 }
@@ -92,8 +93,32 @@ func applyFormat7(in Texts) (Change, error) {
 	for from, to := range m.specs {
 		c.Move[liveSpecFile(from)] = liveSpecFile(to)
 	}
-	c.Did = m.did(n, moved, leftUnder(in))
+	c.Did = m.did(n, moved, leftUnder(in)) + namingOldSessions(in, project.PagesOf(s))
 	return c, nil
+}
+
+// oldSessionPath is a session file named as the layout before format 7
+// named it, in prose: sessions/<date>.md, or a day's path, as
+// sessions/2026-12-01.md.
+var oldSessionPath = regexp.MustCompile(record.SessionsDir + `/(<date>|\d{4}-\d{2}-\d{2})\.md`)
+
+// namingOldSessions is the step for each file of in, the texts the
+// migration was handed, that names a session file by the layout before
+// format 7 where Claude reads it as how the record is kept: CLAUDE.md, or a
+// page of pages. Each is named to bring up to date, in order, as the
+// migration rewrites no prose; "" where none does.
+func namingOldSessions(in Texts, pages project.Pages) string {
+	var stale []string
+	for _, f := range in.paths() {
+		if (f == claudesetup.File || f == claudesetup.DirFile || pages.Holds(f)) && oldSessionPath.Match(in[f]) {
+			stale = append(stale, f)
+		}
+	}
+	if len(stale) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; next, bring up to date each that names session files by the layout before format 7, as sessions/<date>.md: %s; each now lies at %s",
+		record.AndList(stale), record.SessionLayout)
 }
 
 // daySession is a session file as the layout before format 7 named it, by
@@ -656,9 +681,10 @@ func (m peopleMove) movedSessions(e record.Entry) record.Entry {
 }
 
 // did says what the migration did, of the log's lines counted, of the
-// access files moved, the owner's alone, of the session files moved, and of
-// the files left under sessions/ that are no session file, with how to
-// mend them.
+// access files moved, the owner's alone, of the live specs renamed, of the
+// session files moved, and of the files left under sessions/ that are no
+// session file, with how to mend them. Who joins next is ledger migrate's
+// to say, as it turns on the machine it runs on.
 func (m peopleMove) did(n counts, moved map[string]string, left []string) string {
 	var did strings.Builder
 	fmt.Fprintf(&did, "gave %s the person's id %s, in %s", m.owner.Name, m.owner.ID, settings.PeopleFile)
@@ -688,7 +714,7 @@ func (m peopleMove) did(n counts, moved map[string]string, left []string) string
 	if n.gone > 0 {
 		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", countOf(n.gone, "line"))
 	}
-	return did.String() + "; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
+	return did.String()
 }
 
 // countOf words n of noun: "1 line", "3 lines".

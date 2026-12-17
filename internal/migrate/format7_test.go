@@ -151,8 +151,7 @@ func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 		"; left each file under sessions/ that is no session file where it is: .ledger/sessions/2026-13-01.md and .ledger/sessions/notes.md; " +
 		"only session files may lie there, so move each out of sessions/, with git mv where git tracks it" +
 		"; rewrote 12 lines of the log to name the people by id, the sections of session files and the specs by name, " +
-		"and the session files evidence names by the paths they moved to, and took out 1 line agreeing only decisions now their agreer's own" +
-		"; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
+		"and the session files evidence names by the paths they moved to, and took out 1 line agreeing only decisions now their agreer's own"
 	changed := []string{
 		attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec,
 		".ledger/access/LEE", session30Nov, session1Dec, settings.File,
@@ -194,6 +193,23 @@ func TestMigrationToFormat7RenamesALiveSpecNamedAsABuiltSpecIsToTheFirstFreeName
 	log := read(t, p.Root, logFile)
 	if !strings.Contains(log, `"specs":["keys","first"]`) || !strings.HasSuffix(log, `"specs":["first-3"]}`+"\n") {
 		t.Errorf("the log reads\n%s\nwant D2 naming the built spec first, and F2 the live one, first-3", log)
+	}
+}
+
+func TestMigrationToFormat7NamesEachPageAndCLAUDEmdThatNamesSessionFilesByTheOldLayout(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, "CLAUDE.md", "# Project\n\n- `.ledger/sessions/<date>.md`: one file per day.\n")
+	write(t, p.Root, ".claude/CLAUDE.md", "# Project\n\nNothing of sessions here.\n")
+	write(t, p.Root, ".ledger/product.md", "# Product\n\n- Keys, as sessions/2026-11-30.md#keys says.\n")
+	write(t, p.Root, ".ledger/now.md", "# Now\n\n- The keys, in sessions/2026/11/30-p938es.md.\n")
+	write(t, p.Root, ".ledger/research/01-keys.md", "# Keys\n\nFrom sessions/2026-11-30.md.\n")
+
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	const next = "; next, bring up to date each that names session files by the layout before format 7, as sessions/<date>.md: " +
+		".ledger/product.md and CLAUDE.md; each now lies at sessions/<year>/<month>/<day>-<person id>.md, as sessions/2026/12/16-p4tq8n.md"
+	if err != nil || len(r.Applied) != 1 || !strings.HasSuffix(r.Applied[0].Did, next) {
+		t.Errorf("Migrate() = %+v, %v; want what it did to end %q", r, err, next)
 	}
 }
 
