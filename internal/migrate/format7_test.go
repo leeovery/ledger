@@ -151,8 +151,7 @@ func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 		"; left each file under sessions/ that is no session file where it is: .ledger/sessions/2026-13-01.md and .ledger/sessions/notes.md; " +
 		"only session files may lie there, so move each out of sessions/, with git mv where git tracks it" +
 		"; rewrote 12 lines of the log to name the people by id, the sections of session files and the specs by name, " +
-		"and the session files evidence names by the paths they moved to, and took out 1 line agreeing only decisions now their agreer's own" +
-		"; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
+		"and the session files evidence names by the paths they moved to, and took out 1 line agreeing only decisions now their agreer's own"
 	changed := []string{
 		attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec,
 		".ledger/access/LEE", session30Nov, session1Dec, settings.File,
@@ -171,19 +170,46 @@ func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 	}
 }
 
-func TestMigrationToFormat7NamesEachAgreementOfAContactItDrops(t *testing.T) {
-	p := newProject(t, 7)
-	write(t, p.Root, settings.File, settings6)
-	write(t, p.Root, logFile, `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["Dalia","Lee"]}`+"\n"+
-		`{"type":"decision","id":"D2","date":"2026-12-01","by":"Lee","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["counsel"]}`+"\n")
+func TestMigrationToFormat7RenamesALiveSpecNamedAsABuiltSpecIsToTheFirstFreeName(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, ".ledger/specs/first.md", "# First, again\n")
+	write(t, p.Root, ".ledger/specs/first-2.md", "# First, the second\n")
+	write(t, p.Root, logFile, format6Log+
+		`{"type":"finding","id":"F2","date":"2026-12-02","by":"Claude","said":"history/old.md#a","area":"ipad","text":"f","known":"read","evidence":["specs/first.md"]}`+"\n")
 
 	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
-	if want := "; dropped each contact's agreement, as only a person agrees: Dalia on D1 and counsel on D2;"; err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, want) {
-		t.Errorf("Migrate() = %+v, %v; want what it did to hold %q", r, err, want)
+	const renamed = "; renamed .ledger/specs/first.md to .ledger/specs/first-3.md, as the built spec specs/built/first.md has its name, " +
+		"and the record names a spec by its name, live or built; the entries whose evidence named it name it first-3"
+	if err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, renamed) {
+		t.Fatalf("Migrate() = %+v, %v; want what it did to hold %q", r, err, renamed)
 	}
-	if log := read(t, p.Root, logFile); strings.Contains(log, dalia) || strings.Contains(log, counsel) {
-		t.Errorf("the log reads\n%s\nwant no contact's agreement left", log)
+	if got := read(t, p.Root, ".ledger/specs/first-3.md"); got != "# First, again\n" {
+		t.Errorf("the live spec renamed reads %q, want what specs/first.md held", got)
+	}
+	if _, err := os.Stat(filepath.Join(p.Root, ".ledger", "specs", "first.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("specs/first.md is still there once renamed: %v", err)
+	}
+	log := read(t, p.Root, logFile)
+	if !strings.Contains(log, `"specs":["keys","first"]`) || !strings.HasSuffix(log, `"specs":["first-3"]}`+"\n") {
+		t.Errorf("the log reads\n%s\nwant D2 naming the built spec first, and F2 the live one, first-3", log)
+	}
+}
+
+func TestMigrationToFormat7NamesEachPageAndCLAUDEmdThatNamesSessionFilesByTheOldLayout(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, "CLAUDE.md", "# Project\n\n- `.ledger/sessions/<date>.md`: one file per day.\n")
+	write(t, p.Root, ".claude/CLAUDE.md", "# Project\n\nNothing of sessions here.\n")
+	write(t, p.Root, ".ledger/product.md", "# Product\n\n- Keys, as sessions/2026-11-30.md#keys says.\n")
+	write(t, p.Root, ".ledger/now.md", "# Now\n\n- The keys, in sessions/2026/11/30-p938es.md.\n")
+	write(t, p.Root, ".ledger/research/01-keys.md", "# Keys\n\nFrom sessions/2026-11-30.md.\n")
+
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	const next = "; next, bring up to date each that names session files by the layout before format 7, as sessions/<date>.md: " +
+		".ledger/product.md and CLAUDE.md; each now lies at sessions/<year>/<month>/<day>-<person id>.md, as sessions/2026/12/16-p4tq8n.md"
+	if err != nil || len(r.Applied) != 1 || !strings.HasSuffix(r.Applied[0].Did, next) {
+		t.Errorf("Migrate() = %+v, %v; want what it did to end %q", r, err, next)
 	}
 }
 
@@ -227,7 +253,9 @@ func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 func TestMigrationToFormat7RefusesEveryAccessFileButTheOwnersAndWritesNothing(t *testing.T) {
 	const why = "the migration to format 7 failed: from format 7 each access file is named by its person's id, and Lee, the owner, " +
 		"is the one person the migration names, whose access file is the only one, or the one named for them; "
-	const then = "then run ledger migrate again, and commit it all together; once migrated, whoever each gave access joins with ledger join, for someone with access to grant them"
+	const then = "then run ledger migrate again, and commit it all together; once migrated, run ledger access rotate, " +
+		"as the key each file taken out was for still opens the project key in use, and so each line sealed until it changes; " +
+		"whoever should keep access joins with ledger join, which asks for it"
 	tests := []struct {
 		name    string
 		files   []string // the files in .ledger/access, by name
@@ -474,6 +502,17 @@ func TestCurrentReadsACommitAtFormat6AsTheMigrationWritesItButItsAccessFiles(t *
 	}
 	if before := filesOf(t, tree); before[settings.File] != settings6 {
 		t.Errorf("the tree read through the migrations holds settings %q after, want it left as it was", before[settings.File])
+	}
+}
+
+func TestCurrentRenamesALiveSpecNamedAsABuiltSpecIsAsTheMigrationDoes(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, ".ledger/specs/first.md", "# First, again\n")
+
+	got, err := migrate.Current(migrate.Migrations(), p, committedTree(t, p.Root))
+
+	if f := filesOf(t, got); err != nil || f[".ledger/specs/first-2.md"] != "# First, again\n" || f[".ledger/specs/first.md"] != "" {
+		t.Errorf("Current() = %q, %v; want the live spec first at first-2", f, err)
 	}
 }
 

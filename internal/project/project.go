@@ -498,13 +498,22 @@ func OlderLockedNotice(format, writes int) string {
 
 // OlderHookNotice is what a check finds of a record of format, to a Ledger
 // that writes the format writes, where it is older and waits on its
-// migration: with nothing to run again, as the commit or push the check
-// judges is refused; "" where it isn't older, or where format is 0.
+// migration: with nothing to run again, as the commit the check judges is
+// refused; "" where it isn't older, or where format is 0.
 func OlderHookNotice(format, writes int) string {
 	if !Older(format, writes) {
 		return ""
 	}
 	return "the record is " + olderAt(format, writes) + ": " + MigrateNow
+}
+
+// OlderCommitNotice is OlderHookNotice as a git hook says it, of the commit
+// it refuses.
+func OlderCommitNotice(format, writes int) string {
+	if !Older(format, writes) {
+		return ""
+	}
+	return "the record is " + olderAt(format, writes) + ", so the commit is refused: " + MigrateNow
 }
 
 // OlderBranchNotice is what a push of branch, whose record is at format,

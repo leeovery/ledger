@@ -212,9 +212,9 @@ type source struct {
 	parts map[Part]func() ([]string, error)
 }
 
-// working is the working tree as a source, as git sees it: the pages and
-// the files under sessions/ it sees, the log read as its store reads it,
-// and the access files on disk.
+// working is the working tree as a source, as git sees it: the pages, the
+// files under sessions/ and the specs it sees, the log read as its store
+// reads it, and the access files on disk.
 func (m Migrator) working(ctx context.Context, p project.Project) source {
 	work := p.WorkingTree()
 	return source{
@@ -233,13 +233,20 @@ func (m Migrator) working(ctx context.Context, p project.Project) source {
 				return folder.Outside, err
 			},
 			Access: func() ([]string, error) { return accessFiles(work) },
+			Specs: func() ([]string, error) {
+				seen, err := p.SeenWorkingTree(ctx, m.Git, []string{project.SpecsDir}, project.IsNamedSpec)
+				if err != nil {
+					return nil, err
+				}
+				return namedSpecs(seen.Files()), nil
+			},
 		},
 	}
 }
 
 // committed is t, a tree read out of git, whose settings are s, as a
-// source: the pages and the files under sessions/ it holds, and no access
-// file, as Current says.
+// source: the pages, the files under sessions/ and the specs it holds, and
+// no access file, as Current says.
 func committed(s settings.Settings, t git.Tree) source {
 	return source{
 		files: t,
@@ -253,6 +260,7 @@ func committed(s settings.Settings, t git.Tree) source {
 		parts: map[Part]func() ([]string, error){
 			Pages:    func() ([]string, error) { return project.PagesOf(s).In(t), nil },
 			Sessions: func() ([]string, error) { return project.SessionFiles(t.Files()).Outside, nil },
+			Specs:    func() ([]string, error) { return namedSpecs(t.Files()), nil },
 		},
 	}
 }
@@ -267,7 +275,7 @@ func readParts(src source, steps []Migration, settingsText []byte) (Texts, map[P
 	}
 	texts := Texts{record.LogPath: log, settings.File: settingsText}
 	parts := map[Part][]string{Log: {record.LogPath}, Settings: {settings.File}}
-	for _, part := range []Part{Pages, Sessions, Access} {
+	for _, part := range []Part{Pages, Sessions, Access, Specs} {
 		list, listed := src.parts[part]
 		if !listed || !anyReads(steps, part) {
 			continue
@@ -288,6 +296,11 @@ func readParts(src source, steps []Migration, settingsText []byte) (Texts, map[P
 		return nil, nil, err
 	}
 	return texts, parts, nil
+}
+
+// namedSpecs are those of files that are specs the record can name.
+func namedSpecs(files []string) []string {
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !project.IsNamedSpec(f) })
 }
 
 // accessFiles are the access files in tree, dotfiles aside.
@@ -339,17 +352,22 @@ func anyReads(steps []Migration, part Part) bool {
 
 // apply runs each step in turn on before, handing each the texts of the
 // files it reads as the steps before it left them, and gives the files they
-// leave. before is left as it is.
+// leave, and what each did, the last's step for older branches with it, as
+// Change says. before is left as it is.
 func apply(before Texts, parts map[Part][]string, steps []Migration) (migrated, []Applied, error) {
 	files := migrated{texts: before.clone(), movedFrom: make(map[string]string)}
 	applied := make([]Applied, 0, len(steps))
-	for _, step := range steps {
+	for i, step := range steps {
 		c, err := step.run(step.handed(files.texts, parts))
 		if err != nil {
 			return migrated{}, nil, fmt.Errorf("the migration to format %d failed: %w", step.To, err)
 		}
 		files.take(c)
-		applied = append(applied, Applied{To: step.To, Did: c.Did, Brings: step.Brings})
+		did := c.Did
+		if c.Branches != "" && i == len(steps)-1 {
+			did += "; next, " + c.Branches
+		}
+		applied = append(applied, Applied{To: step.To, Did: did, Brings: step.Brings})
 	}
 	return files, applied, nil
 }

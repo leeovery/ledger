@@ -41,8 +41,8 @@ If you upgrade Ledger and the new one writes a later format, every command that 
 # Move the record to the format this Ledger writes
 ledger migrate
 
-# Commit what it changed
-git add -A && git commit -m "Migrate the record"
+# Commit what it staged
+git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
@@ -60,7 +60,9 @@ Someone the migration made a contact, such as Dana, joins later under a name of 
 
 ## Branches made before format 7
 
-Each branch made before the migration runs `ledger migrate` itself, and commits, before it merges or is pushed. Every machine rewrites the log the same way, so the branch then merges with the default branch as one. Until then, a push of the branch is refused. So are lines from before format 7 that a merge, rebase or popped stash brings in. [The record is at an older format](troubleshooting/older-format.md) shows each refusal and its undo.
+Each branch made before the migration runs `ledger migrate` itself, and commits, before it merges or is pushed. Every machine rewrites the log the same way, so the branch then merges with the default branch as one. If the default branch hasn't migrated yet, migrate it before you merge a migrated branch into it.
+
+Until then, a push of the branch is refused. So are lines from before format 7 that a merge, rebase or popped stash brings in, even through a merge made without the hooks. [The record is at an older format](troubleshooting/older-format.md) shows each refusal and its undo.
 
 ## Format 6: random ids and merging by union
 
@@ -68,10 +70,7 @@ The move from format 5 to format 6 writes two lines into `.ledger/.gitattributes
 
 ## Branches made before format 6
 
-Land your design branches before you migrate. Git reads the union lines from the branch checked out, so a branch made earlier lacks them. If it merges the default branch, it conflicts once, in the log and the session files. To get past it:
-
-- rebase the branch onto the default branch instead, because a rebase checks out the default branch, which holds the union lines;
-- or keep both sides' lines in each conflict, then commit the merge.
+A branch made before format 6 was made before format 7 too, so it runs `ledger migrate` itself before it merges, as the section above says. Its own migration writes the union lines, so git keeps both sides' lines when it merges. Rebasing it, or keeping both sides' lines by hand, would bring back lines from before format 7, which Ledger refuses.
 
 ## Format 5: the encrypt setting
 

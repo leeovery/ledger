@@ -11,6 +11,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // Part is a set of the project's files a migration reads and may rewrite.
@@ -23,6 +24,7 @@ const (
 	Sessions                 // each file git sees under .ledger/sessions/ outside the layout, as the session files before format 7, .ledger/sessions/<date>.md, were
 	Settings                 // .ledger.toml
 	Access                   // .ledger/access/*, the access files, dotfiles aside
+	Specs                    // each live spec, and each built spec the record can name by its name, as project.IsNamedSpec says
 )
 
 // Texts are files, each by its path from the repository's root, with its
@@ -32,13 +34,19 @@ type Texts map[string][]byte
 // Change is what a migration makes of the files it was handed: the texts it
 // writes, each a file it was handed or one it adds; the files it removes,
 // each one it was handed; the files it moves, each by the path it was handed
-// it at, to a path it may write, its text and its mode going with it; and a
-// line saying what it did.
+// it at, to a path it may write, its text and its mode going with it; a
+// line saying what it did; and what a branch made before it does, where it
+// says.
 type Change struct {
 	Write  Texts
 	Remove []string
 	Move   map[string]string // each file's new path, by its old one
 	Did    string
+	// Branches is the step for a branch made before the migration, said
+	// after Did only where the migration is the last applied: every branch
+	// made before it was made before a later one too, whose own step for
+	// such a branch stands instead.
+	Branches string
 }
 
 // writesAndRemoves are the paths c writes and those it removes, each move a
@@ -78,12 +86,14 @@ func (m Migration) reads(part Part) bool {
 }
 
 // mayWrite reports whether m may write the file f: one it was handed, in
-// in, one of its Files it adds, an access file, where it reads them, or a
+// in, one of its Files it adds, an access file, where it reads them, a
 // session file in the layout by year, month and person, where it reads the
-// session files, to move each there.
+// session files, to move each there, or a live spec, where it reads the
+// specs, to rename one.
 func (m Migration) mayWrite(in Texts, f string) bool {
 	_, handed := in[f]
-	return handed || slices.Contains(m.Files, f) || (m.reads(Access) && path.Dir(f) == access.Dir) || (m.reads(Sessions) && project.IsSession(f))
+	return handed || slices.Contains(m.Files, f) || (m.reads(Access) && path.Dir(f) == access.Dir) ||
+		(m.reads(Sessions) && project.IsSession(f)) || (m.reads(Specs) && record.IsLiveSpec(f))
 }
 
 // handed are the texts of the files m reads, of those texts holds: its
