@@ -37,7 +37,8 @@ type Applied struct {
 
 // Report is what Migrate did: the record's format before and after, each
 // migration applied, in order, and the files it wrote or removed, from the
-// repository's root, the settings last. Where From is To, nothing was
+// repository's root, the settings last, but a file it moved from a path git
+// didn't track, which stays untracked. Where From is To, nothing was
 // written.
 type Report struct {
 	From    int
@@ -100,11 +101,37 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []str
 	if err := replays(p, after.texts, from, to); err != nil {
 		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
+	untracked, err := m.untrackedMoves(ctx, p, after.movedFrom)
+	if err != nil {
+		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
+	}
 	if err := writeAll(changed(p.Root, before, after)); err != nil {
 		return Report{}, nil, fmt.Errorf("write the migrated record: %w", err)
 	}
 	writes, removes := changedPaths(before, after)
+	tracked := func(files []string) []string {
+		return slices.DeleteFunc(files, func(f string) bool { return slices.Contains(untracked, f) })
+	}
+	writes, removes = tracked(writes), tracked(removes)
 	return Report{From: from, To: to, Applied: applied, Changed: slices.Concat(writes, removes, []string{settings.File})}, removes, nil
+}
+
+// untrackedMoves are the files the migrations moved, movedFrom giving the
+// path each lay at before by its new one, whose path before git didn't
+// track, as a draft of a spec: each at both its paths, as it stays
+// untracked, so is staged at neither.
+func (m Migrator) untrackedMoves(ctx context.Context, p project.Project, movedFrom map[string]string) ([]string, error) {
+	index, err := p.Git(m.Git).IndexTree(ctx, slices.Sorted(maps.Values(movedFrom)), func(string) bool { return false })
+	if err != nil {
+		return nil, fmt.Errorf("list what git tracks of the files the migration moves: %w", err)
+	}
+	var untracked []string
+	for to, from := range movedFrom {
+		if !index.Holds(from) {
+			untracked = append(untracked, to, from)
+		}
+	}
+	return untracked, nil
 }
 
 // Current is t, a tree read out of git and opened, at the format p writes:

@@ -195,6 +195,7 @@ func formatOne(t *testing.T) *ledger {
 	write(t, filepath.Join(l.root, ".ledger", "plan.md"), "# Plan\n\n## Where we are\n")
 	l.writes = 2
 	l.stages([]string{".ledger/now.md", ".ledger.toml"}, ".ledger/plan.md")
+	l.git.Stdout("ls-files --stage --full-name -z -- :(top,literal).ledger/plan.md", "100644 "+strings.Repeat("1", 40)+" 0\t.ledger/plan.md\x00")
 	return l
 }
 

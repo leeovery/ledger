@@ -205,6 +205,27 @@ func TestMigrationToFormat7RenamesALiveSpecNamedAsABuiltSpecIsToTheFirstFreeName
 const citingFirst = `{"type":"finding","id":"F3","date":"2026-12-02","by":"Claude","said":"history/old.md#a","area":"ipad","text":"f","known":"read",` +
 	`"cites":["specs/first.md#plan","specs/built/first.md#plan"]}`
 
+func TestMigrationToFormat7MovesAnUntrackedLiveSpecItRenamesButStagesNeitherPath(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, ".ledger/specs/first.md", "# First, a draft\n")
+	git := newStager()
+	git.untracked = []string{".ledger/specs/first.md"}
+
+	r, err := migrate.Migrator{Git: git, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, p.Root, ".ledger/specs/first-2.md"); got != "# First, a draft\n" {
+		t.Errorf("the draft renamed reads %q, want what specs/first.md held", got)
+	}
+	for _, f := range []string{".ledger/specs/first.md", ".ledger/specs/first-2.md"} {
+		if slices.Contains(r.Changed, f) || slices.ContainsFunc(git.staged, func(args []string) bool { return slices.Contains(args, ":(top,literal)"+f) }) {
+			t.Errorf("Migrate() staged %s, or named it as changed: %q, %q; want it left untracked, as git tracked the draft", f, git.staged, r.Changed)
+		}
+	}
+}
+
 func TestMigrationToFormat7NamesEachPageAndCLAUDEmdThatNamesSessionFilesByTheOldLayout(t *testing.T) {
 	p := format6(t)
 	write(t, p.Root, "CLAUDE.md", "# Project\n\n- `.ledger/sessions/<date>.md`: one file per day.\n")
@@ -398,7 +419,7 @@ func TestMigrationToFormat7SaysWhyItLeftTheRecordUnstaged(t *testing.T) {
 	ignored := errors.New("the folder is ignored")
 	refusing := gittest.New().Seed("add -- "+strings.Join(literal([]string{
 		attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec, settings.File,
-	}), " "), git.Result{}, ignored)
+	}), " "), git.Result{}, ignored).Index(map[string]string{".ledger/access/LEE": "", session30Nov: sessionText30, session1Dec: sessionText1Dec})
 
 	r, err := migrate.Migrator{Git: refusing, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
