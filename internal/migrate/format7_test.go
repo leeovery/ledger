@@ -171,22 +171,6 @@ func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 	}
 }
 
-func TestMigrationToFormat7NamesEachAgreementOfAContactItDrops(t *testing.T) {
-	p := newProject(t, 7)
-	write(t, p.Root, settings.File, settings6)
-	write(t, p.Root, logFile, `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["Dalia","Lee"]}`+"\n"+
-		`{"type":"decision","id":"D2","date":"2026-12-01","by":"Lee","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["counsel"]}`+"\n")
-
-	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
-
-	if want := "; dropped each contact's agreement, as only a person agrees: Dalia on D1 and counsel on D2;"; err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, want) {
-		t.Errorf("Migrate() = %+v, %v; want what it did to hold %q", r, err, want)
-	}
-	if log := read(t, p.Root, logFile); strings.Contains(log, dalia) || strings.Contains(log, counsel) {
-		t.Errorf("the log reads\n%s\nwant no contact's agreement left", log)
-	}
-}
-
 func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 	tests := []struct {
 		name  string

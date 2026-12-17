@@ -487,3 +487,31 @@ func TestIgnoredAsksGit(t *testing.T) {
 		t.Errorf("Ignored(data/big.csv) = %v, %v and Ignored(src/a.go) = %v, %v; want true then false", big, bigErr, src, srcErr)
 	}
 }
+
+func TestReadAllReadsEachFileTheTreeLeftUnreadInOneRun(t *testing.T) {
+	const notes = "# Notes\n"
+	fake := gittest.New().Tree(headCommit, map[string]string{".ledger/record.jsonl": logText, ".ledger/notes.md": notes})
+	repo := git.Repo{Runner: fake}
+	tree, err := repo.CommitTree(t.Context(), headCommit, ledger, func(p string) bool { return p == ".ledger/record.jsonl" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(fake.Ran())
+
+	all, err := repo.ReadAll(t.Context(), tree)
+
+	if err != nil {
+		t.Fatalf("ReadAll() error = %v", err)
+	}
+	for f, want := range map[string]string{".ledger/record.jsonl": logText, ".ledger/notes.md": notes} {
+		if got, err := fs.ReadFile(all, f); err != nil || string(got) != want {
+			t.Errorf("ReadFile(%s) of the tree read whole = %q, %v; want %q", f, got, err, want)
+		}
+	}
+	if ran := fake.Ran()[before:]; len(ran) != 1 || strings.Contains(string(ran[0].Stdin), logBlob) {
+		t.Errorf("ReadAll() ran %d commands, piping %q; want one, reading only what the tree hadn't", len(ran), ran)
+	}
+	if _, err := fs.ReadFile(tree, ".ledger/notes.md"); err == nil {
+		t.Error("ReadFile(.ledger/notes.md) of the tree first made succeeded; want it left as it was, unread")
+	}
+}

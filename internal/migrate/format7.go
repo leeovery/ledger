@@ -158,7 +158,7 @@ func (m peopleMove) movedEvidence(ev string) string {
 	if !ok {
 		return ev
 	}
-	return strings.TrimPrefix(project.SessionFile(record.Session{Day: day, Person: m.owner.ID}), project.Dir+"/")
+	return record.Session{Day: day, Person: m.owner.ID}.Path()
 }
 
 // dayPlace is the day and the heading of the session file's section p, a
@@ -354,10 +354,9 @@ func (m peopleMove) person(name record.Person) record.Person {
 }
 
 // counts are how many lines of the log the migration rewrote, and took
-// out, and the agreements it dropped, each a contact's, worded.
+// out.
 type counts struct {
 	rewritten, gone int
-	dropped         []string
 }
 
 // log is the log's text with each line naming the people rewritten, and how
@@ -378,8 +377,7 @@ func (m peopleMove) log(text []byte) ([]byte, counts, error) {
 		if err != nil {
 			return nil, counts{}, fmt.Errorf("%s:%d: %w", record.LogPath, i+1, err)
 		}
-		after, keep, dropped := m.entry(e, byOf)
-		n.dropped = append(n.dropped, dropped...)
+		after, keep := m.entry(e, byOf)
 		if e.Type == record.TypeDecision {
 			byOf[after.ID] = after.By
 		}
@@ -417,27 +415,25 @@ func (m peopleMove) line(raw string, e, after record.Entry) (string, error) {
 }
 
 // entry is e as format 7 writes it: each part only a log before format 7
-// writes, as oldParts lists them, rewritten; whether it stays; and the
-// agreements it dropped, each worded. An agree whose every decision became
+// writes, as oldParts lists them, rewritten, then the former owner named by
+// id in agreed; and whether it stays. An agree whose every decision became
 // its own author's goes. byOf holds the author of each decision before it,
 // by id, as rewritten. An entry with no such part is as it is.
-func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (record.Entry, bool, []string) {
+func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (record.Entry, bool) {
 	if !BeforeFormat7(e) {
-		return e, true, nil
+		return e, true
 	}
-	var dropped []string
 	for _, part := range oldParts {
 		if part.in(e) {
-			var gone []string
-			e, gone = part.rewrite(m, e)
-			dropped = append(dropped, gone...)
+			e = part.rewrite(m, e)
 		}
 	}
+	e = m.agreedByID(e)
 	if e.Type != record.TypeAgree {
-		return e, true, dropped
+		return e, true
 	}
 	e.IDs = slices.DeleteFunc(slices.Clone(e.IDs), func(id record.ID) bool { return byOf[id] == e.By })
-	return e, len(e.IDs) > 0, dropped
+	return e, len(e.IDs) > 0
 }
 
 // BeforeFormat7 reports whether e is written as only a log before format 7
@@ -451,24 +447,27 @@ func BeforeFormat7(e record.Entry) bool {
 
 // oldPart is a part of a line of the log that only a log before format 7
 // writes: how BeforeFormat7 tells it, and how the migration rewrites it,
-// by the move m, with the agreements it dropped, each worded.
+// by the move m.
 type oldPart struct {
 	in      func(e record.Entry) bool
-	rewrite func(m peopleMove, e record.Entry) (record.Entry, []string)
+	rewrite func(m peopleMove, e record.Entry) record.Entry
 }
 
 // oldParts are the parts of a line only a log before format 7 writes, in
 // the order the migration rewrites them: a person named by their name, a
 // question for no one, Claude's entry with no one in with, a session file's
-// heading named by its path, or its section's person by name, and a spec or
-// a session file's path in evidence (D2pdsm, D8vx7x, D9rhpz, D2raru).
+// heading named by its path, and a spec or a session file's path in
+// evidence (D2pdsm, D8vx7x, D9rhpz, D2raru). Only these: a line of another
+// shape no Ledger wrote, such as a said naming its section's person by
+// name, or agreed naming anyone but a person by id, the owner being the one
+// a Ledger before format 7 let agree, on a line that names its author by
+// name, or is Claude's with no one in with; so the migration leaves such a
+// line for the check to refuse.
 var oldParts = []oldPart{
 	{func(e record.Entry) bool { return byName(e.By) }, peopleMove.byID},
 	{func(e record.Entry) bool { return byName(e.For) }, peopleMove.forID},
 	{func(e record.Entry) bool { return e.Type == record.TypeQuestion && e.For == "" }, peopleMove.forOwner},
 	{func(e record.Entry) bool { return e.By == record.Claude && e.With == "" }, peopleMove.withOwner},
-	{func(e record.Entry) bool { return slices.ContainsFunc(e.Agreed, byName) }, peopleMove.agreedByID},
-	{func(e record.Entry) bool { return slices.ContainsFunc(placesOf(e), sectionByName) }, peopleMove.sectionsByID},
 	{func(e record.Entry) bool { return slices.ContainsFunc(placesOf(e), byDayPath) }, peopleMove.sectionsOfDays},
 	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, specPath) }, specsOutOfEvidence},
 	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, dayEvidence) }, peopleMove.movedSessions},
@@ -490,12 +489,6 @@ func placesOf(e record.Entry) []record.Place {
 		return e.Cites
 	}
 	return append([]record.Place{e.Said}, e.Cites...)
-}
-
-// sectionByName reports whether p is a session file's section naming its
-// person by their name.
-func sectionByName(p record.Place) bool {
-	return p.Frozen == "" && byName(p.Section.Person)
 }
 
 // byDayPath reports whether p names a session file's heading by its path,
@@ -520,71 +513,57 @@ func dayEvidence(ev string) bool {
 
 // byID names e's author by id: a contact's entry becomes the former
 // owner's, from them; the former owner's, by their id.
-func (m peopleMove) byID(e record.Entry) (record.Entry, []string) {
+func (m peopleMove) byID(e record.Entry) record.Entry {
 	if c := m.contact(string(e.By)); c != "" {
 		e.By, e.From = m.owner.ID, c
-		return e, nil
+		return e
 	}
 	e.By = m.person(e.By)
-	return e, nil
+	return e
 }
 
 // forID names whom e is for by id: a question for a contact becomes the
 // former owner's, asking them; one for the former owner, by their id.
-func (m peopleMove) forID(e record.Entry) (record.Entry, []string) {
+func (m peopleMove) forID(e record.Entry) record.Entry {
 	if c := m.contact(string(e.For)); c != "" {
 		e.For, e.Ask = m.owner.ID, c
-		return e, nil
+		return e
 	}
 	e.For = m.person(e.For)
-	return e, nil
+	return e
 }
 
 // forOwner makes a question for no one the former owner's.
-func (m peopleMove) forOwner(e record.Entry) (record.Entry, []string) {
+func (m peopleMove) forOwner(e record.Entry) record.Entry {
 	e.For = m.owner.ID
-	return e, nil
+	return e
 }
 
 // withOwner names the former owner in with of Claude's entry, as each
 // session was theirs.
-func (m peopleMove) withOwner(e record.Entry) (record.Entry, []string) {
+func (m peopleMove) withOwner(e record.Entry) record.Entry {
 	e.With = m.owner.ID
-	return e, nil
+	return e
 }
 
-// agreedByID names each person who agreed e by id, dropping an agreement of
-// a contact, worded, as only a person agrees, and one of e's own author.
-func (m peopleMove) agreedByID(e record.Entry) (record.Entry, []string) {
+// agreedByID names the former owner by id among those who agreed e, as
+// every Ledger before format 7 let only the owner agree, dropping their
+// agreement where e became their own. Any other name is left as it is.
+func (m peopleMove) agreedByID(e record.Entry) record.Entry {
 	var agreed []record.Person
-	var dropped []string
 	for _, a := range e.Agreed {
-		switch who := m.person(a); {
-		case m.contact(string(a)) != "":
-			dropped = append(dropped, fmt.Sprintf("%s on %s", a, e.ID))
-		case who != e.By:
+		if who := m.person(a); who != e.By {
 			agreed = append(agreed, who)
 		}
 	}
 	e.Agreed = agreed
-	return e, dropped
-}
-
-// sectionsByID names the person of each section e's said and cites name by
-// the former owner's id, as every session file was theirs.
-func (m peopleMove) sectionsByID(e record.Entry) (record.Entry, []string) {
-	return withPlaces(e, func(p record.Place) record.Place {
-		if sectionByName(p) {
-			p.Section.Person = m.owner.ID
-		}
-		return p
-	}), nil
+	return e
 }
 
 // sectionsOfDays names each session file's heading e's said and cites name
 // by its path by its section instead.
-func (m peopleMove) sectionsOfDays(e record.Entry) (record.Entry, []string) {
-	return withPlaces(e, m.place), nil
+func (m peopleMove) sectionsOfDays(e record.Entry) record.Entry {
+	return withPlaces(e, m.place)
 }
 
 // withPlaces is e with its said, where it has one, and each cites as f
@@ -605,19 +584,19 @@ func withPlaces(e record.Entry, f func(record.Place) record.Place) record.Entry 
 
 // specsOutOfEvidence names each spec e's evidence names by its path in
 // specs instead, by its name.
-func specsOutOfEvidence(_ peopleMove, e record.Entry) (record.Entry, []string) {
+func specsOutOfEvidence(_ peopleMove, e record.Entry) record.Entry {
 	e.Evidence, e.Specs = specsOutOf(e.Evidence, e.Specs)
-	return e, nil
+	return e
 }
 
 // movedSessions names each session file e's evidence names by its path
 // before format 7 by the path it moves to.
-func (m peopleMove) movedSessions(e record.Entry) (record.Entry, []string) {
+func (m peopleMove) movedSessions(e record.Entry) record.Entry {
 	e.Evidence = slices.Clone(e.Evidence)
 	for i, ev := range e.Evidence {
 		e.Evidence[i] = m.movedEvidence(ev)
 	}
-	return e, nil
+	return e
 }
 
 // did says what the migration did, of the log's lines counted, of the
@@ -648,9 +627,6 @@ func (m peopleMove) did(n counts, moved map[string]string, left []string) string
 		"and the session files evidence names by the paths they moved to", countOf(n.rewritten, "line"))
 	if n.gone > 0 {
 		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", countOf(n.gone, "line"))
-	}
-	if len(n.dropped) > 0 {
-		fmt.Fprintf(&did, "; dropped each contact's agreement, as only a person agrees: %s", record.AndList(n.dropped))
 	}
 	return did.String() + "; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
 }

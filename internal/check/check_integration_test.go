@@ -2032,6 +2032,17 @@ func TestTheMigrationsOwnCommitPassesTheChecksOfItsIndexItselfAndItsPush(t *test
 	}
 }
 
+func TestALineNoLedgerWroteIsLeftByTheMigrationForTheCheckToRefuseByName(t *testing.T) {
+	r := format6Repo(t, leesQuestion+`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":{"day":"2026-12-01","person":"Lee","heading":"the-ipad-key"},"area":"ipad","title":"t","text":"x"}`+"\n")
+	r.commit()
+	r.migrated()
+
+	want := []Finding{{File: logPath, Line: 2, Text: `said's person must be a person's id, such as p4tq8n, not "Lee"`}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of the migration of a said naming its section's person by name = %+v, want only %+v", got, want)
+	}
+}
+
 // selfMigrated is a format 6 record on main, branched as feature before it
 // was migrated, and Claude answering Lee's Q1 on feature, at format 6; main
 // then migrated and pushed, and feature migrated itself, its migration
