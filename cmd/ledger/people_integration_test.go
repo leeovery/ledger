@@ -159,12 +159,12 @@ func withDalia(t *testing.T) *flow {
 	return f
 }
 
-// daliaLeaves takes Dalia out of the people on main, and commits and pushes
-// it.
+// daliaLeaves marks Dalia as having left on main, with ledger leave, and
+// commits and pushes it.
 func (f *flow) daliaLeaves() {
 	f.t.Helper()
 	f.git("checkout", "-q", "main")
-	write(f.t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
+	f.mustLedger("leave", "Dalia")
 	f.commit("Dalia leaves")
 	f.git("push", "-q", "origin", "main")
 }
@@ -218,7 +218,7 @@ func TestASessionFileOfSomeoneWhoLeftCommitsAsAnyOtherDoes(t *testing.T) {
 	f.git("add", "-A")
 
 	if out, err := f.gitMay("commit", "-q", "-m", "Dalia's file"); err != nil {
-		t.Errorf("git commit of a session file of Dalia's, who has left = %v, %q; want it through: nothing compares its id with the people", err, out)
+		t.Errorf("git commit of a session file of Dalia's, who has left = %v, %q; want it through: her line stays, marked", err, out)
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
 		t.Errorf("git push of it = %v, %q; want the pre-push check to pass", err, out)

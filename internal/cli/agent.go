@@ -338,8 +338,34 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
+	writeLeftWaiting(out, st.state)
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
+}
+
+// writeLeftWaiting says what waits on each of the people who has left, a
+// line each, so someone hands it on with an assign entry, or agrees it:
+// their open questions, and Claude's calls from their sessions, not agreed
+// (D3nyz2). Of one with nothing waiting, it says nothing.
+func writeLeftWaiting(out *lines, state *record.State) {
+	for _, p := range out.people.Persons() {
+		if p.Left == "" {
+			continue
+		}
+		w := state.Waiting(p.ID)
+		questions, calls := record.IDsOf(w.Questions), record.IDsOf(w.Calls)
+		name := out.name(string(p.ID))
+		listQuestions := "ledger list --for " + handle(out.people, string(p.ID))
+		switch {
+		case len(questions) > 0 && len(calls) > 0:
+			out.say("left, with open questions for %s: %s; Claude's calls from their sessions, not agreed: %s",
+				name, firstIDs(questions, listQuestions), firstIDs(calls, "ledger list --unagreed"))
+		case len(questions) > 0:
+			out.say("left, with open questions for %s: %s", name, firstIDs(questions, listQuestions))
+		case len(calls) > 0:
+			out.say("left, with Claude's calls from the sessions of %s, not agreed: %s", name, firstIDs(calls, "ledger list --unagreed"))
+		}
+	}
 }
 
 // writeReadFirst says what to read first: the page of what is in flight,
@@ -388,13 +414,18 @@ func writeToday(out *lines, st standingView, today record.Date) {
 	out.say("today's session file: %s, %s", project.SessionFile(s), started)
 }
 
-// writeKeyboard names the person at the keyboard, or, where the machine's
-// person isn't one of the people, says so first, and how Claude onboards
-// them, offering the people listed (D3hvyr).
+// writeKeyboard names the person at the keyboard, and, where they have
+// left, that nothing new is recorded in their name, and how they come back
+// (D3nyz2); or, where the machine's person isn't one of the people, says so
+// first, and how Claude onboards them, offering the people listed (D3hvyr).
 func writeKeyboard(out *lines, me keyboard) {
 	switch {
 	case me.known:
 		out.say("at the keyboard: %s", me.name())
+		if left := me.people.Joined(me.id); left != nil {
+			out.say("%s", messageOf(left))
+			out.say("fix: %s", fixOf(left))
+		}
 		return
 	case me.misread != nil:
 		out.say("onboard first: %s", messageOf(me.misread))
@@ -412,11 +443,14 @@ func writeKeyboard(out *lines, me keyboard) {
 	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
 }
 
-// personNames are the names of the people, in the order listed.
+// personNames are the names of the people still on the project, in the
+// order listed: one who has left joins only once they are back (D3nyz2).
 func personNames(people record.People) []string {
 	var out []string
 	for _, p := range people.Persons() {
-		out = append(out, p.Name)
+		if p.Left == "" {
+			out = append(out, p.Name)
+		}
 	}
 	return out
 }

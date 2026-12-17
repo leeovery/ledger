@@ -44,7 +44,7 @@ func TestEntriesKeepsTheOrderOfTheNamesGiven(t *testing.T) {
 }
 
 func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
-	for _, name := range []string{"lee", "laptop", "P4TQ8N", "p9zzzz.request", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
+	for _, name := range []string{"lee", "laptop", "P4TQ8N", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
 		t.Run(name, func(t *testing.T) {
 			got := access.Entries([]string{name}, people)
 
@@ -60,17 +60,29 @@ func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
 	}
 }
 
-func TestEntriesRefusesTheAccessFileOfSomeoneTakenOutNamingTheCommandThatTakesTheirAccessAway(t *testing.T) {
-	got := access.Entries([]string{"p4tq8n", "p9zzzz"}, people)
-
-	want := access.Fault{
-		Path: ".ledger/access/p9zzzz",
-		Why:  "is the access file of p9zzzz, who isn't one of the people, and their key opens the record while it is here",
-		Fix:  "take their access away with ledger access remove p9zzzz, which takes the file out and makes a new project key, so their key opens nothing recorded after",
+func TestEntriesRefusesTheAccessFileOrRequestOfAnIDThePeopleDontListSayingToPutTheLineBack(t *testing.T) {
+	tests := []struct {
+		name string
+		file access.Entry
+		kind string
+	}{
+		{"an access file", access.Entry{Person: "p9zzzz"}, "an access file"},
+		{"a request", access.Entry{Person: "p9zzzz", Request: true}, "a request for access"},
 	}
-	if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{{Person: "p9zzzz"}}) ||
-		len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
-		t.Errorf("Entries(Lee's and p9zzzz's) = %+v, refusing %+v; want Lee's read, and p9zzzz's unlisted, refused as %+v", got, got.Refused(), want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := access.Entries([]string{"p4tq8n", tt.file.Name()}, people)
+
+			want := access.Fault{
+				Path: tt.file.Path(),
+				Why:  "is " + tt.kind + " of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it",
+				Fix:  "put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave p9zzzz",
+			}
+			if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{tt.file}) ||
+				len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
+				t.Errorf("Entries(Lee's and %s) = %+v, refusing %+v; want Lee's read, and %s unlisted, refused as %+v", tt.file.Name(), got, got.Refused(), tt.file.Name(), want)
+			}
+		})
 	}
 }
 

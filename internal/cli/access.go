@@ -58,10 +58,11 @@ func newAccessAddCommand(deps Deps) *cobra.Command {
 func newAccessRemoveCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove NAME",
-		Short: "Take a person's access away: a new project key, locked for everyone left",
-		Long: "Take away the access of one of the people, NAME being their name or id: remove their access file, .ledger/access/ID, add a new project key to the ring, lock the ring " +
+		Short: "Take a person's access away, as for a lost key: a new project key, locked for everyone left",
+		Long: "Take away the access of one of the people, NAME being their name or id, as for a key that is lost: remove their access file, .ledger/access/ID, add a new project key to the ring, lock the ring " +
 			"again for every access file left, and stage .ledger/access. Nothing is encrypted again: lines keep the key they " +
 			"were sealed with until they change, so their key still opens what it opened before. A request is left as it is. It commits nothing. " +
+			"Someone leaving the project is marked with ledger leave NAME, which takes their access away itself. " +
 			accessRefusals + " It refuses one with no access file, and the last access file, which would lock everyone out, requests not counting.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -130,22 +131,36 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 		out.say("next: commit %s, and push it: once %s pulls it, their key opens the record", file, name)
 		return out.err
 	}
+	sayRelocked(out, done)
+	if who := done.Removed; who != "" && !people.HasLeft(who) {
+		out.say("next: if %s is leaving the project, mark them as having left with ledger leave %s; then commit %s and %s/, and push",
+			out.name(string(who)), handle(people, string(who)), settings.PeopleFile, access.Dir)
+	} else {
+		out.say("next: commit %s/, and push", access.Dir)
+	}
+	saySealing(out, done)
+	return out.err
+}
+
+// sayRelocked says what taking access away, or changing the project key,
+// did: the files it removed, where it removed any, the key it made, whom
+// it locked the ring again for, and that it staged .ledger/access.
+func sayRelocked(out *lines, done encryption.Changed) {
 	switch who := done.Removed; {
 	case done.Answered:
 		out.say("removed %s, %s's access file, and %s, the request beside it, answered", access.Path(who), out.name(string(who)), access.RequestPath(who))
+	case done.Declined:
+		out.say("removed %s, %s's request for access", access.RequestPath(who), out.name(string(who)))
 	case who != "":
 		out.say("removed %s, %s's access file", access.Path(who), out.name(string(who)))
 	}
 	out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
 	out.say("staged %s/", access.Dir)
-	if who := done.Removed; people.Has(who) {
-		name := out.name(string(who))
-		out.say("next: if %s is leaving the project, take their line out of %s; then commit it and %s/, and push", name, settings.PeopleFile, access.Dir)
-	} else {
-		out.say("next: commit %s/, and push", access.Dir)
-	}
+}
+
+// saySealing says when done's new project key seals.
+func saySealing(out *lines, done encryption.Changed) {
 	out.say("new lines seal with %s here at once, and on other machines once it reaches the default branch", done.Key)
-	return out.err
 }
 
 func newAccessListCommand(deps Deps) *cobra.Command {

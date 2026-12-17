@@ -67,6 +67,8 @@ type Deps struct {
 	Reopener encryption.Reopener
 	// Joiner joins the machine's person to a project.
 	Joiner people.Joiner
+	// Leaver marks one of a project's people as having left it.
+	Leaver people.Leaver
 	// NewContact draws a new contact's id: record.RandomContact.
 	NewContact func() record.Contact
 }
@@ -92,7 +94,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	// A command that reads or writes the record refuses one at an older
 	// format, unless a reader finds it locked here, as the summary and
 	// migrate say for themselves (D6ujs8). A writer of the log refuses it
-	// under the log's lock; the encrypt, access, join and contact commands
+	// under the log's lock; the encrypt, access, join, contact and leave commands
 	// write the settings, the people and the access files, so refuse it as
 	// they open the project, as does access list, which reads the access
 	// files by their people. A check says itself where the record waits on
@@ -116,7 +118,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
 	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes), newFilterCommand(deps))
-	root.AddCommand(newJoinCommand(writes), newContactCommand(writes))
+	root.AddCommand(newJoinCommand(writes), newContactCommand(writes), newLeaveCommand(writes))
 	return root
 }
 
