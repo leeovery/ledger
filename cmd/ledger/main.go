@@ -15,7 +15,9 @@ import (
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/people"
@@ -34,7 +36,8 @@ func main() {
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
 // interrupted. From the environment, Ledger reads the PATH, where it finds
-// the ledger git's hooks and filter call; LEDGER_KEY, a key given beside
+// the ledger git's hooks and filter call, and gh, which keeps the check on
+// GitHub's secret; LEDGER_KEY, a key given beside
 // the keys folder; and XDG_CONFIG_HOME, or else HOME, for where the keys
 // folder is. The git it runs inherits it all, as git reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -49,6 +52,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	machine := setup.Machine{Git: git.Exec{}, Binary: binary, Self: at}
 	reopener := encryption.Reopener{Git: git.Exec{}}
 	grants := encryption.Access{Git: git.Exec{}, Now: time.Now}
+	services := people.ServiceAdder{Git: git.Exec{}, NewService: record.RandomService, Access: grants}
+	removes := people.ServiceRemover{Git: git.Exec{}, Now: time.Now, Access: grants}
+	signedIn := gh.CLI{Runner: gh.Exec{}}
 	deps := cli.Deps{
 		Version:        version,
 		Open:           func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
@@ -73,8 +79,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Joiner:         people.Joiner{Git: git.Exec{}, NewPerson: record.RandomPerson, Keys: folder, Access: grants},
 		Leaver:         people.Leaver{Git: git.Exec{}, Now: time.Now, Access: grants},
 		NewContact:     record.RandomContact,
-		ServiceAdder:   people.ServiceAdder{Git: git.Exec{}, NewService: record.RandomService, Access: grants},
-		ServiceRemover: people.ServiceRemover{Git: git.Exec{}, Now: time.Now, Access: grants},
+		ServiceAdder:   services,
+		ServiceRemover: removes,
+		GitHubOn:       github.Enabler{Git: git.Exec{}, GitHub: signedIn, Service: services, Version: version},
+		GitHubOff:      github.Disabler{Git: git.Exec{}, GitHub: signedIn, Service: removes},
+		Repinner:       github.Repinner{Git: git.Exec{}, Version: version},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)

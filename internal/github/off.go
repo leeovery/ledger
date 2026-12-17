@@ -1,0 +1,141 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"filippo.io/age"
+
+	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/people"
+	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
+)
+
+// serviceRemover takes a service out, as ledger service remove does.
+type serviceRemover interface {
+	Remove(ctx context.Context, p project.Project, in people.RemoveService) (people.ServiceChanged, error)
+}
+
+// Disabler takes the check on GitHub away (D6863s).
+type Disabler struct {
+	Git     git.Runner
+	GitHub  secrets
+	Service serviceRemover
+}
+
+// Off is the machine's keys, which open an encrypted record's ring.
+type Off struct {
+	Held []age.Identity
+}
+
+// Disabled is what taking the check away did.
+type Disabled struct {
+	// Workflow is whether it took the workflow out.
+	Workflow bool
+	// Removed is the service removed, and Repo the repository on GitHub
+	// holding its secret, as owner/name; zero where none was listed.
+	Removed people.ServiceChanged
+	Repo    string
+	// Deleted is whether it deleted the secret.
+	Deleted bool
+}
+
+// Disable takes the workflow out of p, staging its removal; and where the
+// people file lists the service by ServiceName, not removed, removes it,
+// as ledger service remove does, its line kept and marked, then deletes
+// the repository's secret, SecretName, on GitHub. Where the secret can't
+// be deleted, it says what it did as well as why. It refuses, before
+// writing anything, a record of another format than the one this Ledger
+// writes; a project with neither the workflow nor the service; and, where
+// it removes the service, a repository whose origin isn't on GitHub, gh
+// missing or signed out, and as ledger service remove refuses, as where
+// the record is locked on this machine.
+func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disabled, error) {
+	if err := p.Writable(); err != nil {
+		return Disabled{}, err
+	}
+	at := filepath.Join(p.Root, filepath.FromSlash(WorkflowPath))
+	_, err := os.Lstat(at)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Disabled{}, err
+	}
+	written := err == nil
+	service, serves := p.Rules().People.ServiceOf(ServiceName)
+	serves = serves && !service.HasLeft()
+	if !written && !serves {
+		return Disabled{}, &refusedError{why: fmt.Sprintf("the check on GitHub is off already: there's no %s, and no service %s", WorkflowPath, ServiceName)}
+	}
+	repo := p.Git(d.Git)
+	var done Disabled
+	if serves {
+		if done, err = d.remove(ctx, p, in, service); err != nil {
+			return Disabled{}, err
+		}
+	}
+	if written {
+		if err := takeWorkflow(ctx, repo, at); err != nil {
+			return done, err
+		}
+		done.Workflow = true
+	}
+	if serves {
+		if err := d.GitHub.DeleteSecret(ctx, done.Repo, SecretName); err != nil {
+			return done, &undeletedError{repo: done.Repo, err: err}
+		}
+		done.Deleted = true
+	}
+	return done, nil
+}
+
+// remove removes service from p, as ledger service remove does, once it
+// knows the secret can be deleted after: where p's origin is on GitHub and
+// gh is signed in.
+func (d Disabler) remove(ctx context.Context, p project.Project, in Off, service record.Named[record.Service]) (Disabled, error) {
+	repo, err := onGitHub(ctx, p.Git(d.Git))
+	if err != nil {
+		return Disabled{}, err
+	}
+	if err := signedIn(ctx, d.GitHub); err != nil {
+		return Disabled{}, err
+	}
+	removed, err := d.Service.Remove(ctx, p, people.RemoveService{Name: string(service.ID), Held: in.Held})
+	if err != nil {
+		return Disabled{}, err
+	}
+	return Disabled{Removed: removed, Repo: repo}, nil
+}
+
+// takeWorkflow removes the workflow, at at on disk, and stages its removal.
+func takeWorkflow(ctx context.Context, repo git.Repo, at string) error {
+	if err := os.Remove(at); err != nil {
+		return err
+	}
+	if err := repo.StageRemoved(ctx, []string{WorkflowPath}); err != nil {
+		return fmt.Errorf("stage the removal of %s: %w", WorkflowPath, err)
+	}
+	return nil
+}
+
+// undeletedError is the repository's secret that couldn't be deleted, once
+// the service was removed.
+type undeletedError struct {
+	repo string
+	err  error
+}
+
+func (e *undeletedError) Error() string {
+	return fmt.Sprintf("can't delete the %s secret of %s: %v; its key opens nothing recorded after, as %s is removed",
+		SecretName, e.repo, e.err, ServiceName)
+}
+
+func (e *undeletedError) Unwrap() error { return e.err }
+
+// Fix is how to delete the secret.
+func (e *undeletedError) Fix() string {
+	return "delete it with gh secret delete " + SecretName + " --repo " + e.repo + ", or in the repository's settings on GitHub, under Secrets and variables, then Actions"
+}

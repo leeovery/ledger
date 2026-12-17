@@ -1,0 +1,5 @@
+Captured from gh 2.107.0 on macOS, 17 Dec 2026, with LC_ALL=C,
+GH_PROMPT_DISABLED=1 and GH_CONFIG_DIR an empty folder, so signed in to
+nothing; exit 1:
+
+auth-status-signed-out.stderr  auth status --hostname github.com

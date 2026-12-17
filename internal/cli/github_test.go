@@ -1,0 +1,220 @@
+package cli_test
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/leeovery/ledger/internal/github"
+)
+
+// fakeGitHub is a fake of gh: signed in, unless signedOut says why not;
+// keeping secrets, and noting each call.
+type fakeGitHub struct {
+	signedOut error
+	calls     []string
+}
+
+func (f *fakeGitHub) SignedIn(context.Context) error {
+	f.calls = append(f.calls, "signed in")
+	return f.signedOut
+}
+
+func (f *fakeGitHub) SetSecret(_ context.Context, repo, name string, _ []byte) error {
+	f.calls = append(f.calls, "set "+name+" of "+repo)
+	return nil
+}
+
+func (f *fakeGitHub) DeleteSecret(_ context.Context, repo, name string) error {
+	f.calls = append(f.calls, "delete "+name+" of "+repo)
+	return nil
+}
+
+// How git is asked for origin's URL, and to stage the workflow and its
+// removal.
+const (
+	originRead       = "config --show-scope --get remote.origin.url"
+	stageWorkflow    = "add -- :(top,literal)" + github.WorkflowPath
+	stageWorkflowOut = "rm --cached --quiet --ignore-unmatch -- :(top,literal)" + github.WorkflowPath
+)
+
+// onGitHub gives l's repository a remote, origin, on GitHub as acme/shop,
+// whose HEAD names main.
+func (l *ledger) onGitHub() *ledger {
+	l.git.Stdout(originRead, "local\tgit@github.com:acme/shop.git\n").
+		Stdout("remote", "origin\n").
+		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
+		Stdout(stageWorkflow, "").
+		Stdout(stageWorkflowOut, "")
+	return l
+}
+
+// withWorkflow writes the workflow Ledger version wrote into l.
+func (l *ledger) withWorkflow(version string) *ledger {
+	l.t.Helper()
+	write(l.t, filepath.Join(l.root, filepath.FromSlash(github.WorkflowPath)), string(github.Workflow(version, "main")))
+	return l
+}
+
+// requiredLine is what github on says, last, of making the check required.
+const requiredLine = "then make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main requiring the status check ledger\n"
+
+func TestGitHubOnOnAPlainRecordWritesTheWorkflowAlone(t *testing.T) {
+	l := newLedger(t).onGitHub()
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "on")
+
+	want := "wrote .github/workflows/ledger.yml, which checks each pull request, and each push to main, with Ledger 1.4.1, and staged it\n" +
+		"next: commit .github/workflows/ledger.yml, and push\n" + requiredLine
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger github on = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+	if got := read(t, l.root, github.WorkflowPath); got != string(github.Workflow("1.4.1", "main")) {
+		t.Errorf("ledger github on wrote the workflow %q, want Ledger 1.4.1's, for main", got)
+	}
+	if len(l.github.calls) != 0 {
+		t.Errorf("ledger github on of a plain record asked gh %q, want nothing", l.github.calls)
+	}
+}
+
+func TestGitHubOnAgainLeavesTheServiceAndItsSecretAlone(t *testing.T) {
+	l := encryptedAndServing(t).onGitHub().withWorkflow("1.0.0")
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "on")
+
+	want := "wrote .github/workflows/ledger.yml, which checks each pull request, and each push to main, with Ledger 1.4.1, and staged it\n" +
+		"left GitHub checks and the LEDGER_KEY secret of acme/shop as they are; to give it a new key, run ledger github off, then ledger github on\n" +
+		"next: commit .github/workflows/ledger.yml, and push\n" + requiredLine
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger github on again = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+	if len(l.github.calls) != 0 {
+		t.Errorf("ledger github on again asked gh %q, want nothing", l.github.calls)
+	}
+}
+
+func TestGitHubOnRefusesAndWritesNothing(t *testing.T) {
+	tests := []struct {
+		name  string
+		setUp func(t *testing.T) *ledger
+		want  string
+	}{
+		{
+			"a development build",
+			func(t *testing.T) *ledger {
+				t.Helper()
+				l := newLedger(t).onGitHub()
+				l.version = "dev"
+				return l
+			},
+			"ledger: this Ledger is a development build, version dev, which the check on GitHub can't install\nfix: run ledger github on with a released Ledger, as Homebrew installs\n",
+		},
+		{
+			"an origin not on GitHub",
+			func(t *testing.T) *ledger {
+				t.Helper()
+				l := newLedger(t).onGitHub()
+				l.git.Stdout(originRead, "local\t/srv/git/shop.git\n")
+				return l
+			},
+			"ledger: this repository's remote, origin, isn't on GitHub\nfix: push it to GitHub, with origin naming it there, as git remote add origin git@github.com:OWNER/NAME.git does\n",
+		},
+		{
+			"gh signed out, on an encrypted record",
+			func(t *testing.T) *ledger {
+				t.Helper()
+				l := encryptedAndSetUp(t).onGitHub()
+				l.github.signedOut = errors.New("gh auth status: You are not logged into any GitHub hosts. To log in, run: gh auth login")
+				return l
+			},
+			"ledger: the check on an encrypted record keeps its key as the repository's LEDGER_KEY secret, which needs gh signed in to GitHub: " +
+				"gh auth status: You are not logged into any GitHub hosts. To log in, run: gh auth login\n" +
+				"fix: install GitHub's command line, gh, from cli.github.com, then sign in with gh auth login\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := tt.setUp(t)
+			before := snapshot(t, l.root)
+
+			code, stdout, stderr := l.run(t.Context(), "", "github", "on")
+
+			if code != 1 || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger github on = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, tt.want)
+			}
+			if after := snapshot(t, l.root); !maps.Equal(after, before) {
+				t.Errorf("ledger github on, refused, changed the files")
+			}
+		})
+	}
+}
+
+func TestGitHubOffOnAPlainRecordTakesTheWorkflowOut(t *testing.T) {
+	l := newLedger(t).onGitHub().withWorkflow("1.4.1")
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "off")
+
+	want := "took .github/workflows/ledger.yml out, and staged it\nnext: commit .github/workflows/ledger.yml, and push\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger github off = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+	if _, err := os.Stat(filepath.Join(l.root, filepath.FromSlash(github.WorkflowPath))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("ledger github off left the workflow: %v", err)
+	}
+}
+
+func TestGitHubOffWhenItIsOffAlreadyIsRefused(t *testing.T) {
+	l := newLedger(t).onGitHub()
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "off")
+
+	want := "ledger: the check on GitHub is off already: there's no .github/workflows/ledger.yml, and no service GitHub checks\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger github off = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestMigrateRewritesTheVersionLedgersWorkflowInstallsAndSaysSo(t *testing.T) {
+	l := olderRecord(t).onGitHub().withWorkflow("1.0.0")
+
+	code, stdout, stderr := l.run(t.Context(), "", "migrate")
+
+	want := "rewrote .github/workflows/ledger.yml to install this Ledger, so the check on GitHub reads format 3, and staged it\n" +
+		staged(".ledger/record.jsonl, .ledger.toml and .github/workflows/ledger.yml") + reread
+	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger migrate with Ledger's workflow = %d, stderr %q:\n%s\nwant it to end %q", code, stderr, stdout, want)
+	}
+	if got := read(t, l.root, github.WorkflowPath); got != string(github.Workflow("1.4.1", "main")) {
+		t.Errorf("ledger migrate left the workflow %q, want it installing 1.4.1", got)
+	}
+}
+
+func TestMigrateJSONNamesTheWorkflowItRewrote(t *testing.T) {
+	l := olderRecord(t).onGitHub().withWorkflow("1.0.0")
+
+	_, stdout, _ := l.run(t.Context(), "", "migrate", "--json")
+
+	if want := `,"workflow":".github/workflows/ledger.yml"}` + "\n"; !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger migrate --json with Ledger's workflow = %s\nwant it to end %s", stdout, want)
+	}
+}
+
+func TestMigrateByADevelopmentBuildLeavesTheWorkflowSayingWhy(t *testing.T) {
+	l := olderRecord(t).withWorkflow("1.0.0")
+	l.version = "dev"
+
+	code, stdout, stderr := l.run(t.Context(), "", "migrate")
+
+	notice := "ledger: the record is migrated, but the workflow of the check on GitHub isn't: this Ledger is a development build, version dev, " +
+		"which the check on GitHub can't install, so .github/workflows/ledger.yml is left as it is\n"
+	if code != 0 || stderr != notice || !strings.HasSuffix(stdout, staged(".ledger/record.jsonl and .ledger.toml")+reread) {
+		t.Errorf("ledger migrate by a development build = %d, stdout %q, stderr %q; want 0, the record migrated, and %q", code, stdout, stderr, notice)
+	}
+	if got := read(t, l.root, github.WorkflowPath); got != string(github.Workflow("1.0.0", "main")) {
+		t.Errorf("ledger migrate by a development build left the workflow %q, want it as it was", got)
+	}
+}

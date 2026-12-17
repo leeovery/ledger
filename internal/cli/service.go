@@ -58,6 +58,15 @@ func newServiceAddCommand(deps Deps) *cobra.Command {
 // commit.
 func writeServiceAdded(w io.Writer, added people.ServiceChanged) error {
 	out := &lines{w: w}
+	staged := sayServiceAdded(out, added)
+	out.say("next: commit %s, and push", record.AndList(staged))
+	out.say("the service opens the record with its private key in LEDGER_KEY, kept wherever it keeps its secrets")
+	return out.err
+}
+
+// sayServiceAdded says what adding a service did, and gives the files it
+// staged.
+func sayServiceAdded(out *lines, added people.ServiceChanged) []string {
 	s, file := added.Service, access.Path(record.Holder(added.Service.ID))
 	if added.Back {
 		out.say("brought %s back among the services in %s, as %s, and staged it", s.Name, settings.PeopleFile, s.ID)
@@ -65,9 +74,7 @@ func writeServiceAdded(w io.Writer, added people.ServiceChanged) error {
 		out.say("listed %s among the services in %s, as %s, and staged it", s.Name, settings.PeopleFile, s.ID)
 	}
 	out.say("locked the ring for %s, in %s, and staged it", s.Name, file)
-	out.say("next: commit %s and %s, and push", settings.PeopleFile, file)
-	out.say("the service opens the record with its private key in LEDGER_KEY, kept wherever it keeps its secrets")
-	return out.err
+	return []string{settings.PeopleFile, file}
 }
 
 func newServiceRemoveCommand(deps Deps) *cobra.Command {
@@ -109,13 +116,20 @@ func newServiceRemoveCommand(deps Deps) *cobra.Command {
 // the access taken away, where it took any.
 func writeServiceRemoved(w io.Writer, removed people.ServiceChanged, people record.People) error {
 	out := &lines{w: w, people: people}
+	staged := sayServiceRemoved(out, removed)
+	out.say("next: commit %s, and push", record.AndList(staged))
+	saySealing(out, removed.Access)
+	return out.err
+}
+
+// sayServiceRemoved says what removing a service did, and gives the files
+// and folders it staged.
+func sayServiceRemoved(out *lines, removed people.ServiceChanged) []string {
 	staged := []string{settings.PeopleFile}
 	if removed.Access.Any() {
 		sayChanged(out, removed.Access)
 		staged = append(staged, access.Dir+"/")
 	}
 	out.say("marked %s as removed, on %s, in %s, and staged it", removed.Service.Name, removed.Service.Left, settings.PeopleFile)
-	out.say("next: commit %s, and push", record.AndList(staged))
-	saySealing(out, removed.Access)
-	return out.err
+	return staged
 }

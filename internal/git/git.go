@@ -1,5 +1,5 @@
 // Package git asks git about the checkout Ledger runs in. It is the only code
-// that starts a process.
+// that runs git.
 package git
 
 import (

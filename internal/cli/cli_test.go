@@ -21,6 +21,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
+	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/people"
@@ -67,6 +68,11 @@ type ledger struct {
 	newPerson  func() record.Person
 	newContact func() record.Contact
 	newService func() record.Service
+	// github is gh, faked: signed in and keeping secrets, unless a test
+	// sets otherwise; version is the Ledger's, a release's unless a test
+	// sets another.
+	github  *fakeGitHub
+	version string
 }
 
 // drawn is a source of ids of the prefix, in order: the prefix, then 2, 3
@@ -117,6 +123,7 @@ func newLedger(t *testing.T) *ledger {
 		migrator:  migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
 		keys:      keys.Folder(filepath.Join(t.TempDir(), "keys")),
 		newPerson: drawn[record.Person]("p"), newContact: drawn[record.Contact]("c"), newService: drawn[record.Service]("s"),
+		github: &fakeGitHub{}, version: "1.4.1",
 	}
 }
 
@@ -176,7 +183,10 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		newID = recordtest.Numbered(l.t, filepath.Join(l.root, ".ledger", record.LogFile))
 	}
 	access := encryption.Access{Git: l.git, Now: now}
+	services := people.ServiceAdder{Git: l.git, NewService: l.newService, Access: access}
+	removes := people.ServiceRemover{Git: l.git, Now: now, Access: access}
 	deps := cli.Deps{
+		Version:        l.version,
 		Open:           func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
 		Locate:         func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
 		Now:            now,
@@ -198,8 +208,11 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Joiner:         people.Joiner{Git: l.git, NewPerson: l.newPerson, Keys: l.keys, Access: access},
 		Leaver:         people.Leaver{Git: l.git, Now: now, Access: access},
 		NewContact:     l.newContact,
-		ServiceAdder:   people.ServiceAdder{Git: l.git, NewService: l.newService, Access: access},
-		ServiceRemover: people.ServiceRemover{Git: l.git, Now: now, Access: access},
+		ServiceAdder:   services,
+		ServiceRemover: removes,
+		GitHubOn:       github.Enabler{Git: l.git, GitHub: l.github, Service: services, Version: l.version},
+		GitHubOff:      github.Disabler{Git: l.git, GitHub: l.github, Service: removes},
+		Repinner:       github.Repinner{Git: l.git, Version: l.version},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))

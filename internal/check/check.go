@@ -47,7 +47,7 @@ type Result struct {
 	Encrypted bool
 	// Lock is, where the record is kept encrypted, the first line of it read
 	// out of git that no key on this machine opens: the record is locked
-	// here, and what reads its content wasn't checked.
+	// here, and only what stays plain was checked.
 	Lock project.Lock
 }
 
@@ -161,9 +161,11 @@ type Checker struct {
 // which reads every commit the push sends, as history keeps them. What it
 // reads out of git of a record kept encrypted is opened with c.Keys first,
 // as is the working tree where the subject is it; where a line of either
-// stays sealed, the record is locked on this machine, and it checks none of
-// its content, finding only plain lines, what git ignores and the hooks, and
-// names the first such line, in path order, in Lock. Its error is a failure
+// stays sealed, the record is locked on this machine, as on a check run
+// with no key, and it reads none of its entries, judging only what stays
+// plain: the people file, the access files and requests, the names of its
+// files and the crossing rule, with plain lines, what git ignores and the
+// hooks; and it names the first such line, in path order, in Lock. Its error is a failure
 // to look, never a problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
@@ -214,7 +216,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if !ok {
 		return unset(v, held)
 	}
-	var found judged
+	found := judged{problems: nameProblems(v)}
 	if !rd.lock.Locked() {
 		if found, err = judgeContent(ctx, v, held); err != nil {
 			return Result{}, err

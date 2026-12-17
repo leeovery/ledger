@@ -1,0 +1,28 @@
+# Written by ledger github on. It checks the design record on each pull
+# request, at the commit merging it would make, and on each push to the
+# default branch. ledger migrate moves LEDGER_VERSION on with the record's
+# format, and ledger github off takes this file out.
+name: Ledger
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+env:
+  LEDGER_VERSION: v1.4.1
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go install "github.com/leeovery/ledger/cmd/ledger@$LEDGER_VERSION"
+      - run: ledger check --commit HEAD
+        env:
+          LEDGER_KEY: ${{ secrets.LEDGER_KEY }}

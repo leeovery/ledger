@@ -296,7 +296,7 @@ func TestOnAMachineWhereAnOlderRecordIsLockedItsMigrationWaitsOnSomeoneWithAcces
 	sam.gitAt(clone, "add", "main.go")
 	out, stderr, err := sam.gitMayAt(clone, "commit", "-q", "-m", "code")
 	said := "ledger: the record is format 6, older than this Ledger, which writes format 8, and locked on this machine, so " + migrationWaits + "\n" +
-		"ledger: the record is locked on this machine, so its content wasn't checked: "
+		"ledger: " + checkedLocked
 	if err != nil || out != "" || !strings.HasPrefix(stderr, said) {
 		t.Errorf("git commit of code on Sam's machine = %v, %q, %q; want it to pass, saying the migration waits, then that the record is locked", err, out, stderr)
 	}
@@ -307,7 +307,7 @@ func TestOnAMachineWhereAnOlderRecordIsLockedItsMigrationWaitsOnSomeoneWithAcces
 	f.git("push", "-q", "origin", "main")
 	sam.gitAt(clone, "pull", "-q", "--ff-only")
 
-	if _, _, stderr := sam.ledger("", "check", "--commit", "HEAD~1"); strings.Contains(stderr, "format") || !strings.Contains(stderr, "so its content wasn't checked") {
+	if _, _, stderr := sam.ledger("", "check", "--commit", "HEAD~1"); strings.Contains(stderr, "format") || !strings.Contains(stderr, checkedLocked) {
 		t.Errorf("ledger check --commit of the format 6 commit, on Sam's machine once the record is migrated, said %q; want only that the record is locked here", stderr)
 	}
 	if code, stdout, stderr := sam.ledger("", "join", "--name", "Sam"); code != 0 || !strings.Contains(stdout, ".request") {

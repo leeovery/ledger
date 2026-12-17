@@ -102,9 +102,12 @@ func lockHere(ctx context.Context, deps Deps, p project.Project) (project.Opener
 	return opener, lock, nil
 }
 
-// checkedLocked is what a check says of a record locked on this machine.
+// checkedLocked is what a check says of a record locked on this machine,
+// as on a check run with no key: it read no entries, and judged only what
+// stays plain.
 func checkedLocked(lock project.Lock) string {
-	return project.LockedHere + ", so its content wasn't checked: " + lock.Where()
+	return project.LockedHere + ", so the check read no entries, and judged only what stays plain: " +
+		"the people file, the access files, the names of the record's files, and access changed on both sides of a merge; " + lock.Where()
 }
 
 // lockedError is a command that writes the record refused, as the record is

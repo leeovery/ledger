@@ -194,27 +194,35 @@ func logProblems(errs ...error) []Finding {
 }
 
 // fileProblems are the problems with the record's files in v: each heading
-// a session file uses twice; and, from format 7, each file under sessions/
-// outside the layout, by year, month and a person's id, each session file
-// of an id the people file doesn't list, each live spec named as a built
-// spec is, and each research report sharing its number. A commit before
-// format 7, read through the migrations, keeps the files its own format let
-// it hold, such as a note under sessions/, so it is held to the first rule
-// alone, as accessFindings holds its access files to none.
+// a session file uses twice, and the problems with their names, as
+// nameProblems finds them.
 func fileProblems(v subjectView) ([]Finding, error) {
-	folder := project.SessionFiles(v.tree.Files())
 	var problems []Finding
-	for _, s := range folder.Sessions {
+	for _, s := range project.SessionFiles(v.tree.Files()).Sessions {
 		repeated, err := sessionHeadings(v.tree, project.SessionFile(s))
 		if err != nil {
 			return nil, err
 		}
 		problems = append(problems, repeated...)
 	}
+	return append(problems, nameProblems(v)...), nil
+}
+
+// nameProblems are the problems with the names of the record's files in v,
+// which stay plain on an encrypted record, so are judged on a machine no
+// key of which opens it: from format 7, each file under sessions/ outside
+// the layout, by year, month and a person's id, each session file of an id
+// the people file doesn't list, each live spec named as a built spec is,
+// and each research report sharing its number. A commit before format 7,
+// read through the migrations, keeps the files its own format let it hold,
+// such as a note under sessions/, so it is held to none of them, as
+// accessFindings holds its access files to none.
+func nameProblems(v subjectView) []Finding {
 	if beforePeople(v.format) {
-		return problems, nil
+		return nil
 	}
-	return slices.Concat(problems, outsideLayout(folder.Outside), unlistedSessions(folder.Sessions, v.p.Rules().People), specNames(v.tree), sharedReports(v.tree)), nil
+	folder := project.SessionFiles(v.tree.Files())
+	return slices.Concat(outsideLayout(folder.Outside), unlistedSessions(folder.Sessions, v.p.Rules().People), specNames(v.tree), sharedReports(v.tree))
 }
 
 // unlistedSessions are the problems with sessions, those under sessions/,

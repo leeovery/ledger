@@ -1639,6 +1639,25 @@ func TestALockedRecordsContentIsNotCheckedAndTheCheckNamesTheFirstLineLeftSealed
 	}
 }
 
+// A check with no key, as a fork's pull request has on GitHub, reads no
+// entries, but the names of the record's files stay plain, so it judges
+// them as a check with the key does.
+func TestALockedRecordsFileNamesAreStillJudged(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	notes := ".ledger/sessions/notes.md"
+	r.stage(notes, sealedWith(t, ring, "# Notes\n"))
+	if got := r.checkWith(&keys{ring: ring}, Index()); len(got.Problems) != 1 || got.Problems[0].File != notes {
+		t.Fatalf("Check(index) of a note under sessions/ the keys open = %+v; want it refused, as no session file", got.Problems)
+	}
+
+	got := r.checkWith(&keys{}, Index())
+
+	if len(got.Problems) != 1 || got.Problems[0].File != notes || !strings.HasPrefix(got.Problems[0].Text, "is no session file") || !got.Lock.Locked() {
+		t.Errorf("Check(index) of a note under sessions/, with no key = %+v; want it locked, refusing %s as no session file", got, notes)
+	}
+}
+
 func TestACheckOfTheWorkingTreeNamesTheFirstLockedLineInPathOrder(t *testing.T) {
 	r, ring := newEncryptedRepo(t)
 	r.write(logPath, sealedWith(t, ring, dec("D1", "title", q("first"))))

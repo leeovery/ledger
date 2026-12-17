@@ -164,15 +164,16 @@ linters:
             - pkg: charm.land
               desc: "the domain returns values; the terminal UI draws them"
         processes:
-          # git is the one process Ledger runs, behind internal/git's Runner,
-          # which tests fake.
+          # Ledger runs two processes: git, behind internal/git's Runner, and
+          # gh, behind internal/gh's, each faked by tests.
           files:
             - "$all"
             - "!**/internal/git/**"
+            - "!**/internal/gh/**"
             - "!$test"
           deny:
             - pkg: os/exec
-              desc: "run git through internal/git's Runner"
+              desc: "run git through internal/git's Runner, and gh through internal/gh's"
 
     forbidigo:
       analyze-types: true
