@@ -139,41 +139,46 @@ func TestParsePeopleRefuses(t *testing.T) {
 	}
 }
 
-func TestAddPersonAddsALineLastAmongThePeopleKeepingEveryOther(t *testing.T) {
+// withSam is listed with Sam added, written whole as EncodePeople writes it.
+const withSam = "people = [\n" +
+	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+	"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
+	"  { id = \"p8nbdy\", name = \"Sam\" },\n\n" +
+	"]\n\n" +
+	"contacts = [\n" +
+	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n"
+
+// Two people added on two branches sit together once git's union merges
+// them; Ledger's next write gives back each its blank line.
+func TestAddPersonWritesTheWholeFileWithABlankLineAfterEachEntry(t *testing.T) {
 	tests := []struct {
-		name, text, want string
+		name, text string
 	}{
+		{"a blank line after each", listed},
+		{"no blank lines, as first written", listedTight},
 		{
-			"a blank line after each",
-			listed,
+			"two lines set together by a union merge",
 			"people = [\n" +
-				"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+				"  { id = \"p4tq8n\", name = \"Lee\" },\n" +
 				"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
-				"  { id = \"p8nbdy\", name = \"Sam\" },\n\n" +
 				"]\n\n" +
 				"contacts = [\n" +
 				"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
 				"]\n",
 		},
 		{
-			"no blank lines, as first written",
-			listedTight,
-			"people = [\n" +
-				"  { id = \"p4tq8n\", name = \"Lee\" },\n" +
-				"  { id = \"p7dxw2\", name = \"Dalia\" },\n" +
-				"  { id = \"p8nbdy\", name = \"Sam\" },\n\n" +
-				"]\n\n" +
-				"contacts = [\n" +
-				"  { id = \"c7hw2d\", name = \"counsel\" },\n" +
-				"]\n",
+			"each list on one line",
+			"people = [{ id = \"p4tq8n\", name = \"Lee\" }, { id = \"p7dxw2\", name = \"Dalia\" }]\n" +
+				"contacts = [{ id = \"c7hw2d\", name = \"counsel\" }]\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := AddPerson([]byte(tt.text), record.Named[record.Person]{ID: "p8nbdy", Name: "Sam"})
 
-			if err != nil || string(got) != tt.want {
-				t.Errorf("AddPerson() = %q, %v; want %q", got, err, tt.want)
+			if err != nil || string(got) != withSam {
+				t.Errorf("AddPerson() = %q, %v; want %q", got, err, withSam)
 			}
 		})
 	}
@@ -183,11 +188,11 @@ func TestAddContactAddsTheListWhereThereIsNone(t *testing.T) {
 	tests := []struct {
 		name, text, want string
 	}{
-		{"no file", "", "contacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n"},
+		{"no file", "", "people = [\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n"},
 		{
 			"people alone, with no line break at the end",
 			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]",
-			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n",
+			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n",
 		},
 	}
 	for _, tt := range tests {
@@ -211,9 +216,9 @@ func TestAddContactRefuses(t *testing.T) {
 			".ledger/people.toml: c7hw2d is listed twice, as counsel and accountant: keep the line with the name they go by now",
 		},
 		{
-			"contacts listed on one line",
-			"contacts = [{ id = \"c8a8e2\", name = \"Dalia\" }]\n",
-			".ledger/people.toml: contacts isn't listed one a line, as contacts = [ on a line of its own, then each on a line, then ], so nothing can be added to it: write it so, then run the command again",
+			"a file that doesn't read",
+			"contacts = [\n",
+			`.ledger/people.toml: toml: line 1 (last key "contacts"): unexpected EOF; expected value`,
 		},
 	}
 	for _, tt := range tests {

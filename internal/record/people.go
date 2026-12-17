@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/leeovery/ledger/internal/shellword"
 )
 
 type (
@@ -271,15 +269,15 @@ func (p People) Person(field, word string) (Person, error) {
 }
 
 // SectionPerson reads word, given in field as the person of a session
-// file's section, as their id: an id as it is, whether or not they are one
-// of the people now, as a session file stays its person's once they leave
-// (D90); or the name of one of the people now. Claude it reads as Claude,
+// file's section, as their id: an id as AnyPersonID reads it, as a session
+// file stays its person's once they leave; or the name of one of the
+// people now. Claude it reads as Claude,
 // whose section Places refuses, as Claude keeps no session file.
 func (p People) SectionPerson(field, word string) (Person, error) {
 	if IsClaude(word) {
 		return Claude, nil
 	}
-	if id, err := ParsePersonID(word); err == nil {
+	if id, ok := AnyPersonID(word); ok {
 		return id, nil
 	}
 	found := matching(p.persons, word)
@@ -291,14 +289,21 @@ func (p People) SectionPerson(field, word string) (Person, error) {
 }
 
 // Anyone reads word, given in field, as a person, by their id: a person's
-// id as it is, whether or not they are one of the people now, as someone
-// taken out keeps their entries (D90), as SectionPerson reads one; else as
-// Person reads it.
+// id as AnyPersonID reads it; else as Person reads it.
 func (p People) Anyone(field, word string) (Person, error) {
-	if id, err := ParsePersonID(word); err == nil {
+	if id, ok := AnyPersonID(word); ok {
 		return id, nil
 	}
 	return p.Person(field, word)
+}
+
+// AnyPersonID reads word as a person's id as it is, whether or not they are
+// one of the people now: someone taken out keeps their entries, their
+// session files, and their access file until their access is taken away
+// (D90).
+func AnyPersonID(word string) (Person, bool) {
+	id, err := ParsePersonID(word)
+	return id, err == nil
 }
 
 // Contact reads word, a name or an id, as one of the contacts, by their id.
@@ -366,12 +371,4 @@ func (e *UnknownNameError) Error() string {
 		return fmt.Sprintf("%s names %s, who isn't one of the people, nor Claude", e.Field, e.Word)
 	}
 	return fmt.Sprintf("%s names %s, who isn't one of the people", e.Field, e.Word)
-}
-
-// Fix is the command that adds them.
-func (e *UnknownNameError) Fix() string {
-	if e.Contact {
-		return "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add " + shellword.Quote(e.Word)
-	}
-	return "a person joins with ledger join --name NAME, on their own machine; someone outside Ledger is a contact, added with ledger contact add NAME, and named in ask or from"
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -128,66 +127,32 @@ func quoted(s string) string {
 }
 
 // AddPerson is text, the text of PeopleFile, with a person added as the
-// last of the people, every other line kept as written.
+// last of the people, the whole file written as EncodePeople writes it.
+// A union merge sets two lines added on two branches together; each write
+// gives back the blank line between them.
 func AddPerson(text []byte, p record.Named[record.Person]) ([]byte, error) {
-	return addLine(text, "people", line(string(p.ID), p.Name))
+	return rewrite(text, func(w *Who) { w.People = append(w.People, p) })
 }
 
 // AddContact is text, the text of PeopleFile, with a contact added as the
-// last of the contacts, every other line kept as written.
+// last of the contacts, the whole file written as EncodePeople writes it.
 func AddContact(text []byte, c record.Named[record.Contact]) ([]byte, error) {
-	return addLine(text, "contacts", line(string(c.ID), c.Name))
+	return rewrite(text, func(w *Who) { w.Contacts = append(w.Contacts, c) })
 }
 
-// listStart is the line opening the list key, as EncodePeople writes it.
-func listStart(key string) *regexp.Regexp {
-	return regexp.MustCompile(`^[ \t]*` + key + `[ \t]*=[ \t]*\[[ \t]*(#.*)?$`)
-}
-
-// listEnd is the line closing a list, as EncodePeople writes it.
-var listEnd = regexp.MustCompile(`^[ \t]*\][ \t]*(#.*)?$`)
-
-// addLine is text with item, and a blank line after it, added before the
-// line closing the list key, or with the list added at its end where text
-// has none, and read back to check it parses. It refuses a list in a shape
-// it can't add a line to.
-func addLine(text []byte, key, item string) ([]byte, error) {
-	held := record.LineTexts(text)
-	start := slices.IndexFunc(held, listStart(key).MatchString)
-	if start < 0 {
-		var w whoTOML
-		if _, err := toml.Decode(string(text), &w); err != nil {
-			return nil, fmt.Errorf("%s: %w", PeopleFile, err)
-		}
-		if (key == "people" && w.People != nil) || (key == "contacts" && w.Contacts != nil) {
-			return nil, fmt.Errorf("%s: %s isn't listed one a line, as %s = [ on a line of its own, then each on a line, then ], so nothing can be added to it: write it so, then run the command again", PeopleFile, key, key)
-		}
-		var out bytes.Buffer
-		out.Write(text)
-		if len(text) > 0 {
-			if text[len(text)-1] != '\n' {
-				out.WriteByte('\n')
-			}
-			out.WriteByte('\n')
-		}
-		writeList(&out, key, []string{item})
-		return checked(out.Bytes())
-	}
-	end := slices.IndexFunc(held[start+1:], listEnd.MatchString)
-	if end < 0 {
-		return nil, fmt.Errorf("%s: %s = [ has no ] on a line of its own after it, so nothing can be added to it", PeopleFile, key)
-	}
-	at := start + 1 + end
-	out := slices.Concat(held[:at], []string{item, ""}, held[at:])
-	return checked([]byte(strings.Join(out, "\n") + "\n"))
-}
-
-// checked is text, once it parses as PeopleFile.
-func checked(text []byte) ([]byte, error) {
-	if _, err := ParsePeople(text); err != nil {
+// rewrite is text, the text of PeopleFile, read, changed by change, and
+// written whole as EncodePeople writes it, once it reads back.
+func rewrite(text []byte, change func(*Who)) ([]byte, error) {
+	w, err := ParsePeople(text)
+	if err != nil {
 		return nil, err
 	}
-	return text, nil
+	change(&w)
+	out := EncodePeople(w)
+	if _, err := ParsePeople(out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // who are the problems with who .ledger.toml names, at its format: before

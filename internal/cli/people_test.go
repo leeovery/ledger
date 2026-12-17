@@ -163,7 +163,7 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 		why     string
 	}{
 		{"no machine's person", func(l *ledger) { l.git.Exit(personRead, 1) }, "git's config names no ledger.person"},
-		{"a person the project doesn't know", func(l *ledger) { l.git.Stdout(personRead, "p8nbdy\n") }, "git's config names p8nbdy, whom the project doesn't know"},
+		{"a person the project doesn't know", func(l *ledger) { l.git.Stdout(personRead, "global\tp8nbdy\n") }, "git's config names p8nbdy, whom the project doesn't know"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -175,7 +175,7 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 
 			want := "# Where the record stands\n" +
 				"onboard first: this machine's person isn't one of the project's people, as " + tt.why +
-				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit and push what it staged, then run ledger agent again\n"
+				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again\n"
 			waiting := "waiting on: no one, as this machine's person isn't one of the people\n"
 			summary := summaryOf(stdout)
 			if !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, waiting) || strings.Contains(stdout, "Which key?") || strings.Count(summary, "ledger join") != 1 {
@@ -261,7 +261,7 @@ func TestAddRefusesWhatNamesNoOneAndWritesNothing(t *testing.T) {
 		},
 		{
 			name:    "a machine whose person the project doesn't know",
-			machine: func(l *ledger) { l.git.Stdout(personRead, "p8nbdy\n") },
+			machine: func(l *ledger) { l.git.Stdout(personRead, "global\tp8nbdy\n") },
 			input:   dec(),
 			want: "ledger: this machine's person, p8nbdy in git's config, isn't one of the project's people, so nothing says whose session this is\n" +
 				"fix: join the project, as the person at the keyboard: ledger join --name NAME\n",
@@ -340,7 +340,7 @@ func TestReadersPrintThePersonsNameAsItIsNow(t *testing.T) {
 func TestAnyoneChangesAnyonesDecisionAndClaudesCallsWaitOnWhoseSessionMadeThem(t *testing.T) {
 	l := newLedger(t)
 	l.add(dec("by", q("Dalia")), dec("by", q("Claude"), "title", q("Lee's call")))
-	l.git.Stdout(personRead, dalia+"\n")
+	l.git.Stdout(personRead, "global\t"+dalia+"\n")
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "01-"+dalia+".md"), session)
 	l.add(dec("by", q("Claude"), "title", q("Dalia's call")))
 
@@ -432,22 +432,35 @@ func TestListForTakesTheIDOfSomeoneTakenOutOfThePeople(t *testing.T) {
 	}
 }
 
+// The fix unsets ledger.person in the config holding it, as git config
+// --unset alone unsets only the repository's own.
 func TestTheSummaryJoinAndAddSayTheSameOfALedgerPersonThatIsntAnID(t *testing.T) {
 	const why = "git's config holds ledger.person = lee, which isn't a person's id, such as p4tq8n"
-	const fix = "take it out with git config --unset ledger.person, in the repository's git config or the global one, wherever it is set, then run the command again"
-	l := newLedger(t)
-	l.git.Stdout(personRead, "lee\n")
-
-	_, summary, _ := l.run(t.Context(), "", "agent")
-	_, _, joined := l.run(t.Context(), "", "join", "--name", "Lee")
-	_, _, added := l.run(t.Context(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")), "add")
-
-	if want := "# Where the record stands\nonboard first: " + why + "\nfix: " + fix + "\n"; !strings.HasPrefix(summary, want) {
-		t.Errorf("ledger agent with ledger.person = lee:\n%s\nwant it opening %q", summary, want)
+	tests := []struct {
+		scope, fix string
+	}{
+		{"global", "take it out with git config --global --unset ledger.person, then run the command again"},
+		{"local", "take it out with git config --unset ledger.person, then run the command again"},
+		{"worktree", "take it out with git config --worktree --unset ledger.person, then run the command again"},
+		{"command", "take it out of git's command config, which sets it, then run the command again"},
 	}
-	for command, stderr := range map[string]string{"join": joined, "add": added} {
-		if want := "ledger: " + why + "\nfix: " + fix + "\n"; stderr != want {
-			t.Errorf("ledger %s with ledger.person = lee: stderr %q, want %q", command, stderr, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.scope, func(t *testing.T) {
+			l := newLedger(t)
+			l.git.Stdout(personRead, tt.scope+"\tlee\n")
+
+			_, summary, _ := l.run(t.Context(), "", "agent")
+			_, _, joined := l.run(t.Context(), "", "join", "--name", "Lee")
+			_, _, added := l.run(t.Context(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")), "add")
+
+			if want := "# Where the record stands\nonboard first: " + why + "\nfix: " + tt.fix + "\n"; !strings.HasPrefix(summary, want) {
+				t.Errorf("ledger agent with ledger.person = lee in the %s config:\n%s\nwant it opening %q", tt.scope, summary, want)
+			}
+			for command, stderr := range map[string]string{"join": joined, "add": added} {
+				if want := "ledger: " + why + "\nfix: " + tt.fix + "\n"; stderr != want {
+					t.Errorf("ledger %s with ledger.person = lee in the %s config: stderr %q, want %q", command, tt.scope, stderr, want)
+				}
+			}
+		})
 	}
 }

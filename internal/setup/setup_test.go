@@ -82,7 +82,7 @@ func gitFor(root string) *gittest.Runner {
 // in git's order and in the global config alone, and to set it there.
 const (
 	newPerson        = "p4tq8n"
-	personRead       = "config --get ledger.person"
+	personRead       = "config --show-scope --get ledger.person"
 	globalPersonRead = "config --global --get ledger.person"
 	seat             = "config --global --replace-all ledger.person " + newPerson
 )
@@ -705,7 +705,7 @@ func TestInitTakesTheNameGivenOverGits(t *testing.T) {
 
 func TestInitMakesTheMachinesPersonTheFirst(t *testing.T) {
 	r := newRepo(t)
-	r.git.Stdout(personRead, "p7dxw2\n").Stdout(globalPersonRead, "p7dxw2\n")
+	r.git.Stdout(personRead, "global\tp7dxw2\n").Stdout(globalPersonRead, "p7dxw2\n")
 
 	got, err := r.init(t, "")
 
@@ -729,12 +729,12 @@ func TestInitSetsTheGlobalPersonWhereItIsNone(t *testing.T) {
 
 func TestInitRefusesALedgerPersonThatIsntAnID(t *testing.T) {
 	r := newRepo(t)
-	r.git.Stdout(personRead, "Lee\n")
+	r.git.Stdout(personRead, "global\tLee\n")
 
 	_, err := r.init(t, "")
 
 	want := "git's config holds ledger.person = Lee, which isn't a person's id, such as p4tq8n"
-	fix := "take it out with git config --unset ledger.person, in the repository's git config or the global one, wherever it is set, then run the command again"
+	fix := "take it out with git config --global --unset ledger.person, then run the command again"
 	if err == nil || err.Error() != want || fixOf(err) != fix {
 		t.Errorf("Init() error = %v, fix %q; want %q, fix %q", err, fixOf(err), want, fix)
 	}

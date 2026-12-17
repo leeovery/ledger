@@ -134,7 +134,11 @@ func ensureNoAccess(cur current, person record.Named[record.Person]) error {
 // them does, as opening the ring does, one with no access file, a request
 // giving no access, and the last access file, which would lock everyone out.
 func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identity, who string) (Changed, error) {
-	person, err := whomOrTakenOut(p.Rules().People, who)
+	listed, err := listAccess(p)
+	if err != nil {
+		return Changed{}, err
+	}
+	person, err := whomOrTakenOut(p.Rules().People, who, listed.Unlisted)
 	if err != nil {
 		return Changed{}, err
 	}

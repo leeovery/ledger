@@ -226,7 +226,7 @@ func TestAFormat2RecordIsRefusedAKeepAndMigratesToFormat3RewritingNothing(t *tes
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	l.writes = 3
 	l.stages([]string{".ledger.toml"})
-	l.git.Stdout(personRead, "Lee\n")
+	l.git.Stdout(personRead, "global\tLee\n")
 	keep := entry("keep", "by", q("Lee"), "said", saidLine, "id", q("D3"), "relies_on", `["D4"]`)
 	log := read(t, l.root, ".ledger/record.jsonl")
 
@@ -259,7 +259,7 @@ func TestAFormat3RecordIsRefusedAWithdrawAndMigratesToFormat4RewritingNothing(t 
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	l.writes = 4
 	l.stages([]string{".ledger.toml"})
-	l.git.Stdout(personRead, "Lee\n")
+	l.git.Stdout(personRead, "global\tLee\n")
 	withdraw := entry("withdraw", "by", q("Lee"), "said", saidLine, "id", q("D1"), "why", q("Recorded before it was settled."))
 	log := read(t, l.root, ".ledger/record.jsonl")
 

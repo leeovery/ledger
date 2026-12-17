@@ -275,6 +275,31 @@ func TestRemoveTakesAwayTheAccessOfSomeoneTakenOutOfThePeopleByTheirID(t *testin
 	}
 }
 
+func TestRemoveOfANameNoOneGoesByNamesTheIDsOfThoseTakenOutWithAccess(t *testing.T) {
+	tests := []struct {
+		name    string
+		gone    []string
+		wantFix string
+	}{
+		{"one", []string{"p9zzzz"}, "name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds that of p9zzzz"},
+		{"two", []string{"p8zzzz", "p9zzzz"}, "name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds those of p8zzzz and p9zzzz"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			for _, id := range tt.gone {
+				e.lock(t, id, newIdentity(t).Recipient().String())
+			}
+
+			_, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Dana")
+
+			if want := "Dana isn't one of the people, so has no access to take away"; err == nil || err.Error() != want || fixOf(err) != tt.wantFix {
+				t.Errorf("Remove(Dana) = %v, fix %q; want %q, fix %q", err, fixOf(err), want, tt.wantFix)
+			}
+		})
+	}
+}
+
 func TestTheAccessFileOfSomeoneTakenOutRefusesEveryOtherChangeOfAccessNamingRemove(t *testing.T) {
 	for name, act := range map[string]act{"rotate": rotate, "add": add("Sam", newIdentity(t).Recipient().String()), "remove another": remove("Lee")} {
 		t.Run(name, func(t *testing.T) {
@@ -688,7 +713,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			files: map[string]string{"desk": request},
 			act:   rotate,
 			want:  ".ledger/access/desk names no one: an access file is named by the id of one of the people, and a request by their id and .request",
-			wantFix: "take it out with git rm .ledger/access/desk; whoever it was for joins with ledger join, for someone with access to grant them; " +
+			wantFix: "take it out with git rm .ledger/access/desk, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them; " +
 				"then run the command again",
 		},
 		{
@@ -696,7 +721,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			files: map[string]string{samID + ".request": lockedFor(t, other)},
 			act:   rotate,
 			want:  ".ledger/access/" + samID + ".request holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-			wantFix: "take it out with git rm .ledger/access/" + samID + ".request; whoever it is for asks again with ledger join, for someone with access to grant them; " +
+			wantFix: "take it out with git rm .ledger/access/" + samID + ".request, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it is for asks again with ledger join, for someone with access to grant them; " +
 				"then run the command again",
 		},
 		{

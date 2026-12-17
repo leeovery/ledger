@@ -85,6 +85,13 @@ func (g Given) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, g.String()
 // LogValue keeps the key given out of a log line.
 func (g Given) LogValue() slog.Value { return slog.StringValue(g.String()) }
 
+// Made reports whether the folder is there: a machine with no key yet has
+// none until its first key is made, or it is made by hand to bring one in.
+func (f Folder) Made() bool {
+	info, err := os.Stat(string(f))
+	return err == nil && info.IsDir()
+}
+
 // Read is every key the folder holds, by name, then extra, one more key
 // given beside the folder, unless it is blank. A file that isn't one
 // post-quantum key is skipped, and Held says why, so the folder's other

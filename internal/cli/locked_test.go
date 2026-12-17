@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -276,7 +277,8 @@ func TestTheSummarySaysTheRecordIsLockedAndHowAccessComesNamingTheKeysFolder(t *
 			want := "# Where the record stands\n" +
 				"at the keyboard: Lee\n" +
 				"the record is locked on this machine, so the summary leaves out what the record holds until it opens here: " + lockedAt(key) + "\n" +
-				"fix: ledger join --name Lee asks for access, with your key or one it makes, for someone with access to grant; your keys are in " + string(l.keys) + "\n" +
+				"fix: ledger join --name Lee asks for access, with your key or one it makes, for someone with access to grant; " +
+				"your keys folder, " + string(l.keys) + ", isn't made yet: joining makes it with a key, or make it with mkdir -m 700 -p " + string(l.keys) + " to bring one in\n" +
 				"read first:"
 			if code != 0 || !strings.HasPrefix(stdout, want) || stderr != "" {
 				t.Errorf("ledger %q of a record locked at D2 = %d, stdout %q, stderr %q; want 0, opening %q, and nothing on stderr",
@@ -295,12 +297,38 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 	tests := []struct {
 		name    string
 		arrange func(t *testing.T, l *ledger)
-		want    string // the fix, its folder as %s
+		want    string // the fix, its folder as %s, and {none} saying it isn't made
 	}{
+		{
+			name: "a machine whose person isn't one of the people, its keys folder made",
+			arrange: func(t *testing.T, l *ledger) {
+				t.Helper()
+				l.git.Exit(personRead, 1)
+				if err := os.MkdirAll(string(l.keys), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s",
+		},
+		{
+			name: "a file locking the ring for a key elsewhere, the keys folder made",
+			arrange: func(t *testing.T, l *ledger) {
+				t.Helper()
+				locked, err := access.Lock(ringOf(t), publicKey(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(l.root, ".ledger", "access", lee), string(locked.Encode()))
+				if err := os.MkdirAll(string(l.keys), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "fix: .ledger/access/" + lee + ", your access file, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it",
+		},
 		{
 			name:    "a machine whose person isn't one of the people",
 			arrange: func(_ *testing.T, l *ledger) { l.git.Exit(personRead, 1) },
-			want:    "fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s",
+			want:    "fix: joining asks for access too, with your key or one it makes, for someone with access to grant; {none}",
 		},
 		{
 			name:    "a request for a key here",
@@ -310,7 +338,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 		{
 			name:    "no access file, the name shared",
 			arrange: func(t *testing.T, l *ledger) { t.Helper(); shareLeesName(t, l) },
-			want:    "fix: ledger join --name " + lee + " asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s",
+			want:    "fix: ledger join --name " + lee + " asks for access, with your key or one it makes, for someone with access to grant; {none}",
 		},
 		{
 			name: "a request for a key here, the name shared",
@@ -324,7 +352,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 		{
 			name:    "no access file, the name two words",
 			arrange: func(t *testing.T, l *ledger) { t.Helper(); nameLee(t, l, "Lee Ray") },
-			want:    "fix: ledger join --name 'Lee Ray' asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s",
+			want:    "fix: ledger join --name 'Lee Ray' asks for access, with your key or one it makes, for someone with access to grant; {none}",
 		},
 		{
 			name: "a request for a key here, the name two words",
@@ -341,7 +369,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 				t.Helper()
 				write(t, filepath.Join(l.root, ".ledger", "access", "build"), "a\n")
 			},
-			want: "fix: " + access.GetAccess + "; your keys are in %s",
+			want: "fix: " + access.GetAccess + "; {none}",
 		},
 		{
 			name: "a request for a key elsewhere",
@@ -349,7 +377,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 				t.Helper()
 				write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+publicKey(t)+"\n")
 			},
-			want: "fix: .ledger/access/" + lee + ".request, your request, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it",
+			want: "fix: .ledger/access/" + lee + ".request, your request, is for a key on another machine: bring that key into your keys folder, %s, which you make first with mkdir -m 700 -p %s; ledger key list on that machine names it",
 		},
 		{
 			name: "a file locking the ring for a key elsewhere",
@@ -361,7 +389,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 				}
 				write(t, filepath.Join(l.root, ".ledger", "access", lee), string(locked.Encode()))
 			},
-			want: "fix: .ledger/access/" + lee + ", your access file, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it",
+			want: "fix: .ledger/access/" + lee + ", your access file, is for a key on another machine: bring that key into your keys folder, %s, which you make first with mkdir -m 700 -p %s; ledger key list on that machine names it",
 		},
 	}
 	for _, tt := range tests {
@@ -372,7 +400,8 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 
 			said := summaryOf(stdout)
-			if want := strings.ReplaceAll(tt.want, "%s", string(l.keys)) + "\n"; !strings.Contains(said, want) || strings.Contains(said, "key new") {
+			none := "your keys folder, %s, isn't made yet: joining makes it with a key, or make it with mkdir -m 700 -p %s to bring one in"
+			if want := strings.ReplaceAll(strings.ReplaceAll(tt.want, "{none}", none), "%s", string(l.keys)) + "\n"; !strings.Contains(said, want) || strings.Contains(said, "key new") {
 				t.Errorf("ledger agent, %s:\n%s\nwant it to hold %q, and never to make a key with ledger key new", tt.name, said, want)
 			}
 		})

@@ -32,7 +32,7 @@ const (
 // How git is asked for the machine's person, as git reads it and in the
 // global git config alone, and how the people file is staged.
 const (
-	personRead       = "config --get ledger.person"
+	personRead       = "config --show-scope --get ledger.person"
 	globalPersonRead = "config --global --get ledger.person"
 	stagePeople      = "add -- :(top,literal).ledger/people.toml"
 )
@@ -81,7 +81,7 @@ func seat(id string) string { return "config --global --replace-all ledger.perso
 
 // machine sets the machine's person, in the global git config too.
 func (w *world) machine(id string) {
-	w.git.Stdout(personRead, id+"\n").Stdout(globalPersonRead, id+"\n")
+	w.git.Stdout(personRead, "global\t"+id+"\n").Stdout(globalPersonRead, id+"\n")
 }
 
 func (w *world) project(t *testing.T) project.Project {
@@ -221,7 +221,7 @@ func TestJoinFindsThePersonAtTheKeyboard(t *testing.T) {
 
 func TestJoinSetsTheGlobalPersonWhereOnlyTheRepositorysConfigNamesThem(t *testing.T) {
 	w := newWorld(t, "")
-	w.git.Stdout(personRead, dalia+"\n").Stdout(seat(dalia), "")
+	w.git.Stdout(personRead, "local\t"+dalia+"\n").Stdout(seat(dalia), "")
 
 	got, err := w.joiner(&asking{}).Join(t.Context(), w.project(t), people.Join{Name: "Dalia"})
 
@@ -266,7 +266,7 @@ func TestJoinRefusesAndWritesNothing(t *testing.T) {
 			machine: "Lee",
 			joins:   "Sam",
 			want:    "git's config holds ledger.person = Lee, which isn't a person's id, such as p4tq8n",
-			fix:     "take it out with git config --unset ledger.person, in the repository's git config or the global one, wherever it is set, then run the command again",
+			fix:     "take it out with git config --global --unset ledger.person, then run the command again",
 		},
 		{
 			name:  "a contact's name",

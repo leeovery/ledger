@@ -41,7 +41,7 @@ func TestPracticeSaysToPullBeforeRecordingAndPushAfterCommitting(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
-		"Pull before you record.",
+		"Pull before you record, so you build on what others pushed.",
 		"Commit each change to the record as soon as it's made, naming its files and never staging everything, then push",
 	} {
 		if !strings.Contains(got, want) {
@@ -57,7 +57,7 @@ func TestPracticeOnboardsAPersonAndAddsAContact(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
-		"When the summary says to onboard first, ask their name, offering the people it lists, run `ledger join --name NAME`, commit and push, then run `ledger agent` again, and `ledger agent spec` if you had read it. They type no command. Record nothing until they've joined.",
+		"When the summary says to onboard first, ask their name, offering the people it lists, run `ledger join --name NAME`, commit and push if it says to, then run `ledger agent` again, and `ledger agent spec` if you had read it. They type no command. Record nothing until they've joined.",
 		"When the talk needs a contact the record lacks, someone outside Ledger whose answer or word it carries, confirm their name with Sam, run `ledger contact add NAME`, commit and push, and carry on. People are added only by joining.",
 		"When the summary says someone is waiting for access, grant it with the command it gives once Sam says to; then commit and push.",
 	} {

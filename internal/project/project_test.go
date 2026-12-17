@@ -60,9 +60,9 @@ func TestKeyboardIsTheMachinesPersonAsGitReadsIt(t *testing.T) {
 			}
 			fake := gittest.New()
 			if tt.set == "" {
-				fake.Exit("config --get ledger.person", 1)
+				fake.Exit("config --show-scope --get ledger.person", 1)
 			} else {
-				fake.Stdout("config --get ledger.person", tt.set+"\n")
+				fake.Stdout("config --show-scope --get ledger.person", "global\t"+tt.set+"\n")
 			}
 
 			got, known, err := p.Keyboard(t.Context(), fake)

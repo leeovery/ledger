@@ -339,6 +339,12 @@ func TestTwoPeopleJoiningOnOneDayMergeWithNoConflict(t *testing.T) {
 			if code, _, stderr := bob.ledger("", "check"); code != 0 {
 				t.Errorf("ledger check once %s = %d, stderr %q; want the people file read", tt.name, code, stderr)
 			}
+			if code, _, stderr := bob.ledger("", "contact", "add", "counsel"); code != 0 {
+				t.Fatalf("ledger contact add once %s = %d, stderr %q", tt.name, code, stderr)
+			}
+			if people := read(t, filepath.Join(bobsClone, filepath.FromSlash(peopleFile))); strings.Contains(people, "},\n  {") {
+				t.Errorf("%s once %s and a contact added reads\n%s\nwant a blank line after each entry again", peopleFile, tt.name, people)
+			}
 		})
 	}
 }

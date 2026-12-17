@@ -409,7 +409,7 @@ func writeKeyboard(out *lines, me keyboard) {
 	if names := personNames(me.people); len(names) > 0 {
 		offer = "ask their name, offering " + record.OrList(names) + ", or someone new"
 	}
-	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push what it staged, then run ledger agent again", why, offer)
+	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
 }
 
 // personNames are the names of the people, in the order listed.

@@ -43,7 +43,7 @@ contacts = [
 
 `ledger init` writes the first person, `ledger join` adds each person after, and `ledger contact add` adds a contact. The file stays plain in an encrypted record, so a machine with no key can still join. To rename someone, change their name: Ledger prints the current name everywhere, history included.
 
-Git merges `people.toml` by union, as it does the log. The blank lines keep each change whole, so two joins on one day both stay, and so do two renames, or a rename and a join. Union has two edges:
+Git merges `people.toml` by union, as it does the log. The blank lines keep each change whole, so two joins on one day both stay, and so do two renames, or a rename and a join. Every write Ledger makes to the file writes all of it in this layout. Union has three edges:
 
 - One person changed on two branches, such as renamed two ways, is listed twice. Every command refuses it until you keep the line with the name they go by now:
 
@@ -51,6 +51,7 @@ Git merges `people.toml` by union, as it does the log. The blank lines keep each
 ledger: .ledger/people.toml: p545sb is listed twice, as Sammy and Samira: keep the line with the name they go by now
 ```
 
+- Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file, such as at the next join or contact. A rename of each of them on two more branches in that time lists both twice.
 - A person you take out by hand can come back, if another branch changes the line beside theirs. A neighbour renamed there is then listed twice too. So take someone out on the default branch, while nothing waits to merge.
 
 If you take someone out, the entries they made stay valid, and Ledger prints their id where no name is left. In an encrypted record, run `ledger access remove NAME` first, then delete their line. The new project key it makes seals what's recorded after, so their key opens none of it. [`ledger access`: choose who can read the record](commands/access.md) covers a line deleted first. [Several people: one record, each with sessions of their own](people.md) shows how people join.
