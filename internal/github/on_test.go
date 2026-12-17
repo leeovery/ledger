@@ -222,10 +222,11 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 
 func TestOnFindsTheRepositoryOnGitHub(t *testing.T) {
 	tests := []struct {
-		name string
-		repo string
-		git  func(g *gittest.Runner)
-		want string
+		name   string
+		repo   string
+		git    func(g *gittest.Runner)
+		want   string
+		origin string // origin's repository on GitHub, where --repo names another
 	}{
 		{
 			name: "origin set to a host alias that insteadOf reads as GitHub",
@@ -242,19 +243,28 @@ func TestOnFindsTheRepositoryOnGitHub(t *testing.T) {
 		{
 			name: "named with --repo, origin an ssh host alias",
 			repo: "acme/stock",
-			git:  func(g *gittest.Runner) { g.Stdout(originRead, "local\tgit@github-work:acme/shop.git\n") },
+			git: func(g *gittest.Runner) {
+				g.Stdout(originRead, "local\tgit@github-work:acme/shop.git\n").Stdout(originURL, "git@github-work:acme/shop.git\n")
+			},
+			want: "acme/stock",
+		},
+		{
+			name: "named with --repo, origin another repository on GitHub",
+			repo: "acme/stock", origin: "acme/shop",
 			want: "acme/stock",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t, "")
-			tt.git(w.git)
+			if tt.git != nil {
+				tt.git(w.git)
+			}
 
 			done, err := w.enabler(&fakeGitHub{}, &adding{}).Enable(t.Context(), w.project(t), github.On{Repo: tt.repo})
 
-			if err != nil || done.Repo != tt.want {
-				t.Errorf("Enable() = %+v, %v; want the repository %s", done, err, tt.want)
+			if err != nil || done.Repo != tt.want || done.Origin != tt.origin {
+				t.Errorf("Enable() = %+v, %v; want the repository %s, origin's other %q", done, err, tt.want, tt.origin)
 			}
 		})
 	}

@@ -69,12 +69,17 @@ func (l *ledger) withWorkflow(version string) *ledger {
 	return l
 }
 
-// requiredLine is what github on says, last, of making the check required.
-const requiredLine = "then, if it isn't required yet, make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main " +
+// requiredLine is what github on says, last, of making the check required,
+// after its commit line.
+const requiredLine = "then, " + requiredAlone
+
+// requiredAlone is that line where there's nothing to commit.
+const requiredAlone = "if it isn't required yet, make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main " +
 	"that requires the status check ledger to pass, with branches up to date before merging\n"
 
-// unrequiredLine is what github off says, last, of the required check.
-const unrequiredLine = "then take the status check ledger out of the default branch's rules on GitHub, in the repository's settings, under Rules, " +
+// unrequiredLine is what github off says, last, of the required check,
+// after its commit line.
+const unrequiredLine = "then, if it is required, take the check out: on GitHub, in the settings of acme/shop, under Rules, take the status check ledger out of the ruleset for main, " +
 	"or every pull request after waits on a check that never reports\n"
 
 func TestGitHubOnOnAPlainRecordWritesTheWorkflowAlone(t *testing.T) {
@@ -119,7 +124,7 @@ func TestGitHubOnWithNothingStagedGivesNoCommitLine(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "github", "on")
 
-	if code != 0 || stderr != "" || strings.Contains(stdout, "next: commit") || !strings.HasSuffix(stdout, requiredLine) {
+	if code != 0 || stderr != "" || strings.Contains(stdout, "next: commit") || !strings.HasSuffix(stdout, "\n"+requiredAlone) {
 		t.Errorf("ledger github on with nothing staged = %d, stdout %q, stderr %q; want 0, no commit line", code, stdout, stderr)
 	}
 }
@@ -231,6 +236,51 @@ func TestGitHubOffOnAPlainRecordTakesTheWorkflowOut(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(l.root, filepath.FromSlash(github.WorkflowPath))); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("ledger github off left the workflow: %v", err)
+	}
+}
+
+// On a plain record, off needs no origin on GitHub: it takes the workflow
+// out, and its last line names no repository or branch it can't know.
+func TestGitHubOffOnAPlainRecordNeedsNoOriginOnGitHub(t *testing.T) {
+	l := newLedger(t).onGitHub().withWorkflow("1.4.1")
+	l.git.Stdout(originRead, "local\tgit@gitlab.com:acme/shop.git\n").Stdout("remote get-url origin", "git@gitlab.com:acme/shop.git\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "off")
+
+	want := "then, if it is required, take the check out: on GitHub, in the repository's settings, under Rules, take the status check ledger out of the default branch's ruleset, " +
+		"or every pull request after waits on a check that never reports\n"
+	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger github off, origin on GitLab = %d, stdout %q, stderr %q; want 0, ending %q", code, stdout, stderr, want)
+	}
+}
+
+// With nothing staged, off gives no commit line, and its last line no
+// "then".
+func TestGitHubOffWithNothingStagedGivesNoCommitLine(t *testing.T) {
+	l := newLedger(t).onGitHub().withWorkflow("1.4.1")
+	l.git.Stdout(stagedRead, "")
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "off")
+
+	if code != 0 || stderr != "" || strings.Contains(stdout, "next: commit") || !strings.HasSuffix(stdout, "\n"+strings.TrimPrefix(unrequiredLine, "then, ")) {
+		t.Errorf("ledger github off with nothing staged = %d, stdout %q, stderr %q; want 0, no commit line", code, stdout, stderr)
+	}
+}
+
+// --repo naming a repository on GitHub other than origin's is said, first,
+// by on and off alike.
+func TestGitHubOnAndOffSayWhereRepoNamesAnotherThanOrigin(t *testing.T) {
+	for _, command := range []string{"on", "off"} {
+		t.Run(command, func(t *testing.T) {
+			l := newLedger(t).onGitHub().withWorkflow("1.4.1")
+
+			code, stdout, stderr := l.run(t.Context(), "", "github", command, "--repo", "acme/stock")
+
+			want := "--repo names acme/stock, not acme/shop, the repository origin names on GitHub\n"
+			if code != 0 || stderr != "" || !strings.HasPrefix(stdout, want) {
+				t.Errorf("ledger github %s --repo acme/stock = %d, stdout %q, stderr %q; want 0, starting %q", command, code, stdout, stderr, want)
+			}
+		})
 	}
 }
 

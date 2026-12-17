@@ -56,18 +56,32 @@ func hostAndPath(remote string) (string, string, bool) {
 	return m[1], m[2], true
 }
 
-// onGitHub is the repository on GitHub the check is for, as owner/name:
-// named, where --repo names it; else origin's, read as it is set, then as
-// git reads it, through any url.<base>.insteadOf, whichever reads as on
-// GitHub first. It refuses a name that isn't owner/name, and an origin
-// that is on GitHub read neither way, or none.
-func onGitHub(ctx context.Context, repo git.Repo, named string) (string, error) {
-	if named != "" {
-		if !repoPath.MatchString(named) {
-			return "", &refusedError{why: fmt.Sprintf("--repo %s names no repository on GitHub", named), fix: "name it as OWNER/NAME, such as acme/shop"}
-		}
-		return named, nil
+// onGitHub is the repository on GitHub the check is for, as owner/name,
+// with origin's own, where --repo, named, names another: named, where it
+// is given, refusing a name that isn't owner/name; else origin's, as
+// originOnGitHub reads it, refusing where origin isn't on GitHub.
+func onGitHub(ctx context.Context, repo git.Repo, named string) (string, string, error) {
+	origin, err := originOnGitHub(ctx, repo)
+	if named == "" {
+		return origin, "", err
 	}
+	if !repoPath.MatchString(named) {
+		return "", "", &refusedError{why: fmt.Sprintf("--repo %s names no repository on GitHub", named), fix: "name it as OWNER/NAME, such as acme/shop"}
+	}
+	if _, refused := errors.AsType[*refusedError](err); err != nil && !refused {
+		return "", "", err
+	}
+	if origin == "" || strings.EqualFold(origin, named) {
+		return named, "", nil
+	}
+	return named, origin, nil
+}
+
+// originOnGitHub is the repository on GitHub origin names, as owner/name:
+// read as it is set, then as git reads it, through any
+// url.<base>.insteadOf, whichever reads as on GitHub first. It refuses an
+// origin on GitHub read neither way, or none.
+func originOnGitHub(ctx context.Context, repo git.Repo) (string, error) {
 	set, setThere, err := repo.Setting(ctx, "remote.origin.url")
 	if err != nil {
 		return "", err

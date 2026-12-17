@@ -42,12 +42,18 @@ type Off struct {
 type Disabled struct {
 	// Workflow is whether it took the workflow out.
 	Workflow bool
-	// Removed is the service removed, and Repo the repository on GitHub
-	// holding its secret, as owner/name; zero where none was listed.
+	// Removed is the service removed; zero where none was listed.
 	Removed people.ServiceChanged
-	Repo    string
+	// Repo is the repository on GitHub, as owner/name, holding the
+	// service's secret, and Branch its default branch, whose rules may
+	// require the check; each "" where it isn't known, as where no service
+	// was listed and origin isn't on GitHub. Origin is as Enabled's.
+	Repo, Branch, Origin string
 	// Deleted is whether it deleted the secret.
 	Deleted bool
+	// Staged is as Enabled's: what the next commit changes of the record
+	// and the workflow.
+	Staged []string
 }
 
 // Disable takes the workflow out of p, staging its removal; and where the
@@ -76,9 +82,12 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disab
 		return Disabled{}, &refusedError{why: fmt.Sprintf("the check on GitHub is off already: there's no %s, and no service %s", WorkflowPath, ServiceName)}
 	}
 	repo := p.Git(d.Git)
-	var done Disabled
+	done, err := d.where(ctx, repo, in, serves)
+	if err != nil {
+		return Disabled{}, err
+	}
 	if serves {
-		if done, err = d.remove(ctx, p, in, service); err != nil {
+		if done.Removed, err = d.remove(ctx, p, in, service); err != nil {
 			return Disabled{}, err
 		}
 	}
@@ -87,6 +96,9 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disab
 			return done, err
 		}
 		done.Workflow = true
+	}
+	if done.Staged, err = repo.Staged(ctx, []string{project.Dir, WorkflowPath}); err != nil {
+		return done, fmt.Errorf("can't read what is staged: %w", err)
 	}
 	if serves {
 		if err := d.deleteSecret(ctx, done.Repo); err != nil {
@@ -114,22 +126,38 @@ func (d Disabler) deleteSecret(ctx context.Context, repo string) error {
 	return nil
 }
 
-// remove removes service from p, as ledger service remove does, once it
-// knows the secret can be deleted after: where p's origin is on GitHub and
-// gh is signed in.
-func (d Disabler) remove(ctx context.Context, p project.Project, in Off, service record.Named[record.Service]) (Disabled, error) {
-	repo, err := onGitHub(ctx, p.Git(d.Git), in.Repo)
+// where is the repository on GitHub, and its default branch, that off
+// names. Where it removes the service, it needs the repository, to delete
+// the secret, and refuses as on does where it isn't known; else, taking
+// the workflow out alone, it needs neither, and names them only where they
+// are known. The branch only words the line on the required check, so
+// where it can't be read, as offline, that line names none.
+func (d Disabler) where(ctx context.Context, repo git.Repo, in Off, serves bool) (Disabled, error) {
+	name, origin, err := onGitHub(ctx, repo, in.Repo)
+	if _, refused := errors.AsType[*refusedError](err); refused && !serves {
+		return Disabled{}, nil
+	}
 	if err != nil {
 		return Disabled{}, err
 	}
+	done := Disabled{Repo: name, Origin: origin}
+	if branch, named, err := repo.RemoteDefault(ctx, "origin"); err == nil && named {
+		done.Branch = branch
+	}
+	return done, nil
+}
+
+// remove removes service from p, as ledger service remove does, once it
+// knows the secret can be deleted after: where gh is signed in.
+func (d Disabler) remove(ctx context.Context, p project.Project, in Off, service record.Named[record.Service]) (people.ServiceChanged, error) {
 	if err := signedIn(ctx, d.GitHub); err != nil {
-		return Disabled{}, err
+		return people.ServiceChanged{}, err
 	}
 	removed, err := d.Service.Remove(ctx, p, people.RemoveService{Name: string(service.ID), Held: in.Held})
 	if err != nil {
-		return Disabled{}, needsAccess("off", err)
+		return people.ServiceChanged{}, needsAccess("off", err)
 	}
-	return Disabled{Removed: removed, Repo: repo}, nil
+	return removed, nil
 }
 
 // takeWorkflow removes the workflow, at at on disk, and the folders it

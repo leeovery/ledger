@@ -70,6 +70,9 @@ type Enabled struct {
 	// Repo is the repository on GitHub, as owner/name, and Branch its
 	// default branch, whose pushes the workflow checks.
 	Repo, Branch string
+	// Origin is the repository on GitHub origin names, where --repo names
+	// another as Repo; "" where it names the same, or origin names none.
+	Origin string
 	// Granted is the service listed, or brought back, and given access,
 	// its private key set as the repository's secret; zero where none was.
 	Granted people.ServiceChanged
@@ -106,7 +109,7 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, in On) (Enabled,
 		}
 	}
 	repo := p.Git(e.Git)
-	name, err := onGitHub(ctx, repo, in.Repo)
+	name, origin, err := onGitHub(ctx, repo, in.Repo)
 	if err != nil {
 		return Enabled{}, err
 	}
@@ -114,7 +117,7 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, in On) (Enabled,
 	if err != nil {
 		return Enabled{}, err
 	}
-	done := Enabled{Repo: name, Branch: branch}
+	done := Enabled{Repo: name, Branch: branch, Origin: origin}
 	if p.Settings.Encrypt {
 		if done, err = e.serve(ctx, p, in, done); err != nil {
 			return Enabled{}, err
