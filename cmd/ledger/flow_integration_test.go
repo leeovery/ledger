@@ -20,8 +20,13 @@ import (
 // TestMain runs this test binary as ledger where it is run by that name,
 // through the link a machine puts on the PATH, as the tests and git's
 // hooks run it.
+// released is the version each ledger the tests run goes by, as a
+// release's build stamps one, so ledger github on can name it.
+const released = "1.4.1"
+
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "ledger" {
+		version = released
 		os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())

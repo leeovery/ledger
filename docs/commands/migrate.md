@@ -11,28 +11,31 @@ ledger migrate
 
 ```text
 format 7: gave Sam the person's id p8nbdy, in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dana c36vfx; moved 1 session file into .ledger/sessions/<year>/<month>/<day>-p8nbdy.md, as Sam's; rewrote 3 lines of the log to name the people by id, the sections of session files and the specs by name, and the session files evidence names by the paths they moved to
-migrated the record from format 6 to format 7
+format 8: added an empty list of services to .ledger/people.toml
+migrated the record from format 6 to format 8
 format 7 brings people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name
+format 8 brings services: holders of access that aren't people, such as a check on GitHub, each listed in .ledger/people.toml under services, with an access file of its own, given with ledger service add NAME KEY and taken with ledger service remove NAME
 staged .ledger/.gitattributes, .ledger/people.toml, .ledger/record.jsonl, .ledger/sessions/2026/12/16-p8nbdy.md, .ledger/sessions/2026-12-16.md and .ledger.toml; next: commit them
 then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
 then each person joins at their first session after this, as the summary says, this machine's among them, as git's config names no ledger.person
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
-The output comes in eight parts:
+The output comes in nine parts:
 
 1. a line for each migration it applies, with any next steps;
 2. the formats it moved between;
 3. what each format applied brings, in a line or two for Claude;
 4. a `report:` line for each file of the record that git ignores, if any;
-5. the files it staged, which you then commit;
-6. a line saying each branch made before this commit migrates itself before it merges;
-7. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
-8. one line telling Claude to run `ledger agent` again, and reread the practice.
+5. if the check on GitHub is on, a line saying it rewrote `.github/workflows/ledger.yml` to install this Ledger;
+6. the files it staged, which you then commit;
+7. a line saying each branch made before this commit migrates itself before it merges;
+8. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
+9. one line telling Claude to run `ledger agent` again, and reread the practice.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 7, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 8, the format this Ledger writes`.
 
 ## Usage
 
@@ -42,8 +45,14 @@ ledger migrate [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
+| `--json` | Prints the formats, each migration applied, the reports and the workflow rewritten, as JSON |
 | `--help` | Prints the help |
+
+## The move to format 8
+
+The migration to format 8 adds an empty `services` list to `.ledger/people.toml`, after the people and the contacts, and changes nothing else. Format 8 brings services, which hold access without being people, as [`ledger service`: give a service its own access](service.md) shows. A Ledger from before it reads `people.toml` strictly, so it can't read a service's line. At format 8, that Ledger asks you to upgrade instead.
+
+A record with no `people.toml` is left as it is.
 
 ## The move to format 7
 
@@ -65,7 +74,7 @@ In an encrypted record, the migration names Sam's access file by Sam's id too. I
 If Dana uses Ledger later, `ledger join --name Dana` is refused, because Dana is a contact's name:
 
 ```text
-ledger: Dana is a contact's name, as c36vfx, and a person and a contact never share one
+ledger: Dana is a contact's name, as c36vfx, and a person, a contact and a service never share a name
 fix: join under a name of your own, such as your full name
 ```
 
@@ -77,7 +86,7 @@ Each branch made before the migration runs `ledger migrate` itself, and commits,
 
 The migration to format 6 writes two union lines into `.ledger/.gitattributes`, beside any lines there, and rewrites nothing else. Numbered ids stay valid. Format 6 brings random ids, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
 
-A branch made before format 6 migrates itself to format 7 before it merges, like any branch made before format 7.
+A branch made before format 6 migrates itself to the format this Ledger writes before it merges, like any branch made before format 7.
 
 ## The move to format 5
 
@@ -126,7 +135,7 @@ A migration writes all or nothing:
 - it then writes every file it changed and removes every file it removed together, `.ledger.toml` last;
 - if any step fails, it writes nothing, and names the migration and why.
 
-It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`. A `reports` list holds each report, if there are any.
+It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`. A `reports` list holds each report, if there are any. A `workflow` field names `.github/workflows/ledger.yml`, if it rewrote the workflow.
 
 A record at a newer format than this Ledger knows is refused. Upgrade Ledger instead.
 

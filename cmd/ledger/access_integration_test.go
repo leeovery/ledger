@@ -180,7 +180,7 @@ func TestTakingAwayTheLastAccessFileIsRefusedThoughARequestIsBesideIt(t *testing
 
 			code, stdout, stderr := p.ledger("", "access", "remove", "Lee")
 
-			want := "ledger: Lee's is the only access file, and taking it away would lock everyone out of the record\n" +
+			want := "ledger: Lee holds the only access file, and taking it away would lock everyone out of the record\n" +
 				"fix: give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY\n"
 			if code != 1 || stdout != "" || stderr != want {
 				t.Errorf("ledger access remove Lee, the only access file = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
@@ -325,7 +325,7 @@ func TestTheHooksRefuseAFileInAccessNamedForNoOnePassingOverDotfiles(t *testing.
 
 	out, err := p.gitMay("commit", "-q", "-m", "access by a key's name")
 
-	want := ".ledger/access/desk: names no one: an access file is named by the id of one of the people, and a request by their id and .request; " +
+	want := ".ledger/access/desk: names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and .request; " +
 		"take it out with git rm .ledger/access/desk, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them"
 	if err == nil || !strings.Contains(out, want) {
 		t.Errorf("git commit of .ledger/access/desk = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)

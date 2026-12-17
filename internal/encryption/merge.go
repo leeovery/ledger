@@ -28,7 +28,7 @@ import (
 // list, as reading .ledger/access does; a merge of three or more commits;
 // a fault in a side's access files, naming the side; as access.Merged
 // refuses; where the keys here open neither side's ring, or one side's
-// alone; and where the merge keeps no access file.
+// alone; and where the merge keeps none of the people's access files.
 func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.Identity, s git.Sides) (Changed, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return Changed{}, err
@@ -42,18 +42,24 @@ func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.I
 		return Changed{}, err
 	}
 	people := p.Rules().People
-	onDisk := access.Entries(names, people)
+	onDisk := access.Entries(names, people, p.Settings)
 	onDisk.Departed = nil // the merge takes them out
 	if refused := onDisk.Refused(); len(refused) > 0 {
 		return Changed{}, faulty(refused[0])
 	}
-	m, err := readMerge(ctx, p.Git(a.Git), s, people)
+	m, err := readMerge(ctx, p.Git(a.Git), s, p)
 	if err != nil {
 		return Changed{}, err
 	}
 	kept, faults := access.Merged(m.base, m.ours, m.theirs, people)
 	if len(faults) > 0 {
 		return Changed{}, &refusedError{why: faults[0].Path + " " + faults[0].Why, fix: faults[0].Fix}
+	}
+	// Before the rings: where the merge keeps services' access alone, no
+	// person's key opens both sides, and opening them would refuse the
+	// person with a fix only a service could follow.
+	if err := ensureKept(current{entries: entriesOf(kept)}); err != nil {
+		return Changed{}, err
 	}
 	ring, err := m.rings(held, people)
 	if err != nil {
@@ -62,9 +68,6 @@ func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.I
 	cur, err := a.knowing(ctx, p, held, current{entries: entriesOf(kept), ring: ring})
 	if err != nil {
 		return Changed{}, err
-	}
-	if len(cur.accessFiles()) == 0 {
-		return Changed{}, errNoneKept
 	}
 	ch, done, err := a.relocked(cur, "ledger access rotate")
 	if err != nil {
@@ -88,12 +91,37 @@ func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.I
 	return done, nil
 }
 
+// ensureKept refuses a merge keeping kept, where none of the people's
+// access files is among them: errNoneKept where it keeps none at all, and
+// errNoPersonKept where it keeps the services' alone (D9ns72).
+func ensureKept(kept current) error {
+	switch {
+	case len(kept.accessFiles()) == 0:
+		return errNoneKept
+	case len(kept.personsAccess()) == 0:
+		return errNoPersonKept
+	}
+	return nil
+}
+
+// keepOneAgain is the fix of a merge keeping none of the people's access
+// files.
+const keepOneAgain = "undo the merge with git merge --abort; give one of the people access again on one side, with ledger access add NAME KEY, and commit it; then merge again"
+
 // errNoneKept refuses a rotate in a merge that keeps no access file, as
 // each side took away access the other kept: writing none would lock
 // everyone out of the record.
 var errNoneKept error = &refusedError{
 	why: "the merge keeps no access file, as each side took away access the other kept, and writing none would lock everyone out of the record",
-	fix: "undo the merge with git merge --abort; give one of the people access again on one side, with ledger access add NAME KEY, and commit it; then merge again",
+	fix: keepOneAgain,
+}
+
+// errNoPersonKept refuses a rotate in a merge that keeps the access files
+// of services alone, as each side took away access the other kept: writing
+// them would lock every person out of the record (D9ns72).
+var errNoPersonKept error = &refusedError{
+	why: "the merge keeps none of the people's access files, as each side took away access the other kept, and writing the services' alone would lock every person out of the record: " + servicesNoHelp,
+	fix: keepOneAgain,
 }
 
 // merge is the access of a merge under way's sides, as git holds them,
@@ -102,9 +130,9 @@ type merge struct {
 	base, ours, theirs access.Held
 }
 
-// readMerge reads the access the sides s hold, as repo holds them, by
+// readMerge reads the access the sides s hold, as repo holds them, by p's
 // people. It refuses as access.Held does, naming the side.
-func readMerge(ctx context.Context, repo git.Repo, s git.Sides, people record.People) (merge, error) {
+func readMerge(ctx context.Context, repo git.Repo, s git.Sides, p project.Project) (merge, error) {
 	trees, err := repo.Trees(ctx, []string{s.Base, s.Ours, s.Theirs}, []string{access.Dir})
 	if err != nil {
 		return merge{}, err
@@ -116,7 +144,7 @@ func readMerge(ctx context.Context, repo git.Repo, s git.Sides, people record.Pe
 			return merge{}, err
 		}
 		var faults []access.Fault
-		if held[i], faults = files.Held(people); len(faults) > 0 {
+		if held[i], faults = files.Held(p.Rules().People, p.Settings); len(faults) > 0 {
 			return merge{}, sideFault(sideNames[i], faults[0])
 		}
 	}
@@ -170,7 +198,7 @@ func (m merge) rings(held []age.Identity, people record.People) (crypt.Ring, err
 func (m merge) onBoth(people record.People) []string {
 	var out []string
 	for _, n := range people.Persons() {
-		e := access.Entry{Person: n.ID}
+		e := access.Entry{Holder: record.Holder(n.ID)}
 		if locksFor(m.ours, e) && locksFor(m.theirs, e) {
 			out = append(out, n.Name)
 		}

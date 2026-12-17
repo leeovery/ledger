@@ -1,6 +1,9 @@
 package git
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // Renormalize stages each file git tracks under paths, each from the
 // repository's root, cleaned afresh by the filters its attributes name, as
@@ -34,4 +37,22 @@ func (r Repo) StageRemoved(ctx context.Context, paths []string) error {
 	}
 	_, err := r.git(ctx, append([]string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--"}, pathspecs(paths)...)...)
 	return err
+}
+
+// Staged are the files under paths, each from the repository's root, that
+// the index holds otherwise than HEAD does, added, changed or removed, in
+// order: what the next commit changes there. With no commit yet, every
+// file staged there.
+func (r Repo) Staged(ctx context.Context, paths []string) ([]string, error) {
+	out, err := r.git(ctx, append([]string{"diff", "--cached", "--name-only", "--no-renames", "-z", "--"}, pathspecs(paths)...)...)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for f := range strings.SplitSeq(string(out), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
 }

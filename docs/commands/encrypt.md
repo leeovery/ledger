@@ -24,6 +24,8 @@ next: commit .ledger.toml and .ledger/, which git stores encrypted, and keeps pl
 3. It sets `encrypt = true` in `.ledger.toml`.
 4. It stages `.ledger/` again, encrypted, with `.ledger.toml`.
 
+If you set the check on GitHub up while the record was plain, the check has no key yet. `ledger encrypt on` then ends with a line saying to run `ledger github on` again, which gives it one.
+
 ## Usage
 
 ```text

@@ -43,7 +43,7 @@ ledger access list [--json]
 | `rotate` | Adds a new project key, and encrypts the ring again for each access file |
 | `list` | Prints each access file and request by name, with its public key |
 
-`NAME` is one of the people, by name, or by id if two people share the name. Each access file is named by that id, and each request by the id and `.request`.
+`NAME` is one of the people, by name, or by id if two people share the name. Each access file is named by that id, and each request by the id and `.request`. A service holds an access file too, named by the id of the service. [`ledger service`: give a service its own access](service.md) adds and removes one.
 
 | Flag | What it does |
 |---|---|
@@ -76,7 +76,7 @@ New lines seal with the new key on your machine at once. On other machines, they
 If both sides of a merge changed the access files, Ledger refuses the merge until a new project key is made in it. Here, Pat was given access on a branch while Dana left on `main`:
 
 ```text
-both sides of this merge changed the access files in .ledger/access since they parted, and .ledger/access/p9b2h2 and .ledger/access/p9wpum are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge
+both sides of this merge changed the access files in .ledger/access since they parted, and .ledger/access/p9b2h2 and .ledger/access/p9wpum are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, and each service still listed, then commit the merge
 ```
 
 Run `ledger access rotate`, then commit the merge:
@@ -93,11 +93,13 @@ new lines seal with ea3798f7 here at once, and on other machines once it reaches
 - Anyone who left, or whose access was taken, on either side, gets no file and no new key.
 - A request gives no access, so it counts on neither side. Two people joining on two branches at once merge as usual.
 
-Merge a branch that changes access with `git merge`, on a machine with Ledger's hooks, one branch at a time. A push of a merge made past the hooks is refused, with how to undo it. Ledger doesn't catch these, which most often lock out someone given access, and more rarely leave someone who has left holding the newest key:
+Merge a branch that changes access with `git merge`, on a machine with Ledger's hooks, one branch at a time. A push of a merge made past the hooks is refused, with how to undo it. A merge made with the merge button on GitHub is caught too, if the check on GitHub is on and required, with branches up to date. [Pull requests: checked on GitHub as on your machine](../pull-requests.md) sets it up.
+
+Ledger doesn't catch these, which most often lock out someone given access, and more rarely leave someone who has left holding the newest key:
 
 - a rebase or a cherry-pick;
-- a squash merge;
-- a merge made on a host, such as a pull request's merge button.
+- a squash merge of a branch that wasn't up to date;
+- a merge made on a host with no check required.
 
 ## Pull access changes with a merge
 
@@ -162,6 +164,22 @@ removed .ledger/access/p57dyh, Dana's access file, and .ledger/access/p57dyh.req
 
 That covers only the request in your checkout. If Dana asked on another branch, that request arrives when the branch merges. Dana then shows as waiting again, until you grant it or take it out with `git rm`.
 
+## Services hold access too
+
+A service, such as a check on GitHub, holds access in an access file named by its id. `ledger access list` marks each one:
+
+```text
+Sam age1pq1…
+Nightly audit (service) age1pq1…
+```
+
+Every new project key is locked for each service too, as for each person. A removed service holds no access. If a merge brings its access file back, the list marks it `(service, removed)` until it is taken out. A service added on one branch while another rotates is a change of access, as a grant is. `ledger access add` and `ledger access remove` refuse a service, because its access comes and goes with it:
+
+```text
+ledger: Nightly audit is a service, whose access comes and goes with it
+fix: ledger service add NAME KEY lists a service and gives it access, and ledger service remove 'Nightly audit' takes it out, access and all
+```
+
 ## What it refuses
 
 Every `ledger access` command refuses if the record isn't encrypted, apart from `ledger access remove` of someone who has left. Each also refuses:
@@ -185,16 +203,16 @@ fix: Pat joins first, on their own machine, with ledger join --name NAME, which 
 
 `ledger access add` refuses these too:
 
-- Claude, and a contact;
+- Claude, a contact or a service;
 - someone who has left the project;
 - someone with an access file already, because a person keeps one;
 - with `KEY`, someone who has asked already, whose request you grant instead;
 - without `KEY`, someone who hasn't asked.
 
-`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the last access file too, because no one could read the record without it. A request beside it doesn't count:
+`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the people's last access file too, because no one could read the record without it. Neither a request nor a service's access file counts, because a service's key may live where no one can read it back:
 
 ```text
-ledger: Sam's is the only access file, and taking it away would lock everyone out of the record
+ledger: Sam holds the only access file, and taking it away would lock everyone out of the record
 fix: give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY
 ```
 

@@ -54,7 +54,7 @@ type Enabled struct {
 	For string      // the name of the person's key it locked the project key for
 	// Kept are the people whose access files encryption turned off kept,
 	// beside the person's, each locking the project key for its key.
-	Kept  []record.Person
+	Kept  []record.Holder
 	Wrote []string // the files it wrote, from the repository's root
 	// Machine is the global git config changed to run Ledger's filter.
 	Machine bool
@@ -157,7 +157,7 @@ func turnOn(ctx context.Context, w *writing, pl plan) *stoppedError {
 type plan struct {
 	key  keys.Key // the person's key the ring is locked for
 	ring crypt.Ring
-	kept []record.Person // the people whose access files were kept, beside the person's
+	kept []record.Holder // the people whose access files were kept, beside the person's
 	// files are the access files, then the attributes, each staged once
 	// written.
 	files []file
@@ -214,7 +214,7 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 // person at the keyboard whose files they are.
 type locks struct {
 	files  []file
-	others []record.Person
+	others []record.Holder
 }
 
 // lockFor is the access files locking ring: one for the key of each access
@@ -237,10 +237,10 @@ func lockFor(ring crypt.Ring, chosen keys.Key, me record.Person, kept []entry) (
 			return locks{}, err
 		}
 		l.files = append(l.files, file{e.Path(), locked.Encode()})
-		if e.Person == me {
+		if e.Holder == record.Holder(me) {
 			mine = true
 		} else {
-			l.others = append(l.others, e.Person)
+			l.others = append(l.others, e.Holder)
 		}
 	}
 	if mine {
@@ -250,7 +250,7 @@ func lockFor(ring crypt.Ring, chosen keys.Key, me record.Person, kept []entry) (
 	if err != nil {
 		return locks{}, err
 	}
-	l.files = append(l.files, file{access.Path(me), locked.Encode()})
+	l.files = append(l.files, file{access.Path(record.Holder(me)), locked.Encode()})
 	return l, nil
 }
 
@@ -258,13 +258,13 @@ func lockFor(ring crypt.Ring, chosen keys.Key, me record.Person, kept []entry) (
 // where kept holds me's access file for another key, or me's request,
 // which an access file of theirs would sit beside.
 func ensureMineFor(chosen keys.Key, me record.Person, kept []entry) error {
-	if mine, ok := find(kept, access.Entry{Person: me}); ok && mine.file.Recipient() != chosen.Recipient() {
+	if mine, ok := find(kept, access.Entry{Holder: record.Holder(me)}); ok && mine.file.Recipient() != chosen.Recipient() {
 		return &refusedError{
 			why: fmt.Sprintf("%s, your access file, kept from when encryption was last on, is for another key than your key %s", mine.Path(), chosen.Name()),
 			fix: fmt.Sprintf("name its key with --key, or take it out with git rm %s, then ledger encrypt on", mine.Path()),
 		}
 	}
-	if asked, ok := find(kept, access.Entry{Person: me, Request: true}); ok {
+	if asked, ok := find(kept, access.Entry{Holder: record.Holder(me), Request: true}); ok {
 		return &refusedError{
 			why: fmt.Sprintf("%s, your request for access, is kept from when encryption was last on, and turning it on gives you an access file in its place", asked.Path()),
 			fix: fmt.Sprintf("take it out with git rm %s, then ledger encrypt on", asked.Path()),

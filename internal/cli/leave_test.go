@@ -37,7 +37,7 @@ func TestLeaveMarksTheirLineAndSaysWhatIsLeftToCommit(t *testing.T) {
 		"  { id = \""+dalia+"\", name = \"Dalia\", left = 2026-12-11 },\n\n"+
 		"]\n\ncontacts = [\n"+
 		"  { id = \""+counsel+"\", name = \"counsel\" },\n\n"+
-		"]\n"; got != want {
+		"]\n\nservices = [\n]\n"; got != want {
 		t.Errorf("people file after ledger leave Dalia = %q, want %q", got, want)
 	}
 }

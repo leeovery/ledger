@@ -130,16 +130,17 @@ type Held map[Entry]File
 // that is no person's id is passed over, as are the files of those who
 // have left, which no one holds, and a request beside its person's access
 // file, answered. It refuses, giving the fault, an access file or request
-// of an id people don't list, and a file that isn't what its name says.
-func (f Files) Held(people record.People) (Held, []Fault) {
-	listed := Entries(slices.Sorted(maps.Keys(f)), people)
+// of an id people don't list, and a file that isn't what its name says,
+// each mended as kept, the record's settings, has it.
+func (f Files) Held(people record.People, kept settings.Settings) (Held, []Fault) {
+	listed := Entries(slices.Sorted(maps.Keys(f)), people, kept)
 	var faults []Fault
 	for _, e := range listed.Unlisted {
-		faults = append(faults, unlisted(e))
+		faults = append(faults, unlisted(e, kept))
 	}
 	out := make(Held)
 	for _, e := range listed.Entries {
-		file, fault, ok := Read(e, []byte(f[e.Name()]))
+		file, fault, ok := Read(e, []byte(f[e.Name()]), kept)
 		if !ok {
 			faults = append(faults, fault)
 			continue
@@ -167,13 +168,13 @@ func Merged(base, ours, theirs Held, people record.People) (Held, []Fault) {
 		f, kept, clash := mergeOne(e, base, ours, theirs)
 		switch {
 		case clash:
-			faults = append(faults, twoKeys(e, people))
+			faults = append(faults, twoKeys(e, base, people))
 		case kept:
 			out[e] = f
 		}
 	}
 	for e := range out {
-		if _, granted := out[Entry{Person: e.Person}]; e.Request && granted {
+		if _, granted := out[Entry{Holder: e.Holder}]; e.Request && granted {
 			delete(out, e)
 		}
 	}
@@ -211,13 +212,18 @@ func union(a, b Held) Held {
 func byName(a, b Entry) int { return strings.Compare(a.Name(), b.Name()) }
 
 // twoKeys is e, an access file or request each side of a merge changed to
-// another public key since they parted.
-func twoKeys(e Entry, people record.People) Fault {
+// another public key since they parted at base, or added where base held
+// none, as when a service is brought back on each side.
+func twoKeys(e Entry, base Held, people record.People) Fault {
+	changed, mend := "changed", "back as it was where the branches parted"
+	if _, parted := base[e]; !parted {
+		changed, mend = "added", "as the other branch holds it"
+	}
 	return Fault{
 		Path: e.Path(),
-		Why: fmt.Sprintf("is %s for one public key on one side of the merge and another on the other, each changed since they parted, and %s keeps one key",
-			e.kind(), people.Name(string(e.Person))),
-		Fix: "undo the merge with git merge --abort; on the branch whose key " + people.Label(string(e.Person)) +
-			" doesn't keep, put " + e.Path() + " back as it was where the branches parted, and commit it; then merge again",
+		Why: fmt.Sprintf("is %s for one public key on one side of the merge and another on the other, each %s since they parted, and %s keeps one key",
+			e.kind(), changed, people.Name(string(e.Holder))),
+		Fix: "undo the merge with git merge --abort; on the branch whose key " + people.Label(string(e.Holder)) +
+			" doesn't keep, put " + e.Path() + " " + mend + ", and commit it; then merge again",
 	}
 }

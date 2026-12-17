@@ -67,7 +67,7 @@ func TestLeaveMarksTheLineWithTheDayKeepingItsIDAndNameAndStagesIt(t *testing.T)
 func TestLeaveOfAnEncryptedRecordTakesTheirAccessFirst(t *testing.T) {
 	w := newWorld(t, encrypted)
 	w.machine(lee)
-	access := &revoking{done: encryption.Changed{Key: "K2", Removed: dalia, Locked: []record.Person{lee}}}
+	access := &revoking{done: encryption.Changed{Key: "K2", Removed: dalia, Locked: []record.Holder{lee}}}
 
 	gone, err := w.leaver(access).Leave(t.Context(), w.project(t), people.Leave{Name: "Dalia"})
 

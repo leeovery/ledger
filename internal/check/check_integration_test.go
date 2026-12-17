@@ -1639,6 +1639,25 @@ func TestALockedRecordsContentIsNotCheckedAndTheCheckNamesTheFirstLineLeftSealed
 	}
 }
 
+// A check with no key, as a fork's pull request has on GitHub, reads no
+// entries, but the names of the record's files stay plain, so it judges
+// them as a check with the key does.
+func TestALockedRecordsFileNamesAreStillJudged(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.commit()
+	notes := ".ledger/sessions/notes.md"
+	r.stage(notes, sealedWith(t, ring, "# Notes\n"))
+	if got := r.checkWith(&keys{ring: ring}, Index()); len(got.Problems) != 1 || got.Problems[0].File != notes {
+		t.Fatalf("Check(index) of a note under sessions/ the keys open = %+v; want it refused, as no session file", got.Problems)
+	}
+
+	got := r.checkWith(&keys{}, Index())
+
+	if len(got.Problems) != 1 || got.Problems[0].File != notes || !strings.HasPrefix(got.Problems[0].Text, "is no session file") || !got.Lock.Locked() {
+		t.Errorf("Check(index) of a note under sessions/, with no key = %+v; want it locked, refusing %s as no session file", got, notes)
+	}
+}
+
 func TestACheckOfTheWorkingTreeNamesTheFirstLockedLineInPathOrder(t *testing.T) {
 	r, ring := newEncryptedRepo(t)
 	r.write(logPath, sealedWith(t, ring, dec("D1", "title", q("first"))))
@@ -1981,7 +2000,7 @@ func TestAHookSaysTheCommitOfAnOlderRecordIsRefused(t *testing.T) {
 
 	got, err := Checker{Git: git.Exec{}, Migrations: migrate.Migrations(), ByHook: true}.Check(t.Context(), r.project(), Index())
 
-	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: " + project.MigrateNow}}
+	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 8, so the commit is refused: " + project.MigrateNow}}
 	if err != nil || !reflect.DeepEqual(got.Problems, want) {
 		t.Errorf("Check(index) by a hook of a format 6 record = %+v, %v; want only %+v", got.Problems, err, want)
 	}

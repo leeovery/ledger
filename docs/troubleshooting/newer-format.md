@@ -4,7 +4,7 @@ Every command that reads or writes the record refuses, `ledger check` and `ledge
 
 ```console
 $ ledger overview
-ledger: .ledger.toml: the record is format 8, newer than this Ledger, which knows format 7 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+ledger: .ledger.toml: the record is format 9, newer than this Ledger, which knows format 8 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
 fix: upgrade Ledger
 ```
 
@@ -12,7 +12,7 @@ Every commit and push stops too, whatever it holds:
 
 ```console
 $ git commit -m "Notes"
-ledger: the index: .ledger.toml: the record is format 8, newer than this Ledger, which knows format 7 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+ledger: the index: .ledger.toml: the record is format 9, newer than this Ledger, which knows format 8 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
 fix: upgrade Ledger
 ```
 

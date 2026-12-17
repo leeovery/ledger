@@ -69,7 +69,8 @@ type Joined struct {
 //   - with a machine's person p knows, it changes nothing of the people.
 //
 // It refuses joining as one of the people who has left, whether in.Name or
-// the machine's person names them (D3nyz2).
+// the machine's person names them (D3nyz2), and as a service, by its name
+// or its id, which is never the person at the keyboard (D7nsx4).
 //
 // It sets ledger.person in the global git config where it holds none, even
 // where the repository's git config names the person, and never changes one
@@ -235,6 +236,12 @@ func whoJoins(people record.People, name string, machine record.Person, newPerso
 		}
 		return Joined{Person: people.Lookup(string(machine))[0], Known: true}, nil
 	}
+	if service, ok := people.ServiceOf(name); ok {
+		return Joined{}, &refusedError{
+			why: fmt.Sprintf("%s is a service, which holds access and never joins: a service is never the person at the keyboard", service.Name),
+			fix: "join under a name of your own, such as your full name",
+		}
+	}
 	found := people.Lookup(name)
 	if len(found) == 0 {
 		if err := ensureNewPerson(people, name); err != nil {
@@ -266,7 +273,7 @@ func whoJoins(people record.People, name string, machine record.Person, newPerso
 // ensureNewPerson refuses name for a new person of people, as ensureNew
 // does, and a person's id the project doesn't know, saying so.
 func ensureNewPerson(people record.People, name string) error {
-	if shaped, ok := errors.AsType[*record.IDShapedError](record.CheckName(name)); ok && !shaped.Contact {
+	if _, err := record.ParsePersonID(name); err == nil {
 		return &refusedError{
 			why: fmt.Sprintf("%s is a person's id, and no one of the project's people has it", name),
 			fix: "join with the name you go by, or with your id as " + settings.PeopleFile + " lists it",

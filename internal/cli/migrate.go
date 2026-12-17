@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/ignores"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
@@ -26,7 +28,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
 			"which migration failed and why. It stages every file it wrote or removed, a file it moved as both, and commits nothing. " +
 			"It prints each migration applied, and what it did, then what each format applied " +
-			"brings, what of the record git ignores, what it staged, what each branch made before it does, who joins, on the move to format 7, by whether this machine's person is one of the people, " +
+			"brings, what of the record git ignores, " + github.WorkflowPath + " where it rewrote the workflow's Ledger version to this one's, so the check on GitHub reads the new format, " +
+			"what it staged, what each branch made before it does, who joins, on the move to format 7, by whether this machine's person is one of the people, " +
 			"and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
 			"format is refused: upgrade Ledger instead.",
 		Args: cobra.NoArgs,
@@ -43,7 +46,7 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			var ignored []ignores.Ignored
-			var join string
+			var join, workflow string
 			if r.From != r.To {
 				// The record moved on and is written, so a failure here is a
 				// notice, never the command failing.
@@ -56,24 +59,38 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 				if join, err = whoJoins(cmd.Context(), deps, r); err != nil {
 					sayNotice(deps.Err, fmt.Sprintf("the record is migrated, but this machine's person can't be read: %v", err))
 				}
+				if workflow, err = repin(cmd.Context(), deps, p); err != nil {
+					sayNotice(deps.Err, fmt.Sprintf("the record is migrated, but the workflow of the check on GitHub isn't: %v", err))
+				}
 			}
 			if asJSON {
-				return writeJSON(deps.Out, migrateResult(r, ignored))
+				return writeJSON(deps.Out, migrateResult(r, ignored, workflow))
 			}
-			return writeMigrate(deps.Out, r, ignored, join)
+			return writeMigrate(deps.Out, r, ignored, join, workflow)
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the formats before and after, and each migration applied, as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the formats before and after, each migration applied, what of the record git ignores, and the workflow it rewrote, as JSON")
 	return cmd
+}
+
+// repin keeps the workflow of the check on GitHub in p installing this
+// Ledger, as the record moved on, and gives its path where it rewrote it.
+func repin(ctx context.Context, deps Deps, p project.Project) (string, error) {
+	rewrote, err := deps.Repinner.Repin(ctx, p)
+	if !rewrote {
+		return "", err
+	}
+	return github.WorkflowPath, err
 }
 
 // writeMigrate prints each migration applied, the format the record moved
 // to, what each format applied brings, what of the record git ignores, the
-// files it staged to commit, or to stage and commit where git couldn't
-// stage them, that each branch made before then migrates itself before it
-// merges, join, who joins next, where it says, then to reread the practice;
-// or that the record is at this Ledger's format already.
-func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join string) error {
+// workflow of the check on GitHub, where it rewrote it, the files it staged
+// to commit, or to stage and commit where git couldn't stage them, that
+// each branch made before then migrates itself before it merges, join, who
+// joins next, where it says, then to reread the practice; or that the
+// record is at this Ledger's format already.
+func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join, workflow string) error {
 	out := &lines{w: w}
 	if r.From == r.To {
 		out.say("nothing to migrate: the record is format %d, the format this Ledger writes", r.To)
@@ -89,10 +106,15 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join
 	for _, i := range ignored {
 		out.say("report: %s", i.Report())
 	}
+	changed := r.Changed
+	if workflow != "" {
+		out.say("rewrote %s to install this Ledger, so the check on GitHub reads format %d, and staged it", workflow, r.To)
+		changed = append(slices.Clone(changed), workflow)
+	}
 	if r.Unstaged != nil {
-		out.say("next: stage and commit %s", record.AndList(r.Changed))
+		out.say("next: stage and commit %s", record.AndList(changed))
 	} else {
-		out.say("staged %s; next: commit them", record.AndList(r.Changed))
+		out.say("staged %s; next: commit them", record.AndList(changed))
 	}
 	out.say("then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one")
 	if join != "" {
@@ -139,14 +161,16 @@ func joinsWith(me keyboard) string {
 }
 
 // MigrateResult is what ledger migrate --json shows: the record's format
-// before and after, each migration applied, in order, and a report of each
-// thing of the record git ignores, left out where there is none. Where the
-// formats are the same, nothing was applied.
+// before and after, each migration applied, in order, a report of each
+// thing of the record git ignores, left out where there is none, and the
+// workflow of the check on GitHub, where it was rewritten to install this
+// Ledger. Where the formats are the same, nothing was applied.
 type MigrateResult struct {
-	From    int              `json:"from"`
-	To      int              `json:"to"`
-	Applied []AppliedMigrate `json:"applied"`
-	Reports []string         `json:"reports,omitzero"`
+	From     int              `json:"from"`
+	To       int              `json:"to"`
+	Applied  []AppliedMigrate `json:"applied"`
+	Reports  []string         `json:"reports,omitzero"`
+	Workflow string           `json:"workflow,omitzero"`
 }
 
 // AppliedMigrate is a migration applied: the format it moved the record to,
@@ -158,7 +182,7 @@ type AppliedMigrate struct {
 }
 
 // migrateResult maps what migrate did into what migrate --json shows.
-func migrateResult(r migrate.Report, ignored []ignores.Ignored) MigrateResult {
+func migrateResult(r migrate.Report, ignored []ignores.Ignored, workflow string) MigrateResult {
 	applied := make([]AppliedMigrate, len(r.Applied))
 	for i, a := range r.Applied {
 		applied[i] = AppliedMigrate{Format: a.To, Did: a.Did, Brings: a.Brings}
@@ -167,5 +191,5 @@ func migrateResult(r migrate.Report, ignored []ignores.Ignored) MigrateResult {
 	for _, ig := range ignored {
 		reports = append(reports, ig.Report())
 	}
-	return MigrateResult{From: r.From, To: r.To, Applied: applied, Reports: reports}
+	return MigrateResult{From: r.From, To: r.To, Applied: applied, Reports: reports, Workflow: workflow}
 }

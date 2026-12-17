@@ -22,7 +22,7 @@ func newLeaveCommand(deps Deps) *cobra.Command {
 			"except lines on a branch cut before they left, until it merges. " +
 			"It stages what it writes, and commits nothing. " +
 			"It refuses Claude, a contact, a name no one goes by, someone who has left already, and the person at the keyboard, whom someone else marks; " +
-			"where the record is encrypted, it refuses as ledger access remove does, where the record is locked on this machine, and where theirs is the last access file.",
+			"where the record is encrypted, it refuses as ledger access remove does, where the record is locked on this machine, and where theirs is the last access file of the people, as a service's never counts.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := deps.Open(cmd.Context())

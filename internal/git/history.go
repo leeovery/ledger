@@ -196,6 +196,39 @@ func (r Repo) defaultName(ctx context.Context, remote string) (string, error) {
 	return "main", nil
 }
 
+// RemoteDefault is the default branch of remote, by its name: the branch
+// its HEAD names as this clone knows it, as git clone sets it, where this
+// clone holds that branch of it, else as the remote itself answers, asked;
+// and whether either names one. A branch renamed on the remote, as master
+// to main, leaves an old clone's HEAD naming the old branch, so a HEAD
+// naming a branch this clone doesn't hold, as once a fetch prunes it, isn't
+// trusted. Where the remote can't be asked, its error matches ErrUnasked.
+func (r Repo) RemoteDefault(ctx context.Context, remote string) (string, bool, error) {
+	name, named, err := r.remoteHead(ctx, remote)
+	if err != nil {
+		return "", false, err
+	}
+	if named {
+		if _, held, err := r.Commit(ctx, "refs/remotes/"+remote+"/"+name); err != nil || held {
+			return name, held, err
+		}
+	}
+	out, err := r.git(ctx, "ls-remote", "--symref", remote, "HEAD")
+	if err != nil && ctx.Err() == nil {
+		return "", false, errors.Join(ErrUnasked, err)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if after, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+			name, _, _ := strings.Cut(after, "\t")
+			return name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // remoteHead is the branch remote's HEAD names, as this clone knows it, and
 // whether it names one: git clone sets it, and git remote add doesn't.
 func (r Repo) remoteHead(ctx context.Context, remote string) (string, bool, error) {

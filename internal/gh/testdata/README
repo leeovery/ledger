@@ -1,0 +1,13 @@
+Captured from gh 2.107.0 on macOS, 17 Dec 2026, with LC_ALL=C,
+GH_PROMPT_DISABLED=1 and GH_CONFIG_DIR an empty folder, so signed in to
+nothing; exit 1:
+
+auth-status-signed-out.stderr  auth status --hostname github.com
+
+secret-delete-not-found.stderr was captured from the same gh the same day,
+with the same environment, signed in by GH_ENTERPRISE_TOKEN to the host
+github.localhost, which gh reaches over plain http, through HTTP_PROXY to a
+local stand-in that answered the DELETE with GitHub's 404 for a secret that
+isn't there; exit 1:
+
+secret-delete-not-found.stderr  secret delete LEDGER_KEY --repo github.localhost/acme/shop

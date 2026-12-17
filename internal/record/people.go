@@ -1,6 +1,7 @@
 package record
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -20,23 +21,32 @@ type (
 	// Contact is a contact's id: someone outside Ledger whose answer or word
 	// the record carries (D5pgvw).
 	Contact string
+	// Service is a service's id: something that isn't a person, such as a
+	// check on GitHub, holding access to an encrypted record with a key of
+	// its own, and named in no entry (D7nsx4).
+	Service string
+	// Holder is the id of one who may hold access to an encrypted record,
+	// which names their access file (D34w9t).
+	Holder string
 )
 
-// The letters a person's id and a contact's start with, before a digit
-// from 2 to 9 and four of randomChars (D2pdsm, D5pgvw).
+// The letters a person's id, a contact's and a service's start with, before
+// a digit from 2 to 9 and four of randomChars (D2pdsm, D5pgvw, D7nsx4).
 const (
 	personPrefix  = "p"
 	contactPrefix = "c"
+	servicePrefix = "s"
 )
 
 var (
 	personPattern  = regexp.MustCompile(`^` + personPrefix + randomTail + `$`)
 	contactPattern = regexp.MustCompile(`^` + contactPrefix + randomTail + `$`)
+	servicePattern = regexp.MustCompile(`^` + servicePrefix + randomTail + `$`)
 )
 
-// ErrNotAPersonID is returned, wrapped, for text that isn't a person's id
-// or a contact's.
-var ErrNotAPersonID = errors.New("not an id of the shape Ledger gives")
+// errNotIDShaped is returned, wrapped, for text that isn't an id of the
+// shape Ledger gives the one asked for: a person, a contact or a service.
+var errNotIDShaped = errors.New("not an id of the shape Ledger gives")
 
 // RandomPerson is a new person's id, drawn from the system's secure source
 // of randomness.
@@ -48,6 +58,12 @@ func RandomPerson() Person {
 // source of randomness.
 func RandomContact() Contact {
 	return Contact(randomID(contactPrefix, secureByte))
+}
+
+// RandomService is a new service's id, drawn from the system's secure
+// source of randomness.
+func RandomService() Service {
+	return Service(randomID(servicePrefix, secureByte))
 }
 
 // PersonFromName is the id made from name for a person, as the migration to
@@ -81,7 +97,7 @@ func hashed(text string) func() byte {
 // included.
 func ParsePersonID(s string) (Person, error) {
 	if !personPattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a person, such as p4tq8n", s, ErrNotAPersonID)
+		return "", fmt.Errorf("%q is %w for a person, such as p4tq8n", s, errNotIDShaped)
 	}
 	return Person(s), nil
 }
@@ -89,15 +105,41 @@ func ParsePersonID(s string) (Person, error) {
 // ParseContactID reads a contact's id, refusing any other text.
 func ParseContactID(s string) (Contact, error) {
 	if !contactPattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a contact, such as c7hw2d", s, ErrNotAPersonID)
+		return "", fmt.Errorf("%q is %w for a contact, such as c7hw2d", s, errNotIDShaped)
 	}
 	return Contact(s), nil
 }
 
-// CheckName refuses a name no one can go by, person or contact: none, once
-// spaces are trimmed; Claude's, as no one but Claude goes by it; and one
-// shaped as a person's or a contact's id, with *IDShapedError, as a name
-// given where an id may be would read as that id (D2pdsm).
+// ParseServiceID reads a service's id, refusing any other text.
+func ParseServiceID(s string) (Service, error) {
+	if !servicePattern.MatchString(s) {
+		return "", fmt.Errorf("%q is %w for a service, such as s4abcd", s, errNotIDShaped)
+	}
+	return Service(s), nil
+}
+
+// ParseHolderID reads the id of a holder of access: a person's or a
+// service's, refusing any other text (D34w9t, D7nsx4).
+func ParseHolderID(s string) (Holder, error) {
+	if !personPattern.MatchString(s) && !servicePattern.MatchString(s) {
+		return "", fmt.Errorf("%q is %w for a person or a service, such as p4tq8n or s4abcd", s, errNotIDShaped)
+	}
+	return Holder(s), nil
+}
+
+// Person is h as the id of one of the people, and whether it is one: not
+// where h is a service's (D7nsx4).
+func (h Holder) Person() (Person, bool) {
+	if !personPattern.MatchString(string(h)) {
+		return "", false
+	}
+	return Person(h), true
+}
+
+// CheckName refuses a name nothing can go by, person, contact or service:
+// none, once spaces are trimmed; Claude's, as no one but Claude goes by it;
+// and one shaped as an id Ledger gives, with *IDShapedError, as a name given
+// where an id may be would read as that id (D2pdsm, D7nsx4).
 func CheckName(name string) error {
 	name = strings.TrimSpace(name)
 	switch {
@@ -106,41 +148,41 @@ func CheckName(name string) error {
 	case IsClaude(name):
 		return errors.New("no one but Claude goes by the name Claude")
 	case personPattern.MatchString(name):
-		return &IDShapedError{Name: name}
+		return &IDShapedError{Name: name, Of: "a person's"}
 	case contactPattern.MatchString(name):
-		return &IDShapedError{Name: name, Contact: true}
+		return &IDShapedError{Name: name, Of: "a contact's"}
+	case servicePattern.MatchString(name):
+		return &IDShapedError{Name: name, Of: "a service's"}
 	}
 	return nil
 }
 
-// IDShapedError is a name shaped as a person's id, or a contact's, which no
-// one can go by.
+// IDShapedError is a name shaped as an id Ledger gives, which nothing can go
+// by.
 type IDShapedError struct {
-	Name    string
-	Contact bool // shaped as a contact's id
+	Name string
+	Of   string // whose id it is shaped as: a person's, a contact's or a service's
 }
 
 func (e *IDShapedError) Error() string {
-	kind := "a person's"
-	if e.Contact {
-		kind = "a contact's"
-	}
-	return fmt.Sprintf("%s is shaped as %s id, and no one goes by an id as their name", e.Name, kind)
+	return fmt.Sprintf("%s is shaped as %s id, and an id is never a name", e.Name, e.Of)
 }
 
-// Named is an id with the name it goes by: a person, or a contact. The name
-// is a label, and the id what the record holds (D2pdsm).
+// Named is an id with the name it goes by: a person, a contact or a
+// service. The name is a label, and the id what the record holds (D2pdsm).
 type Named[T ~string] struct {
 	ID   T
 	Name string
-	// Left is the day one of the people left the project, as PeopleFile
-	// marks their line; "" for one still on it, and for every contact, as
-	// only people leave (D3nyz2).
+	// Left is the day one of the people left the project, or a service was
+	// removed from it, as PeopleFile marks their line, left for a person and
+	// removed for a service; "" for one still on it, and for every contact,
+	// as a contact never holds access (D3nyz2, D3kx4v).
 	Left Date
 }
 
-// HasLeft reports whether n is one of the people marked as having left the
-// project: the one test of it, wherever it is asked (D3nyz2).
+// HasLeft reports whether n has left the project: one of the people marked
+// as having left, or a service marked removed. It is the one test of
+// either, wherever it is asked (D3nyz2, D3kx4v).
 func (n Named[T]) HasLeft() bool { return n.Left != "" }
 
 // PeopleFile lists a project's people and contacts, by its path from the
@@ -152,11 +194,13 @@ const PeopleFile = Dir + "/people.toml"
 // who has left, as Name and NameIn print it (D3nyz2).
 const leftNote = "left"
 
-// People are a project's people, who use Ledger, and its contacts, outside
-// it, each an id with a name, as .ledger/people.toml lists them (D5pgvw).
+// People are a project's people, who use Ledger, its contacts, outside it,
+// and its services, holding access without being people, each an id with a
+// name, as .ledger/people.toml lists them (D5pgvw, D7nsx4).
 type People struct {
 	persons  []Named[Person]
 	contacts []Named[Contact]
+	services []Named[Service]
 }
 
 // NewPeople are these people and contacts.
@@ -170,7 +214,8 @@ func (p People) With(person Named[Person]) People {
 	if p.Has(person.ID) {
 		return p
 	}
-	return People{persons: append(slices.Clone(p.persons), person), contacts: p.contacts}
+	p.persons = append(slices.Clone(p.persons), person)
+	return p
 }
 
 // Persons are the people, in the order listed.
@@ -236,22 +281,53 @@ func (p People) left(id Person) *LeftError {
 	return &LeftError{Person: n, Handle: p.Handle(string(id))}
 }
 
-// CheckPersonName refuses name for a new person where a contact goes by
-// it, with *SharedNameError: a person and a contact never share a name, as
-// one name naming both reads as either (D5pgvw).
+// CheckPersonName refuses name for a new person where a contact or a
+// service goes by it, with *SharedNameError: a person, a contact and a
+// service never share a name, as one name naming two kinds reads as either
+// (D5pgvw, D7nsx4).
 func (p People) CheckPersonName(name string) error {
-	return sharedName(named(p.contacts, name), true)
+	return cmp.Or(sharedName(named(p.contacts, name), contactsName, kindsApart), sharedName(named(p.services, name), servicesName, kindsApart))
 }
 
 // CheckContactName refuses name for a new contact where one of the people
-// goes by it, as CheckPersonName refuses a contact's for a person.
+// or a service goes by it, as CheckPersonName refuses a contact's for a
+// person.
 func (p People) CheckContactName(name string) error {
-	return sharedName(named(p.persons, name), false)
+	return cmp.Or(sharedName(named(p.persons, name), personsName, kindsApart), sharedName(named(p.services, name), servicesName, kindsApart))
 }
 
-// sharedName refuses a name going, those listed by it, contacts where
-// contacts, go by already; nil where none do.
-func sharedName[T ~string](going []Named[T], contacts bool) error {
+// CheckServiceName refuses name for a new service where one of the people
+// or a contact goes by it, as CheckPersonName refuses a contact's for a
+// person, and where another service goes by it, removed or not, as no two
+// services share a name: the one test of it, wherever it is asked (D7nsx4,
+// D3kx4v).
+func (p People) CheckServiceName(name string) error {
+	return cmp.Or(
+		sharedName(named(p.persons, name), personsName, kindsApart),
+		sharedName(named(p.contacts, name), contactsName, kindsApart),
+		sharedName(named(p.services, name), servicesName, servicesApart),
+	)
+}
+
+// What SharedNameError words a name as, by the kind of those going by it.
+const (
+	personsName  = "the name of one of the people"
+	contactsName = "a contact's name"
+	servicesName = "a service's name"
+)
+
+// The rules SharedNameError gives for refusing a name: one for a name
+// another kind goes by, and one for a service's name another service goes
+// by.
+const (
+	kindsApart    = "a person, a contact and a service never share a name"
+	servicesApart = "no two services share one"
+)
+
+// sharedName refuses the name those in going go by already, of saying
+// whose name it is, and rule why it is refused; nil where going holds no
+// one.
+func sharedName[T ~string](going []Named[T], of, rule string) error {
 	if len(going) == 0 {
 		return nil
 	}
@@ -259,23 +335,21 @@ func sharedName[T ~string](going []Named[T], contacts bool) error {
 	for i, n := range going {
 		ids[i] = string(n.ID)
 	}
-	return &SharedNameError{Name: going[0].Name, IDs: ids, Contact: contacts}
+	return &SharedNameError{Name: going[0].Name, IDs: ids, Of: of, Rule: rule}
 }
 
-// SharedNameError is a name for someone new that one of the other kind
-// goes by: a person and a contact never share one (D5pgvw).
+// SharedNameError is a name for someone new that another goes by: a
+// person, a contact and a service never share one, nor do two services
+// (D5pgvw, D7nsx4).
 type SharedNameError struct {
-	Name    string   // as listed
-	IDs     []string // of each going by it
-	Contact bool     // whether those going by it are contacts
+	Name string   // as listed
+	IDs  []string // of each going by it
+	Of   string   // what the name is, by the kind of those going by it: a contact's name, say
+	Rule string   // why it is refused
 }
 
 func (e *SharedNameError) Error() string {
-	kind := "the name of one of the people"
-	if e.Contact {
-		kind = "a contact's name"
-	}
-	return fmt.Sprintf("%s is %s, as %s, and a person and a contact never share one", e.Name, kind, AndList(e.IDs))
+	return fmt.Sprintf("%s is %s, as %s, and %s", e.Name, e.Of, AndList(e.IDs), e.Rule)
 }
 
 // HasContact reports whether id is one of the contacts.
@@ -283,43 +357,67 @@ func (p People) HasContact(id Contact) bool {
 	return slices.ContainsFunc(p.contacts, func(n Named[Contact]) bool { return n.ID == id })
 }
 
-// Name is how Ledger prints the person or contact with id: their current
-// name, marked where they have left, as "Dana (left)"; Claude for Claude;
-// and id itself where no one listed has it, as for a line taken out by
-// hand, which the check refuses (D3nyz2).
+// Name is how Ledger prints the person, contact or service with id: their
+// current name, marked where they have left, as "Dana (left)", and a
+// service's, as "GitHub checks (service)", or "GitHub checks (service,
+// removed)" once removed (D3kx4v); Claude for Claude; and id itself
+// where no one listed has it, as for a line taken out by hand, which the
+// check refuses (D3nyz2, D7nsx4).
 func (p People) Name(id string) string { return p.noted(id, " (", ")") }
 
 // NameIn is Name for a place inside brackets of its own, as "Dana, left".
 func (p People) NameIn(id string) string { return p.noted(id, ", ", "") }
 
 // noted is the current name of id, with leftNote after it, between before
-// and after, where they have left.
+// and after, where they have left, serviceNote where it is a service's, and
+// removedNote after that where the service is removed.
 func (p People) noted(id, before, after string) string {
-	if p.HasLeft(Person(id)) {
-		return p.Label(id) + before + leftNote + after
+	var note string
+	switch {
+	case p.HasLeft(Person(id)):
+		note = leftNote
+	case p.Gone(Holder(id)):
+		note = serviceNote + ", " + removedNote
+	case p.HasService(Service(id)):
+		note = serviceNote
+	default:
+		return p.Label(id)
 	}
-	return p.Label(id)
+	return p.Label(id) + before + note + after
 }
 
-// Label is the current name of the person or contact with id, as their line
-// gives it, with no note of their leaving: how Claude speaks to the person
-// at the keyboard. Claude for Claude, and id itself where no one listed has
-// it.
+// Label is the current name of the person, contact or service with id, as
+// their line gives it, with no note of their leaving: how Claude speaks to
+// the person at the keyboard. Claude for Claude, and id itself where no one
+// listed has it.
 func (p People) Label(id string) string {
 	if n, ok := p.person(Person(id)); ok {
 		return n.Name
 	}
-	if i := slices.IndexFunc(p.contacts, func(n Named[Contact]) bool { return string(n.ID) == id }); i >= 0 {
-		return p.contacts[i].Name
+	if name, ok := nameIn(p.contacts, id); ok {
+		return name
+	}
+	if name, ok := nameIn(p.services, id); ok {
+		return name
 	}
 	return id
 }
 
-// Handle is the word a printed command takes to name the person or contact
-// with id: their name, or their id where another shares the name.
+// nameIn is the name of the one in list with id, if one has it.
+func nameIn[T ~string](list []Named[T], id string) (string, bool) {
+	i := slices.IndexFunc(list, func(n Named[T]) bool { return string(n.ID) == id })
+	if i < 0 {
+		return "", false
+	}
+	return list[i].Name, true
+}
+
+// Handle is the word a printed command takes to name the person, contact
+// or service with id: their name, or their id where another shares the
+// name.
 func (p People) Handle(id string) string {
 	name := p.Label(id)
-	if len(matching(p.persons, name))+len(matching(p.contacts, name)) > 1 {
+	if len(matching(p.persons, name))+len(matching(p.contacts, name))+len(matching(p.services, name)) > 1 {
 		return id
 	}
 	return name
@@ -333,7 +431,7 @@ func (p People) Lookup(word string) []Named[Person] {
 
 // Person reads word, a name or an id, as one of the people, or Claude, by
 // their id. field names what gave it, in the refusal. It refuses a word that
-// names no one, or a contact, and a name two of the people share.
+// names no one, a contact or a service, and a name two of the people share.
 func (p People) Person(field, word string) (Person, error) {
 	if IsClaude(word) {
 		return Claude, nil
@@ -342,6 +440,8 @@ func (p People) Person(field, word string) (Person, error) {
 	switch {
 	case len(found) == 0 && len(matching(p.contacts, word)) > 0:
 		return "", fmt.Errorf("%s names %s, a contact: give one of the people, or Claude, and name the contact in ask or from", field, word)
+	case len(found) == 0 && len(matching(p.services, word)) > 0:
+		return "", namesService(field, word, "give one of the people, or Claude")
 	case len(found) == 0:
 		return "", &UnknownNameError{Field: field, Word: word, OrClaude: true}
 	}
@@ -367,12 +467,14 @@ func (p People) SectionPerson(field, word string) (Person, error) {
 
 // Contact reads word, a name or an id, as one of the contacts, by their id.
 // field names what gave it, in the refusal. It refuses a word that names no
-// contact, or one of the people, and a name two contacts share.
+// contact, one of the people or a service, and a name two contacts share.
 func (p People) Contact(field, word string) (Contact, error) {
 	found := matching(p.contacts, word)
 	switch {
 	case len(found) == 0 && len(matching(p.persons, word)) > 0:
 		return "", fmt.Errorf("%s names %s, one of the people, not a contact: a person is named in by, for or agreed, and a contact, outside Ledger, in ask or from", field, word)
+	case len(found) == 0 && len(matching(p.services, word)) > 0:
+		return "", namesService(field, word, "give a contact, someone outside Ledger whose answer or word the record carries")
 	case len(found) == 0:
 		return "", &UnknownNameError{Field: field, Word: word, Contact: true}
 	}

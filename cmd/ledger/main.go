@@ -9,13 +9,16 @@ import (
 	"os/exec" //nolint:depguard // for LookPath alone, finding the ledger git's hooks call; git still runs through internal/git
 	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/leeovery/ledger/internal/check"
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/cli"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/people"
@@ -33,12 +36,15 @@ func main() {
 
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
-// interrupted. From the environment, Ledger reads the PATH, where it finds
-// the ledger git's hooks and filter call; LEDGER_KEY, a key given beside
-// the keys folder; and XDG_CONFIG_HOME, or else HOME, for where the keys
-// folder is. The git it runs inherits it all, as git reads its own there.
+// interrupted, by Ctrl-C, SIGTERM or SIGHUP, so a command stopped any of
+// those ways undoes what it must, as github on takes a grant back. From the environment, Ledger reads GITHUB_ACTIONS, which
+// GitHub Actions sets to true where a check runs on it; the PATH, where it finds
+// the ledger git's hooks and filter call, and gh, which keeps the secret of
+// the check on GitHub; LEDGER_KEY, a key given beside the keys folder; and
+// XDG_CONFIG_HOME, or else HOME, for where the keys folder is. The git and
+// gh it runs inherit it all, as each reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
 	repo := git.Repo{Runner: git.Exec{}}
@@ -49,30 +55,38 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	machine := setup.Machine{Git: git.Exec{}, Binary: binary, Self: at}
 	reopener := encryption.Reopener{Git: git.Exec{}}
 	grants := encryption.Access{Git: git.Exec{}, Now: time.Now}
+	services := people.ServiceAdder{Git: git.Exec{}, NewService: record.RandomService, Access: grants}
+	removes := people.ServiceRemover{Git: git.Exec{}, Now: time.Now, Access: grants}
+	hub := gh.CLI{Runner: gh.Exec{}}
 	deps := cli.Deps{
-		Version:     version,
-		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
-		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, writes) },
-		Now:         time.Now,
-		NewID:       record.RandomID,
-		Out:         stdout,
-		Err:         stderr,
-		ReadFile:    os.ReadFile,
-		Checker:     check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION")},
-		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
-		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
-		Git:         git.Exec{},
-		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrations},
-		Keys:        folder,
-		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),
-		Machine:     machine,
-		Enabler:     encryption.Enabler{Git: git.Exec{}, Keys: folder, Machine: machine, Now: time.Now},
-		Disabler:    encryption.Disabler{Git: git.Exec{}, Reopener: reopener},
-		Access:      grants,
-		Reopener:    reopener,
-		Joiner:      people.Joiner{Git: git.Exec{}, NewPerson: record.RandomPerson, Keys: folder, Access: grants},
-		Leaver:      people.Leaver{Git: git.Exec{}, Now: time.Now, Access: grants},
-		NewContact:  record.RandomContact,
+		Version:        version,
+		Open:           func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
+		Locate:         func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, writes) },
+		Now:            time.Now,
+		NewID:          record.RandomID,
+		Out:            stdout,
+		Err:            stderr,
+		ReadFile:       os.ReadFile,
+		Checker:        check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION"), Hosted: os.Getenv("GITHUB_ACTIONS") == "true"},
+		Initialiser:    setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
+		Guard:          claudehooks.Guard{Git: git.Exec{}, Format: writes},
+		Git:            git.Exec{},
+		Migrator:       migrate.Migrator{Git: git.Exec{}, Migrations: migrations},
+		Keys:           folder,
+		LedgerKey:      keys.Given(os.Getenv("LEDGER_KEY")),
+		Machine:        machine,
+		Enabler:        encryption.Enabler{Git: git.Exec{}, Keys: folder, Machine: machine, Now: time.Now},
+		Disabler:       encryption.Disabler{Git: git.Exec{}, Reopener: reopener},
+		Access:         grants,
+		Reopener:       reopener,
+		Joiner:         people.Joiner{Git: git.Exec{}, NewPerson: record.RandomPerson, Keys: folder, Access: grants},
+		Leaver:         people.Leaver{Git: git.Exec{}, Now: time.Now, Access: grants},
+		NewContact:     record.RandomContact,
+		ServiceAdder:   services,
+		ServiceRemover: removes,
+		GitHubOn:       github.Enabler{Git: git.Exec{}, GitHub: hub, Service: services, Version: version},
+		GitHubOff:      github.Disabler{Git: git.Exec{}, GitHub: hub, Service: removes},
+		Repinner:       github.Repinner{Git: git.Exec{}, Version: version},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)

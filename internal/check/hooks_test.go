@@ -29,7 +29,7 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 			fake := gittest.New().Stdout(githookstest.Probe, "ledger-probe\n").Stdout(githookstest.Entries, githookstest.Ledgers(passingLedger(t), tt.hooks...))
 			writeClaudeSetup(t, root)
 
-			got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
+			got, err := Checker{}.hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
 
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("hooksReport() = %+v, %v; want %+v", got, err, tt.want)
@@ -38,11 +38,25 @@ func TestHooksAreReportedInGithooksWords(t *testing.T) {
 	}
 }
 
+// A host, such as GitHub Actions, runs no git hooks, so a check there never
+// reports them off.
+func TestAHostedCheckReportsNoHooksOff(t *testing.T) {
+	root := t.TempDir()
+	fake := gittest.New()
+	writeClaudeSetup(t, root)
+
+	got, err := Checker{Hosted: true}.hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
+
+	if err != nil || len(got) != 0 || len(fake.Ran()) != 0 {
+		t.Errorf("hooksReport() on a host = %+v, %v, ran %v; want nothing, git never asked", got, err, fake.Ran())
+	}
+}
+
 func TestWhatIsMissingOfLedgersClaudeCodeSetupIsReportedInClaudesetupsWords(t *testing.T) {
 	root := t.TempDir()
 	fake := githookstest.On(gittest.New(), passingLedger(t))
 
-	got, err := hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
+	got, err := Checker{}.hooksReport(t.Context(), git.Repo{Runner: fake, Dir: root})
 
 	var want []Finding
 	for _, text := range claudesetup.Read(root).Reports() {

@@ -47,8 +47,12 @@ type Result struct {
 	Encrypted bool
 	// Lock is, where the record is kept encrypted, the first line of it read
 	// out of git that no key on this machine opens: the record is locked
-	// here, and what reads its content wasn't checked.
+	// here, and only what stays plain was checked.
 	Lock project.Lock
+	// UnheldBase is the base a subject made with Since names where this
+	// repository doesn't hold it, as after a push forced over the commits
+	// it named: only the tip was judged.
+	UnheldBase string
 }
 
 // Refused reports whether the check found a problem.
@@ -60,6 +64,7 @@ type Subject struct {
 	merge bool   // a merge git made, its pre-merge-commit hook run before MERGE_HEAD
 	rev   string // a commit, as the caller named it
 	push  *Push  // the push a commit goes in, where the pre-push hook checks it
+	since string // a commit before rev, as the caller named it, whose commits since it rev brings
 }
 
 // Push is a push, as git's pre-push hook gives it: the remote, by name or
@@ -99,6 +104,13 @@ func Merge() Subject { return Subject{index: true, merge: true} }
 // Commit is what the commit rev names holds.
 func Commit(rev string) Subject { return Subject{rev: rev} }
 
+// Since is what the commit rev names holds, and every commit it holds that
+// base doesn't, as a pull request or a push brings them to a host, which
+// runs no hooks: each judged as pre-push judges the commits it sends. A
+// base of zeros, as GitHub gives for a branch pushed new, brings nothing
+// to judge beside rev.
+func Since(rev, base string) Subject { return Subject{rev: rev, since: base} }
+
 // Pushed is what the commit rev names holds, pushed as p.
 func Pushed(rev string, p Push) Subject { return Subject{rev: rev, push: &p} }
 
@@ -127,6 +139,10 @@ type Checker struct {
 	// set none. A check of a merge names, from it, the branch the merge
 	// joins, where lines from before format 7 are found.
 	ReflogAction string
+	// Hosted is a check run on a host, such as GitHub Actions, which runs no
+	// git hooks: it reports none off, and says to mend a merge it refuses
+	// on a machine with them.
+	Hosted bool
 	// Migrations are the migrations this Ledger ships, migrate.Migrations():
 	// a commit at an older format is read through them, in memory, as the
 	// format the project's Ledger writes.
@@ -158,12 +174,20 @@ type Checker struct {
 // the record encrypted, by its own settings, it refuses a file of it that
 // git stored with a line left plain (D104), read as git stores it; but a
 // commit checked by git's pre-push hook leaves them to StoredPlainSent,
-// which reads every commit the push sends, as history keeps them. What it
+// which reads every commit the push sends, as history keeps them. A subject
+// of Since judges too, on a record kept encrypted, every commit it brings,
+// as pre-push does: the first that stored a line plain, which stands for
+// the tip's own, and the first merge among them but the tip that crossed
+// access unrotated; where the base isn't held, the tip alone, naming the
+// base in UnheldBase. Hosted, it reports no hooks off, and a merge it refuses is
+// mended on a machine with them, as mendHosted says. What it
 // reads out of git of a record kept encrypted is opened with c.Keys first,
 // as is the working tree where the subject is it; where a line of either
-// stays sealed, the record is locked on this machine, and it checks none of
-// its content, finding only plain lines, what git ignores and the hooks, and
-// names the first such line, in path order, in Lock. Its error is a failure
+// stays sealed, the record is locked on this machine, as on a check run
+// with no key, and it reads none of its entries, judging only what stays
+// plain: the people file, the access files and requests, the names of its
+// files and the crossing rule, with plain lines, what git ignores and the
+// hooks; and it names the first such line, in path order, in Lock. Its error is a failure
 // to look, never a problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
@@ -214,7 +238,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if !ok {
 		return unset(v, held)
 	}
-	var found judged
+	found := judged{problems: nameProblems(v)}
 	if !rd.lock.Locked() {
 		if found, err = judgeContent(ctx, v, held); err != nil {
 			return Result{}, err
@@ -224,7 +248,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	hooks, err := hooksReport(ctx, repo)
+	hooks, err := c.hooksReport(ctx, repo)
 	if err != nil {
 		return Result{}, err
 	}
@@ -236,12 +260,20 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	b, err := c.brought(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(b.plain) > 0 {
+		v.plain = nil // the commit that stored the line is named, with how to rewrite it
+	}
 	return Result{
-		Problems:  slices.Concat(v.plain, accessProblems, crossed, found.problems),
-		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
-		Format:    v.format,
-		Encrypted: v.p.Settings.Encrypt,
-		Lock:      rd.lock,
+		Problems:   slices.Concat(v.plain, b.plain, accessProblems, crossed, b.crossed, found.problems),
+		Reports:    slices.Concat(accessReports, found.reports, ignored, hooks),
+		Format:     v.format,
+		Encrypted:  v.p.Settings.Encrypt,
+		Lock:       rd.lock,
+		UnheldBase: b.unheld,
 	}, nil
 }
 

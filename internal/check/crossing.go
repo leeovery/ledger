@@ -38,13 +38,24 @@ func (c Checker) crossing(ctx context.Context, repo git.Repo, v subjectView, s S
 		return nil, err
 	}
 	fix := fault.fix
-	if s.isCommit() {
+	switch {
+	case s.isCommit() && c.Hosted:
+		fix = mendHosted
+	case s.isCommit():
 		if fix, err = undoChecked(ctx, repo, v.tip, fault); err != nil {
 			return nil, err
 		}
 	}
 	return []Finding{{Text: fault.why + "; " + fix}}, nil
 }
+
+// mendHosted is how to mend a merge a host refuses, as GitHub's check of a
+// pull request, at the merge GitHub makes of it, or of a push to the
+// default branch: no one can undo the merge it checks, so the pull
+// request's branch takes the default branch in on a machine with the
+// hooks, rotated, or the default branch is rotated where the merge landed.
+const mendHosted = "on a machine with Ledger's hooks, merge the default branch into the pull request's branch, run ledger access rotate in the merge, commit it, " +
+	"and push the branch; where the merge is on the default branch already, run ledger access rotate there, commit it, and push"
 
 // settingsIn are the format and encrypt settings text, a .ledger.toml,
 // gives, each read alone, judging no other: all a merge's access is judged
@@ -78,17 +89,25 @@ func UnrotatedSent(ctx context.Context, repo git.Repo, s Sent) (Finding, bool, e
 	if err != nil {
 		return Finding{}, false, err
 	}
+	merge, fault, found, err := firstUnrotated(ctx, repo, merges)
+	if !found {
+		return Finding{}, false, err
+	}
+	fix, err := undoSent(ctx, repo, merge, s, fault)
+	return Finding{Text: fault.why + "; " + fix}, err == nil, err
+}
+
+// firstUnrotated is the first of merges, merge commits in order, whose
+// access judgeMergeCommit refuses, with what it found, and whether there
+// is one.
+func firstUnrotated(ctx context.Context, repo git.Repo, merges []string) (string, mergeFault, bool, error) {
 	for _, merge := range merges {
 		fault, found, err := judgeMergeCommit(ctx, repo, merge)
-		if err != nil {
-			return Finding{}, false, err
-		}
-		if found {
-			fix, err := undoSent(ctx, repo, merge, s, fault)
-			return Finding{Text: fault.why + "; " + fix}, err == nil, err
+		if err != nil || found {
+			return merge, fault, found, err
 		}
 	}
-	return Finding{}, false, nil
+	return "", mergeFault{}, false, nil
 }
 
 // judgeMergeCommit is what judgeMerge finds of merge, a merge commit, where
@@ -171,7 +190,7 @@ func unrotatedMerge(names []string) mergeFault {
 		why: fmt.Sprintf("both sides of this merge changed the access files in %s since they parted, and %s %s, so no ledger access rotate has run in it: "+
 			"without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's",
 			access.Dir, record.AndList(paths), stands),
-		fix:   "run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge",
+		fix:   "run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, and each service still listed, then commit the merge",
 		again: "merge again, run ledger access rotate in the merge, and commit it",
 	}
 }

@@ -1,6 +1,6 @@
 # Commands: every `ledger` command, by job
 
-Ledger has 20 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+Ledger has 22 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
 
 ```sh
 # List the commands
@@ -27,6 +27,7 @@ ledger list --help
 ## Checking
 
 - [`ledger check`: hold the record to its rules](commands/check.md)
+- [`ledger github`: check each pull request on GitHub](commands/github.md)
 
 ## Setting up
 
@@ -49,6 +50,7 @@ Claude runs `ledger join` for you at your first session in a project someone els
 - [`ledger key`: make the key that opens encrypted records](commands/key.md)
 - [`ledger encrypt`: keep the record encrypted in git](commands/encrypt.md)
 - [`ledger access`: choose who can read the record](commands/access.md)
+- [`ledger service`: give a service its own access](commands/service.md)
 
 Git runs one more, `ledger filter`, to seal and open the lines of an encrypted record. You never run it yourself, so it has no doc, and `ledger --help` leaves it out.
 
@@ -71,7 +73,7 @@ Every command exits with one of these codes:
 Without `--json`, an error goes to standard error. Each line of it starts `ledger:`, then any fix follows on a line starting `fix:`. Here `.ledger.toml` names a format newer than this Ledger knows:
 
 ```text
-ledger: .ledger.toml: the record is format 8, newer than this Ledger, which knows format 7 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
+ledger: .ledger.toml: the record is format 9, newer than this Ledger, which knows format 8 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it
 fix: upgrade Ledger
 ```
 

@@ -21,16 +21,17 @@ import (
 // people beyond them, by name.
 const PeopleFormat = 7
 
-// PeopleFile lists a project's people and contacts, from format 7, merged
-// by union as the log is, so two people joining on one day keep both
-// (D6qbqw). It is kept plain where the record is encrypted, so a machine
-// with no key can join.
+// PeopleFile lists a project's people and contacts, from format 7, and its
+// services, from format 8, merged by union as the log is, so two people
+// joining on one day keep both (D6qbqw). It is kept plain where the record
+// is encrypted, so a machine with no key can join.
 const PeopleFile = record.PeopleFile
 
-// Who are the people and the contacts PeopleFile lists.
+// Who are the people, the contacts and the services PeopleFile lists.
 type Who struct {
 	People   []record.Named[record.Person]
 	Contacts []record.Named[record.Contact]
+	Services []record.Named[record.Service]
 }
 
 // namedTOML is a contact as PeopleFile lists them.
@@ -48,21 +49,69 @@ type personTOML struct {
 	Left any    `toml:"left"`
 }
 
+// serviceTOML is a service as PeopleFile lists them: a contact's fields,
+// and the day it was removed, where it has been, as a person's left is
+// read (D3kx4v).
+type serviceTOML struct {
+	ID      string `toml:"id"`
+	Name    string `toml:"name"`
+	Removed any    `toml:"removed"`
+}
+
+func (p personTOML) plain() namedTOML  { return namedTOML{ID: p.ID, Name: p.Name} }
+func (p personTOML) day() any          { return p.Left }
+func (s serviceTOML) plain() namedTOML { return namedTOML{ID: s.ID, Name: s.Name} }
+func (s serviceTOML) day() any         { return s.Removed }
+
+// datedTOML is a line of PeopleFile that may mark the day its one left the
+// project: one of the people's, or a service's.
+type datedTOML interface {
+	plain() namedTOML
+	day() any
+}
+
+// marking is how a kind's line in PeopleFile marks the day its one left
+// the project, and the words for them: left for one of the people, removed
+// for a service (D3nyz2, D3kx4v). A contact's line marks nothing, so it is
+// worded as a person's.
+type marking struct {
+	key  string // the key that marks the day
+	when string // what the day is, in words: "they left"
+	goes string // who goes by the line's name, in words: "they go"
+}
+
+var (
+	personMarking  = marking{key: "left", when: "they left", goes: "they go"}
+	serviceMarking = marking{key: "removed", when: "it was removed", goes: "it goes"}
+)
+
 // whoTOML is PeopleFile as it is read.
 type whoTOML struct {
-	People   []personTOML `toml:"people"`
-	Contacts []namedTOML  `toml:"contacts"`
+	People   []personTOML  `toml:"people"`
+	Contacts []namedTOML   `toml:"contacts"`
+	Services []serviceTOML `toml:"services"`
+}
+
+// misplacedMarks say why a mark on another kind's line is refused, by its
+// key: only the people leave, and only services are removed (D3nyz2,
+// D3kx4v).
+var misplacedMarks = map[string]string{
+	"people.removed":   "only a service is removed, and one of the people leaves, marked left",
+	"services.left":    "only the people leave, and a service is removed, marked removed",
+	"contacts.left":    "a contact never leaves, nor is removed",
+	"contacts.removed": "a contact never leaves, nor is removed",
 }
 
 // tomlDate is the name of the location the TOML decoder gives a time.Time
 // read from a date alone, such as 2026-12-17, with no time of day.
 const tomlDate = "date-local"
 
-// ParsePeople reads the people and the contacts from the text of
-// PeopleFile, naming every problem it finds: a key it doesn't know, a
-// contact's left among them, as only people leave; an id of the wrong shape
-// or listed twice; a name that's empty or Claude's; and a left that isn't
-// a date.
+// ParsePeople reads the people, the contacts and the services from the
+// text of PeopleFile, naming every problem it finds: a key it doesn't know,
+// a contact's left or removed, a service's left and a person's removed
+// among them, as only people leave and only services are removed; an id of
+// the wrong shape or listed twice; a name that's empty or Claude's; and a
+// left or a removed that isn't a date.
 func ParsePeople(text []byte) (Who, error) {
 	var w whoTOML
 	meta, err := toml.Decode(string(text), &w)
@@ -71,17 +120,16 @@ func ParsePeople(text []byte) (Who, error) {
 	}
 	var problems []string
 	for _, key := range meta.Undecoded() {
-		problems = append(problems, fmt.Sprintf("unknown key %q", key.String()))
-	}
-	persons, personProblems := named("people", personsNamed(w.People), record.ParsePersonID)
-	for i, p := range w.People {
-		var err error
-		if persons[i].Left, err = leftOn(p.Left); err != nil {
-			personProblems = append(personProblems, fmt.Sprintf("people: %s: %v", p.ID, err))
+		problem := fmt.Sprintf("unknown key %q", key.String())
+		if why, ok := misplacedMarks[key.String()]; ok {
+			problem += ": " + why
 		}
+		problems = append(problems, problem)
 	}
+	persons, personProblems := datedNamed("people", personMarking, w.People, record.ParsePersonID)
 	contacts, contactProblems := named("contacts", w.Contacts, record.ParseContactID)
-	problems = slices.Concat(problems, personProblems, contactProblems, twice(persons, contacts))
+	services, serviceProblems := datedNamed("services", serviceMarking, w.Services, record.ParseServiceID)
+	problems = slices.Concat(problems, personProblems, contactProblems, serviceProblems, twice(persons, contacts, services))
 	if len(problems) > 0 {
 		errs := make([]error, len(problems))
 		for i, p := range problems {
@@ -89,45 +137,81 @@ func ParsePeople(text []byte) (Who, error) {
 		}
 		return Who{}, errors.Join(errs...)
 	}
-	return Who{People: persons, Contacts: contacts}, nil
+	return Who{People: persons, Contacts: contacts, Services: services}, nil
 }
 
-// personsNamed are people, each by their id and name, as a contact is read.
-func personsNamed(people []personTOML) []namedTOML {
-	out := make([]namedTOML, len(people))
-	for i, p := range people {
-		out[i] = namedTOML{ID: p.ID, Name: p.Name}
+// datedNamed reads list, the lines listed under key, as named reads them,
+// and the day each marks as m says, as dayOn reads it.
+func datedNamed[L datedTOML, T ~string](key string, m marking, list []L, parse func(string) (T, error)) ([]record.Named[T], []string) {
+	plain := make([]namedTOML, len(list))
+	for i, l := range list {
+		plain[i] = l.plain()
 	}
-	return out
+	out, problems := named(key, plain, parse)
+	for i, l := range list {
+		var err error
+		if out[i].Left, err = m.dayOn(l.day()); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %s: %v", key, plain[i].ID, err))
+		}
+	}
+	return out, problems
 }
 
-// leftOn reads left, as a person's line gives it, as the day they left: ""
-// where it gives none. It refuses anything but a TOML date, and words text
-// in its quotes, which a date never has.
-func leftOn(left any) (record.Date, error) {
-	if left == nil {
+// dayOn reads day, as a line gives it under m's key, as the day it marks:
+// the day one of the people left, or a service was removed; "" where it
+// gives none. It refuses anything but a TOML date, and words text in its
+// quotes, which a date never has.
+func (m marking) dayOn(day any) (record.Date, error) {
+	if day == nil {
 		return "", nil
 	}
-	if t, ok := left.(time.Time); ok && t.Location().String() == tomlDate {
+	if t, ok := day.(time.Time); ok && t.Location().String() == tomlDate {
 		return record.DateOf(t), nil
 	}
-	given := fmt.Sprint(left)
-	if text, ok := left.(string); ok {
+	given := fmt.Sprint(day)
+	if text, ok := day.(string); ok {
 		given = strconv.Quote(text)
 	}
-	return "", fmt.Errorf("left is %s, and is the day they left, as a date, with no quotes, such as left = 2026-12-17", given)
+	return "", fmt.Errorf("%s is %s, and is the day %s, as a date, with no quotes, such as %s = 2026-12-17", m.key, given, m.when, m.key)
 }
 
 // EncodePeople is the text of PeopleFile listing w: each person, then each
-// contact, one a line with a blank line after it, the last included. Git's
-// union merge then keeps both lines of two people added on one day whole,
-// and merges a rename beside another change, on two branches, listing each
-// id once: the blank lines keep each entry's change a hunk of its own.
+// contact, then each service, one a line with a blank line after it, the
+// last included. Git's union merge then keeps both lines of two people
+// added on one day whole, and merges a rename beside another change, on two
+// branches, listing each id once: the blank lines keep each entry's change
+// a hunk of its own.
 func EncodePeople(w Who) []byte {
-	var b bytes.Buffer
-	writeList(&b, "people", lines(w.People))
+	b := bytes.NewBuffer(EncodeFormat7People(w))
 	b.WriteString("\n")
-	writeList(&b, "contacts", lines(w.Contacts))
+	writeList(b, servicesKey, lines(w.Services, serviceMarking.key))
+	return b.Bytes()
+}
+
+// EncodeFormat7People is the text of PeopleFile listing w as format 7 lists
+// them, as its migration writes it: each person, then each contact, as
+// EncodePeople writes them, and no services, which format 8 brings.
+func EncodeFormat7People(w Who) []byte {
+	var b bytes.Buffer
+	writeList(&b, "people", lines(w.People, personMarking.key))
+	b.WriteString("\n")
+	writeList(&b, "contacts", lines(w.Contacts, ""))
+	return b.Bytes()
+}
+
+// servicesKey is the key of the services' list in PeopleFile.
+const servicesKey = "services"
+
+// WithServices is text, the text of PeopleFile at format 7, with an empty
+// list of services after the rest, as EncodePeople writes one, and every
+// other line kept as written: as the migration to format 8 makes it.
+func WithServices(text []byte) []byte {
+	out := slices.Clone(text)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	b := bytes.NewBuffer(append(out, '\n'))
+	writeList(b, servicesKey, nil)
 	return b.Bytes()
 }
 
@@ -141,23 +225,25 @@ func writeList(w io.Writer, key string, items []string) {
 	_, _ = fmt.Fprint(w, "]\n")
 }
 
-// lines are list's people or contacts, each as its line in PeopleFile.
-func lines[T ~string](list []record.Named[T]) []string {
+// lines are list's people, contacts or services, each as its line in
+// PeopleFile, the day one left marked under mark: "" for contacts, which
+// never leave.
+func lines[T ~string](list []record.Named[T], mark string) []string {
 	out := make([]string, len(list))
 	for i, n := range list {
-		out[i] = line(string(n.ID), n.Name, n.Left)
+		out[i] = line(string(n.ID), n.Name, mark, n.Left)
 	}
 	return out
 }
 
-// line is one person or contact as PeopleFile lists them: an inline table
-// of their id, their name, and the day they left, a date, where they have,
-// with a comma after it, as every item has.
-func line(id, name string, left record.Date) string {
+// line is one person, contact or service as PeopleFile lists them: an
+// inline table of their id, their name, and the day they left, a date
+// under mark, where they have, with a comma after it, as every item has.
+func line(id, name, mark string, left record.Date) string {
 	if left == "" {
 		return fmt.Sprintf("  { id = %s, name = %s },", quoted(id), quoted(name))
 	}
-	return fmt.Sprintf("  { id = %s, name = %s, left = %s },", quoted(id), quoted(name), left)
+	return fmt.Sprintf("  { id = %s, name = %s, %s = %s },", quoted(id), quoted(name), mark, left)
 }
 
 // quoted is s as a TOML basic string.
@@ -191,6 +277,47 @@ func AddPerson(text []byte, p record.Named[record.Person]) ([]byte, error) {
 // last of the contacts, the whole file written as EncodePeople writes it.
 func AddContact(text []byte, c record.Named[record.Contact]) ([]byte, error) {
 	return rewrite(text, func(w *Who) { w.Contacts = append(w.Contacts, c) })
+}
+
+// AddService is text, the text of PeopleFile, with a service added as the
+// last of the services, the whole file written as EncodePeople writes it
+// (D7nsx4).
+func AddService(text []byte, s record.Named[record.Service]) ([]byte, error) {
+	return rewrite(text, func(w *Who) { w.Services = append(w.Services, s) })
+}
+
+// MarkRemoved is text, the text of PeopleFile, with the line of the
+// service with id marked removed on day, the whole file written as
+// EncodePeople writes it. The line stays, as a person's does once they
+// leave: a line taken out comes back in a merge by union (D3kx4v). It
+// refuses an id no service has.
+func MarkRemoved(text []byte, id record.Service, day record.Date) ([]byte, error) {
+	return markService(text, id, day)
+}
+
+// BringBack is text, the text of PeopleFile, with the line of the removed
+// service with id no longer marked removed, the whole file written as
+// EncodePeople writes it, as ledger service add brings it back (D3kx4v). It
+// refuses an id no service has.
+func BringBack(text []byte, id record.Service) ([]byte, error) {
+	return markService(text, id, "")
+}
+
+// markService is text, the text of PeopleFile, with the line of the service
+// with id marked removed on day, or with no mark where day is "".
+func markService(text []byte, id record.Service, day record.Date) ([]byte, error) {
+	var listed bool
+	out, err := rewrite(text, func(w *Who) {
+		for i, s := range w.Services {
+			if s.ID == id {
+				w.Services[i].Left, listed = day, true
+			}
+		}
+	})
+	if err == nil && !listed {
+		return nil, fmt.Errorf("%s lists no service as %s", PeopleFile, id)
+	}
+	return out, err
 }
 
 // MarkLeft is text, the text of PeopleFile, with the line of the person
@@ -264,40 +391,75 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 	return out, problems
 }
 
-// twice are the problems of one person or contact listed twice, as a
-// union merge of one entry changed on both sides leaves them: an id on two
-// lines, and a name both a person's and a contact's. Each names the lines,
-// to keep one. An entry whose id or name is a problem of its own is passed over, so
-// only that problem is named.
-func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact]) []string {
-	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts)), unread)
+// twice are the problems of one person, contact or service listed twice, as
+// a union merge of one entry changed on both sides leaves them: an id on two
+// lines, and a name two kinds share, or two services, as sharedNames finds
+// them. Each names the lines, to keep one. An entry whose id or name is a
+// problem of its own is passed over, so only that problem is named.
+func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact], services []record.Named[record.Service]) []string {
+	problems := slices.Concat(
+		idsTwice(asStrings(persons), personMarking),
+		idsTwice(asStrings(contacts), personMarking),
+		idsTwice(asStrings(services), serviceMarking),
+	)
+	return append(problems, sharedNames(readable(persons), readable(contacts), readable(services))...)
+}
+
+// idsTwice are the problems of an id on two lines or more of list, one
+// kind's, each mended as m words it, passing over those unread.
+func idsTwice(list []record.Named[string], m marking) []string {
+	all := slices.DeleteFunc(list, unread)
 	var problems []string
 	for i, n := range all {
-		if slices.ContainsFunc(all[:i], func(m record.Named[string]) bool { return m.ID == n.ID }) {
+		if slices.ContainsFunc(all[:i], func(o record.Named[string]) bool { return o.ID == n.ID }) {
 			continue
 		}
 		var names []string
 		var left record.Date
-		for _, m := range all[i:] {
-			if m.ID == n.ID {
-				names = append(names, m.Name)
-				left = earlier(left, m.Left)
+		for _, o := range all[i:] {
+			if o.ID == n.ID {
+				names = append(names, o.Name)
+				left = earlier(left, o.Left)
 			}
 		}
 		if len(names) > 1 {
-			problems = append(problems, listedTwice(n.ID, names, keepOne(left)))
-		}
-	}
-	people := record.NewPeople(slices.DeleteFunc(slices.Clone(persons), func(p record.Named[record.Person]) bool { return unread(asString(p)) }), nil)
-	for _, c := range contacts {
-		if unread(asString(c)) {
-			continue
-		}
-		if shared, ok := errors.AsType[*record.SharedNameError](people.CheckContactName(c.Name)); ok {
-			problems = append(problems, listedTwice(shared.Name, append(shared.IDs, string(c.ID)), "keep one line"))
+			problems = append(problems, listedTwice(n.ID, names, m.keepOne(left)))
 		}
 	}
 	return problems
+}
+
+// sharedNames are the problems of a name listed twice: a contact's that one
+// of the people goes by, a service's that one of the people or a contact
+// goes by, and one two services go by (D5pgvw, D7nsx4). One service listed
+// twice under one name is no such problem: twice names it as an id listed
+// twice.
+func sharedNames(persons []record.Named[record.Person], contacts []record.Named[record.Contact], services []record.Named[record.Service]) []string {
+	var problems []string
+	people := record.NewPeople(persons, nil)
+	for _, c := range contacts {
+		problems = appendShared(problems, people.CheckContactName(c.Name), string(c.ID))
+	}
+	people = record.NewPeople(persons, contacts)
+	for i, s := range services {
+		others := slices.DeleteFunc(slices.Clone(services[:i]), func(o record.Named[record.Service]) bool { return o.ID == s.ID })
+		problems = appendShared(problems, people.WithServices(others).CheckServiceName(s.Name), string(s.ID))
+	}
+	return problems
+}
+
+// appendShared is problems with the name listed twice that err, a check of
+// the name of the one with id, finds, where it finds one.
+func appendShared(problems []string, err error, id string) []string {
+	if shared, ok := errors.AsType[*record.SharedNameError](err); ok {
+		return append(problems, listedTwice(shared.Name, append(shared.IDs, id), "keep one line"))
+	}
+	return problems
+}
+
+// readable are those of list whose id and name read, as named reads them.
+func readable[T ~string](list []record.Named[T]) []record.Named[T] {
+	return slices.DeleteFunc(slices.Clone(list), func(n record.Named[T]) bool { return unread(asString(n)) })
 }
 
 // earlier is the earlier of two days someone left, either "" where they
@@ -312,15 +474,15 @@ func earlier(a, b record.Date) record.Date {
 	return b
 }
 
-// keepOne is the mend of one person or contact listed twice: one line kept,
-// with the name they go by now; and where either line marks them as having
-// left, left kept too, at the earlier day, so the merge that listed them
-// twice never undoes a leaving (D3nyz2).
-func keepOne(left record.Date) string {
+// keepOne is the mend of one listed twice, their lines marked as m says:
+// one line kept, with the name they go by now; and where either line marks
+// the day they left, left, the earlier day, kept too, so the merge that
+// listed them twice never undoes a leaving or a removal (D3nyz2, D3kx4v).
+func (m marking) keepOne(left record.Date) string {
 	if left == "" {
-		return "keep the line with the name they go by now"
+		return "keep the line with the name " + m.goes + " by now"
 	}
-	return fmt.Sprintf("keep one line, with the name they go by now and left = %s, the earlier day they left", left)
+	return fmt.Sprintf("keep one line, with the name %s by now and %s = %s, the earlier day %s", m.goes, m.key, left, m.when)
 }
 
 // unread reports whether n is an entry whose id didn't read, or whose name

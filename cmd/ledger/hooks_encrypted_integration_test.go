@@ -11,10 +11,14 @@ import (
 	"github.com/leeovery/ledger/internal/attributes"
 )
 
+// checkedLocked is how a check of a record locked on the machine begins,
+// as on a check run with no key.
+const checkedLocked = "the record is locked on this machine, so the check read no entries, and judged only what stays plain: the people file, the access files, the names of the record's files, plain lines, and access changed on both sides of a merge; "
+
 // lockedNoticeFor is what a check says, on stderr, of a record locked on the
 // machine at the log's first line, sealed with key.
 func lockedNoticeFor(key string) string {
-	return "ledger: the record is locked on this machine, so its content wasn't checked: " +
+	return "ledger: " + checkedLocked +
 		".ledger/record.jsonl:1 is sealed with key " + key + ", which no key here opens\n"
 }
 

@@ -8,6 +8,8 @@ import (
 
 	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/github"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
@@ -34,7 +36,8 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			"folder, or the only one there, and for the public key of each access file kept when encryption was last turned " +
 			"off, never a request's. It refuses where encryption is on already, where the keys folder holds no key, or several and --key names " +
 			"none, where turning encryption off isn't committed yet, where a file git tracks under .ledger/ is gone from disk, " +
-			"where your access file kept is for another key, or your request is kept, and where this machine's person isn't one of the people.",
+			"where your access file kept is for another key, or your request is kept, and where this machine's person isn't one of the people. " +
+			"Where " + github.WorkflowPath + " is one ledger github on wrote, and no service " + github.ServiceName + " is listed, it says to run ledger github on again, to give the check a key.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -59,7 +62,10 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeEncryptOn(deps.Out, done, p.Rules().People)
+			if err := writeEncryptOn(deps.Out, done, p.Rules().People); err != nil {
+				return err
+			}
+			return sayKeyless(deps.Out, p)
 		},
 	}
 	cmd.Flags().StringVar(&key, "key", "", "the key in your keys folder to lock the project key for; the only one there if not given")
@@ -81,6 +87,18 @@ func writeEncryptOn(w io.Writer, done encryption.Enabled, people record.People) 
 	}
 	out.say("staged what git tracks of %s/ again, encrypted, and %s", record.Dir, settings.File)
 	out.say("next: commit %s and %s/, which git stores encrypted, and keeps plain on disk", settings.File, record.Dir)
+	return out.err
+}
+
+// sayKeyless says to run ledger github on again where p's check on GitHub,
+// set up while the record was plain, has no key.
+func sayKeyless(w io.Writer, p project.Project) error {
+	keyless, err := github.Keyless(p)
+	if err != nil || !keyless {
+		return err
+	}
+	out := &lines{w: w}
+	out.say("then run ledger github on again, to give the check on GitHub a key of its own: set up while the record was plain, it reads no entries until it has one")
 	return out.err
 }
 

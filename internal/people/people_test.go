@@ -56,7 +56,7 @@ const theirPeople = "people = [\n" +
 	"  { id = \"" + dalia + "\", name = \"Dalia\" },\n\n" +
 	"]\n\ncontacts = [\n" +
 	"  { id = \"" + counsel + "\", name = \"counsel\" },\n\n" +
-	"]\n"
+	"]\n\nservices = [\n]\n"
 
 func newWorld(t *testing.T, beside string) *world {
 	t.Helper()
@@ -271,7 +271,7 @@ func TestJoinRefusesAndWritesNothing(t *testing.T) {
 		{
 			name:  "a contact's name",
 			joins: "Counsel",
-			want:  "counsel is a contact's name, as " + counsel + ", and a person and a contact never share one",
+			want:  "counsel is a contact's name, as " + counsel + ", and a person, a contact and a service never share a name",
 			fix:   "join under a name of your own, such as your full name",
 		},
 		{name: "no name", joins: " ", want: "no name is given", fix: "join under a name of your own, such as your full name"},
@@ -285,7 +285,7 @@ func TestJoinRefusesAndWritesNothing(t *testing.T) {
 		{
 			name:  "a name shaped as a contact's id",
 			joins: counsel,
-			want:  counsel + " is shaped as a contact's id, and no one goes by an id as their name",
+			want:  counsel + " is shaped as a contact's id, and an id is never a name",
 			fix:   "join under a name of your own, such as your full name",
 		},
 	}
@@ -570,9 +570,9 @@ func TestAddContactRefusesAndWritesNothing(t *testing.T) {
 		want string
 	}{
 		{"Counsel", "counsel is a contact already, as " + counsel},
-		{"dalia", "Dalia is the name of one of the people, as " + dalia + ", and a person and a contact never share one"},
-		{dalia, dalia + " is shaped as a person's id, and no one goes by an id as their name"},
-		{counsel, counsel + " is shaped as a contact's id, and no one goes by an id as their name"},
+		{"dalia", "Dalia is the name of one of the people, as " + dalia + ", and a person, a contact and a service never share a name"},
+		{dalia, dalia + " is shaped as a person's id, and an id is never a name"},
+		{counsel, counsel + " is shaped as a contact's id, and an id is never a name"},
 		{"", "no name is given"},
 		{"Claude", "no one but Claude goes by the name Claude"},
 	}

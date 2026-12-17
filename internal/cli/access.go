@@ -65,7 +65,7 @@ func newAccessRemoveCommand(deps Deps) *cobra.Command {
 			"Someone leaving the project is marked with ledger leave NAME, which takes their access away itself. " +
 			"Of one who has left, whose files a check refuses, it takes their access file and their request, either or both, on a record encrypted or kept plain, and makes a new project key only on an encrypted one. " +
 			"Of anyone else, it refuses where the record isn't encrypted. " +
-			"It refuses where the record is locked on this machine, as no key in your keys folder opens it; one still on the project with no access file; and the last access file, which would lock everyone out, requests not counting.",
+			"It refuses where the record is locked on this machine, as no key in your keys folder opens it; one still on the project with no access file; and the last access file of the people, which would lock everyone out, requests and services' access files not counting.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
@@ -82,7 +82,7 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 		Long: "Add a new project key to the ring, lock the ring again for every access file, and stage .ledger/access. " +
 			"Nothing is encrypted again: lines keep the key they were sealed with until they change. It commits nothing. " +
 			"In a merge, it reads each side's access files from git, conflicts and all, and locks both sides' rings and the new key " +
-			"for each of the people still on the project given access on a side, whom neither side took it from; " +
+			"for each of the people still on the project, and each service still listed, given access on a side, whom neither side took it from; " +
 			"a merge where both sides changed access is refused until it runs. " +
 			accessRefusals,
 		Args: cobra.NoArgs,
@@ -92,11 +92,11 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 	}
 }
 
-// holders words the access files of people as a list, each by their
+// holders words the holders of access files as a list, each by their
 // current name.
-func (l *lines) holders(people []record.Person) string {
-	names := make([]string, len(people))
-	for i, who := range people {
+func (l *lines) holders(holders []record.Holder) string {
+	names := make([]string, len(holders))
+	for i, who := range holders {
 		names[i] = l.name(string(who))
 	}
 	return strings.Join(names, ", ")
@@ -129,10 +129,11 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 		return out.err
 	}
 	sayChanged(out, done)
-	switch who := done.Removed; {
+	who := done.Removed
+	switch person, ok := who.Person(); {
 	case done.Merged:
 		out.say("next: commit the merge, and push")
-	case who != "" && !people.HasLeft(who):
+	case ok && !people.HasLeft(person):
 		out.say("next: if %s is leaving the project, mark them as having left with ledger leave %s; then commit %s and %s/, and push",
 			out.name(string(who)), handle(people, string(who)), settings.PeopleFile, access.Dir)
 	default:
@@ -148,7 +149,7 @@ func writeGranted(out *lines, done encryption.Changed) {
 	who := done.Locked[0]
 	name, file := out.name(string(who)), access.Path(who)
 	if done.Granted {
-		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(who), file)
+		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.Entry{Holder: who, Request: true}.Path(), file)
 		file = access.Dir + "/"
 	} else {
 		out.say("locked the ring for %s, in %s, and staged it", name, file)
@@ -174,19 +175,24 @@ func sayChanged(out *lines, done encryption.Changed) {
 	out.say("staged %s/", access.Dir)
 }
 
-// ownFile words e, an access file or a request, as its person's.
+// ownFile words e, an access file or a request, as its holder's.
 func ownFile(people record.People, e access.Entry) string {
 	// A possessive takes the bare name: "Dana (left)'s" reads badly.
-	if e.Request {
-		return people.Label(string(e.Person)) + "'s request for access"
+	name := people.Label(string(e.Holder))
+	switch {
+	case e.Request:
+		return name + "'s request for access"
+	case people.HasService(record.Service(e.Holder)):
+		// A service's name is any words, which a possessive reads badly after.
+		return "the access file of " + name
 	}
-	return people.Label(string(e.Person)) + "'s access file"
+	return name + "'s access file"
 }
 
 // sayRemoved says which of the Removed person's files done removed, if any.
 func sayRemoved(out *lines, done encryption.Changed) {
 	who := done.Removed
-	file, asked := access.Entry{Person: who}, access.Entry{Person: who, Request: true}
+	file, asked := access.Entry{Holder: who}, access.Entry{Holder: who, Request: true}
 	switch {
 	case done.Answered:
 		out.say("removed %s, %s, and %s, the request beside it, answered", file.Path(), ownFile(out.people, file), asked.Path())
@@ -228,9 +234,9 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			out := &lines{w: deps.Out, people: p.Rules().People}
 			for _, h := range holders {
 				if h.Request {
-					out.say("%s %s %s", out.name(string(h.Person)), h.Recipient, requestMarked)
+					out.say("%s %s %s", out.name(string(h.ID)), h.Recipient, requestMarked)
 				} else {
-					out.say("%s %s", out.name(string(h.Person)), h.Recipient)
+					out.say("%s %s", out.name(string(h.ID)), h.Recipient)
 				}
 			}
 			return out.err

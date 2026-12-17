@@ -7,22 +7,23 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // requestSuffix ends the name of a request for access, after its person's
-// id.
+// id: only the people ask for access, as a service is given it.
 const requestSuffix = ".request"
 
-// Path is the path of person's access file, from the repository's root:
-// every access file is named by its person's id (D34w9t).
-func Path(person record.Person) string { return Dir + "/" + string(person) }
+// Path is the path of holder's access file, from the repository's root:
+// every access file is named by its holder's id (D34w9t).
+func Path(holder record.Holder) string { return Dir + "/" + string(holder) }
 
 // RequestPath is the path of person's request for access, from the
 // repository's root: their id and ".request". It holds only their public
 // key, and nothing locks the ring for it; granting it renames it to their
 // access file (D873ft, D34w9t).
-func RequestPath(person record.Person) string { return Path(person) + requestSuffix }
+func RequestPath(person record.Person) string { return Path(record.Holder(person)) + requestSuffix }
 
 // Ignored reports whether the file named name in Dir is passed over, as a
 // dotfile, such as the .DS_Store a file manager leaves, is.
@@ -41,9 +42,9 @@ func Opens(p string) bool {
 	return ok && !request
 }
 
-// nameOf reads name, a file's in Dir, as the id of the person whose access
-// file or request it is, and whether it is a request; not ok where it is
-// Ignored.
+// nameOf reads name, a file's in Dir, as the id of the holder whose access
+// file, or the person whose request, it is, and whether it is a request;
+// not ok where it is Ignored.
 func nameOf(name string) (id string, request, ok bool) {
 	if Ignored(name) {
 		return "", false, false
@@ -53,27 +54,32 @@ func nameOf(name string) (id string, request, ok bool) {
 }
 
 // EntryNamed is what name, a file's in Dir, reads as by its shape: the
-// access file, or the request, of the person whose id it names; not ok
-// where it names no person's id, or is Ignored.
+// access file of the holder whose id it names, one of the people's or a
+// service's, or the request of the person whose id it names; not ok where it
+// names neither, or is Ignored.
 func EntryNamed(name string) (Entry, bool) {
 	id, request, ok := nameOf(name)
-	person, err := record.ParsePersonID(id)
-	return Entry{Person: person, Request: request}, ok && err == nil
+	if request {
+		person, err := record.ParsePersonID(id)
+		return Entry{Holder: record.Holder(person), Request: true}, ok && err == nil
+	}
+	holder, err := record.ParseHolderID(id)
+	return Entry{Holder: holder}, ok && err == nil
 }
 
-// Entry is a file in Dir, as its name reads: one person's access file, or
-// their request for access.
+// Entry is a file in Dir, as its name reads: the access file of one of the
+// people or a service, or a person's request for access (D7nsx4).
 type Entry struct {
-	Person  record.Person
+	Holder  record.Holder
 	Request bool
 }
 
 // Name is the entry's file's name in Dir.
 func (e Entry) Name() string {
 	if e.Request {
-		return string(e.Person) + requestSuffix
+		return string(e.Holder) + requestSuffix
 	}
-	return string(e.Person)
+	return string(e.Holder)
 }
 
 // Path is the entry's path from the repository's root.
@@ -97,8 +103,8 @@ type Listing struct {
 	// (D3nyz2).
 	Unlisted []Entry
 	// Departed are the access files and requests of the people who have
-	// left: only those still on the project hold access or ask for it
-	// (D3nyz2).
+	// left, and the access files of the services removed: only those still
+	// on the project hold access or ask for it (D3nyz2, D3kx4v).
 	Departed []Departure
 	// Misnamed are the other files named as no one's access file or
 	// request.
@@ -107,10 +113,14 @@ type Listing struct {
 	// are passed over: the person has access, so the request asks for
 	// nothing.
 	Answered []Fault
+	// kept is how the record is kept, which the mend of each file refused
+	// follows.
+	kept settings.Settings
 }
 
 // Departure is an access file or request of one of the people who has
-// left, and the fault that refuses it.
+// left, or the access file of a service removed, and the fault that
+// refuses it.
 type Departure struct {
 	Entry
 	Fault Fault
@@ -121,7 +131,7 @@ type Departure struct {
 func (l Listing) Refused() []Fault {
 	out := make([]Fault, 0, len(l.Unlisted)+len(l.Departed)+len(l.Misnamed))
 	for _, e := range l.Unlisted {
-		out = append(out, unlisted(e))
+		out = append(out, unlisted(e, l.kept))
 	}
 	for _, d := range l.Departed {
 		out = append(out, d.Fault)
@@ -129,55 +139,57 @@ func (l Listing) Refused() []Fault {
 	return append(out, l.Misnamed...)
 }
 
-// RefusedBut are the faults of the files l refuses, but those of person's
+// RefusedBut are the faults of the files l refuses, but those of holder's
 // that departed holds, as taking them away takes.
-func (l Listing) RefusedBut(person record.Person) []Fault {
+func (l Listing) RefusedBut(holder record.Holder) []Fault {
 	without := l
-	without.Departed = slices.DeleteFunc(slices.Clone(l.Departed), func(d Departure) bool { return d.Person == person })
+	without.Departed = slices.DeleteFunc(slices.Clone(l.Departed), func(d Departure) bool { return d.Holder == holder })
 	return without.Refused()
 }
 
-// DepartedOf are the access file and request of person, one of the people
-// who has left, that l holds.
-func (l Listing) DepartedOf(person record.Person) []Entry {
+// DepartedOf are the access file and request of holder, one of the people
+// who has left, or a service removed, that l holds; none for anyone else.
+func (l Listing) DepartedOf(holder record.Holder) []Entry {
 	var out []Entry
 	for _, d := range l.Departed {
-		if d.Person == person {
+		if d.Holder == holder {
 			out = append(out, d.Entry)
 		}
 	}
 	return out
 }
 
-// Entries reads names, those of the files in Dir, as the people's access
-// files and requests, in the order given, passing over those Ignored. An
-// access file or request named by a person's id that people don't list is
-// unlisted; one of someone who has left is departed; and any other name
-// that is neither one of people's ids nor one with ".request" after it is
-// misnamed. A request beside its person's
-// access file is answered, and left out of the entries.
-func Entries(names []string, people record.People) Listing {
-	var l Listing
+// Entries reads names, those of the files in Dir, as the access files of
+// the people and the services, and the people's requests, in the order
+// given, passing over those Ignored. An access file or request named by an
+// id that people don't list, a person's or a service's, is unlisted; one of
+// someone who has left, or of a service removed, is departed; and any other
+// name that is neither one of people's ids, nor a person's with ".request"
+// after it, is misnamed. A request beside its person's access file is
+// answered, and left out of the entries. The mend of each file refused
+// follows kept, the record's settings: whether it is encrypted.
+func Entries(names []string, people record.People, kept settings.Settings) Listing {
+	l := Listing{kept: kept}
 	var read []Entry
-	granted := make(map[record.Person]bool)
+	granted := make(map[record.Holder]bool)
 	for _, name := range names {
 		e, shaped := EntryNamed(name)
 		switch {
 		case Ignored(name):
-		case shaped && !people.Has(e.Person):
+		case shaped && !people.Holds(e.Holder):
 			l.Unlisted = append(l.Unlisted, e)
-		case !shaped || !people.Has(e.Person):
-			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
-		case people.HasLeft(e.Person):
-			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people)})
+		case !shaped:
+			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name, kept))
+		case people.Gone(e.Holder):
+			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people, kept)})
 		default:
 			read = append(read, e)
-			granted[e.Person] = granted[e.Person] || !e.Request
+			granted[e.Holder] = granted[e.Holder] || !e.Request
 		}
 	}
 	for _, e := range read {
-		if e.Request && granted[e.Person] {
-			l.Answered = append(l.Answered, answered(e, Entry{Person: e.Person}, people))
+		if e.Request && granted[e.Holder] {
+			l.Answered = append(l.Answered, answered(e, Entry{Holder: e.Holder}, people))
 			continue
 		}
 		l.Entries = append(l.Entries, e)
@@ -188,8 +200,9 @@ func Entries(names []string, people record.People) Listing {
 // Read is data, what the file e names holds, as a File; or, where the file
 // is unfit, the fault that refuses it: data that isn't the access file or
 // request e names, or a request holding a ring, where a request holds only a
-// public key, and nothing locks the ring for it (D34w9t).
-func Read(e Entry, data []byte) (File, Fault, bool) {
+// public key, and nothing locks the ring for it (D34w9t). The mend follows
+// kept, the record's settings, as Entries' does.
+func Read(e Entry, data []byte, kept settings.Settings) (File, Fault, bool) {
 	f, err := Parse(data)
 	switch {
 	case err != nil:
@@ -198,7 +211,7 @@ func Read(e Entry, data []byte) (File, Fault, bool) {
 		return File{}, Fault{
 			Path: e.Path(),
 			Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-			Fix:  takeOut(e.Path()) + "; whoever it is for asks again with ledger join, for someone with access to grant them",
+			Fix:  takeOut(e.Path(), kept) + "; whoever it is for asks again with ledger join, for someone with access to grant them",
 		}, false
 	}
 	return f, Fault{}, true
@@ -212,36 +225,63 @@ func (e Entry) kind() string {
 	return "an access file"
 }
 
-// namesNoOne is the file at path named by no person's id.
-func namesNoOne(path string) Fault {
+// namesNoOne is the file at path named by no holder's id, on a record kept
+// as kept says.
+func namesNoOne(path string, kept settings.Settings) Fault {
 	return Fault{
 		Path: path,
-		Why:  "names no one: an access file is named by the id of one of the people, and a request by their id and " + requestSuffix,
-		Fix:  takeOut(path) + "; whoever it was for joins with ledger join, for someone with access to grant them",
+		Why:  "names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and " + requestSuffix,
+		Fix:  takeOut(path, kept) + "; whoever it was for joins with ledger join, for someone with access to grant them",
 	}
 }
 
 // takeOut is the mend of path, a file that may hold a ring and is no one's
-// access file: rotate refuses while it is there, and once it is gone, a new
-// project key leaves any key it locked the ring for opening nothing after.
-func takeOut(path string) string {
+// access file, on a record kept as kept says. On an encrypted record,
+// rotate refuses while it is there, and once it is gone, a new project key
+// leaves any key it locked the ring for opening nothing after; on a plain
+// one, no ring locks anything, so taking it out is all.
+func takeOut(path string, kept settings.Settings) string {
+	if !kept.Encrypt {
+		return "take it out with git rm " + path
+	}
 	return "take it out with git rm " + path + ", then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after"
 }
 
-// unlisted is e, the access file or request of a person's id the people
-// don't list.
-func unlisted(e Entry) Fault {
-	return Fault{Path: e.Path(), Why: fmt.Sprintf("is %s of %s", e.kind(), record.UnlistedWhy(e.Person)), Fix: record.UnlistedFix(e.Person)}
-}
-
-// departed is e, the access file or request of one of people who has left:
-// it gives them access, or asks for it, which only those still on the
-// project have (D3nyz2).
-func departed(e Entry, people record.People) Fault {
+// unlisted is e, the access file or request of an id the people don't
+// list: a person's or a service's, whose line never goes, as leaving and
+// removing mark it (D3nyz2, D3kx4v), so it was taken out by hand. A
+// service is named in no entry, so its file is taken out, and its line
+// left out (D7nsx4).
+func unlisted(e Entry, kept settings.Settings) Fault {
+	if person, err := record.ParsePersonID(string(e.Holder)); err == nil {
+		return Fault{Path: e.Path(), Why: fmt.Sprintf("is %s of %s", e.kind(), record.UnlistedWhy(person)), Fix: record.UnlistedFix(person)}
+	}
 	return Fault{
 		Path: e.Path(),
-		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(e.Person)),
-		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Person))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
+		Why:  fmt.Sprintf("is the access file of %s, a service's id %s doesn't list", e.Holder, record.PeopleFile),
+		Fix:  takeOut(e.Path(), kept),
+	}
+}
+
+// departed is e, the access file or request of one of people who has left,
+// or the access file of a service removed: it gives access, or asks for
+// it, which only those still on the project have (D3nyz2, D3kx4v). A
+// service removed is never named by ledger access remove, so its access
+// file is taken out by hand, then a rotate run, as for one named by no one.
+func departed(e Entry, people record.People, kept settings.Settings) Fault {
+	person, ok := e.Holder.Person()
+	if !ok {
+		service, _ := people.ServiceOf(string(e.Holder))
+		return Fault{
+			Path: e.Path(),
+			Why:  fmt.Sprintf("is an access file: %s was removed from the project on %s, and a service removed holds no access", service.Name, service.Left),
+			Fix:  takeOut(e.Path(), kept),
+		}
+	}
+	return Fault{
+		Path: e.Path(),
+		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(person)),
+		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Holder))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
 	}
 }
 
@@ -250,7 +290,7 @@ func answered(request, granted Entry, people record.People) Fault {
 	return Fault{
 		Path: request.Path(),
 		Why: fmt.Sprintf("asks for access for %s, who has it in %s, so it asks for nothing, and is passed over",
-			people.Name(string(request.Person)), granted.Path()),
+			people.Name(string(request.Holder)), granted.Path()),
 		Fix: "take the request out with git rm " + request.Path(),
 	}
 }

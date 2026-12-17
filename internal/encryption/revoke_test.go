@@ -28,7 +28,7 @@ func TestRevokeTakesTheAccessFileAndTheRequestBesideItAndMakesANewKey(t *testing
 			t.Errorf(".ledger/access/%s after Revoke(Sam): %v, want it gone", name, err)
 		}
 	}
-	if !slices.Equal(got.Locked, []record.Person{leeID, kimID}) || got.Removed != samID || !got.Answered || got.Declined || got.Key == "" {
+	if !slices.Equal(got.Locked, []record.Holder{leeID, kimID}) || got.Removed != samID || !got.Answered || got.Declined || got.Key == "" {
 		t.Errorf("Revoke(Sam) = %+v, want a new key, Lee and Kim locked again, and Sam's access file removed with the request beside it", got)
 	}
 	if ring := e.opens(t, kimID, kim); !slices.Equal(keyIDs(ring), append(keyIDs(e.ring), got.Key)) {
@@ -48,7 +48,7 @@ func TestRevokeTakesARequestNeverGrantedAndMakesANewKey(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", samID+".request")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Sam's request after Revoke(Sam): %v, want it gone", err)
 	}
-	if got.Removed != samID || !got.Declined || got.Answered || got.Key == "" || !slices.Equal(got.Locked, []record.Person{leeID}) {
+	if got.Removed != samID || !got.Declined || got.Answered || got.Key == "" || !slices.Equal(got.Locked, []record.Holder{leeID}) {
 		t.Errorf("Revoke(Sam) = %+v, want Sam's request removed, declined, a new key, and Lee locked again", got)
 	}
 }
@@ -58,7 +58,7 @@ func TestRevokeOfOneWithNeitherAccessNorARequestMakesANewKey(t *testing.T) {
 
 	got, err := e.access().Revoke(t.Context(), e.project(t), e.held(), sam)
 
-	if err != nil || got.Removed != "" || got.Key == "" || !slices.Equal(got.Locked, []record.Person{leeID}) {
+	if err != nil || got.Removed != "" || got.Key == "" || !slices.Equal(got.Locked, []record.Holder{leeID}) {
 		t.Errorf("Revoke(Sam), Sam holding nothing = %+v, %v; want a new key, Lee locked again, and nothing removed", got, err)
 	}
 }
@@ -69,7 +69,7 @@ func TestRevokeRefusesTheLastAccessFileAndWritesNothing(t *testing.T) {
 
 	_, err := e.access().Revoke(t.Context(), e.project(t), e.held(), record.Named[record.Person]{ID: leeID, Name: "Lee"})
 
-	if want := "Lee's is the only access file, and taking it away would lock everyone out of the record"; err == nil || err.Error() != want {
+	if want := "Lee holds the only access file, and taking it away would lock everyone out of the record"; err == nil || err.Error() != want {
 		t.Errorf("Revoke(Lee), the only access file = %v, want %q", err, want)
 	}
 	if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {

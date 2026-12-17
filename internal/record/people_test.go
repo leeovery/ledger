@@ -51,12 +51,12 @@ func TestAnIDMadeFromANameIsTheSameEachTime(t *testing.T) {
 
 func TestParseIDsRefuseOtherShapes(t *testing.T) {
 	for _, s := range []string{"Lee", "Claude", "c7hw2d", "p1abcd", "p7abcdx", "P7abcd", "p7abco"} {
-		if _, err := ParsePersonID(s); !errors.Is(err, ErrNotAPersonID) {
-			t.Errorf("ParsePersonID(%q) error = %v, want ErrNotAPersonID", s, err)
+		if _, err := ParsePersonID(s); !errors.Is(err, errNotIDShaped) {
+			t.Errorf("ParsePersonID(%q) error = %v, want errNotIDShaped", s, err)
 		}
 	}
-	if _, err := ParseContactID("p4tq8n"); !errors.Is(err, ErrNotAPersonID) {
-		t.Errorf("ParseContactID(p4tq8n) error = %v, want ErrNotAPersonID", err)
+	if _, err := ParseContactID("p4tq8n"); !errors.Is(err, errNotIDShaped) {
+		t.Errorf("ParseContactID(p4tq8n) error = %v, want errNotIDShaped", err)
 	}
 }
 
@@ -235,8 +235,8 @@ func TestCheckNameRefusesANameNoOneCanGoBy(t *testing.T) {
 	}{
 		{" ", "no name is given"},
 		{"claude", "no one but Claude goes by the name Claude"},
-		{"p4tq8n", "p4tq8n is shaped as a person's id, and no one goes by an id as their name"},
-		{" c7hw2d ", "c7hw2d is shaped as a contact's id, and no one goes by an id as their name"},
+		{"p4tq8n", "p4tq8n is shaped as a person's id, and an id is never a name"},
+		{" c7hw2d ", "c7hw2d is shaped as a contact's id, and an id is never a name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
@@ -266,8 +266,8 @@ func TestCheckPersonNameAndCheckContactNameRefuseANameTheOtherKindGoesBy(t *test
 		asContact bool
 		want      string
 	}{
-		{"a contact's name for a person", "Counsel", false, "counsel is a contact's name, as c7hw2d, and a person and a contact never share one"},
-		{"a person's name for a contact", "dalia", true, "Dalia is the name of one of the people, as p7dxw2, and a person and a contact never share one"},
+		{"a contact's name for a person", "Counsel", false, "counsel is a contact's name, as c7hw2d, and a person, a contact and a service never share a name"},
+		{"a person's name for a contact", "dalia", true, "Dalia is the name of one of the people, as p7dxw2, and a person, a contact and a service never share a name"},
 		{"a person's name for a person", "Dalia", false, ""},
 		{"a contact's name for a contact", "counsel", true, ""},
 		{"no one's", "Sam", true, ""},

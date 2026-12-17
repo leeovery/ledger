@@ -4,7 +4,7 @@ Every command that reads or writes the record refuses, `ledger show` included:
 
 ```console
 $ ledger add < entry.json
-ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 7, so it neither reads nor writes it until it's migrated
+ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated
 fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
@@ -12,7 +12,7 @@ The git hooks refuse every commit, even one that holds only code:
 
 ```console
 $ git commit -m "Fix the invoice total"
-.ledger.toml: the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: run ledger migrate now, do the steps it prints, and commit
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 8, so the commit is refused: run ledger migrate now, do the steps it prints, and commit
 ```
 
 A few things still run:
@@ -23,7 +23,7 @@ A few things still run:
 
 ## Cause: you upgraded Ledger
 
-The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. Format 7 names people by id, so an older record can't be read right until it moves.
+The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. Each format changes what the record's files hold, so a record in an older one can't be read right until it moves.
 
 ## Fix: run ledger migrate
 
@@ -61,7 +61,7 @@ What the migration does depends on the format it starts from:
 Each branch migrates itself before it merges. A push of a branch that hasn't is refused:
 
 ```text
-.ledger.toml: the branch old-branch is at format 6, older than this Ledger, which writes format 7: check it out, run ledger migrate and commit, then push it; or, where origin may hold it since you last fetched, run git fetch origin first
+.ledger.toml: the branch old-branch is at format 6, older than this Ledger, which writes format 8: check it out, run ledger migrate and commit, then push it; or, where origin may hold it since you last fetched, run git fetch origin first
 ```
 
 If a merge brings in lines from before format 7, the hooks and `ledger check` refuse them once, saying how to undo it:
@@ -85,7 +85,7 @@ To avoid it, migrate the branch you merge into before you merge a migrated branc
 If the record is encrypted and no key here opens it, this machine can't migrate it. Commands that read show what they can, and say the migration waits:
 
 ```text
-ledger: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, so its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
+ledger: the record is format 6, older than this Ledger, which writes format 8, and locked on this machine, so its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
 ```
 
 The git hooks let your commits through meanwhile. [The record is locked on this machine](record-locked.md) covers the rest.

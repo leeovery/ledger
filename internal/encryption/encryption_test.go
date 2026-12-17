@@ -684,7 +684,7 @@ func TestEnableAgainLocksTheNewRingForEveryKeyKept(t *testing.T) {
 		}
 	}
 	wrote := []string{".ledger/access/" + leeID, ".ledger/access/" + samID, ".ledger/.gitattributes", ".ledger.toml"}
-	if got.For != "lee" || !slices.Equal(got.Kept, []record.Person{samID}) || !slices.Equal(got.Wrote, wrote) {
+	if got.For != "lee" || !slices.Equal(got.Kept, []record.Holder{samID}) || !slices.Equal(got.Wrote, wrote) {
 		t.Errorf("Enable() = %+v; want it locked for lee, Sam kept, and %q written", got, wrote)
 	}
 }
@@ -704,7 +704,7 @@ func TestEnableAgainLocksTheNewRingForTheKeyNamedWhereNoKeptFileIsForIt(t *testi
 	if err != nil || file.Recipient() != lee.Recipient() {
 		t.Fatalf("access/%s after Enable() reads %v; want one locked for lee's key", leeID, err)
 	}
-	if !slices.Equal(got.Kept, []record.Person{samID}) || !slices.Equal(got.Wrote, []string{".ledger/access/" + samID, ".ledger/access/" + leeID, ".ledger/.gitattributes", ".ledger.toml"}) {
+	if !slices.Equal(got.Kept, []record.Holder{samID}) || !slices.Equal(got.Wrote, []string{".ledger/access/" + samID, ".ledger/access/" + leeID, ".ledger/.gitattributes", ".ledger.toml"}) {
 		t.Errorf("Enable() = %+v; want Sam kept, and Lee's access file written after it", got)
 	}
 }
@@ -756,8 +756,8 @@ func TestEnableAgainRefusesAndWritesNothing(t *testing.T) {
 		{
 			name: "a file named for a key",
 			kept: "Lee",
-			want: ".ledger/access/Lee names no one: an access file is named by the id of one of the people, and a request by their id and .request",
-			wantFix: "take it out with git rm .ledger/access/Lee, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them; " +
+			want: ".ledger/access/Lee names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and .request",
+			wantFix: "take it out with git rm .ledger/access/Lee; whoever it was for joins with ledger join, for someone with access to grant them; " +
 				"then run the command again",
 		},
 	}

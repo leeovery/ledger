@@ -2,7 +2,7 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Access file:** a file in `.ledger/access/` of an encrypted record, one for each person who can read it, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
+**Access file:** the file in `.ledger/access/` that lets one person or service read an encrypted record, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them, but only `ledger service` adds and removes a service's.
 
 **Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced or withdrawn. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
@@ -13,6 +13,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 **Area:** a free label on each entry that makes an id, such as `billing`. `ledger area billing` shows what's in force and open there. A retag entry moves entries to another area.
 
 **Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. A built spec is frozen, so Ledger no longer checks what it cites. Later decisions replace the decisions it draws on without touching the built spec.
+
+**Check on GitHub:** the workflow `ledger github on` writes, `.github/workflows/ledger.yml`, which runs `ledger check` on each pull request and each push to the default branch, judging every commit each brings. On an encrypted record it runs as the service GitHub checks, whose key is kept only as the repository's `LEDGER_KEY` secret. `ledger github off` takes it away.
 
 **Clash:** two different entries with one id, most often one from each side of a merge or rebase. `ledger check` and the git hooks refuse it, naming the line to rename, and you mend it by hand. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) has the steps.
 
@@ -98,6 +100,8 @@ Ledger checks every id a page cites before each commit.
 
 **Refusal:** Ledger stopping a command, a commit or a push, or blocking an edit Claude tries. Where there's a fix, the next line starts `fix:`.
 
+**Removed:** taken out of the project, for a service, by `ledger service remove`. The service keeps its line in `.ledger/people.toml`, which gains `removed`, the day it was taken out. It holds no access file, so its key opens nothing recorded after. `ledger service add` with its name brings it back, with the same id.
+
 **Replaced:** out of force, because a later entry of the same kind names it in `replaces`, with a reason. The replaced entry stays in the log, and `ledger show` says what replaced it.
 
 **Report:** a message that stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`, and the summary gives the same words without the prefix.
@@ -111,6 +115,8 @@ Ledger checks every id a page cites before each commit.
 **`roadmap.md`:** the page of what you might build, `.ledger/roadmap.md`, which a project has only once it needs one. Next lists decided pieces of work in the order they're to be built. Later lists what's possible: open questions, and decisions not yet scheduled. Each line cites a decision or question, and leaves for `now.md` once work on it starts, or goes once it's dropped from Later. Nothing is on both pages.
 
 **Sealed line:** a line of an encrypted record as git stores it. It starts `L1:` and the id of its project key, and the encrypted text follows. On a machine with the key, Ledger's filter opens it, so the file on disk reads plain.
+
+**Service:** something that isn't a person, such as a check on GitHub, given access to an encrypted record with a key of its own. A service has an id starting with s, such as s52nvw, and a name. Both are listed under `services` in `.ledger/people.toml`. It holds an access file named by that id, but never joins, and no entry names it. `ledger service add` adds one, and `ledger service remove` takes away the access file and marks the line removed.
 
 **Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start`, which prints the summary and the practice when you start a new session, after a `/clear` and after a compaction. A resumed session gets nothing.
 

@@ -67,17 +67,28 @@ func StoredPlainSent(ctx context.Context, repo git.Repo, s Sent) (Finding, bool,
 	if err != nil {
 		return Finding{}, false, err
 	}
+	commit, f, found, err := firstStoredPlain(ctx, repo, changes)
+	if !found {
+		return Finding{}, false, err
+	}
+	f, err = rewritten(ctx, repo, commit, s, f)
+	return f, err == nil, err
+}
+
+// firstStoredPlain is the first of changes, in order, whose commit stored a
+// file of the record with a line left plain, by its commit, with the first
+// line it left plain, and whether there is one.
+func firstStoredPlain(ctx context.Context, repo git.Repo, changes []git.Change) (string, Finding, bool, error) {
 	for _, c := range changes {
 		found, err := storedPlainBy(ctx, repo, c)
 		if err != nil {
-			return Finding{}, false, err
+			return "", Finding{}, false, err
 		}
 		if len(found) > 0 {
-			f, err := rewritten(ctx, repo, c.Commit, s, found[0])
-			return f, err == nil, err
+			return c.Commit, found[0], true, nil
 		}
 	}
-	return Finding{}, false, nil
+	return "", Finding{}, false, nil
 }
 
 // storedPlainBy are the files c's commit changed, of those the filter seals,

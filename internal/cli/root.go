@@ -16,6 +16,7 @@ import (
 	"github.com/leeovery/ledger/internal/claudehooks"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/people"
@@ -71,6 +72,17 @@ type Deps struct {
 	Leaver people.Leaver
 	// NewContact draws a new contact's id: record.RandomContact.
 	NewContact func() record.Contact
+	// ServiceAdder lists a service and gives it access; ServiceRemover
+	// takes one out.
+	ServiceAdder   people.ServiceAdder
+	ServiceRemover people.ServiceRemover
+	// GitHubOn sets up the check on GitHub, at this Ledger's version;
+	// GitHubOff takes it away.
+	GitHubOn  github.Enabler
+	GitHubOff github.Disabler
+	// Repinner keeps the workflow of the check on GitHub installing this
+	// Ledger, once ledger migrate moves the record on.
+	Repinner github.Repinner
 }
 
 // NewRootCommand builds the command tree.
@@ -94,9 +106,9 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	// A command that reads or writes the record refuses one at an older
 	// format, unless a reader finds it locked here, as the summary and
 	// migrate say for themselves (D6ujs8). A writer of the log refuses it
-	// under the log's lock; the encrypt, access, join, contact and leave commands
+	// under the log's lock; the encrypt, access, join, contact, leave and service commands
 	// write the settings, the people and the access files, so refuse it as
-	// they open the project, as does access list, which reads the access
+	// they open the project, as does github, as does access list, which reads the access
 	// files by their people. A check says itself where the record waits on
 	// its migration, or is locked, from what it reads: only the other
 	// readers open the record as far as the keys here do.
@@ -118,7 +130,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
 	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes), newFilterCommand(deps))
-	root.AddCommand(newJoinCommand(writes), newContactCommand(writes), newLeaveCommand(writes))
+	root.AddCommand(newJoinCommand(writes), newContactCommand(writes), newLeaveCommand(writes), newServiceCommand(writes), newGitHubCommand(writes))
 	return root
 }
 

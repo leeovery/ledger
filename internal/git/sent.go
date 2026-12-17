@@ -25,16 +25,32 @@ const commitMark = "\x01"
 // resolution does, so a file a merge carries whole from a parent is judged
 // in the commit that made it, or not at all where the remote holds that.
 func (r Repo) ChangesSent(ctx context.Context, local, held, remote string, paths []string) ([]Change, error) {
-	args := []string{"log", "--reverse", "--full-history", "--diff-merges=combined", "--diff-filter=d",
-		"-z", "--name-only", "--format=%x01%H", local, "--not", "--remotes=" + remote}
+	not := []string{"--remotes=" + remote}
 	known, err := r.holdsCommit(ctx, held)
 	if err != nil {
 		return nil, err
 	}
 	if known {
-		args = append(args, held)
+		not = append(not, held)
 	}
-	out, err := r.git(ctx, append(append(args, "--"), pathspecs(paths)...)...)
+	return r.changesOf(ctx, local, not, paths)
+}
+
+// ChangesSince are the commits tip holds that base doesn't, oldest first,
+// each with the files under paths it adds or changes, as ChangesSent gives
+// them: every commit a pull request or a push brings, whatever refs hold
+// them.
+func (r Repo) ChangesSince(ctx context.Context, tip, base string, paths []string) ([]Change, error) {
+	return r.changesOf(ctx, tip, []string{base}, paths)
+}
+
+// changesOf are the commits tip holds that none of not does, as ChangesSent
+// gives them.
+func (r Repo) changesOf(ctx context.Context, tip string, not, paths []string) ([]Change, error) {
+	args := []string{"log", "--reverse", "--full-history", "--diff-merges=combined", "--diff-filter=d",
+		"-z", "--name-only", "--format=%x01%H", tip, "--not"}
+	args = append(append(append(args, not...), "--"), pathspecs(paths)...)
+	out, err := r.git(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +71,13 @@ func (r Repo) MergesSent(ctx context.Context, local, held string) ([]string, err
 		args = append(args, held)
 	}
 	out, err := r.git(ctx, args...)
+	return strings.Fields(string(out)), err
+}
+
+// MergesSince are the merge commits tip holds that base doesn't, oldest
+// first, whatever refs hold them.
+func (r Repo) MergesSince(ctx context.Context, tip, base string) ([]string, error) {
+	out, err := r.git(ctx, "rev-list", "--merges", "--reverse", tip, "--not", base)
 	return strings.Fields(string(out)), err
 }
 

@@ -26,7 +26,7 @@ func accessFindings(v subjectView) (problems, reports []Finding, err error) {
 		return nil, nil, nil
 	}
 	names, folders := accessNames(v.tree.Files())
-	listed := access.Entries(names, v.p.Rules().People)
+	listed := access.Entries(names, v.p.Rules().People, v.p.Settings)
 	problems = append(faultsFound(listed.Refused()), folders...)
 	locks := false
 	for _, e := range listed.Entries {
@@ -35,7 +35,7 @@ func accessFindings(v subjectView) (problems, reports []Finding, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, fault, ok := access.Read(e, data); !ok {
+		if _, fault, ok := access.Read(e, data, v.p.Settings); !ok {
 			problems = append(problems, faultsFound([]access.Fault{fault})...)
 		}
 	}

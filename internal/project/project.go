@@ -310,7 +310,7 @@ func (p Project) CurrentSettings() ([]byte, settings.Settings, error) {
 }
 
 // parse reads settings from the text of .ledger.toml, and from format 7 the
-// people and the contacts from the people file, as read reads it from where
+// people, the contacts and the services from the people file, as read reads it from where
 // the settings are. It judges the format first, alone, and refuses one
 // newer than this Ledger's before any other setting, as a newer Ledger may
 // know a setting, or an entry, this one doesn't. A people file that isn't
@@ -334,7 +334,7 @@ func (p Project) parse(text []byte, read func(name string) ([]byte, error)) (set
 	if err != nil {
 		return settings.Settings{}, err
 	}
-	s.People, s.Contacts = who.People, who.Contacts
+	s.People, s.Contacts, s.Services = who.People, who.Contacts, who.Services
 	return s, nil
 }
 
@@ -347,7 +347,7 @@ func (p Project) withSettings(s settings.Settings) (Project, error) {
 			return Project{}, fmt.Errorf("%s: pages entry %q names %s, which is no page", settings.File, page, e)
 		}
 	}
-	p.Settings, p.rules = s, record.NewRules(record.NewPeople(s.People, s.Contacts))
+	p.Settings, p.rules = s, record.NewRules(record.NewPeople(s.People, s.Contacts).WithServices(s.Services))
 	p.rules.WithRequired = s.Format >= settings.PeopleFormat
 	return p, nil
 }

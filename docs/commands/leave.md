@@ -80,11 +80,12 @@ Until it goes, every change of access refuses too, `ledger encrypt on` among the
 |---|---|
 | No one's name or id | Refused: name one of the people |
 | A contact | Refused: only people leave |
+| A service | Refused: `ledger service remove` takes it out |
 | Claude | Refused: Claude is never one of the people |
 | Someone who has left already | Refused |
 | You, the person at the keyboard | Refused: another person marks you |
 
-On an encrypted record, it also refuses as `ledger access remove` does. That covers a record locked on this machine, and their access file being the last one.
+On an encrypted record, it also refuses as `ledger access remove` does. That covers a record locked on this machine, and their access file being the people's last. A service's access file never counts.
 
 ## Coming back
 

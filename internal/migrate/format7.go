@@ -83,7 +83,7 @@ func applyFormat7(in Texts) (Change, error) {
 		Write: Texts{
 			record.LogPath:      log,
 			settings.File:       text,
-			settings.PeopleFile: settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
+			settings.PeopleFile: settings.EncodeFormat7People(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
 			attributes.File:     peopleAttributes(in[attributes.File]),
 		},
 		Move: make(map[string]string),
@@ -313,7 +313,7 @@ func peopleAttributes(text []byte) []byte {
 // other access file, as the owner is the one person the migration names,
 // and none can be named for anyone else.
 func (m peopleMove) ownersAccess(in Texts) (map[string]string, error) {
-	to := access.Path(m.owner.ID)
+	to := access.Path(record.Holder(m.owner.ID))
 	files := slices.Sorted(func(yield func(string) bool) {
 		for f := range maps.Keys(in) {
 			if path.Dir(f) == access.Dir && !yield(f) {

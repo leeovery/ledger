@@ -1,5 +1,5 @@
 // Package git asks git about the checkout Ledger runs in. It is the only code
-// that starts a process.
+// that runs git.
 package git
 
 import (
@@ -18,6 +18,10 @@ var ErrNoCheckout = errors.New("not in a git checkout")
 
 // ErrNoGit is returned, wrapped, when there is no git on the PATH.
 var ErrNoGit = errors.New("git is not installed, or not on the PATH")
+
+// ErrUnasked is returned, wrapped, when a remote can't be asked, as when
+// it can't be reached.
+var ErrUnasked = errors.New("the remote can't be asked")
 
 // Command is one run of git: its arguments, the folder it runs in, and what
 // it reads on stdin.

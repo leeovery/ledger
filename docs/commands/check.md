@@ -18,7 +18,7 @@ Each problem names its file and line. If everything passes, `ledger check` print
 ## Usage
 
 ```text
-ledger check [--staged | --commit REV] [--json]
+ledger check [--staged | --commit REV [--since BASE]] [--json]
 ```
 
 | Flag | What it checks |
@@ -26,10 +26,13 @@ ledger check [--staged | --commit REV] [--json]
 | none | The working tree |
 | `--staged` | What the next commit holds |
 | `--commit REV` | What the commit `REV` holds |
+| `--since BASE` | With `--commit`, every commit since `BASE` too |
 | `--json` | Prints the problems and reports as JSON |
 | `--help` | Prints the help |
 
 `--staged` and `--commit` each read `.ledger.toml` from what they check. A commit holding no `.ledger.toml` passes.
+
+`--since BASE` judges every commit that `REV` holds and `BASE` doesn't, as pre-push judges the commits it sends. On an encrypted record, it refuses a commit that stored a line plain, and a merge whose sides both changed access with no rotate. A `BASE` of all zeros, as GitHub gives for a new branch, judges `REV` alone. So does a `BASE` the clone doesn't hold, as after a forced push, with a notice saying so. The check on GitHub runs it, as [`ledger github`](github.md) shows.
 
 ## What it refuses
 
@@ -45,7 +48,7 @@ It refuses, among others:
 Some things it only reports, on lines starting `report:`, and still exits 0. These include:
 
 - a page past its limit;
-- git hooks not turned on;
+- git hooks not turned on, except on GitHub Actions;
 - Claude Code hooks or the `CLAUDE.md` section from Ledger gone missing;
 - a file of the record that git ignores, as [Git ignores a file of the record](../troubleshooting/record-ignored.md) explains.
 

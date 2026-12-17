@@ -34,8 +34,10 @@ const (
 // their request holds the public key of a key of held; or they have
 // neither, and a request is needed. It refuses where their access file or
 // request is for a key on another machine, as a person keeps one key, which
-// is brought here, never another made (D101, D34w9t); a project whose
-// record isn't encrypted; and as reading .ledger/access does. In a merge
+// is brought here, never another made (D101, D34w9t); where the keys of
+// held open the access of services alone, as a service's key is never a
+// person's (D7nsx4); a project whose record isn't encrypted; and as reading
+// .ledger/access does. In a merge
 // that left access files in conflict, their request is read alone, as it
 // needs none of them; without one, it refuses as reading them does.
 func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, person record.Named[record.Person]) (Requested, error) {
@@ -43,22 +45,25 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 		return RequestedUnknown, err
 	}
 	repo := p.Git(a.Git)
-	_, err := opened(ctx, repo, p, held.Identities(), readAccess)
+	cur, err := opened(ctx, repo, p, held.Identities(), readAccess)
 	switch {
 	case err == nil:
+		if err := ensurePersonsKey(cur, held, p.Rules().People); err != nil {
+			return RequestedUnknown, err
+		}
 		return RequestedHeld, nil
 	case isUnsettled(err):
 		return askedInMerge(p, held, person, err)
-	case !errors.Is(err, errLockedHere):
+	case !errors.Is(err, ErrLockedHere):
 		return RequestedUnknown, err
 	}
 	entries, err := readAccess(ctx, repo, p)
 	if err != nil {
 		return RequestedUnknown, err
 	}
-	mine, ok := find(entries, access.Entry{Person: person.ID})
+	mine, ok := find(entries, access.Entry{Holder: record.Holder(person.ID)})
 	if !ok {
-		mine, ok = find(entries, access.Entry{Person: person.ID, Request: true})
+		mine, ok = find(entries, access.Entry{Holder: record.Holder(person.ID), Request: true})
 	}
 	if !ok {
 		return RequestedNeeded, nil
@@ -66,11 +71,53 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 	return asked(held, person, mine)
 }
 
+// ensurePersonsKey refuses held, whose keys open cur, where every access
+// file of cur a key of held is for is a service's: such a key is the
+// service's, as LEDGER_KEY gives it to a service, and never a person's
+// (D7nsx4). Its fix names where each such key is, to take it away.
+func ensurePersonsKey(cur current, held keys.Held, people record.People) error {
+	var services, moves []string
+	for _, e := range cur.accessFiles() {
+		k, ok := keyFor(held, e.file.Recipient())
+		if !ok {
+			continue
+		}
+		if _, person := e.Holder.Person(); person {
+			return nil
+		}
+		services = append(services, people.Label(string(e.Holder)))
+		if move := moveOut(k); !slices.Contains(moves, move) {
+			moves = append(moves, move)
+		}
+	}
+	if len(services) == 0 {
+		return nil
+	}
+	whose := "that of the service " + services[0]
+	if len(services) > 1 {
+		whose = "those of the services " + record.AndList(services)
+	}
+	return &refusedError{
+		why: fmt.Sprintf("the keys here open no person's access file, only %s, and a service's key is never a person's", whose),
+		fix: "join with a key of your own: " + record.AndList(moves) + "; then run ledger join again, which asks for access with your key, or one it makes",
+	}
+}
+
+// moveOut is how to take k, a service's key, from this machine's keys:
+// LEDGER_KEY unset, where it gives k, or else k's file moved out of the
+// keys folder.
+func moveOut(k keys.Key) string {
+	if k.Name() == "" {
+		return "unset LEDGER_KEY, which holds the service's key"
+	}
+	return fmt.Sprintf("move the service's key, the file %s, out of your keys folder", k.Name())
+}
+
 // askedInMerge is what Asking finds of person in a merge that left access
 // files in conflict, as unsettled refuses them: their request, read alone,
 // as it needs none of them; unsettled where they have none.
 func askedInMerge(p project.Project, held keys.Held, person record.Named[record.Person], unsettled error) (Requested, error) {
-	request := access.Entry{Person: person.ID, Request: true}
+	request := access.Entry{Holder: record.Holder(person.ID), Request: true}
 	if _, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(request.Path()))); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return RequestedUnknown, unsettled
@@ -121,7 +168,16 @@ func (*KeyElsewhereError) Fix() string {
 // holdsKey reports whether held holds the key whose public key is
 // recipient.
 func holdsKey(held keys.Held, recipient string) bool {
-	return slices.ContainsFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == recipient })
+	_, ok := keyFor(held, recipient)
+	return ok
+}
+
+// keyFor is the key of held whose public key is recipient, if one is.
+func keyFor(held keys.Held, recipient string) (keys.Key, bool) {
+	if i := slices.IndexFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == recipient }); i >= 0 {
+		return held.Keys[i], true
+	}
+	return keys.Key{}, false
 }
 
 // Request asks for access to p's record for person: it writes their
@@ -155,7 +211,7 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 	if err := ensureNoAccess(cur, person); err != nil {
 		return Changed{}, err
 	}
-	asked, ok := cur.find(access.Entry{Person: person.ID, Request: true})
+	asked, ok := cur.find(access.Entry{Holder: record.Holder(person.ID), Request: true})
 	if !ok {
 		name := handle(p, person)
 		return Changed{}, &refusedError{
@@ -167,12 +223,12 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 	if err != nil {
 		return Changed{}, err
 	}
-	f := file{access.Path(person.ID), locked.Encode()}
+	f := file{access.Path(record.Holder(person.ID)), locked.Encode()}
 	ch := change{run: accessCommand("ledger access add"), fresh: &f, removed: []string{asked.Path()}, staging: []string{asked.Path(), f.path}}
 	if err := a.apply(ctx, p, ch); err != nil {
 		return Changed{}, err
 	}
-	return Changed{Locked: []record.Person{person.ID}, Granted: true}, nil
+	return Changed{Locked: []record.Holder{record.Holder(person.ID)}, Granted: true}, nil
 }
 
 // Waiting are the people of p still on the project who have asked for
@@ -188,7 +244,7 @@ func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed := access.Entries(names, p.Rules().People)
+	listed := access.Entries(names, p.Rules().People, p.Settings)
 	listed.Departed = nil
 	if refused := listed.Refused(); len(refused) > 0 {
 		return nil, faulty(refused[0])
@@ -199,7 +255,9 @@ func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	}
 	out := make([]record.Person, len(requests))
 	for i, e := range requests {
-		out[i] = e.Person
+		// A request is named by a person's id alone, as access.EntryNamed
+		// reads it.
+		out[i], _ = e.Holder.Person()
 	}
 	return out, nil
 }

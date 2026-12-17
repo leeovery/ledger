@@ -34,6 +34,8 @@ func TestCrossedIsEachSideChangingTheAccessFilesSinceTheyParted(t *testing.T) {
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, false},
 		{"ours rotated and theirs granted a request", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"},
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, true},
+		{"ours rotated and theirs added a service, as a grant does", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "s4abcd": "github"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,10 +88,10 @@ func TestFilesInReadsTheFilesDirectlyInTheFolderPassingOverDotfiles(t *testing.T
 }
 
 // merging are the people of the merges these tests make: Lee, Sam, Kim,
-// and Dana, who has left.
+// and Dana, who has left; and the service GitHub checks.
 var merging = record.NewPeople([]record.Named[record.Person]{
 	{ID: "p4tq8n", Name: "Lee"}, {ID: "p8nbdy", Name: "Sam"}, {ID: "p6gc8z", Name: "Kim"}, {ID: "p3t6h5", Name: "Dana", Left: "2026-12-17"},
-}, nil)
+}, nil).WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks"}})
 
 func TestHeldReadsEachFileOfThePeopleStillOnTheProject(t *testing.T) {
 	lee, kim := newIdentity(t).Recipient().String(), newIdentity(t).Recipient().String()
@@ -100,17 +102,35 @@ func TestHeldReadsEachFileOfThePeopleStillOnTheProject(t *testing.T) {
 		"desk":           "a note\n",
 	}
 
-	got, faults := files.Held(merging)
+	got, faults := files.Held(merging, sealed)
 
-	if len(faults) != 0 || len(got) != 2 || got[access.Entry{Person: "p4tq8n"}].Recipient() != lee || got[access.Entry{Person: "p6gc8z", Request: true}].Recipient() != kim {
+	if len(faults) != 0 || len(got) != 2 || got[access.Entry{Holder: "p4tq8n"}].Recipient() != lee || got[access.Entry{Holder: "p6gc8z", Request: true}].Recipient() != kim {
 		t.Errorf("Held() = %v, refusing %+v; want Lee's access file and Kim's request alone, Dana having left and desk no one's", got, faults)
+	}
+}
+
+// A side holding the access file of a service since removed, as a branch
+// cut before the removal holds it, gives it no access in the merge: a
+// rotate in the merge leaves it out (D3kx4v).
+func TestHeldPassesOverTheAccessFileOfAServiceRemoved(t *testing.T) {
+	lee := newIdentity(t).Recipient().String()
+	removed := merging.WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks", Left: "2026-12-17"}})
+	files := access.Files{
+		"p4tq8n": string(lock(t, newRing(t), lee).Encode()),
+		"s4abcd": string(lock(t, newRing(t), newIdentity(t).Recipient().String()).Encode()),
+	}
+
+	got, faults := files.Held(removed, sealed)
+
+	if len(faults) != 0 || len(got) != 1 || got[access.Entry{Holder: "p4tq8n"}].Recipient() != lee {
+		t.Errorf("Held() = %v, refusing %+v; want Lee's access file alone, GitHub checks removed", got, faults)
 	}
 }
 
 func TestHeldRefusesAFileOfAnIDThePeopleDontListAndOneThatIsntWhatItsNameSays(t *testing.T) {
 	files := access.Files{"p9zzzz": "recipient: x\n", "p8nbdy": "a note\n"}
 
-	_, faults := files.Held(merging)
+	_, faults := files.Held(merging, sealed)
 
 	paths := make([]string, len(faults))
 	for i, f := range faults {
@@ -150,7 +170,7 @@ func (k keyed) held(t *testing.T, keys map[string]string) access.Held {
 
 func TestMergedKeepsWhatEitherSideHoldsButWhatOneTookOutSinceTheyParted(t *testing.T) {
 	keys := make(map[string]string)
-	for _, name := range []string{"lee", "sam", "sam's new", "kim", "dana"} {
+	for _, name := range []string{"lee", "sam", "sam's new", "kim", "dana", "github"} {
 		keys[name] = newIdentity(t).Recipient().String()
 	}
 	both := keyed{"p4tq8n": "lee", "p8nbdy": "sam"}
@@ -173,6 +193,9 @@ func TestMergedKeepsWhatEitherSideHoldsButWhatOneTookOutSinceTheyParted(t *testi
 		{"keeps the key one side changed", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam's new"}, both, keyed{"p4tq8n": "lee", "p8nbdy": "sam's new"}},
 		{"keeps a key both sides gave alike", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"},
 			keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"}},
+		{"keeps a service one side added", both, both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "s4abcd": "github"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "s4abcd": "github"}},
+		{"takes out a service one side removed", keyed{"p4tq8n": "lee", "s4abcd": "github"}, keyed{"p4tq8n": "lee"},
+			keyed{"p4tq8n": "lee", "p8nbdy": "sam", "s4abcd": "github"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -213,14 +236,39 @@ func TestMergedRefusesAKeyEachSideChangedToAnother(t *testing.T) {
 	}
 }
 
+// A file neither side held where they parted, added on each for another
+// key, as a service brought back on each side is, has no state to go back
+// to: one side's is kept (D3kx4v).
+func TestMergedRefusesAKeyEachSideAddedForAnother(t *testing.T) {
+	keys := make(map[string]string)
+	for _, name := range []string{"lee", "audit's first", "audit's second"} {
+		keys[name] = newIdentity(t).Recipient().String()
+	}
+	audit := merging.WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "Nightly audit"}})
+
+	_, faults := access.Merged(keyed{"p4tq8n": "lee"}.held(t, keys), keyed{"p4tq8n": "lee", "s4abcd": "audit's first"}.held(t, keys),
+		keyed{"p4tq8n": "lee", "s4abcd": "audit's second"}.held(t, keys), audit)
+
+	want := access.Fault{
+		Path: ".ledger/access/s4abcd",
+		Why:  "is an access file for one public key on one side of the merge and another on the other, each added since they parted, and Nightly audit (service) keeps one key",
+		Fix:  "undo the merge with git merge --abort; on the branch whose key Nightly audit doesn't keep, put .ledger/access/s4abcd as the other branch holds it, and commit it; then merge again",
+	}
+	if !slices.Equal(faults, []access.Fault{want}) {
+		t.Errorf("Merged() of Nightly audit's key added on each side = %+v, want %+v", faults, want)
+	}
+}
+
 func TestEntryNamedReadsANameByItsShape(t *testing.T) {
 	tests := []struct {
 		name string
 		want access.Entry
 		ok   bool
 	}{
-		{"p8nbdy", access.Entry{Person: "p8nbdy"}, true},
-		{"p8nbdy.request", access.Entry{Person: "p8nbdy", Request: true}, true},
+		{"p8nbdy", access.Entry{Holder: "p8nbdy"}, true},
+		{"p8nbdy.request", access.Entry{Holder: "p8nbdy", Request: true}, true},
+		{"s4abcd", access.Entry{Holder: "s4abcd"}, true},
+		{"s4abcd.request", access.Entry{}, false},
 		{"c7hw2d", access.Entry{}, false},
 		{"desk", access.Entry{}, false},
 		{".p8nbdy", access.Entry{}, false},
