@@ -380,7 +380,7 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 
 	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(input))
 
-	want := `new entry: cites sessions/2026/12/01-p4tq8n.md#nowhere, but sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
+	want := `new entry: cites .ledger/sessions/2026/12/01-p4tq8n.md#nowhere, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
 		"new entry: evidence src/main.go is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/src/main.go; " +
 		"the repository's src/main.go is ../src/main.go from there\n" +
 		"new entry: sources R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md"

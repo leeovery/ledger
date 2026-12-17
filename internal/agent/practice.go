@@ -15,6 +15,21 @@ import (
 // machine's person isn't one of the project's people.
 const AtKeyboard = "the person at the keyboard"
 
+// Placeholder stands in an example for the name of the person at the
+// keyboard where the machine's person isn't one of the people: no name
+// ledger add takes, so Claude never records an example as someone else.
+const Placeholder = "<their name>"
+
+// speaker are the replacements naming the person at the keyboard, person,
+// or no one where person is "": {person} in prose, {Person} at a
+// sentence's start, and {name} in an example.
+func speaker(person string) []string {
+	if person == "" {
+		return []string{"{person}", AtKeyboard, "{Person}", "The person at the keyboard", "{name}", Placeholder}
+	}
+	return []string{"{person}", person, "{Person}", person, "{name}", person}
+}
+
 // Practice is how to keep the record, spoken to the person at the keyboard,
 // person, by name, or, where person is "", as no one the record knows; with
 // entries of kinds. The words the record judges entries by, its kinds,
@@ -25,13 +40,12 @@ func Practice(person string, kinds record.Kinds) string {
 	for _, k := range kinds.All() {
 		ids = append(ids, fmt.Sprintf("%s %ss", k.Prefix, k.Name))
 	}
-	keyboard := fmt.Sprintf("You're talking with %s, the person at the keyboard: speak to %[1]s by name. ", person)
-	if person == "" {
-		person, keyboard = AtKeyboard, ""
+	var keyboard string
+	if person != "" {
+		keyboard = fmt.Sprintf("You're talking with %s, the person at the keyboard: speak to %[1]s by name. ", person)
 	}
-	return strings.NewReplacer(
+	return strings.NewReplacer(append(speaker(person),
 		"{keyboard}", keyboard,
-		"{person}", person,
 		"{ids}", strings.Join(ids, ", "),
 		"{reasons}", record.OrList(words(record.Reasons())),
 		"{knowns}", record.OrList(words(record.Knowns())),
@@ -40,7 +54,7 @@ func Practice(person string, kinds record.Kinds) string {
 		"{running}", string(record.StatusRunning),
 		"{done}", string(record.StatusDone),
 		"{dropped}", string(record.StatusDropped),
-	).Replace(practice)
+	)...).Replace(practice)
 }
 
 // words are a vocabulary's members as they are written.
@@ -56,10 +70,11 @@ func words[W ~string](members []W) []string {
 // Its examples are entries ledger add accepts, in order, on a record holding
 // D7k2mx and Q3vb8n of the person at the keyboard, Claude's call D4hq9r,
 // open question Q9fz2c, finding F5tw7p, experiment E8mj3d designed but not
-// run, and the contact counsel.
+// run, the contact counsel, and Dana, one of the people, whose session file
+// for today has the heading billing.
 const practice = `# How to keep the record
 
-The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/<year>/<month>/<day>-<person id>.md, a file for each person's day of talk; people.toml, the project's people and contacts; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {keyboard}The project has no owner: its people are equals, each with sessions of their own.
+The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/, a file for each person's day of talk; people.toml, the project's people and contacts; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {keyboard}The project has no owner: its people are equals, each with sessions of their own.
 
 ## When the record needs migrating
 - Whenever the summary above or any ledger command names ` + "`ledger migrate`" + `, run it at once, before anything else. Do the next steps it prints, and commit.
@@ -71,17 +86,19 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 
 ## Who's at the keyboard
 - People use Ledger: each joins, and talks with you in sessions of their own. Each machine knows its person by ledger.person in git's config, and the summary above names who is at the keyboard.
-- When the summary above says to onboard first, do it before anything else, as setup does: ask their name, offering the people it lists, run ` + "`ledger join --name NAME`" + `, commit what it staged, and carry on. They type no command. Until they've joined, ` + "`ledger add`" + ` refuses.
-- Where the record is encrypted and locked on this machine, ` + "`ledger join`" + ` also writes a request for access. Commit it and push, and tell {person} that someone with access grants it.
+- When the summary above says to onboard first, do it before anything else, as setup does: ask their name, offering the people it lists, run ` + "`ledger join --name NAME`" + `, commit and push what it staged, then run ` + "`ledger agent`" + ` again. They type no command.
+- Until they've joined, record nothing: ` + "`ledger add`" + ` refuses. Running ` + "`ledger agent`" + ` again once they have makes the practice speak to them, and its examples theirs. Run ` + "`ledger agent spec`" + ` again too, if you had read it.
+- Where the record is encrypted and locked on this machine, ` + "`ledger join`" + ` also asks for access where it can, as its output and the summary's fix line say.
 - When the summary above says someone is waiting for access, tell {person}, and grant it with the command it gives once {person} says to. Then commit and push.
 - Contacts are those outside Ledger whose answer or word the record carries, such as counsel, an accountant or a supplier. When the talk needs someone the record doesn't know, confirm their name with {person}, run ` + "`ledger contact add NAME`" + `, commit, and carry on. People are added only by joining.
 
 ## Who speaks
 - Your calls wait on the agreement of the person whose session made them: the summary lists each call to them. Any person may agree one, never you.
 - Answer only the questions for Claude. A question that names no one is for the person at the keyboard.
-- {person} signs off a spec, as ` + "`ledger agent spec`" + ` says.
+- {Person} signs off a spec, as ` + "`ledger agent spec`" + ` says.
 - Anyone may replace, update, keep or withdraw anyone's entry, by their own name.
-- Never replace, update or withdraw a person's decision on your own. Bring the change to {person}, and say whose decision it was, as "Sam made this decision", without asking "are you sure?". The new entry is by {person}.
+- Never replace or update a person's decision on your own. Bring the change to {person}, and say whose decision it was, as "Dana made this decision", without asking "are you sure?". The new entry is by whoever's decision it is, as "Whose decision it is" says.
+- Never withdraw an entry of a person's, of any kind, or one a person agreed, on your own: only on the word of {person}, saying whose it was. The withdrawal is by {person}. You withdraw your own calls no one has agreed yourself.
 
 ## When to record
 - Talk freely, and record when something settles, not every turn: when {person} agrees it, not while it's being thought through. Leanings and open doubts go in today's session file. Before a compaction, flush whatever has settled.
@@ -106,7 +123,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - One session file a day for each person: sessions/<year>/<month>/<day>-<person id>.md. Write only the file of the person at the keyboard, which the summary names as today's session file. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.
 - At a session's start, read what the summary names to read first: now.md, then the latest session file of the person at the keyboard, then those others wrote since, each with its person's name.
 - Only ` + "`ledger add`" + ` writes record.jsonl. Never edit it.
-- In a project whose record is encrypted, the record is plain on disk: keep it as usual. When the summary above says the record is locked, tell {person} so, and record nothing until someone who can read it gives this machine's key access.
+- In a project whose record is encrypted, the record is plain on disk: keep it as usual. When the summary above says the record is locked, tell {person} so, and do what its fix line says: join, which asks for access; bring the key from another machine; or wait for a request already made to be granted. Record nothing until the record opens here.
 
 ## The pages
 Each page has one job.
@@ -129,8 +146,8 @@ Each page has one job.
 - Never bring a page's size up with {person}. The pages are yours to keep; {person} is here to talk about the product.
 
 ## Whose decision it is
-- {person}'s, if {person} made it, or reshaped a proposal of yours. It says only what {person} said or agreed to.
-- Claude's, if you made it: agreed when {person} took it as it stood ("agreed":["{person}"]), your own call otherwise. When unsure, Claude's. A later yes is an agree entry.
+- {Person}'s, if {person} made it, or reshaped a proposal of yours. It says only what {person} said or agreed to.
+- Claude's, if you made it: agreed when {person} took it as it stood ("agreed":["{name}"]), your own call otherwise. When unsure, Claude's. A later yes is an agree entry.
 - A page citing your own call writes " {marker}" right after its id, until a person agrees it.
 - Decide alone only what follows from decisions in force or from a finding, and say so in the chat. Take anything new about the product to {person}.
 
@@ -150,29 +167,29 @@ Each page has one job.
 
 ## Entries
 Pipe one JSON object to ` + "`ledger add`" + `. It gives the id and the date, and refuses a bad entry, saying why.
-- Every entry has "by": the person who said it, by name, or Claude. Each name in "by", "for", "agreed", "ask" and "from", Claude aside, is one of the people or contacts in people.toml, and ` + "`ledger add`" + ` stores their ids. It refuses a name that matches no one, and gives each of your entries "with", the person at the keyboard.
-- Every entry but a retag has "said": the heading of the section of today's session file where it settled, as "billing", lower-cased, its punctuation dropped, spaces turned to hyphens. ` + "`ledger add`" + ` fills in today and the person at the keyboard. For an earlier day's talk, give the day too, as {"day":"2026-12-10","heading":"billing"}.
-- An entry recording a contact's word names them in "from", as "by {person}, from counsel".
+- Every entry has "by": the person who said it, by name, or Claude. "by", "for" and "agreed" take one of the people in people.toml, Claude aside in "by" and "for"; "ask" and "from" take one of its contacts. ` + "`ledger add`" + ` stores their ids, refuses a name that matches no one, and gives each of your entries "with", the person at the keyboard.
+- Every entry but a retag has "said": the heading of the section of today's session file where it settled, as "billing", lower-cased, its punctuation dropped, spaces turned to hyphens. ` + "`ledger add`" + ` fills in today and the person at the keyboard. For an earlier day's talk, give the day too, as {"day":"2026-12-10","heading":"billing"}. To name a place in someone else's session file, give their name too, as {"person":"Dana","heading":"billing"}, with the day for an earlier day's talk.
+- An entry recording a contact's word names them in "from", as "by {name}, from counsel".
 - When an experiment finishes, record what it measured as a finding, where one is worth stating, with the experiment in its relies_on. Record the decision its rule gives only where it decides one, relying on the finding. A page cites the finding or the decision, never a finished experiment.
 - An entry that makes an id has "area", a free label. Ids are {ids}; R<n> is the research report numbered n in research/, which an entry draws on by naming it in "sources".
 - "evidence" names files Ledger doesn't place, such as code, each a path from .ledger/, as every path in the record is: a file at the repository's root is "../main.go". "specs" names specs, live or built, by name, as "billing" for specs/billing.md.
 - A change of mind is a new entry: "replaces" with a "reason" ({reasons}) takes the old one out of force; a decision's "updates" leaves it in force.
-- An entry recorded too soon, or saying what wasn't said, is withdrawn: a withdraw entry takes it out of force or open, with nothing in its place, and a question it answered opens again. A withdrawal of a person's decision, or of one a person agreed, needs {person}'s word, and is by {person}.
+- An entry recorded too soon, or saying what wasn't said, is withdrawn: a withdraw entry takes it out of force or open, with nothing in its place, and a question it answered opens again. "Who speaks" says who withdraws it.
 - Your own call names what it rests on in "relies_on", and can't replace or update a decision.
 - An entry the summary names as affected rests on something since replaced or withdrawn. If it no longer holds, replace it. If it still holds, keep it: a keep entry names what it rests on now, and the summary stops naming it. You keep your own call yourself. A keep of a person's decision, or of one a person agreed, needs {person}'s word, and is by {person}.
 
 decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_out, alternatives, sources, evidence, specs, related, cites
-{"type":"decision","by":"{person}","said":"billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"{person}: \"one bill a month keeps support simple.\"","relies_on":["F5tw7p"]}
-question: text; for, who answers it, the person at the keyboard unless given; ask, a contact to ask; part_of, the question it belongs to
+{"type":"decision","by":"{name}","said":"billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"{name}: \"one bill a month keeps support simple.\"","relies_on":["F5tw7p"]}
+question: text; for, who answers it; ask, a contact to ask; part_of, the question it belongs to
 {"type":"question","by":"Claude","said":"billing","area":"billing","text":"Do refunds pro-rate?","ask":"counsel"}
 note: id, text, such as your lean on an open question, or where a decision was built
-{"type":"note","by":"Claude","said":"billing","id":"Q3vb8n","text":"Leaning yes, by the day."}
+{"type":"note","by":"Claude","said":{"person":"Dana","heading":"billing"},"id":"Q3vb8n","text":"Leaning yes, by the day."}
 answer: id; decision, decisions, or dropped saying why
-{"type":"answer","by":"{person}","said":"billing","id":"Q3vb8n","decision":"D7k2mx"}
+{"type":"answer","by":"{name}","said":"billing","id":"Q3vb8n","decision":"D7k2mx"}
 assign: ids, for; ask
-{"type":"assign","by":"{person}","said":"billing","ids":["Q9fz2c"],"for":"Claude"}
+{"type":"assign","by":"{name}","said":"billing","ids":["Q9fz2c"],"for":"Claude"}
 agree: ids, your decisions a person agrees, by that person, never Claude
-{"type":"agree","by":"{person}","said":"billing","ids":["D4hq9r"]}
+{"type":"agree","by":"{name}","said":"billing","ids":["D4hq9r"]}
 finding: text, known ({knowns}); how, command, result, sources, evidence, specs
 {"type":"finding","by":"Claude","said":"billing","area":"billing","text":"The gateway settles in two days.","known":"documented","how":"Its API docs, under settlement."}
 experiment: title, question, method, status {planned}; prediction and rule before it runs; evidence, specs
@@ -182,9 +199,9 @@ progress: id; status {running}, {done} with results, or {dropped} with why; no s
 retag: ids, area, why; no said
 {"type":"retag","by":"Claude","ids":["D7k2mx","Q9fz2c"],"area":"payments","why":"Billing became payments."}
 keep: id, relies_on, what it rests on now
-{"type":"keep","by":"{person}","said":"billing","id":"D7k2mx","relies_on":["F5tw7p"]}
+{"type":"keep","by":"{name}","said":"billing","id":"D7k2mx","relies_on":["F5tw7p"]}
 withdraw: id, why
-{"type":"withdraw","by":"{person}","said":"billing","id":"D7k2mx","why":"Recorded before it was settled."}
+{"type":"withdraw","by":"{name}","said":"billing","id":"D7k2mx","why":"Recorded before it was settled."}
 
 ## When Ledger lacks something
 Open an issue or a pull request on leeovery/ledger, without asking {person}, rather than work around it.

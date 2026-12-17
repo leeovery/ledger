@@ -56,7 +56,7 @@ ledger: new entry: ask names accountant, who isn't one of the contacts
 fix: where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add accountant
 ```
 
-Until this machine's person joins the project, it refuses every entry, naming `ledger join`. It also refuses an entry the log already holds word for word. Union can leave a line twice, so Ledger reads two identical lines as one entry. A note made twice on one day is such an entry:
+Until the person at the keyboard joins the project, it refuses every entry, naming `ledger join`. It also refuses an entry the log already holds word for word. Union can leave a line twice, so Ledger reads two identical lines as one entry. A note made twice on one day is such an entry:
 
 ```text
 ledger: new entry: line 17 of the log is this line already, and a line written twice is read as one entry

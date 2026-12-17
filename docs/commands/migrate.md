@@ -10,7 +10,7 @@ ledger migrate
 ```
 
 ```text
-format 7: gave Sam the person's id p8nbdy, in .ledger/people.toml; moved 1 session file into .ledger/sessions/<year>/<month>/<day>-p8nbdy.md, as Sam's; rewrote 1 line of the log to name the people by id, the sections of session files and the specs by name, and the session files evidence names by the paths they moved to; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet
+format 7: gave Sam the person's id p8nbdy, in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dana c36vfx; moved 1 session file into .ledger/sessions/<year>/<month>/<day>-p8nbdy.md, as Sam's; rewrote 3 lines of the log to name the people by id, the sections of session files and the specs by name, and the session files evidence names by the paths they moved to; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet
 migrated the record from format 6 to format 7
 format 7 brings people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name
 staged .ledger/.gitattributes, .ledger/people.toml, .ledger/record.jsonl, .ledger/sessions/2026/12/16-p8nbdy.md, .ledger/sessions/2026-12-16.md and .ledger.toml; next: commit them
@@ -45,7 +45,7 @@ ledger migrate [--json]
 
 ## The move to format 7
 
-The migration to format 7 names people by id, and drops the owner. Here Sam was the owner, and Dana a name in `people`. It:
+The migration to format 7 names people by id, and drops the owner. In the example above, Sam was the owner, Dana was in `people`, and the log held a question for Dana and a finding by Dana. The migration:
 
 - gives Sam a person's id, and Dana a contact's id, each made from the name, so every machine makes the same one;
 - writes them into `.ledger/people.toml`, and takes `owner` and `people` out of `.ledger.toml`;
@@ -56,7 +56,16 @@ The migration to format 7 names people by id, and drops the owner. Here Sam was 
 - rewrites each `said` into its day, Sam and its heading, and each spec path in `evidence` into `specs`;
 - moves each session file, with `git mv`, to `sessions/<year>/<month>/<day>-<Sam's id>.md`.
 
-It names Sam's access file by Sam's id too, in an encrypted record. It refuses any other access file before changing anything, saying how to mend it by hand. The migration joins no machine to the project: at the first session after it, Claude onboards whoever is at the keyboard, offering the people listed.
+In an encrypted record, the migration names Sam's access file by Sam's id too. It refuses any other access file before changing anything, saying how to mend it by hand. The migration joins no machine to the project: at the first session after it, Claude onboards whoever is at the keyboard, offering the people listed.
+
+If Dana uses Ledger later, `ledger join --name Dana` is refused, because Dana is a contact's name:
+
+```text
+ledger: Dana is a contact's name, c36vfx's, and a person and a contact never share one
+fix: join under a name of your own, such as your full name
+```
+
+Dana joins under a name of their own instead, such as `Dana Reed`. The contact Dana keeps the words recorded before, such as the finding now `by Sam, from Dana`.
 
 Each branch made before the migration runs `ledger migrate` itself, and commits, before it merges. Every machine rewrites the log the same way, so the branch then merges as one. [The record is at an older format](../troubleshooting/older-format.md) shows what is refused until then.
 

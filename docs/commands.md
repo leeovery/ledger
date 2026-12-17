@@ -40,7 +40,7 @@ You paste the setup prompt into Claude Code, and Claude follows `ledger setup`, 
 
 Claude runs `ledger join` for you at your first session in a project someone else set up, and `ledger contact add` once you confirm a name.
 
-- [`ledger join`: join a project as this machine's person](commands/join.md)
+- [`ledger join`: join a project as the person at the keyboard](commands/join.md)
 - [`ledger contact`: add someone outside Ledger](commands/contact.md)
 
 ## Encrypting

@@ -166,7 +166,7 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 
 			want := "# Where the record stands\n" +
 				"onboard first: this machine's person isn't one of the project's people, as " + tt.why +
-				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit what it staged, and carry on\n"
+				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit and push what it staged, then run ledger agent again\n"
 			waiting := "waiting on: no one, as this machine's person isn't one of the people\n"
 			summary := summaryOf(stdout)
 			if !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, waiting) || strings.Contains(stdout, "Which key?") || strings.Count(summary, "ledger join") != 1 {
@@ -386,5 +386,27 @@ func TestContactAddsHelpNamesThePeopleFileItWrites(t *testing.T) {
 
 	if !strings.Contains(stdout, "Add a contact to .ledger/people.toml") || !strings.Contains(stdout, "stages .ledger/people.toml") || strings.Contains(stdout, ".ledger.toml") {
 		t.Errorf("ledger contact add --help:\n%s\nwant it naming .ledger/people.toml, which it writes, and never .ledger.toml", stdout)
+	}
+}
+
+func TestJoinWithNoNameIsAUsageError(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"no --name", []string{"join"}},
+		{"an empty --name", []string{"join", "--name", ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			want := "ledger: join takes --name NAME: the name you go by, or the id of the person you are\n"
+			if code != 2 || stdout != "" || stderr != want {
+				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 2, nothing and %q", tt.args, code, stdout, stderr, want)
+			}
+		})
 	}
 }

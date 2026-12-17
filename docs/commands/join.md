@@ -1,4 +1,4 @@
-# `ledger join`: join a project as this machine's person
+# `ledger join`: join a project as the person at the keyboard
 
 `ledger join` adds you to the people of a project someone else set up, so Claude knows whose session it is. Claude runs it for you at your first session, once the summary says to onboard you.
 
@@ -10,12 +10,11 @@ ledger join --name Dana
 ```
 
 ```text
-added Dana to the people in .ledger/people.toml, as p4x3sg, and staged it
-set ledger.person = p4x3sg in the global git config: every project knows this machine's person by it
+added Dana to the people in .ledger/people.toml, as p57dyh, and staged it
 next: commit .ledger/people.toml, and push
 ```
 
-It adds Dana to `.ledger/people.toml` with a new id, and gives this machine that id in your global git config. It stages what it wrote and commits nothing. Claude then commits `.ledger/people.toml` and pushes.
+Dana's machine already knew them as `p57dyh`, from another project, so Dana joins under that id. On a machine with no person yet, `ledger join` makes a new id. It then prints a line saying it set `ledger.person` in your global git config. It stages what it wrote and commits nothing. Claude then commits `.ledger/people.toml`, pushes, and runs `ledger agent` again.
 
 ## Usage
 
@@ -31,7 +30,7 @@ ledger join --name NAME [--key KEY]
 
 ## What it does
 
-Your machine knows its person by `ledger.person` in git's config. What `ledger join` does turns on that id:
+Your machine knows you by `ledger.person` in git's config. What `ledger join` does turns on that id:
 
 | If `ledger.person` | And `NAME` | Then |
 |---|---|---|
@@ -46,8 +45,8 @@ It sets `ledger.person` in your global git config only if none is set there, and
 If `NAME` is a person already, under another id, `ledger join` refuses:
 
 ```text
-ledger: Dana is one of the people already, as p4x3sg, and this machine's person is p9zzzz, whom the project doesn't know
-fix: where you're Dana, run git config ledger.person p4x3sg in this repository, so this project knows you by that id; else join under a name of your own
+ledger: Dana is one of the people already, as p57dyh, and this machine's person is p6kmrt, whom the project doesn't know
+fix: where you're Dana, run git config ledger.person p57dyh in this repository, so this project knows you by that id; else join under a name of your own
 ```
 
 It refuses a name that a contact goes by, too, because a person and a contact never share a name.
@@ -61,8 +60,8 @@ If the record is encrypted and no key on this machine opens it, `ledger join` al
 | Code | When |
 |---|---|
 | 0 | Joined, or joined already |
-| 1 | Refused, or `--name` missing |
-| 2 | A flag or argument it can't read |
+| 1 | Refused |
+| 2 | No `--name`, or a flag or argument it can't read |
 
 ## Related
 

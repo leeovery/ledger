@@ -39,7 +39,7 @@ ledger agent spec
 
 The summary says:
 
-- who is at the keyboard, or, if this machine's person hasn't joined, that Claude onboards them first;
+- who is at the keyboard, or, if the person at the keyboard hasn't joined, that Claude onboards them first;
 - whether the record is locked on this machine, with how access comes to you: join, wait on your request, or bring your key here;
 - what to read first: `now.md`, your latest session file, then those others wrote since;
 - your session file for today, and whether it is started;

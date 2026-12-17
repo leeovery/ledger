@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"path/filepath"
 
@@ -34,6 +35,9 @@ func newJoinCommand(deps Deps) *cobra.Command {
 			"It judges all of this before writing anything, stages what it writes, and commits nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if name == "" {
+				return usageError{errors.New("join takes --name NAME: the name you go by, or the id of the person you are")}
+			}
 			p, err := deps.Open(cmd.Context())
 			if err != nil {
 				return err
@@ -57,7 +61,6 @@ func newJoinCommand(deps Deps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the name you go by, or the id of the person you are")
 	cmd.Flags().StringVar(&key, "key", "", "the key in your keys folder to ask for access with, where it holds several")
-	_ = cmd.MarkFlagRequired("name") // the flag is defined just above, so marking it can't fail
 	return cmd
 }
 

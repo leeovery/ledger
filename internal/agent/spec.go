@@ -3,10 +3,10 @@ package agent
 import "strings"
 
 // Spec is how a spec is audited, written, signed off, built and scrapped,
-// spoken to the person at the keyboard, person, as ledger agent spec prints
-// it.
+// spoken to the person at the keyboard, person, or, where person is "", as
+// no one the record knows, as ledger agent spec prints it.
 func Spec(person string) string {
-	return strings.ReplaceAll(spec, "{person}", person)
+	return strings.NewReplacer(speaker(person)...).Replace(spec)
 }
 
 // spec is written for Claude, who reads it once it judges a piece of work
@@ -58,7 +58,7 @@ Confirm each one in the code before you report it: open the file and read the li
 - It is your own call only when you go ahead with no word from {person}.
 - Its specs keeps the name after the spec moves into specs/built/: Ledger finds the spec there.
 - The summary ` + "`ledger agent`" + ` prints lists each live spec, the decision signing it off, and the open questions it cites.
-{"type":"decision","by":"{person}","said":"billing","area":"billing","title":"Sign off specs/billing.md","text":"{person} signed off specs/billing.md at commit 3f2a9c1, having read it.","specs":["billing"]}
+{"type":"decision","by":"{name}","said":"billing","area":"billing","title":"Sign off specs/billing.md","text":"{name} signed off specs/billing.md at commit 3f2a9c1, having read it.","specs":["billing"]}
 
 ## Building and built
 - A call made while building is recorded the same day, as any decision is, and the spec is rewritten to follow it.
@@ -76,6 +76,6 @@ Confirm each one in the code before you report it: open the file and read the li
 - Answer each of the work's open questions dropped, saying why.
 - Delete the work's line in now.md. The session files and the log keep its history.
 - Here D7k2mx and D4hq9r are the billing work's decisions, and D6wn3t the sign-off above:
-{"type":"decision","by":"{person}","said":"billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D7k2mx","D4hq9r","D6wn3t"],"reason":"changed-mind"}
-{"type":"answer","by":"{person}","said":"billing","id":"Q3vb8n","dropped":"Billing is scrapped."}
+{"type":"decision","by":"{name}","said":"billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D7k2mx","D4hq9r","D6wn3t"],"reason":"changed-mind"}
+{"type":"answer","by":"{name}","said":"billing","id":"Q3vb8n","dropped":"Billing is scrapped."}
 `

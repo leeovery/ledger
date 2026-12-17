@@ -131,6 +131,15 @@ func (k keyboard) name() string {
 	return k.people.Name(string(k.id))
 }
 
+// spoken is the name the practice speaks to the keyboard's person by, or
+// "" where they're none of the people, whom it names by no name.
+func (k keyboard) spoken() string {
+	if !k.known {
+		return ""
+	}
+	return k.name()
+}
+
 // waitsOn is whom what waits waits on: the keyboard's person, or no one
 // where they aren't one of the people.
 func (k keyboard) waitsOn() record.Person {
@@ -288,12 +297,8 @@ func writeUnreadable(out *lines, err error) {
 // of the people, else to someone to onboard, with the kinds of entry, after
 // a blank line.
 func writePractice(out *lines, me keyboard, kinds record.Kinds) {
-	var name string
-	if me.known {
-		name = me.name()
-	}
 	out.say("")
-	out.say("%s", strings.TrimSuffix(agent.Practice(name, kinds), "\n"))
+	out.say("%s", strings.TrimSuffix(agent.Practice(me.spoken(), kinds), "\n"))
 }
 
 // writeStanding shows where the record stands for a session starting on
@@ -383,7 +388,7 @@ func writeKeyboard(out *lines, me keyboard) {
 	if names := personNames(me.people); len(names) > 0 {
 		offer = "ask their name, offering " + record.OrList(names) + ", or someone new"
 	}
-	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit what it staged, and carry on", why, offer)
+	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push what it staged, then run ledger agent again", why, offer)
 }
 
 // personNames are the names of the people, in the order listed.
@@ -540,7 +545,7 @@ func newSpecCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			out := &lines{w: deps.Out}
-			out.say("%s", strings.TrimSuffix(agent.Spec(me.name()), "\n"))
+			out.say("%s", strings.TrimSuffix(agent.Spec(me.spoken()), "\n"))
 			return out.err
 		},
 	}

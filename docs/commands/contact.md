@@ -62,5 +62,5 @@ Q2auf3 2026-12-16, billing, open, for Sam, ask counsel: Must a refund show VAT?
 ## Related
 
 - [Several people: one record, each with sessions of their own](../people.md)
-- [`ledger join`: join a project as this machine's person](join.md)
+- [`ledger join`: join a project as the person at the keyboard](join.md)
 - [Entries: every field `ledger add` takes](../entries.md)

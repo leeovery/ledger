@@ -4,13 +4,13 @@ Several people can shape one design with Ledger, each in their own Claude Code s
 
 ## Try it
 
-Sam set the project up, so Sam is its first person. Dana clones it, and pastes the setup prompt from the README into Claude Code. Claude runs `ledger init`, which writes the git hooks a clone lacks. The summary then tells Claude to onboard her:
+Sam set the project up, so Sam is its first person. Dana clones it, and pastes the setup prompt from the README into Claude Code. Dana has used Ledger on another project, so their machine knows them as `p57dyh`. Claude runs `ledger init`, which writes the git hooks a clone lacks. The summary then tells Claude to onboard Dana:
 
 ```text
-onboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit what it staged, and carry on
+onboard first: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push what it staged, then run ledger agent again
 ```
 
-Claude asks Dana her name, then joins her:
+Claude asks Dana's name, then joins them:
 
 ```sh
 # Claude runs this for Dana, then commits
@@ -19,26 +19,25 @@ ledger join --name Dana
 ```
 
 ```text
-added Dana to the people in .ledger/people.toml, as p4x3sg, and staged it
-set ledger.person = p4x3sg in the global git config: every project knows this machine's person by it
+added Dana to the people in .ledger/people.toml, as p57dyh, and staged it
 next: commit .ledger/people.toml, and push
 ```
 
-Dana talks refunds through with Claude, and pushes. Once Sam pulls, the summary at Sam's next session names Dana's file to read:
+Dana's id stays `p57dyh`, the one their machine already had. On a machine with no person yet, `ledger join` makes a new id, and sets `ledger.person` in the global git config. Dana talks refunds through with Claude, and pushes. Once Sam pulls, the summary at Sam's next session names Dana's file to read:
 
 ```text
 at the keyboard: Sam
-read first: .ledger/now.md, then .ledger/sessions/2026/12/16-p545sb.md, Sam's latest session file, then those others wrote since: .ledger/sessions/2026/12/17-p4x3sg.md (Dana)
+read first: .ledger/now.md, then .ledger/sessions/2026/12/16-p545sb.md, Sam's latest session file, then those others wrote since: .ledger/sessions/2026/12/17-p57dyh.md (Dana)
 ```
 
 ## What happens
 
-- Each person has an id, such as `p4x3sg`, with their name as a label. Commands take the name, and Ledger prints the current name.
-- Your machine knows its person by `ledger.person` in your global git config, so you keep one id in every project.
-- Each person writes their own session file each day, `.ledger/sessions/<year>/<month>/<day>-<person id>.md`. Two people's headings never meet, so the files merge with no conflict.
-- The summary lists only what waits on the person at the keyboard: the questions for them, and the calls Claude made in their own sessions.
-- Anyone may replace, update or withdraw anyone's decision. Claude never makes such a change by itself. It brings the change to you, and says whose it was, such as "Sam made this decision".
-- There is no owner. Any person may agree a Claude's call, and the person at the keyboard signs off a spec.
+- Each person has an id, such as `p57dyh`, with their name as a label that Ledger prints wherever it names them.
+- Your machine knows you by `ledger.person` in your global git config, so you keep one id in every project.
+- Each person writes a session file of their own each day, `.ledger/sessions/<year>/<month>/<day>-<person id>.md`, so two people's sections never meet.
+- The summary lists what waits on the person at the keyboard: the questions for them, and the calls Claude made in their sessions.
+- Anyone may change anyone's decision, but Claude brings the change to you first, saying whose it was, such as "Sam made this decision".
+- There is no owner, so any person may agree a Claude's call, and the person at the keyboard signs off a spec.
 
 ## Contacts: someone outside Ledger
 
@@ -54,12 +53,12 @@ An entry recording what counsel said names them in `from`, and `ledger show` pri
 
 - `.ledger/people.toml` lists the people and the contacts, one a line. Git merges it by union, so two people joining on one day both stay.
 - Because of that union, removing a person by hand can fail. If another branch adds someone on the line beside them, the person comes back when it merges. So remove someone on the default branch, while no join waits to merge.
-- Two renames of neighbouring lines on two branches leave one id listed twice. Every command refuses that, and you mend it by keeping one of the two lines.
+- Two renames of neighbouring lines on two branches leave each id listed twice, once under its old name and once under its new one. Every command refuses that until you keep the line with the new name.
 - In an encrypted record, `ledger join` also asks for access, which someone with access grants.
 
 ## Reference
 
-- [`ledger join`: join a project as this machine's person](commands/join.md)
+- [`ledger join`: join a project as the person at the keyboard](commands/join.md)
 - [`ledger contact`: add someone outside Ledger](commands/contact.md)
 - [Settings: what `.ledger.toml` holds](settings.md): the people in `people.toml`.
 - [Glossary](glossary.md): person, contact and the person at the keyboard.

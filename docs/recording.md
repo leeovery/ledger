@@ -4,7 +4,7 @@ A design talked through over several sessions loses whatever nobody wrote down, 
 
 ## Try it
 
-In practice you talk, and Claude runs these. To run them yourself, carry on from [The record: every decision kept, with who and why](the-record.md), which recorded D7hdmh and D5qmcp. Use today's date in place of 2026-12-16.
+In practice you talk, and Claude runs these. To run them yourself, carry on from [The record: every decision kept, with who and why](the-record.md), which recorded D7hdmh and D5qmcp. Use today's date in place of 2026-12-16, and your id from `ledger init` in place of `p545sb`.
 
 ```sh
 # Add a section to today's session file
@@ -32,7 +32,7 @@ EOF
 The first `ledger add` prints `Q3arcf`, a question for Sam, the person at the keyboard. The second is refused, and nothing is written:
 
 ```text
-ledger: new entry: said sessions/2026/12/16-p545sb.md#tax, but sessions/2026/12/16-p545sb.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)
+ledger: new entry: said .ledger/sessions/2026/12/16-p545sb.md#tax, but .ledger/sessions/2026/12/16-p545sb.md has no heading "tax"; its headings are "Billing" (billing), "Refunds" (refunds)
 ```
 
 ## What happens
@@ -83,7 +83,7 @@ Claude can miss a point while talking, so a fresh agent checks the record agains
   - a field the entry type doesn't take, such as `colour`;
   - a missing field, such as a decision with no `title`;
   - a name in `by` that isn't Claude or one of the people;
-  - any entry while this machine's person hasn't joined.
+  - any entry until the person at the keyboard has joined.
 - A change of mind is a new entry that replaces the old one, never an edit. In a session file, the change of mind is new text at the end.
 - An entry recorded too soon is withdrawn, with nothing in its place.
 - Claude reads the practice, these rules in full, at every session start. See [Session start: Claude begins where you left off](session-start.md).

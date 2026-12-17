@@ -57,7 +57,8 @@ func TestPracticeOnboardsAPersonAndAddsAContact(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
-		"When the summary above says to onboard first, do it before anything else, as setup does: ask their name, offering the people it lists, run `ledger join --name NAME`, commit what it staged, and carry on. They type no command.",
+		"When the summary above says to onboard first, do it before anything else, as setup does: ask their name, offering the people it lists, run `ledger join --name NAME`, commit and push what it staged, then run `ledger agent` again. They type no command.",
+		"Until they've joined, record nothing: `ledger add` refuses. Running `ledger agent` again once they have makes the practice speak to them, and its examples theirs. Run `ledger agent spec` again too, if you had read it.",
 		"When the talk needs someone the record doesn't know, confirm their name with Sam, run `ledger contact add NAME`, commit, and carry on. People are added only by joining.",
 		"When the summary above says someone is waiting for access, tell Sam, and grant it with the command it gives once Sam says to.",
 	} {
@@ -75,7 +76,7 @@ func TestPracticeSaysWhoSpeaks(t *testing.T) {
 		"Answer only the questions for Claude. A question that names no one is for the person at the keyboard.",
 		"Sam signs off a spec",
 		"Anyone may replace, update, keep or withdraw anyone's entry, by their own name.",
-		"Never replace, update or withdraw a person's decision on your own. Bring the change to Sam, and say whose decision it was, as \"Sam made this decision\", without asking \"are you sure?\".",
+		"Never replace or update a person's decision on your own. Bring the change to Sam, and say whose decision it was, as \"Dana made this decision\", without asking \"are you sure?\". The new entry is by whoever's decision it is, as \"Whose decision it is\" says.",
 		"agree: ids, your decisions a person agrees, by that person, never Claude",
 	} {
 		if !strings.Contains(got, want) {
@@ -319,7 +320,7 @@ func TestPracticeKeepsAnEncryptedRecordAsUsualAndALockedOneNotAtAll(t *testing.T
 
 	for _, want := range []string{
 		"In a project whose record is encrypted, the record is plain on disk: keep it as usual.",
-		"When the summary above says the record is locked, tell Sam so, and record nothing until someone who can read it gives this machine's key access.",
+		"When the summary above says the record is locked, tell Sam so, and do what its fix line says: join, which asks for access; bring the key from another machine; or wait for a request already made to be granted. Record nothing until the record opens here.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
@@ -347,5 +348,90 @@ func TestSetupAsksWhoIsSettingTheProjectUpAndNamesNoOwner(t *testing.T) {
 	}
 	if strings.Contains(agent.Setup, "owner is") || strings.Contains(agent.Setup, "--owner") {
 		t.Errorf("Setup still asks for an owner:\n%s", agent.Setup)
+	}
+}
+
+func TestPracticeNamesAPlaceInAnotherPersonsSessionFile(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		`To name a place in someone else's session file, give their name too, as {"person":"Dana","heading":"billing"}, with the day for an earlier day's talk.`,
+		`"said":{"person":"Dana","heading":"billing"}`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
+func TestPracticeSaysOnceWhoWithdrawsAPersonsEntryOfAnyKind(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "Never withdraw an entry of a person's, of any kind, or one a person agreed, on your own: only on the word of Sam, saying whose it was. The withdrawal is by Sam."
+	if !strings.Contains(got, want) || strings.Count(got, "withdrawal of a person's") != 0 || strings.Count(got, "only on the word of") != 1 {
+		t.Errorf("Practice() =\n%s\nwant it to say once %q, and nowhere else who withdraws", got, want)
+	}
+}
+
+func TestPracticeTellsPeopleFromContacts(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := `"by", "for" and "agreed" take one of the people in people.toml, Claude aside in "by" and "for"; "ask" and "from" take one of its contacts.`
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
+func TestPracticeGivesTheSessionLayoutAndTheDefaultForOnce(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	if n := strings.Count(got, "sessions/<year>/<month>/<day>-<person id>.md"); n != 1 {
+		t.Errorf("Practice() gives the session layout %d times, want once", n)
+	}
+	if n := strings.Count(got, "for the person at the keyboard") + strings.Count(got, "the person at the keyboard unless given"); n != 1 {
+		t.Errorf("Practice() says whom a question that names no one is for %d times, want once", n)
+	}
+}
+
+// With no one the record knows at the keyboard, the prose calls them the
+// person at the keyboard, starting a sentence with a capital, and every
+// example names them by a placeholder ledger add takes for no one.
+func TestPracticeAndSpecToNoOneTheRecordKnowsReadAsProseAndUseAPlaceholder(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"the practice", agent.Practice("", record.DefaultKinds())},
+		{"the spec practice", agent.Spec("")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if strings.Contains(tt.text, "\n- the person at the keyboard") || strings.Contains(tt.text, `"`+agent.AtKeyboard+`"`) ||
+				!strings.Contains(tt.text, `"by":"`+agent.Placeholder+`"`) {
+				t.Errorf("%s =\n%s\nwant no sentence starting lower-case, no example naming %q, and %s in its examples",
+					tt.name, tt.text, agent.AtKeyboard, agent.Placeholder)
+			}
+		})
+	}
+}
+
+func TestBriefSaysAnEntryMaySettleInAnotherPersonsFileAndGivesPathsFromTheRoot(t *testing.T) {
+	got := agent.Brief(agent.Close{Files: []agent.File{{Path: ".ledger/sessions/2026/12/01-p4tq8n.md", Person: "Sam"}}})
+
+	for _, want := range []string{
+		"An entry may say it settled in another person's file",
+		"as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>;",
+		"An entry by someone other than the person who said it in the talk, Claude's entries aside.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Brief() never says %q", want)
+		}
+	}
+}
+
+func TestSetupSaysInitOnAProjectSetUpJoinsNoOne(t *testing.T) {
+	want := "If .ledger.toml was already there, it adds only what is missing of Ledger's own, and joins no one."
+	if !strings.Contains(agent.Setup, want) {
+		t.Errorf("Setup never says %q", want)
 	}
 }

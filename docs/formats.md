@@ -56,7 +56,7 @@ The move from format 6 to format 7 rewrites the record to name people by id:
 - the log names each of them by id, and each `said` by its day, person and heading;
 - each session file moves to `.ledger/sessions/<year>/<month>/<day>-<person id>.md`.
 
-There is no owner from format 7: the people are equals, as [Several people: one record, each with sessions of their own](people.md) shows. Each machine joins at its first session after the migration. [`ledger migrate`: bring the record to this format](commands/migrate.md) lists each step.
+Someone the migration made a contact, such as Dana, joins later under a name of their own, such as `Dana Reed`. A person and a contact never share a name. The contact keeps the words recorded before. There is no owner from format 7: the people are equals, as [Several people: one record, each with sessions of their own](people.md) shows. Each machine joins at its first session after the migration. [`ledger migrate`: bring the record to this format](commands/migrate.md) lists each step.
 
 ## Branches made before format 7
 

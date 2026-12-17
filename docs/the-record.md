@@ -4,7 +4,7 @@ Ledger keeps your design in `.ledger/`, a folder in your repository. As you talk
 
 ## Try it
 
-You run `ledger init` once. Claude runs the rest as things settle, and you can run them yourself to see the shape. Sam is you, in your own project. Use today's date in place of 2026-12-16. Ledger picks each id at random, so yours differ from these.
+You run `ledger init` once. Claude runs the rest as things settle, and you can run them yourself to see the shape. Sam is you. Use today's date in place of 2026-12-16, and the id `ledger init` prints for you in place of `p545sb`. Ledger picks each id at random, so yours differ from these.
 
 ```sh
 # Set up the record, with Sam its first

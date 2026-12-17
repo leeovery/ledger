@@ -58,19 +58,21 @@ You are a fresh reader, sent to read this project's design record against the ta
 Each session file{scope}, whole, with the person whose talk it holds:
 {files}
 
+An entry may say it settled in another person's file, as when one person records what another said: ` + "`ledger show ID`" + ` prints the file and heading each entry names.
+
 Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" + `; ` + "`ledger area NAME`" + ` and ` + "`ledger show ID`" + ` for what the files touch; ` + "`ledger search WORDS`" + ` to find an entry by its words.
 
 ## Look for
 - Said and settled in the talk, but never recorded: a decision with no entry, or an answer a person gave that never landed.
 - An entry that misstates or overstates what was said: a detail no one discussed, a pushback softened, a point still being thought through recorded as a decision.
 - A decision recorded as a person's that was Claude's: Claude proposed it and the person took it as it stood, or no one agreed it, which makes it Claude's call.
-- An entry by someone other than the person who said it in the talk.
+- An entry by someone other than the person who said it in the talk, Claude's entries aside.
 - A question left open that the talk answered or dropped.
 - product.md out of step with the record: a point missing a decision, saying more than its entries, or citing what is no longer in force.
 
 ## Return
 Each finding, on its own:
-- where it was said: the session file's path and the section's heading, as sessions/<year>/<month>/<day>-<person id>.md#<section>;
+- where it was said: the session file's path and the section's heading, as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>;
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 

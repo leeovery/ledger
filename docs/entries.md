@@ -231,7 +231,7 @@ Who may withdraw an entry depends on whose it is:
 | A Claude's call no one has agreed | Anyone |
 | A question, finding or experiment | Anyone |
 
-A withdrawal is by whoever makes it, in their own name. Claude withdraws a person's decision only on the word of the person at the keyboard, and says whose it was.
+A withdrawal is by whoever makes it, in their own name. Claude withdraws a person's entry, or one a person agreed, only on the word of the person at the keyboard, saying whose it was. Claude records the withdrawal, by that person.
 
 `ledger add` refuses a withdraw naming an entry no longer in force or open. Once an entry is withdrawn, `ledger add` also refuses:
 

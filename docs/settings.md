@@ -30,7 +30,7 @@ Paths in `.ledger.toml` start at the root of the repository. Paths inside the re
 ```toml
 people = [
   { id = "p545sb", name = "Sam" },
-  { id = "p4x3sg", name = "Dana" },
+  { id = "p57dyh", name = "Dana" },
 ]
 
 contacts = [
@@ -43,10 +43,11 @@ contacts = [
 Git merges `people.toml` by union, as it does the log, so two people joining on one day both stay. Union has two edges:
 
 - A person you remove by hand on one branch can come back. If another branch adds someone on the line beside them, the merge brings both lines. So remove someone on the default branch, while no join waits to merge.
-- Two renames of neighbouring lines on two branches leave one id listed twice. Every command refuses it until you keep one line:
+- Two renames of neighbouring lines on two branches leave each id listed twice, once under its old name and once under its new one. Every command refuses it until you keep the line with the new name:
 
 ```text
-ledger: .ledger/people.toml: p4x3sg is listed twice, as Dana and Dana Reed: keep one line
+ledger: .ledger/people.toml: p545sb is listed twice, as Samira and Sam: keep one line
+ledger: .ledger/people.toml: p57dyh is listed twice, as Dana and Dana Reed: keep one line
 ```
 
 If you take someone out, the entries they made stay valid, and Ledger prints their id where no name is left. [Several people: one record, each with sessions of their own](people.md) shows how people join.

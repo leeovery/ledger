@@ -18,7 +18,7 @@ Claude's calls from their sessions, not agreed: D89cwm
 affected: E8493a
 ```
 
-Each area line counts what's in force, open and running there, and the lists after it wait on Sam, at the keyboard. If this machine's person hasn't joined, the lists wait on no one, and the overview names `ledger join`.
+Each area line counts what's in force, open and running there, and the lists after it wait on Sam, at the keyboard. If the person at the keyboard hasn't joined, the lists wait on no one, and the overview names `ledger join`.
 
 ## Usage
 
@@ -28,7 +28,7 @@ ledger overview [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | Prints the overview as JSON. `waiting.person` is the id of whom the lists wait on, `owner` before format 7 |
+| `--json` | Prints the overview as JSON. `waiting.person` is the id of whom the lists wait on |
 | `--help` | Prints the help |
 
 ## What waits on the person at the keyboard
