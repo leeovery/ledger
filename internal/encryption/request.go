@@ -197,9 +197,11 @@ func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	if _, err := readEntries(p, requests); err != nil {
 		return nil, err
 	}
-	out := make([]record.Person, len(requests))
-	for i, e := range requests {
-		out[i] = record.Person(e.Holder)
+	out := make([]record.Person, 0, len(requests))
+	for _, e := range requests {
+		if person, ok := e.Holder.Person(); ok {
+			out = append(out, person)
+		}
 	}
 	return out, nil
 }

@@ -129,10 +129,11 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 		return out.err
 	}
 	sayChanged(out, done)
-	switch who := done.Removed; {
+	who := done.Removed
+	switch person, ok := who.Person(); {
 	case done.Merged:
 		out.say("next: commit the merge, and push")
-	case who != "" && !people.HasLeft(record.Person(who)):
+	case ok && !people.HasLeft(person):
 		out.say("next: if %s is leaving the project, mark them as having left with ledger leave %s; then commit %s and %s/, and push",
 			out.name(string(who)), handle(people, string(who)), settings.PeopleFile, access.Dir)
 	default:
@@ -148,7 +149,7 @@ func writeGranted(out *lines, done encryption.Changed) {
 	who := done.Locked[0]
 	name, file := out.name(string(who)), access.Path(who)
 	if done.Granted {
-		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(record.Person(who)), file)
+		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.Entry{Holder: who, Request: true}.Path(), file)
 		file = access.Dir + "/"
 	} else {
 		out.say("locked the ring for %s, in %s, and staged it", name, file)

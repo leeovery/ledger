@@ -314,14 +314,18 @@ func ensureNotLast(cur current, who record.Named[record.Holder]) error {
 
 // removing are the files taking holder's access to p away removes, of
 // those cur holds, from the repository's root: their access file, where
-// they have one, and their request, where there is one, beside it,
-// answered, or alone.
+// they have one, and, of one of the people, their request, where there is
+// one, beside it, answered, or alone. A service never asks for access.
 func removing(p project.Project, cur current, holder record.Holder) ([]string, error) {
 	var out []string
 	if mine, ok := cur.find(access.Entry{Holder: holder}); ok {
 		out = append(out, mine.Path())
 	}
-	asked := access.Entry{Holder: holder, Request: true}.Path()
+	person, ok := holder.Person()
+	if !ok {
+		return out, nil
+	}
+	asked := access.RequestPath(person)
 	_, err := os.Lstat(filepath.Join(p.Root, filepath.FromSlash(asked)))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -424,9 +428,12 @@ func (a Access) relocked(cur current, name string) (change, Changed, error) {
 }
 
 // takenFrom is what taking holder's access away did, removing removed, the
-// files of theirs it took out.
+// files of theirs it took out: of one of the people, their request among
+// them.
 func takenFrom(holder record.Holder, removed []string) Changed {
-	file, asked := slices.Contains(removed, access.Path(holder)), slices.Contains(removed, access.Entry{Holder: holder, Request: true}.Path())
+	file := slices.Contains(removed, access.Path(holder))
+	person, ok := holder.Person()
+	asked := ok && slices.Contains(removed, access.RequestPath(person))
 	if !file && !asked {
 		return Changed{}
 	}

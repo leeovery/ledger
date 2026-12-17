@@ -19,8 +19,8 @@ func TestServiceIDsHaveTheirShape(t *testing.T) {
 		t.Errorf("RandomService() = %q, read back with %v; want s, a digit from 2 to 9, then four id characters", id, err)
 	}
 	for _, s := range []string{"p4tq8n", "c7hw2d", "s1abcd", "S4abcd", "GitHub checks"} {
-		if _, err := ParseServiceID(s); !errors.Is(err, ErrNotAPersonID) {
-			t.Errorf("ParseServiceID(%q) error = %v, want ErrNotAPersonID", s, err)
+		if _, err := ParseServiceID(s); !errors.Is(err, ErrNotAListedID) {
+			t.Errorf("ParseServiceID(%q) error = %v, want ErrNotAListedID", s, err)
 		}
 	}
 }
@@ -32,8 +32,8 @@ func TestParseHolderIDReadsAPersonsIDOrAServicesAlone(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"c7hw2d", "Claude", "lee", "s4abcd.request"} {
-		if _, err := ParseHolderID(s); !errors.Is(err, ErrNotAPersonID) {
-			t.Errorf("ParseHolderID(%q) error = %v, want ErrNotAPersonID", s, err)
+		if _, err := ParseHolderID(s); !errors.Is(err, ErrNotAListedID) {
+			t.Errorf("ParseHolderID(%q) error = %v, want ErrNotAListedID", s, err)
 		}
 	}
 }
@@ -140,5 +140,14 @@ func TestAddRefusesAServiceInEachFieldNamingSomeone(t *testing.T) {
 				t.Errorf("add() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestAHoldersPersonIsItsIDWhereItIsAPersonsAlone(t *testing.T) {
+	if got, ok := Holder("p4tq8n").Person(); !ok || got != lee {
+		t.Errorf("Holder(p4tq8n).Person() = %q, %v; want %s, true", got, ok, lee)
+	}
+	if got, ok := Holder("s4abcd").Person(); ok {
+		t.Errorf("Holder(s4abcd).Person() = %q, true; want none, as a service is no person", got)
 	}
 }

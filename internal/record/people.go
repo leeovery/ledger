@@ -44,9 +44,10 @@ var (
 	servicePattern = regexp.MustCompile(`^` + servicePrefix + randomTail + `$`)
 )
 
-// ErrNotAPersonID is returned, wrapped, for text that isn't a person's id,
-// a contact's or a service's, as the one asked for.
-var ErrNotAPersonID = errors.New("not an id of the shape Ledger gives")
+// ErrNotAListedID is returned, wrapped, for text that isn't the id of one
+// people.toml lists, as the one asked for: a person's, a contact's or a
+// service's.
+var ErrNotAListedID = errors.New("not an id of the shape Ledger gives")
 
 // RandomPerson is a new person's id, drawn from the system's secure source
 // of randomness.
@@ -97,7 +98,7 @@ func hashed(text string) func() byte {
 // included.
 func ParsePersonID(s string) (Person, error) {
 	if !personPattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a person, such as p4tq8n", s, ErrNotAPersonID)
+		return "", fmt.Errorf("%q is %w for a person, such as p4tq8n", s, ErrNotAListedID)
 	}
 	return Person(s), nil
 }
@@ -105,7 +106,7 @@ func ParsePersonID(s string) (Person, error) {
 // ParseContactID reads a contact's id, refusing any other text.
 func ParseContactID(s string) (Contact, error) {
 	if !contactPattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a contact, such as c7hw2d", s, ErrNotAPersonID)
+		return "", fmt.Errorf("%q is %w for a contact, such as c7hw2d", s, ErrNotAListedID)
 	}
 	return Contact(s), nil
 }
@@ -113,7 +114,7 @@ func ParseContactID(s string) (Contact, error) {
 // ParseServiceID reads a service's id, refusing any other text.
 func ParseServiceID(s string) (Service, error) {
 	if !servicePattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a service, such as s4abcd", s, ErrNotAPersonID)
+		return "", fmt.Errorf("%q is %w for a service, such as s4abcd", s, ErrNotAListedID)
 	}
 	return Service(s), nil
 }
@@ -122,9 +123,16 @@ func ParseServiceID(s string) (Service, error) {
 // service's, refusing any other text (D34w9t, D7nsx4).
 func ParseHolderID(s string) (Holder, error) {
 	if !personPattern.MatchString(s) && !servicePattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a person or a service, such as p4tq8n or s4abcd", s, ErrNotAPersonID)
+		return "", fmt.Errorf("%q is %w for a person or a service, such as p4tq8n or s4abcd", s, ErrNotAListedID)
 	}
 	return Holder(s), nil
+}
+
+// Person is h as the id of one of the people, and whether it is one: not
+// where h is a service's (D7nsx4).
+func (h Holder) Person() (Person, bool) {
+	person, err := ParsePersonID(string(h))
+	return person, err == nil
 }
 
 // CheckName refuses a name nothing can go by, person, contact or service:
