@@ -23,7 +23,7 @@ import (
 // Migrator moves a project's record on to the format this Ledger writes,
 // the project's Writes, through Migrations.
 type Migrator struct {
-	Git        git.Runner  // asks which of the working tree's files are pages
+	Git        git.Runner  // asks which of the working tree's files are pages, and stages what it writes
 	Migrations []Migration // one to each format after the first, up to the one this Ledger writes
 }
 
@@ -44,6 +44,10 @@ type Report struct {
 	To      int
 	Applied []Applied
 	Changed []string
+	// Unstaged is why git didn't stage Changed, where it didn't: the record
+	// is migrated, and its files are left to stage by hand. Nil where git
+	// staged them, or nothing was written.
+	Unstaged error
 }
 
 // Migrate applies each migration from the record's format up to the one
@@ -52,53 +56,72 @@ type Report struct {
 // moved on, which must read; then writes every file they changed together,
 // removing those they removed, .ledger.toml last. Any failure writes
 // nothing. It holds the log's lock throughout, and reads the record's format
-// under it. A record of this Ledger's format is left as it is; a newer one
-// is refused.
+// under it. Once written, it stages every file it wrote or removed, a move
+// as both, and commits nothing (D123); where git can't stage them, the
+// record is still migrated, and Unstaged says why. A record of this
+// Ledger's format is left as it is; a newer one is refused.
 func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error) {
 	var r Report
+	var removed []string
 	err := p.Log().Hold(ctx, func() error {
 		var err error
-		r, err = m.migrate(ctx, p)
+		r, removed, err = m.migrate(ctx, p)
 		return err
 	})
-	return r, err
+	if err != nil || r.From == r.To {
+		return r, err
+	}
+	r.Unstaged = m.stage(ctx, p, r.Changed, removed)
+	return r, nil
 }
 
-func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, error) {
+// migrate is Migrate under the log's lock, with the files it removed.
+func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []string, error) {
 	text, s, err := p.CurrentSettings()
 	if err != nil {
-		return Report{}, err
+		return Report{}, nil, err
 	}
 	from, to := s.Format, p.Writes() // reading the settings refuses a newer format
 	steps, err := m.steps(from, to)
 	if err != nil {
-		return Report{}, err
+		return Report{}, nil, err
 	}
 	if len(steps) == 0 {
-		return Report{From: from, To: from}, nil
+		return Report{From: from, To: from}, nil, nil
 	}
 	before, parts, err := m.read(ctx, p, steps, text)
 	if err != nil {
-		return Report{}, err
+		return Report{}, nil, err
 	}
 	after, applied, err := apply(before, parts, steps)
 	if err != nil {
-		return Report{}, fmt.Errorf("%w; nothing was written", err)
+		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
 	if err := replays(after.texts[record.LogPath], p.Rules()); err != nil {
-		return Report{}, fmt.Errorf("the record migrated from format %d to %d doesn't load: %w; nothing was written", from, to, err)
+		return Report{}, nil, fmt.Errorf("the record migrated from format %d to %d doesn't load: %w; nothing was written", from, to, err)
 	}
 	if after.texts[settings.File], err = settings.SetFormat(after.texts[settings.File], to); err != nil {
-		return Report{}, fmt.Errorf("%w; nothing was written", err)
+		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
 	if _, err := settings.Parse(after.texts[settings.File]); err != nil {
-		return Report{}, fmt.Errorf("the settings migrated from format %d to %d don't read: %w; nothing was written", from, to, err)
+		return Report{}, nil, fmt.Errorf("the settings migrated from format %d to %d don't read: %w; nothing was written", from, to, err)
 	}
-	if err := atomicfile.WriteAll(changed(p.Root, before, after)); err != nil {
-		return Report{}, fmt.Errorf("write the migrated record: %w", err)
+	if err := writeAll(changed(p.Root, before, after)); err != nil {
+		return Report{}, nil, fmt.Errorf("write the migrated record: %w", err)
 	}
 	writes, removes := changedPaths(before, after)
-	return Report{From: from, To: to, Applied: applied, Changed: slices.Concat(writes, removes, []string{settings.File})}, nil
+	return Report{From: from, To: to, Applied: applied, Changed: slices.Concat(writes, removes, []string{settings.File})}, removes, nil
+}
+
+// stage stages changed, the files a migration wrote or removed, as git add
+// does each it wrote, and git rm --cached each of removed.
+func (m Migrator) stage(ctx context.Context, p project.Project, changed, removed []string) error {
+	repo := p.Git(m.Git)
+	written := slices.DeleteFunc(slices.Clone(changed), func(f string) bool { return slices.Contains(removed, f) })
+	if err := repo.Stage(ctx, written); err != nil {
+		return err
+	}
+	return repo.StageRemoved(ctx, removed)
 }
 
 // steps are the migrations from format from up to format to, in order.
@@ -137,7 +160,7 @@ func (m Migrator) read(ctx context.Context, p project.Project, steps []Migration
 		}
 	}
 	if anyReads(steps, Sessions) {
-		sessions, err := project.SessionFiles(work)
+		sessions, err := daySessionFiles(work)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -295,6 +318,66 @@ func changed(root string, before Texts, after migrated) []atomicfile.File {
 	}
 	settingsAt := at(root, settings.File)
 	return append(files, file(settingsAt, after.texts[settings.File], atomicfile.PermOf(settingsAt)))
+}
+
+// writeAll writes files as atomicfile.WriteAll does, first making each
+// folder they lie in that isn't there, as one a file moves into; where it
+// fails, it removes the folders it made, so nothing is written.
+func writeAll(files []atomicfile.File) error {
+	made, err := makeFolders(files)
+	if err == nil {
+		err = atomicfile.WriteAll(files)
+	}
+	if err != nil {
+		removeFolders(made)
+	}
+	return err
+}
+
+// makeFolders makes each folder the files to write lie in that isn't there,
+// and gives those it made, outermost first.
+func makeFolders(files []atomicfile.File) ([]string, error) {
+	var made []string
+	for _, f := range files {
+		if f.Remove {
+			continue
+		}
+		missing, err := missingFolders(filepath.Dir(f.Path))
+		if err != nil {
+			return made, err
+		}
+		for _, dir := range missing {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				return made, err
+			}
+			made = append(made, dir)
+		}
+	}
+	return made, nil
+}
+
+// missingFolders are dir and each folder above it that isn't there,
+// outermost first.
+func missingFolders(dir string) ([]string, error) {
+	var missing []string
+	for ; ; dir = filepath.Dir(dir) {
+		_, err := os.Stat(dir)
+		switch {
+		case err == nil:
+			slices.Reverse(missing)
+			return missing, nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return nil, err
+		}
+		missing = append(missing, dir)
+	}
+}
+
+// removeFolders removes each of made, innermost first.
+func removeFolders(made []string) {
+	for _, dir := range slices.Backward(made) {
+		_ = os.Remove(dir) // a folder something else filled stays
+	}
 }
 
 // at is the path on disk of f, a path from the repository's root at root.

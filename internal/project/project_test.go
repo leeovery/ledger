@@ -19,7 +19,9 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-const said = "sessions/2026-12-01.md#the-ipad-key"
+// said is where the tests' entries were said: a heading of Lee's session
+// file of 1 Dec, which newProject writes.
+const said = `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`
 
 // lee is the one person of the projects these tests add to, at the keyboard.
 const lee record.Person = "p4tq8n"
@@ -255,23 +257,50 @@ func TestLocateReadsNoSettings(t *testing.T) {
 	}
 }
 
-func TestSessionFilesAreTheMarkdownFilesInSessions(t *testing.T) {
+func TestSessionFilesAreThoseInTheLayoutByDayThenPersonAndTheRestApart(t *testing.T) {
 	tree := fstest.MapFS{
-		SessionsDir + "/2026-12-02.md":  {},
-		SessionsDir + "/2026-12-01.md":  {},
-		SessionsDir + "/notes.txt":      {},
-		SessionsDir + "/old/2026-11.md": {},
-		Dir + "/product.md":             {},
+		SessionsDir + "/2026/12/02-p4tq8n.md": {},
+		SessionsDir + "/2026/12/01-p7dxw2.md": {},
+		SessionsDir + "/2026/11/30-p4tq8n.md": {},
+		SessionsDir + "/2026/12/01-p4tq8n.md": {},
+		SessionsDir + "/2026-12-01.md":        {},
+		SessionsDir + "/2026/12/notes.txt":    {},
+		SessionsDir + "/2026/13/01-p4tq8n.md": {},
+		Dir + "/product.md":                   {},
 	}
 
 	got, err := SessionFiles(tree)
 
-	want := []string{SessionsDir + "/2026-12-01.md", SessionsDir + "/2026-12-02.md"}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("SessionFiles() = %q, %v; want %q", got, err, want)
+	wantSessions := record.Sessions{
+		{Day: "2026-11-30", Person: lee}, {Day: "2026-12-01", Person: lee}, {Day: "2026-12-01", Person: "p7dxw2"}, {Day: "2026-12-02", Person: lee},
 	}
-	if got, err := SessionFiles(fstest.MapFS{}); err != nil || len(got) != 0 {
-		t.Errorf("SessionFiles() of a tree with no sessions folder = %q, %v; want none", got, err)
+	wantOutside := []string{SessionsDir + "/2026/12/notes.txt", SessionsDir + "/2026/13/01-p4tq8n.md", SessionsDir + "/2026-12-01.md"}
+	if err != nil || !slices.Equal(got.Sessions, wantSessions) || !slices.Equal(got.Outside, wantOutside) {
+		t.Errorf("SessionFiles() = %+v, %v;\nwant sessions %+v, and outside %q", got, err, wantSessions, wantOutside)
+	}
+}
+
+func TestSessionFilesOfATreeWithNoSessionsFolderAreNone(t *testing.T) {
+	if got, err := SessionFiles(fstest.MapFS{}); err != nil || len(got.Sessions)+len(got.Outside) != 0 {
+		t.Errorf("SessionFiles() of a tree with no sessions folder = %+v, %v; want none", got, err)
+	}
+}
+
+func TestIsSessionIsAPathInTheLayout(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{".ledger/sessions/2026/12/16-p4tq8n.md", true},
+		{".ledger/sessions/2026-12-16.md", false},
+		{"sessions/2026/12/16-p4tq8n.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := IsSession(tt.path); got != tt.want {
+				t.Errorf("IsSession(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -344,11 +373,11 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := `{"type":"decision","by":"Lee","said":"history/old.md#old/decision","area":"a","title":"t","text":"x",` +
-		`"sources":["R6","R7"],"evidence":["../src/main.go","src/main.go"],"cites":["sessions/2026-12-01.md#nowhere"]}`
+		`"sources":["R6","R7"],"evidence":["../src/main.go","src/main.go"],"cites":[{"day":"2026-12-01","heading":"nowhere"}]}`
 
 	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(input))
 
-	want := `new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
+	want := `new entry: cites sessions/2026/12/01-p4tq8n.md#nowhere, but sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
 		"new entry: evidence src/main.go is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/src/main.go; " +
 		"the repository's src/main.go is ../src/main.go from there\n" +
 		"new entry: sources R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md"
@@ -360,7 +389,7 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"),
-		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x"}`+"\n")
+		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"t","text":"x"}`+"\n")
 	p, err := Open(t.Context(), repoAt(root), 2)
 	if err != nil {
 		t.Fatal(err)
@@ -543,7 +572,7 @@ func TestFilesFrozen(t *testing.T) {
 		{"specs/first.md", false},
 		{"history.md", false},
 		{"older.md", false},
-		{"sessions/2026-12-01.md", false},
+		{"sessions/2026/12/01-p4tq8n.md", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -595,7 +624,7 @@ func TestFilesStayInsideTheCheckout(t *testing.T) {
 }
 
 // decision is add's input for a decision said in the fixture's session.
-const decision = `{"type":"decision","by":"Lee","said":"` + said + `","area":"a","title":"t","text":"x"}`
+const decision = `{"type":"decision","by":"Lee","said":` + said + `,"area":"a","title":"t","text":"x"}`
 
 func fixedNow() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) }
 
@@ -606,7 +635,7 @@ func newProject(t *testing.T, settings string) string {
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".ledger.toml"), settings)
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
-	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
+	write(t, filepath.Join(root, ".ledger", "sessions", "2026", "12", "01-p4tq8n.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -675,29 +704,9 @@ func repoAt(root string) fakeRepo {
 	return fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: filepath.Join(root, ".git")}}
 }
 
-func TestSessionDaysAreTheDaysWithASessionFileOldestFirst(t *testing.T) {
-	tree := fstest.MapFS{
-		".ledger/sessions/2026-12-11.md":   {Data: []byte("# A day\n")},
-		".ledger/sessions/2026-12-02.md":   {Data: []byte("# A day\n")},
-		".ledger/sessions/notes.md":        {Data: []byte("# Notes\n")},
-		".ledger/sessions/2026-13-01.md":   {Data: []byte("# No day\n")},
-		".ledger/sessions/2026-12-05.txt":  {Data: []byte("text\n")},
-		".ledger/sessions/2026-12-07.md/x": {Data: []byte("a folder\n")},
-	}
-
-	got, err := SessionDays(tree)
-
-	if want := []record.Date{"2026-12-02", "2026-12-11"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("SessionDays() = %v, %v; want %v", got, err, want)
-	}
-	if got, err := SessionDays(fstest.MapFS{}); err != nil || len(got) != 0 {
-		t.Errorf("SessionDays() with no sessions folder = %v, %v; want none", got, err)
-	}
-}
-
-func TestSessionFileIsTheDaysFileInSessions(t *testing.T) {
-	if got, want := SessionFile("2026-12-11"), ".ledger/sessions/2026-12-11.md"; got != want {
-		t.Errorf("SessionFile(2026-12-11) = %q, want %q", got, want)
+func TestSessionFileIsItsPathFromTheRoot(t *testing.T) {
+	if got, want := SessionFile(record.Session{Day: "2026-12-11", Person: lee}), ".ledger/sessions/2026/12/11-p4tq8n.md"; got != want {
+		t.Errorf("SessionFile(Lee's of 11 Dec) = %q, want %q", got, want)
 	}
 }
 

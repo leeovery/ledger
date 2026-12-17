@@ -1,6 +1,7 @@
 package record
 
 import (
+	"fmt"
 	"path"
 	"strings"
 )
@@ -25,9 +26,8 @@ func isLiveSpec(p string) bool {
 }
 
 // BuiltSpec is where the live spec at p, a path from .ledger/, lies once
-// built: specs/built/<name>.md for specs/<name>.md. A path naming a spec
-// follows it there, so a sign-off still points at it (D69). Any other path
-// has none.
+// built: specs/built/<name>.md for specs/<name>.md. A cites naming a
+// heading in a spec follows it there (D69). Any other path has none.
 func BuiltSpec(p string) (string, bool) {
 	p = path.Clean(p)
 	if !isLiveSpec(p) {
@@ -36,12 +36,33 @@ func BuiltSpec(p string) (string, bool) {
 	return path.Join(BuiltSpecsDir, path.Base(p)), true
 }
 
-// builtFromRoot is BuiltSpec for p, a path from the repository's root.
-func builtFromRoot(p string) (string, bool) {
-	rest, ok := strings.CutPrefix(p, Dir+"/")
-	if !ok {
+// SpecName is a spec's name, as an entry's specs names it: people, for the
+// spec at specs/people.md while live, and specs/built/people.md once built
+// (D2raru). The record names a spec so, wherever it lies.
+type SpecName string
+
+// SpecNameOf is the name of the spec at p, a path from .ledger/, live or
+// built; false for any other path.
+func SpecNameOf(p string) (SpecName, bool) {
+	p = path.Clean(p)
+	if path.Ext(p) != ".md" || path.Dir(p) != SpecsDir && path.Dir(p) != BuiltSpecsDir {
 		return "", false
 	}
-	built, ok := BuiltSpec(rest)
-	return path.Join(Dir, built), ok
+	return SpecName(strings.TrimSuffix(path.Base(p), ".md")), true
+}
+
+// Live is where the spec lies while live, from .ledger/.
+func (n SpecName) Live() string { return path.Join(SpecsDir, string(n)+".md") }
+
+// Built is where the spec lies once built, from .ledger/.
+func (n SpecName) Built() string { return path.Join(BuiltSpecsDir, string(n)+".md") }
+
+// formError is the problem with n, if there is one: a spec's name is its
+// file's name, without .md, and no path.
+func (n SpecName) formError() error {
+	s := string(n)
+	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\`) || strings.HasSuffix(s, ".md") {
+		return fmt.Errorf("specs names a spec by its name, as people for specs/people.md, not %q", s)
+	}
+	return nil
 }

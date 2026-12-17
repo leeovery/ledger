@@ -424,24 +424,28 @@ func TestTotalsCountWhatStandsAcrossEveryArea(t *testing.T) {
 
 func TestAreaSessionsAreTheSessionFilesTheAreasEntriesName(t *testing.T) {
 	w := newWorld(t)
-	for _, day := range []string{"2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"} {
-		w.files.text["sessions/"+day+".md"] = session
+	for _, day := range []Date{"2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"} {
+		w.files.text[Session{Day: day, Person: lee}.Path()] = session
 	}
+	w.files.text[Session{Day: "2026-12-04", Person: dalia}.Path()] = session
 	w.files.text["history/old.md"] = session
 	w.files.frozen = []string{"history/"}
-	at := func(day string) string { return "sessions/" + day + ".md#the-ipad-key" }
+	at := func(day string, who Person) obj {
+		return obj{"day": day, "person": string(who), "heading": "the-ipad-key"}
+	}
 	w.must(
-		dec(), // D1, said on 1 Dec
-		dec("area", "engine", "said", at("2026-12-02")),
-		question("said", "history/old.md#1-dec-2026/the-ipad-key", "cites", ids(at("2026-12-04"))), // Q1
-		change("note", "said", at("2026-12-05"), "id", "Q1", "text", "Still open"),
-		dec("said", at("2026-12-03")), // D3, moved to engine
+		dec(), // D1, said in Lee's of 1 Dec
+		dec("area", "engine", "said", at("2026-12-02", lee)),
+		question("said", "history/old.md#1-dec-2026/the-ipad-key", "cites", []any{at("2026-12-04", dalia), at("2026-12-04", lee)}), // Q1
+		change("note", "said", at("2026-12-05", lee), "id", "Q1", "text", "Still open"),
+		dec("said", at("2026-12-03", lee)), // D3, moved to engine
 		retag("ids", ids("D3")),
 	)
 
 	got, err := w.state().AreaSessions("ipad")
 
-	if want := []Date{"2026-12-01", "2026-12-04", "2026-12-05"}; err != nil || !slices.Equal(got, want) {
+	want := Sessions{leesFirst, {Day: "2026-12-04", Person: lee}, {Day: "2026-12-04", Person: dalia}, {Day: "2026-12-05", Person: lee}}
+	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("AreaSessions(ipad) = %v, %v; want %v: said or cited by what the area holds now", got, err, want)
 	}
 }

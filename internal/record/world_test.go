@@ -15,8 +15,14 @@ import (
 	"github.com/leeovery/ledger/internal/markdown"
 )
 
-// said is where the builders' entries were said: a heading of session.
-const said = "sessions/2026-12-01.md#the-ipad-key"
+// leesFirst is Lee's session file of 1 Dec, which holds session.
+var leesFirst = Session{Day: "2026-12-01", Person: lee}
+
+// said is where the builders' entries were said: a heading of leesFirst.
+var said = SectionAt(leesFirst, "the-ipad-key")
+
+// saidJSON is said as a line of the log holds it.
+var saidJSON = obj{"day": "2026-12-01", "person": string(lee), "heading": "the-ipad-key"}
 
 const session = "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n"
 
@@ -52,7 +58,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	files := &fakeFiles{text: map[string]string{"sessions/2026-12-01.md": session}, reports: NewReports(6)}
+	files := &fakeFiles{text: map[string]string{leesFirst.Path(): session}, reports: NewReports(6)}
 	return &world{t: t, log: &memoryLog{}, files: files, rules: NewRules(people()), keyboard: lee}
 }
 
@@ -163,20 +169,20 @@ func (o obj) with(kv ...any) obj {
 }
 
 func dec(kv ...any) obj {
-	return obj{"type": "decision", "by": "Lee", "said": said, "area": "ipad", "title": "t", "text": "x"}.with(kv...)
+	return obj{"type": "decision", "by": "Lee", "said": saidJSON, "area": "ipad", "title": "t", "text": "x"}.with(kv...)
 }
 
 func question(kv ...any) obj {
-	return obj{"type": "question", "by": "Lee", "said": said, "area": "ipad", "text": "t"}.with(kv...)
+	return obj{"type": "question", "by": "Lee", "said": saidJSON, "area": "ipad", "text": "t"}.with(kv...)
 }
 
 func finding(kv ...any) obj {
-	return obj{"type": "finding", "by": "Claude", "said": said, "area": "ipad", "text": "Media keys reach Fumi hidden.", "known": "measured"}.with(kv...)
+	return obj{"type": "finding", "by": "Claude", "said": saidJSON, "area": "ipad", "text": "Media keys reach Fumi hidden.", "known": "measured"}.with(kv...)
 }
 
 func exp(kv ...any) obj {
 	return obj{
-		"type": "experiment", "by": "Claude", "said": said, "area": "ipad", "title": "Media keys",
+		"type": "experiment", "by": "Claude", "said": saidJSON, "area": "ipad", "title": "Media keys",
 		"question": "Do the media keys reach Fumi hidden?", "method": "Logged each press.", "status": "planned",
 	}.with(kv...)
 }
@@ -187,7 +193,7 @@ func designed(kv ...any) obj {
 }
 
 func change(t string, kv ...any) obj {
-	return obj{"type": t, "by": "Lee", "said": said}.with(kv...)
+	return obj{"type": t, "by": "Lee", "said": saidJSON}.with(kv...)
 }
 
 func retag(kv ...any) obj {

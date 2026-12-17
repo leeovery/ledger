@@ -59,6 +59,11 @@ func TestParseLogRefuses(t *testing.T) {
 			want: ".ledger/record.jsonl:1: missing said",
 		},
 		{
+			name: "an entry whose said holds nothing",
+			text: dec("id", "D1", "date", "2026-12-01", "said", obj{"day": ""}).line(),
+			want: ".ledger/record.jsonl:1: missing said",
+		},
+		{
 			name: "a date that isn't a day",
 			text: dec("id", "D1", "date", "1 Dec 2026").line(),
 			want: `.ledger/record.jsonl:1: date must be a day, such as 2026-12-11, not "1 Dec 2026"`,
@@ -315,6 +320,7 @@ func TestTheFuzzSeedsAreARecordThatReplays(t *testing.T) {
 	w.log.text = seeds
 	w.files.text["history/space-homing/log.md"] = "# Space homing\n\n## Decision\n"
 	w.files.text["research/06-willow.md"] = "# Willow\n"
+	w.files.text["specs/keys.md"] = "# Keys\n"
 	w.files.frozen = []string{"history"}
 
 	s, err := Loader{Log: w.log, Rules: w.rules}.Load(t.Context())

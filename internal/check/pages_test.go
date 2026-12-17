@@ -150,7 +150,7 @@ func TestThePageOfWhatIsInFlightIsTheFormats(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.page, func(t *testing.T) {
 			p := newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
-			tree := ledgerTree(nil, ".ledger/plan.md", "- see D9\n", ".ledger/now.md", "- see D9\n")
+			tree := files(logPath, "", ".ledger/plan.md", "- see D9\n", ".ledger/now.md", "- see D9\n")
 
 			j, err := judge(t.Context(), inCommit(p, tree))
 

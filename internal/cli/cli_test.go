@@ -32,7 +32,12 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
-const said = "sessions/2026-12-01.md#the-ipad-key"
+// said is where the tests' entries were said, as Claude gives it to ledger
+// add: a heading of Lee's session file of 1 Dec, Lee at the keyboard.
+const said = `{"day":"2026-12-01","heading":"the-ipad-key"}`
+
+// saidLine is said as the log holds it, add having named its person.
+const saidLine = `{"day":"2026-12-01","person":"` + lee + `","heading":"the-ipad-key"}`
 
 // ledger is a project set up for Ledger in a folder of its own, its people
 // Lee, at the keyboard, and Dalia, its contact counsel, with a session file
@@ -85,7 +90,7 @@ func newLedger(t *testing.T) *ledger {
 	write(t, filepath.Join(root, ".ledger.toml"), settingsWith(""))
 	write(t, filepath.Join(root, filepath.FromSlash(peopleFile)), thePeople)
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
-	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
+	write(t, filepath.Join(root, filepath.FromSlash(sessionPath)), session)
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -230,7 +235,7 @@ func entry(kind string, fields ...string) string {
 func q(s string) string { return fmt.Sprintf("%q", s) }
 
 func dec(fields ...string) string {
-	return entry("decision", append([]string{"by", q("Lee"), "said", q(said), "area", q("ipad"), "title", q("t"), "text", q("x")}, fields...)...)
+	return entry("decision", append([]string{"by", q("Lee"), "said", said, "area", q("ipad"), "title", q("t"), "text", q("x")}, fields...)...)
 }
 
 // fakeRepo is git finding the checkout, or failing to; and HEAD holding

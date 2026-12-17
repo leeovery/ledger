@@ -128,7 +128,7 @@ func TestAKeylessCloneSaysTheRecordIsLockedReadsOnAndRefusesToAdd(t *testing.T) 
 
 	_, summary, _ := f.ledger("", "agent")
 	listCode, listed, listStderr := f.ledger("", "list")
-	addCode, _, addStderr := f.ledger(`{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"second","text":"x"}`, "add")
+	addCode, _, addStderr := f.ledger(`{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"second","text":"x"}`, "add")
 
 	wantSummary := "# Where the record stands\n" +
 		"at the keyboard: Lee\n" +

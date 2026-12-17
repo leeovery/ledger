@@ -156,38 +156,49 @@ func TestJudgeReadsALineTheLogHoldsTwiceAsOneEntry(t *testing.T) {
 
 func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 	tree := ledgerTree([]string{
-		dec("D1", "said", q("sessions/2026-12-01.md#nowhere")),
-		dec("D2", "cites", `["sessions/2026-12-02.md#gold"]`, "evidence", `["research/99-nothing.md"]`),
+		dec("D1", "said", nowhere),
+		dec("D2", "cites", `[{"day":"2026-12-02","person":"p4tq8n","heading":"gold"}]`, "evidence", `["research/99-nothing.md"]`, "specs", `["billing"]`),
 		question("Q1", "related", `["D9","R7"]`),
-		dec("D3", "cites", `["nowhere"]`, "evidence", `["/etc/hosts","../.git/HEAD"]`),
+		dec("D3", "cites", `["nowhere"]`, "evidence", `["/etc/hosts","../.git/HEAD","specs/billing.md"]`),
 		dec("D4", "said", q("product.md#product")),
 	})
 
 	got := judgeAll(t, tree)
 
 	wantProblems := []Finding{
-		{File: logPath, Line: 4, Text: `cites must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "nowhere"`},
-		{File: logPath, Line: 5, Text: "said product.md#product, but product.md is not a session file, nor frozen in .ledger.toml"},
+		{File: logPath, Line: 4, Text: `cites must name its section's day, person and heading, as a session file's section, as {"day":"2026-12-16","person":"p4tq8n","heading":"billing"}, or a frozen file's <path>#<slug>/<slug>`},
+		{File: logPath, Line: 4, Text: "evidence specs/billing.md names a spec, which Ledger places: name it in specs, as billing"},
+		{File: logPath, Line: 5, Text: "said product.md#product, but product.md is not frozen in .ledger.toml"},
 		{File: logPath, Line: 3, Text: "related D9, which does not exist"},
 	}
 	wantReports := []Finding{
-		{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`},
-		{File: logPath, Line: 2, Text: "cites sessions/2026-12-02.md#gold, but sessions/2026-12-02.md does not exist"},
+		{File: logPath, Line: 1, Text: noHeading},
+		{File: logPath, Line: 2, Text: "cites sessions/2026/12/02-p4tq8n.md#gold, but sessions/2026/12/02-p4tq8n.md does not exist"},
 		{File: logPath, Line: 2, Text: "evidence research/99-nothing.md is not in this commit"},
+		{File: logPath, Line: 2, Text: "specs billing, but no spec has that name: neither specs/billing.md nor specs/built/billing.md is there"},
 		{File: logPath, Line: 3, Text: "related R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md"},
 		{File: logPath, Line: 4, Text: "evidence /etc/hosts is outside the repository, so no commit can hold it"},
 		{File: logPath, Line: 4, Text: "evidence ../.git/HEAD is inside .git/, which no commit holds"},
+		{File: logPath, Line: 4, Text: "evidence specs/billing.md is not in this commit"},
 	}
 	if !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
 		t.Errorf("judge() = problems\n%+v\nreports\n%+v\nwant\n%+v\nand\n%+v", got.problems, got.reports, wantProblems, wantReports)
 	}
 }
 
-// A replaced entry's evidence is history, so the files it names may go
-// (D71); its said is still looked for.
+// nowhere is a said naming a heading Lee's session file of 1 Dec hasn't, and
+// noHeading what a check says of it.
+const (
+	nowhere   = `{"day":"2026-12-01","person":"p4tq8n","heading":"nowhere"}`
+	noHeading = `said sessions/2026/12/01-p4tq8n.md#nowhere, but sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; ` +
+		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
+)
+
+// A replaced entry's evidence and specs are history, so the files they name
+// may go (D71), as a scrapped spec does; its said is still looked for.
 func TestJudgeLooksForEvidenceOnlyWhileItsEntryIsInForce(t *testing.T) {
-	const gone = `["specs/billing.md"]`
-	reported := []Finding{{File: logPath, Line: 1, Text: "evidence specs/billing.md is not in this commit"}}
+	const gone = `["notes/billing.md"]`
+	reported := []Finding{{File: logPath, Line: 1, Text: "evidence notes/billing.md is not in this commit"}}
 	tests := []struct {
 		name string
 		log  []string
@@ -197,6 +208,7 @@ func TestJudgeLooksForEvidenceOnlyWhileItsEntryIsInForce(t *testing.T) {
 		{"a decision replaced", []string{dec("D1", "evidence", gone), dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}, nil},
 		{"a decision only updated", []string{dec("D1", "evidence", gone), dec("D2", "updates", `["D1"]`)}, reported},
 		{"a finding replaced", []string{finding("F1", "evidence", gone), finding("F2", "replaces", `["F1"]`, "reason", q("new-fact"))}, nil},
+		{"a sign-off replaced, its spec scrapped", []string{dec("D1", "specs", `["billing"]`), dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -213,14 +225,14 @@ func TestJudgeLooksForEvidenceOnlyWhileItsEntryIsInForce(t *testing.T) {
 // entry's evidence is looked for.
 func TestJudgeLooksForEveryEntrysEvidenceWhereTheRecordDoesNotReplay(t *testing.T) {
 	tree := ledgerTree([]string{
-		dec("D1", "evidence", `["specs/billing.md"]`),
+		dec("D1", "evidence", `["notes/billing.md"]`),
 		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
 		change("assign", "ids", `["Q9"]`, "for", q(lee)),
 	})
 
 	got := judgeAll(t, tree)
 
-	want := []Finding{{File: logPath, Line: 1, Text: "evidence specs/billing.md is not in this commit"}}
+	want := []Finding{{File: logPath, Line: 1, Text: "evidence notes/billing.md is not in this commit"}}
 	if !reflect.DeepEqual(got.reports, want) {
 		t.Errorf("judge() with a log that won't replay = reports %+v, want %+v", got.reports, want)
 	}
@@ -228,27 +240,25 @@ func TestJudgeLooksForEveryEntrysEvidenceWhereTheRecordDoesNotReplay(t *testing.
 
 func TestJudgeStillLooksForAReplacedEntrysSaid(t *testing.T) {
 	tree := ledgerTree([]string{
-		dec("D1", "said", q("sessions/2026-12-01.md#nowhere")),
+		dec("D1", "said", nowhere),
 		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
 	})
 
 	got := judgeAll(t, tree)
 
-	want := []Finding{{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; ` +
-		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
+	want := []Finding{{File: logPath, Line: 1, Text: noHeading}}
 	if !reflect.DeepEqual(got.reports, want) {
 		t.Errorf("judge() with a replaced entry's said naming no heading = reports %+v, want %+v", got.reports, want)
 	}
 }
 
 func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), change("assign", "ids", `["Q9"]`, "for", q(lee))})
+	tree := ledgerTree([]string{dec("D1", "said", nowhere), change("assign", "ids", `["Q9"]`, "for", q(lee))})
 
 	got := judgeAll(t, tree)
 
 	wantProblems := []Finding{{File: logPath, Line: 2, Text: "assigning Q9, which does not exist"}}
-	wantReports := []Finding{{File: logPath, Line: 1, Text: `said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; ` +
-		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`}}
+	wantReports := []Finding{{File: logPath, Line: 1, Text: noHeading}}
 	if !reflect.DeepEqual(got.problems, wantProblems) || !reflect.DeepEqual(got.reports, wantReports) {
 		t.Errorf("judge() = problems %+v,\nreports %+v;\nwant %+v\nand %+v", got.problems, got.reports, wantProblems, wantReports)
 	}
@@ -257,8 +267,7 @@ func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
 func TestJudgeRefusesAHeadingUsedTwiceInASessionFile(t *testing.T) {
 	tree := ledgerTree(nil,
 		sessionPath, session+"\n## The iPad key\n\nAgain.\n\n```\n## The iPad key\n```\n",
-		".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## The iPad key\n\n## Gold\n\n### Gold\n",
-		".ledger/sessions/notes.txt", "# x\n# x\n",
+		".ledger/sessions/2026/12/02-p7dxw2.md", "# 2 Dec\n\n## The iPad key\n\n## Gold\n\n### Gold\n",
 	)
 
 	got := problems(t, tree)
@@ -268,8 +277,41 @@ func TestJudgeRefusesAHeadingUsedTwiceInASessionFile(t *testing.T) {
 		"delete several from the bottom up, or check again after each, because deleting one moves the lines below it"
 	want := []Finding{
 		{File: sessionPath, Line: 7, Text: `heading "the-ipad-key" is used again, first on line 3` + why},
-		{File: ".ledger/sessions/2026-12-02.md", Line: 7, Text: `heading "gold" is used again, first on line 5` + why},
+		{File: ".ledger/sessions/2026/12/02-p7dxw2.md", Line: 7, Text: `heading "gold" is used again, first on line 5` + why},
 	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestJudgeRefusesAFileUnderSessionsOutsideTheLayout(t *testing.T) {
+	tree := ledgerTree(nil,
+		".ledger/sessions/2026-12-02.md", "# 2 Dec\n",
+		".ledger/sessions/2026/12/notes.txt", "x\n",
+		".ledger/sessions/2026/12/02-lee.md", "# 2 Dec\n",
+	)
+
+	got := problems(t, tree)
+
+	const why = "is no session file: a file under sessions/ is one person's talk on one day, at " +
+		"sessions/<year>/<month>/<day>-<person id>.md, as sessions/2026/12/16-p4tq8n.md; move it there with git mv, named for its day and its person's id"
+	want := []Finding{
+		{File: ".ledger/sessions/2026/12/02-lee.md", Text: why},
+		{File: ".ledger/sessions/2026/12/notes.txt", Text: why},
+		{File: ".ledger/sessions/2026-12-02.md", Text: why},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestJudgeRefusesASessionFileNamingNoPersonOfTheProject(t *testing.T) {
+	tree := ledgerTree(nil, ".ledger/sessions/2026/12/02-p9zzzz.md", "# 2 Dec\n")
+
+	got := problems(t, tree)
+
+	want := []Finding{{File: ".ledger/sessions/2026/12/02-p9zzzz.md",
+		Text: "is the session file of p9zzzz, who isn't one of the project's people: a session file is named for its person's id, as .ledger/people.toml lists them"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
 	}

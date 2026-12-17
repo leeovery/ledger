@@ -151,7 +151,7 @@ func TestTheHooksRefuseAnEncryptedSessionFileChangedBeforeItsEnd(t *testing.T) {
 
 	out, err := f.gitMay("commit", "-q", "-am", "rewrite the talk")
 
-	want := ".ledger/sessions/2026-12-01.md:5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
+	want := sessionFile + ":5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
 	if err == nil || !strings.Contains(out, want) || strings.Contains(out, "locked") {
 		t.Errorf("git commit of a session file rewritten before its end = %v, %q; want the pre-commit check to refuse it, %q", err, out, want)
 	}
@@ -291,7 +291,7 @@ func TestAPlainRecordsChecksReadNoKeysAndSayWhatTheyAlwaysSaid(t *testing.T) {
 
 	code, stdout, stderr := f.ledger("", "check", "--staged")
 
-	want := ".ledger/sessions/2026-12-01.md:5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
+	want := sessionFile + ":5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
 	if code != 1 || stdout != want || stderr != "" {
 		t.Errorf("ledger check --staged of a plain record = %d, stdout %q, stderr %q; want 1, %q, and no keys read", code, stdout, stderr, want)
 	}

@@ -27,9 +27,9 @@ func TestAgentWithWorkWaiting(t *testing.T) {
 	l := newLedger(t)
 	history(l)
 	for i := range 10 {
-		l.add(entry("question", "by", q("Claude"), "said", q(said), "area", q("keys"), "text", q(fmt.Sprintf("Key %d?", i+1))))
+		l.add(entry("question", "by", q("Claude"), "said", said, "area", q("keys"), "text", q(fmt.Sprintf("Key %d?", i+1))))
 	}
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n")
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
@@ -139,20 +139,62 @@ func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	}
 }
 
+func TestTheSummaryNamesEachPersonTheSessionFilesToReadAcrossAMonthsEnd(t *testing.T) {
+	sessionOf := func(day, who string) string { return ".ledger/sessions/2026/" + day + "-" + who + ".md" }
+	tests := []struct {
+		name  string
+		me    string
+		read  string
+		today string
+	}{
+		{
+			name: "Lee, whose latest is last month's, and Dalia's since it",
+			me:   lee,
+			read: "read first: .ledger/now.md, then " + sessionOf("11/28", lee) + ", Lee's latest session file, then those others wrote since: " +
+				sessionOf("11/30", dalia) + " (Dalia), " + sessionOf("12/02", dalia) + " (Dalia)",
+			today: "today's session file: " + sessionOf("12/11", lee) + ", not started",
+		},
+		{
+			name:  "Dalia, whose latest is the newest",
+			me:    dalia,
+			read:  "read first: .ledger/now.md, then " + sessionOf("12/02", dalia) + ", Dalia's latest session file",
+			today: "today's session file: " + sessionOf("12/11", dalia) + ", not started",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			if err := os.Remove(filepath.Join(l.root, filepath.FromSlash(sessionPath))); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{sessionOf("11/20", lee), sessionOf("11/28", lee), sessionOf("11/27", dalia), sessionOf("11/30", dalia), sessionOf("12/02", dalia)} {
+				write(t, filepath.Join(l.root, filepath.FromSlash(f)), session)
+			}
+			l.git.Stdout(personRead, tt.me+"\n")
+
+			_, stdout, _ := l.run(t.Context(), "", "agent")
+
+			if want := "\n" + tt.read + "\n" + tt.today + "\n"; !strings.Contains(stdout, want) {
+				t.Errorf("ledger agent:\n%s\nwant it to hold %q", stdout, want)
+			}
+		})
+	}
+}
+
 // Each example the practice gives is one ledger add takes, so Claude can
 // copy any of them.
 func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
 	// The ids the practice names, then those its examples draw.
 	l.ids = recordtest.Drawn(t, "D7k2mx", "D4hq9r", "Q3vb8n", "Q9fz2c", "F5tw7p", "E8mj3d", "D9pq5s", "Q7hk4w", "F3xc6v", "E2gd8z")
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	l.add(
 		dec(), // D7k2mx, Lee's
 		dec("by", q("Claude"), "title", q("Hold")), // D4hq9r, Claude's call
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal?")),
-		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
-		entry("experiment", "by", q("Claude"), "said", q(said), "area", q("ipad"), "title", q("Media keys"),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("A pedal?")),
+		entry("finding", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
+		entry("experiment", "by", q("Claude"), "said", said, "area", q("ipad"), "title", q("Media keys"),
 			"question", q("Do they arrive?"), "method", q("Log them."), "status", q("planned"),
 			"prediction", q("They do."), "rule", q("Ship if they do.")),
 	)
@@ -197,12 +239,12 @@ func TestAgentClose(t *testing.T) {
 		{golden: "agent-close-nothing", args: []string{"agent", "close", "--since", "2026-12-12"}},
 	}
 	l := newLedger(t)
-	for _, day := range []string{"2026-12-02", "2026-12-03", "2026-12-05"} {
-		write(t, filepath.Join(l.root, ".ledger", "sessions", day+".md"), "# A day\n\n## The keys\n")
+	for _, day := range []string{"02", "03", "05"} {
+		write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", day+"-"+lee+".md"), "# A day\n\n## The keys\n")
 	}
 	l.add(
 		dec(),
-		dec("area", q("keys"), "said", q("sessions/2026-12-05.md#the-keys"), "cites", `["sessions/2026-12-02.md#the-keys"]`),
+		dec("area", q("keys"), "said", `{"day":"2026-12-05","heading":"the-keys"}`, "cites", `[{"day":"2026-12-02","heading":"the-keys"}]`),
 	)
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
@@ -231,7 +273,7 @@ func TestAgentSpec(t *testing.T) {
 // can copy any of them.
 func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n")
 	// The ids the spec practice names, the sign-off its first example draws
 	// among them, then the scrapping's.
@@ -239,7 +281,7 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l.add(
 		dec(), // D7k2mx
 		dec(), // D4hq9r
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")
 
@@ -398,7 +440,7 @@ func TestAgentNamesThePageOfWhatIsInFlightAtTheRecordsFormat(t *testing.T) {
 
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 
-			want := "\nread first: " + tt.page + ", then .ledger/sessions/2026-12-01.md, the latest session file\n"
+			want := "\nread first: " + tt.page + ","
 			if !strings.Contains(stdout, want) {
 				t.Errorf("ledger agent at format %d:\n%s\nwant it to hold %q", tt.format, stdout, want)
 			}

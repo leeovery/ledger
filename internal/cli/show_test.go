@@ -12,27 +12,27 @@ func history(l *ledger) {
 			"why", q("Lee: one key"), "rules_out", `["a menu","two keys"]`, "sources", `["R6"]`),
 		dec("by", q("Claude"), "title", q("Globe key by default"), "relies_on", `["D1"]`),
 		dec("by", q("Claude"), "title", q("Hold, not toggle"), "relies_on", `["D1"]`),
-		entry("agree", "by", q("Lee"), "said", q(said), "ids", `["D3"]`),
+		entry("agree", "by", q("Lee"), "said", said, "ids", `["D3"]`),
 		dec("title", q("The globe key, held"), "replaces", `["D1"]`, "updates", `["D2"]`, "reason", q("changed-mind")),
 		dec("title", q("Either key"), "replaces", `["D4"]`, "reason", q("new-fact"), "origin", `{"id":"d-5","from":"f8x"}`),
-		entry("question", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "relies_on", `["D1"]`),
-		entry("note", "by", q("Claude"), "said", q(said), "id", q("Q1"), "text", q("Leaning to the globe key,\nheld down.")),
-		entry("assign", "by", q("Lee"), "said", q(said), "ids", `["Q1"]`, "for", q("Dalia")),
-		entry("answer", "by", q("Dalia"), "said", q(said), "id", q("Q1"), "decisions", `["D4","D5"]`),
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("And on a keyboard without one?"), "part_of", q("Q1")),
-		entry("experiment", "by", q("Claude"), "said", q(said), "area", q("ipad"), "title", q("Media keys"),
+		entry("question", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("Which key?"), "relies_on", `["D1"]`),
+		entry("note", "by", q("Claude"), "said", said, "id", q("Q1"), "text", q("Leaning to the globe key,\nheld down.")),
+		entry("assign", "by", q("Lee"), "said", said, "ids", `["Q1"]`, "for", q("Dalia")),
+		entry("answer", "by", q("Dalia"), "said", said, "id", q("Q1"), "decisions", `["D4","D5"]`),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("And on a keyboard without one?"), "part_of", q("Q1")),
+		entry("experiment", "by", q("Claude"), "said", said, "area", q("ipad"), "title", q("Media keys"),
 			"question", q("Do media keys reach Fumi hidden?"), "method", q("Log each press."), "status", q("planned"),
 			"prediction", q("Every press arrives."), "rule", q("Ship if 20 of 20 arrive.")),
-		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("running")),
-		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "why", q("The audio moved."),
+		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "status", q("running")),
+		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "why", q("The audio moved."),
 			"evidence", `["research/06-willow.md","https://example.com/run/7"]`, "sources", `["R6"]`, "related", `["D1","Q1"]`),
-		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("done"), "results", q("20 of 20 arrived.")),
-		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Media keys reach Fumi hidden."),
+		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "status", q("done"), "results", q("20 of 20 arrived.")),
+		entry("finding", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("Media keys reach Fumi hidden."),
 			"known", q("measured"), "how", q("Logged each press."), "command", q("log stream"), "result", q("20 of 20")),
 		entry("retag", "by", q("Lee"), "ids", `["E1","F1"]`, "area", q("keys"), "why", q("The keys are their own area now.")),
 		entry("retag", "by", q("Lee"), "ids", `["F1"]`, "area", q("hardware"), "why", q("It is about the keyboard.")),
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal too?")),
-		entry("answer", "by", q("Lee"), "said", q(said), "id", q("Q3"), "dropped", q("No one asked for one."), "origin", `{"from":"f8x"}`),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("A pedal too?")),
+		entry("answer", "by", q("Lee"), "said", said, "id", q("Q3"), "dropped", q("No one asked for one."), "origin", `{"from":"f8x"}`),
 		dec("by", q("Dalia"), "title", q("Dalia's own")),
 	)
 }
@@ -111,9 +111,9 @@ func TestShowListsADecisionsNotes(t *testing.T) {
 	l := newLedger(t)
 	l.add(
 		dec("title", q("Hold the globe key")),
-		entry("note", "by", q("Claude"), "said", q(said), "id", q("D1"), "text", q("Built in cmd/fumi/keys.go, cited by no spec.")),
+		entry("note", "by", q("Claude"), "said", said, "id", q("D1"), "text", q("Built in cmd/fumi/keys.go, cited by no spec.")),
 		dec("title", q("Either key"), "replaces", `["D1"]`, "reason", q("new-fact")),
-		entry("note", "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Kept for the history.")),
+		entry("note", "by", q("Lee"), "said", said, "id", q("D1"), "text", q("Kept for the history.")),
 	)
 	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
 		golden := "show-decision-notes"
@@ -137,9 +137,9 @@ func TestShowListsAnEntrysKeeps(t *testing.T) {
 		dec("title", q("Hold the globe key")),
 		dec("title", q("Show a hint while held"), "relies_on", `["D1"]`),
 		dec("title", q("Either key"), "replaces", `["D1"]`, "reason", q("new-fact")),
-		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
-		entry("keep", "by", q("Lee"), "said", q(said), "id", q("D2"), "relies_on", `["D3"]`),
-		entry("keep", "by", q("Lee"), "said", q(said), "id", q("D2"), "relies_on", `["D3","F1"]`),
+		entry("finding", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
+		entry("keep", "by", q("Lee"), "said", said, "id", q("D2"), "relies_on", `["D3"]`),
+		entry("keep", "by", q("Lee"), "said", said, "id", q("D2"), "relies_on", `["D3","F1"]`),
 	)
 	for _, args := range [][]string{{"show", "D2"}, {"show", "D2", "--json"}} {
 		golden := "show-kept"
@@ -163,7 +163,7 @@ func moved(l *ledger) {
 	l.add(
 		dec("title", q("One key"), "origin", `{"was":"B22","from":"fumi"}`),
 		dec("title", q("Toggle it"), "origin", `{"was":"D1"}`),
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "origin", `{"was":"B22"}`),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "origin", `{"was":"B22"}`),
 	)
 }
 
@@ -217,7 +217,7 @@ func TestSearchFindsAnEntryByItsOldID(t *testing.T) {
 func TestShowNamesWhoAgreedAPersonsDecision(t *testing.T) {
 	l := newLedger(t)
 	l.add(dec("by", q("Lee"), "title", q("Bill yearly")),
-		entry("agree", "by", q("Dalia"), "said", q(said), "ids", `["D1"]`),
+		entry("agree", "by", q("Dalia"), "said", said, "ids", `["D1"]`),
 		dec("by", q("Lee"), "title", q("Bill in pounds"), "agreed", `["Dalia"]`))
 
 	_, agreeLater, _ := l.run(t.Context(), "", "show", "D1")
@@ -237,7 +237,7 @@ func TestShowNamesWhoAgreedAPersonsDecision(t *testing.T) {
 
 func TestShowOfAQuestionNamesWhomItIsForAndWhomTheyAskOnce(t *testing.T) {
 	l := newLedger(t)
-	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("counsel")))
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "ask", q("counsel")))
 
 	_, stdout, _ := l.run(t.Context(), "", "show", "Q1")
 
@@ -269,9 +269,9 @@ func TestEachReadNamesTheContactWhoseWordAnEntryRecords(t *testing.T) {
 
 func TestShowOfAReassignedQuestionKeepsWhomItWasForAndWhomTheyAsked(t *testing.T) {
 	l := newLedger(t)
-	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which plan?"), "ask", q("counsel")),
-		entry("assign", "by", q("Lee"), "said", q(said), "ids", `["Q1"]`, "for", q("Dalia")),
-		entry("assign", "by", q("Dalia"), "said", q(said), "ids", `["Q1"]`, "for", q("Lee"), "ask", q("counsel")))
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which plan?"), "ask", q("counsel")),
+		entry("assign", "by", q("Lee"), "said", said, "ids", `["Q1"]`, "for", q("Dalia")),
+		entry("assign", "by", q("Dalia"), "said", said, "ids", `["Q1"]`, "for", q("Lee"), "ask", q("counsel")))
 
 	_, stdout, _ := l.run(t.Context(), "", "show", "Q1")
 

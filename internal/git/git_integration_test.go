@@ -666,6 +666,26 @@ func TestStageStagesAFileGitDoesntTrackYet(t *testing.T) {
 	}
 }
 
+func TestStageRemovedStagesTheRemovalOfAFileGoneFromTheWorkingTree(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, "notes", "a.txt"), "gone\n")
+	writeFile(t, filepath.Join(repo, "notes", "b.txt"), "kept\n")
+	commitAll(t, repo, "notes")
+	if err := os.Remove(filepath.Join(repo, "notes", "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	if err := r.StageRemoved(t.Context(), []string{"notes/a.txt", "notes/never.txt"}); err != nil {
+		t.Fatalf("StageRemoved(notes/a.txt, notes/never.txt) error = %v", err)
+	}
+
+	listed, err := (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"ls-files", "notes"}})
+	if err != nil || string(listed.Stdout) != "notes/b.txt\n" {
+		t.Errorf("the index lists %q under notes, %v; want notes/b.txt alone, a.txt's removal staged and never.txt passed over", listed.Stdout, err)
+	}
+}
+
 func TestStoredInARealRepositoryReadsTheIndexAsEachGitCommandLeavesIt(t *testing.T) {
 	repo := realRepo(t)
 	stored := git.Repo{Runner: git.Exec{}, Dir: repo}.StoredUnder(".ledger")

@@ -14,30 +14,39 @@ const history = "# Space homing\n\n## Placement route\n\n### Decision\n\nFirst.\
 
 const frozenLog = "history/space-homing/log.md#"
 
+// frozen is the place of a heading path in a frozen file.
+func frozen(p string) Place { return Place{Frozen: p} }
+
+// section is the place of a heading in the session file of who on day.
+func section(day Date, who Person, heading string) Place {
+	return SectionAt(Session{Day: day, Person: who}, heading)
+}
+
 func TestASaidOrCitesNamesAHeadingThatIsThere(t *testing.T) {
 	tests := []struct {
 		name string
-		said string
+		said Place
 	}{
-		{"a session file's heading", said},
-		{"a frozen file's heading named alone", frozenLog + "placement-route"},
-		{"a heading under its parent", frozenLog + "placement-route/decision"},
-		{"a heading under all its ancestors", frozenLog + "space-homing/other-route/decision"},
-		{"the first of a heading repeated", frozenLog + "decision"},
-		{"the second of a heading repeated", frozenLog + "decision~2"},
-		{"an indented heading, nested by its level", frozenLog + "other-route/indented-note"},
-		{"a heading with a dash, slugged", frozenLog + "2026-10-25--revised~2"},
-		{"the second under its parent", frozenLog + "indented-note/2026-10-25--revised~2"},
-		{"a session heading with an underscore", "sessions/2026-12-01.md#relies_on-rule"},
-		{"a heading in another script", frozenLog + "other-route/ελληνικά-٣"},
-		{"a heading whose letters carry marks", frozenLog + "other-route/हिन्दी-भाषा"},
+		{"a session file's section", said},
+		{"a session file's section with an underscore", section("2026-12-01", lee, "relies_on-rule")},
+		{"a frozen file's heading named alone", frozen(frozenLog + "placement-route")},
+		{"a heading under its parent", frozen(frozenLog + "placement-route/decision")},
+		{"a heading under all its ancestors", frozen(frozenLog + "space-homing/other-route/decision")},
+		{"the first of a heading repeated", frozen(frozenLog + "decision")},
+		{"the second of a heading repeated", frozen(frozenLog + "decision~2")},
+		{"an indented heading, nested by its level", frozen(frozenLog + "other-route/indented-note")},
+		{"a heading with a dash, slugged", frozen(frozenLog + "2026-10-25--revised~2")},
+		{"the second under its parent", frozen(frozenLog + "indented-note/2026-10-25--revised~2")},
+		{"a heading in another script", frozen(frozenLog + "other-route/ελληνικά-٣")},
+		{"a heading whose letters carry marks", frozen(frozenLog + "other-route/हिन्दी-भाषा")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := placesWorld(t)
+			l := Line{Entry: Entry{Said: tt.said}}
 
-			if problems := Missing(t.Context(), Line{Entry: Entry{Said: tt.said}}, w.files, w.files.reports); len(problems) > 0 {
-				t.Errorf("Missing(said %s) = %v, want none", tt.said, problems)
+			if problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...); len(problems) > 0 {
+				t.Errorf("Places and Missing(said %s) = %v, want none", tt.said, problems)
 			}
 		})
 	}
@@ -46,97 +55,129 @@ func TestASaidOrCitesNamesAHeadingThatIsThere(t *testing.T) {
 func TestASaidOrCitesIsRefused(t *testing.T) {
 	tests := []struct {
 		name string
-		said string
+		said Place
 		want string
 	}{
 		{
-			name: "without its section",
-			said: "sessions/2026-12-01.md",
-			want: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "sessions/2026-12-01.md"`,
+			name: "a session file named by its path",
+			said: frozen("sessions/2026/12/01-p4tq8n.md#the-ipad-key"),
+			want: `said sessions/2026/12/01-p4tq8n.md#the-ipad-key names a session file by its path: name its section by its heading, as "the-ipad-key", ` +
+				`with its day where it is another day's, as {"day":"2026-12-16","heading":"the-ipad-key"}`,
 		},
 		{
-			name: "in a session file not named by its day",
-			said: "sessions/1-Dec.md#the-ipad-key",
-			want: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "sessions/1-Dec.md#the-ipad-key"`,
+			name: "a session file named by the path it had before format 7",
+			said: frozen("sessions/2026-12-01.md#the-ipad-key"),
+			want: `said sessions/2026-12-01.md#the-ipad-key names a session file by its path: name its section by its heading, as "the-ipad-key", ` +
+				`with its day where it is another day's, as {"day":"2026-12-16","heading":"the-ipad-key"}`,
 		},
 		{
-			name: "a heading path in a session file",
-			said: "sessions/2026-12-01.md#1-dec-2026/the-ipad-key",
-			want: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "sessions/2026-12-01.md#1-dec-2026/the-ipad-key"`,
+			name: "a section without its day, as a line of the log may not be",
+			said: Place{Section: Section{Session: Session{Person: lee}, Heading: "the-ipad-key"}},
+			want: "said must name its section's day, person and heading, as " + placeForm,
+		},
+		{
+			name: "a section without its person",
+			said: section("2026-12-01", "", "the-ipad-key"),
+			want: "said must name its section's day, person and heading, as " + placeForm,
+		},
+		{
+			name: "a heading that isn't a slug",
+			said: section("2026-12-01", lee, "The iPad key"),
+			want: `said's heading must be a heading's slug: lower-cased, its punctuation dropped and its spaces turned to hyphens, as billing, not "The iPad key"`,
+		},
+		{
+			name: "a heading path, as a session file's section is named by its heading alone",
+			said: section("2026-12-01", lee, "1-dec-2026/the-ipad-key"),
+			want: `said's heading must be a heading's slug: lower-cased, its punctuation dropped and its spaces turned to hyphens, as billing, not "1-dec-2026/the-ipad-key"`,
+		},
+		{
+			name: "a person by name, whose session file there is none of",
+			said: section("2026-12-01", "Lee", "the-ipad-key"),
+			want: "said sessions/2026/12/01-Lee.md#the-ipad-key, but sessions/2026/12/01-Lee.md does not exist",
+		},
+		{
+			name: "Claude's session file",
+			said: section("2026-12-01", Claude, "the-ipad-key"),
+			want: "said names a section of Claude's session file, but Claude keeps none: a session file is a person's",
 		},
 		{
 			name: "a session file that doesn't exist",
-			said: "sessions/2026-12-02.md#the-ipad-key",
-			want: "said sessions/2026-12-02.md#the-ipad-key, but sessions/2026-12-02.md does not exist",
+			said: section("2026-12-02", lee, "the-ipad-key"),
+			want: "said sessions/2026/12/02-p4tq8n.md#the-ipad-key, but sessions/2026/12/02-p4tq8n.md does not exist",
+		},
+		{
+			name: "another person's session file of the day, which doesn't exist",
+			said: section("2026-12-01", dalia, "the-ipad-key"),
+			want: "said sessions/2026/12/01-p7dxw2.md#the-ipad-key, but sessions/2026/12/01-p7dxw2.md does not exist",
 		},
 		{
 			name: "a heading a session file doesn't have",
-			said: "sessions/2026-12-01.md#nothing-here",
-			want: `said sessions/2026-12-01.md#nothing-here, but sessions/2026-12-01.md has no heading "nothing-here"` + sessionHeadings,
+			said: section("2026-12-01", lee, "nothing-here"),
+			want: `said sessions/2026/12/01-p4tq8n.md#nothing-here, but sessions/2026/12/01-p4tq8n.md has no heading "nothing-here"` + sessionHeadings,
 		},
 		{
 			name: "a heading only in fenced code",
-			said: "sessions/2026-12-01.md#comment",
-			want: `said sessions/2026-12-01.md#comment, but sessions/2026-12-01.md has no heading "comment"` + sessionHeadings,
+			said: section("2026-12-01", lee, "comment"),
+			want: `said sessions/2026/12/01-p4tq8n.md#comment, but sessions/2026/12/01-p4tq8n.md has no heading "comment"` + sessionHeadings,
 		},
 		{
-			name: "a file neither a session nor frozen",
-			said: "plan.md#where-we-are",
-			want: "said plan.md#where-we-are, but plan.md is not a session file, nor frozen in .ledger.toml",
+			name: "a file that isn't frozen",
+			said: frozen("plan.md#where-we-are"),
+			want: "said plan.md#where-we-are, but plan.md is not frozen in .ledger.toml",
 		},
 		{
 			name: "a path that climbs out of .ledger",
-			said: "history/../sessions/2026-12-01.md#the-ipad-key",
-			want: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "history/../sessions/2026-12-01.md#the-ipad-key"`,
+			said: frozen("history/../sessions/2026-12-01.md#the-ipad-key"),
+			want: `said must be ` + placeForm + `, not "history/../sessions/2026-12-01.md#the-ipad-key"`,
 		},
 		{
 			name: "a path that isn't plain",
-			said: "history/space-homing/../space-homing/log.md#decision",
-			want: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "history/space-homing/../space-homing/log.md#decision"`,
+			said: frozen("history/space-homing/../space-homing/log.md#decision"),
+			want: `said must be ` + placeForm + `, not "history/space-homing/../space-homing/log.md#decision"`,
 		},
 		{
 			name: "a zeroth match",
-			said: frozenLog + "decision~0",
-			want: `said must be sessions/<YYYY-MM-DD>.md#<slug>, or a frozen file's <path>#<slug>/<slug>, not "history/space-homing/log.md#decision~0"`,
+			said: frozen(frozenLog + "decision~0"),
+			want: `said must be ` + placeForm + `, not "history/space-homing/log.md#decision~0"`,
 		},
 		{
 			name: "a frozen file that doesn't exist",
-			said: "history/nowhere.md#decision",
+			said: frozen("history/nowhere.md#decision"),
 			want: "said history/nowhere.md#decision, but history/nowhere.md does not exist",
 		},
 		{
 			name: "a heading under a parent it isn't under",
-			said: frozenLog + "placement-route/indented-note",
+			said: frozen(frozenLog + "placement-route/indented-note"),
 			want: `said history/space-homing/log.md#placement-route/indented-note, but history/space-homing/log.md has no heading "placement-route/indented-note"` + frozenHeadings,
 		},
 		{
 			name: "a path in the wrong order",
-			said: frozenLog + "decision/other-route",
+			said: frozen(frozenLog + "decision/other-route"),
 			want: `said history/space-homing/log.md#decision/other-route, but history/space-homing/log.md has no heading "decision/other-route"` + frozenHeadings,
 		},
 		{
 			name: "an indented heading as the child of its sibling",
-			said: frozenLog + "other-route/decision/indented-note",
+			said: frozen(frozenLog + "other-route/decision/indented-note"),
 			want: `said history/space-homing/log.md#other-route/decision/indented-note, but history/space-homing/log.md has no heading "other-route/decision/indented-note"` + frozenHeadings,
 		},
 		{
 			name: "a match past the last",
-			said: frozenLog + "decision~3",
+			said: frozen(frozenLog + "decision~3"),
 			want: `said history/space-homing/log.md#decision~3, but history/space-homing/log.md has the heading "decision" only twice`,
 		},
 		{
 			name: "a second match of a path found once",
-			said: frozenLog + "placement-route/decision~2",
+			said: frozen(frozenLog + "placement-route/decision~2"),
 			want: `said history/space-homing/log.md#placement-route/decision~2, but history/space-homing/log.md has the heading "placement-route/decision" only once`,
 		},
 		{
 			name: "a heading inside fenced code in a frozen file",
-			said: frozenLog + "fenced-inner",
+			said: frozen(frozenLog + "fenced-inner"),
 			want: `said history/space-homing/log.md#fenced-inner, but history/space-homing/log.md has no heading "fenced-inner"` + frozenHeadings,
 		},
 		{
 			name: "a heading indented four spaces, which is code",
-			said: frozenLog + "indented-four-is-code",
+			said: frozen(frozenLog + "indented-four-is-code"),
 			want: `said history/space-homing/log.md#indented-four-is-code, but history/space-homing/log.md has no heading "indented-four-is-code"` + frozenHeadings,
 		},
 	}
@@ -171,13 +212,13 @@ const (
 
 func TestEachCitesIsCheckedAsASaidIs(t *testing.T) {
 	w := placesWorld(t)
-	l := Line{Entry: Entry{Said: said, Cites: []string{frozenLog + "other-route/decision", "sessions/2026-12-01.md#nothing", "elsewhere#x"}}}
+	l := Line{Entry: Entry{Said: said, Cites: []Place{frozen(frozenLog + "other-route/decision"), section("2026-12-01", lee, "nothing"), frozen("elsewhere#x")}}}
 
 	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
 
 	want := []string{
-		"new entry: cites elsewhere#x, but elsewhere is not a session file, nor frozen in .ledger.toml",
-		`new entry: cites sessions/2026-12-01.md#nothing, but sessions/2026-12-01.md has no heading "nothing"` + sessionHeadings,
+		"new entry: cites elsewhere#x, but elsewhere is not frozen in .ledger.toml",
+		`new entry: cites sessions/2026/12/01-p4tq8n.md#nothing, but sessions/2026/12/01-p4tq8n.md has no heading "nothing"` + sessionHeadings,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Places and Missing() = %q,\nwant %q", got, want)
@@ -189,7 +230,7 @@ func TestMissingNamesEvidenceAndReportsThatAreNotThere(t *testing.T) {
 	w.files.ignored = []string{"data/big.csv"}
 	e := Entry{
 		Evidence: []string{
-			"sessions/2026-12-01.md", "history", "src/main.go", "../src/main.go", "~/notes.md", "/etc/hosts", "https://example.com/x",
+			"sessions/2026/12/01-p4tq8n.md", "history", "src/main.go", "../src/main.go", "~/notes.md", "/etc/hosts", "https://example.com/x",
 			"../../outside.md", "../.git/HEAD", "../data/big.csv",
 		},
 		Sources: []ID{"R6", "R7"},
@@ -217,8 +258,8 @@ func TestMissingNamesEvidenceAndReportsThatAreNotThere(t *testing.T) {
 func TestMissingEvidenceNamesThePathFromLedgerToWhatTheRootHolds(t *testing.T) {
 	w := placesWorld(t)
 	w.files.beyond = []string{"notes/b2.txt"}
-	w.files.text["sessions/2026-12-12.md"] = "# 12 Dec\n"
-	l := Line{Num: 3, Entry: Entry{Evidence: []string{"notes/b2.txt", ".ledger/sessions/2026-12-12.md", "notes/b3.txt"}}}
+	w.files.text["product/keys.md"] = "# Keys\n"
+	l := Line{Num: 3, Entry: Entry{Evidence: []string{"notes/b2.txt", ".ledger/product/keys.md", "notes/b3.txt"}}}
 
 	got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports))
 
@@ -226,8 +267,8 @@ func TestMissingEvidenceNamesThePathFromLedgerToWhatTheRootHolds(t *testing.T) {
 	want := []string{
 		at + "evidence notes/b2.txt is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/notes/b2.txt; " +
 			"the repository's notes/b2.txt is ../notes/b2.txt from there",
-		at + "evidence .ledger/sessions/2026-12-12.md is not in the working tree: a path in the record is read from .ledger/, " +
-			"so this names .ledger/.ledger/sessions/2026-12-12.md; the repository's .ledger/sessions/2026-12-12.md is sessions/2026-12-12.md from there",
+		at + "evidence .ledger/product/keys.md is not in the working tree: a path in the record is read from .ledger/, " +
+			"so this names .ledger/.ledger/product/keys.md; the repository's .ledger/product/keys.md is product/keys.md from there",
 		at + "evidence notes/b3.txt is not in the working tree",
 	}
 	if !slices.Equal(got, want) {
@@ -249,16 +290,17 @@ func TestMissingSaysWhereAReportTheSubjectLacksIs(t *testing.T) {
 
 func TestAPlacesFormAndFileArePlaces(t *testing.T) {
 	w := placesWorld(t)
-	l := Line{Num: 2, Entry: Entry{Said: "sessions/2026-12-01.md", Cites: []string{"sessions/2026-12-01.md#nowhere", "nowhere", "product.md#product"}}}
+	l := Line{Num: 2, Entry: Entry{
+		Said:  section("2026-12-01", lee, "The iPad key"),
+		Cites: []Place{section("2026-12-01", lee, "nowhere"), {Section: Section{Heading: "nowhere"}}, frozen("product.md#product")},
+	}}
 
 	places, missing := Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)
 
-	form := func(field, s string) string {
-		return fmt.Sprintf(".ledger/record.jsonl:2: %s must be %s, not %q", field, placeForm, s)
-	}
 	want := []string{
-		form("said", l.Entry.Said), form("cites", "nowhere"),
-		".ledger/record.jsonl:2: cites product.md#product, but product.md is not a session file, nor frozen in .ledger.toml",
+		`.ledger/record.jsonl:2: said's heading must be a heading's slug: lower-cased, its punctuation dropped and its spaces turned to hyphens, as billing, not "The iPad key"`,
+		".ledger/record.jsonl:2: cites must name its section's day, person and heading, as " + placeForm,
+		".ledger/record.jsonl:2: cites product.md#product, but product.md is not frozen in .ledger.toml",
 	}
 	if !slices.Equal(errorTexts(places), want) {
 		t.Errorf("Places() = %q, want %q", errorTexts(places), want)
@@ -295,15 +337,16 @@ func TestAddTakesASaidInAFrozenFile(t *testing.T) {
 
 	_, err := w.add(dec("said", frozenLog+"other-route/decision", "cites", ids(frozenLog+"decision~2")))
 
-	if err != nil {
-		t.Errorf("add(said in a frozen file) error = %v", err)
+	want := `"said":"history/space-homing/log.md#other-route/decision",`
+	if err != nil || !strings.Contains(string(w.log.text), want) {
+		t.Errorf("add(said in a frozen file) = %v, writing %q; want its path kept, %s", err, w.log.text, want)
 	}
 }
 
 func placesWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
-	w.files.text["sessions/2026-12-01.md"] = session + "\n## relies_on rule\n\n```\n## The iPad key\n# comment\n```\n"
+	w.files.text[leesFirst.Path()] = session + "\n## relies_on rule\n\n```\n## The iPad key\n# comment\n```\n"
 	w.files.text["history/space-homing/log.md"] = history
 	w.files.frozen = []string{"history/"}
 	return w
@@ -315,9 +358,9 @@ func TestAMissingHeadingListsAtMostThirtyOfTheFilesHeadings(t *testing.T) {
 	for i := range 32 {
 		fmt.Fprintf(&text, "## Part %d\n", i+1)
 	}
-	w.files.text["sessions/2026-12-01.md"] = text.String()
+	w.files.text[leesFirst.Path()] = text.String()
 
-	problems := Missing(t.Context(), Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files, w.files.reports)
+	problems := Missing(t.Context(), Line{Entry: Entry{Said: section("2026-12-01", lee, "nowhere")}}, w.files, w.files.reports)
 
 	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `"Part 30" (part-30), and 2 more`) {
 		t.Errorf("Missing(said a heading a file of 32 hasn't) = %v, want thirty listed, and 2 more", problems)
@@ -326,11 +369,44 @@ func TestAMissingHeadingListsAtMostThirtyOfTheFilesHeadings(t *testing.T) {
 
 func TestAMissingHeadingInAFileWithNoneSaysSo(t *testing.T) {
 	w := newWorld(t)
-	w.files.text["sessions/2026-12-01.md"] = "No headings.\n"
+	w.files.text[leesFirst.Path()] = "No headings.\n"
 
-	problems := Missing(t.Context(), Line{Entry: Entry{Said: "sessions/2026-12-01.md#nowhere"}}, w.files, w.files.reports)
+	problems := Missing(t.Context(), Line{Entry: Entry{Said: section("2026-12-01", lee, "nowhere")}}, w.files, w.files.reports)
 
 	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `has no heading "nowhere"; it has no headings`) {
 		t.Errorf("Missing(said a heading of a file with none) = %v", problems)
+	}
+}
+
+func TestAddFillsInTheSectionASaidLeavesOut(t *testing.T) {
+	tests := []struct {
+		name     string
+		keyboard Person
+		said     any
+		want     string
+	}{
+		{"the heading alone, in today's file of the person at the keyboard", lee, "billing", `{"day":"2026-12-11","person":"p4tq8n","heading":"billing"}`},
+		{"the heading alone, at another person's keyboard", dalia, "billing", `{"day":"2026-12-11","person":"p7dxw2","heading":"billing"}`},
+		{"the day and heading, in that day's file of the person at the keyboard", lee, obj{"day": "2026-12-01", "heading": "the-ipad-key"},
+			`{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
+		{"another person's file, by their name", dalia, obj{"day": "2026-12-01", "person": "Lee", "heading": "the-ipad-key"},
+			`{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
+		{"the whole section", dalia, saidJSON, `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.keyboard = tt.keyboard
+			for _, who := range []Person{lee, dalia} {
+				w.files.text[Session{Day: "2026-12-11", Person: who}.Path()] = "# 11 Dec 2026\n\n## Billing\n"
+			}
+
+			_, err := w.add(dec("said", tt.said, "cites", []any{tt.said}))
+
+			want := `"said":` + tt.want + `,"area":"ipad","title":"t","text":"x","cites":[` + tt.want + `]}`
+			if err != nil || !strings.HasSuffix(string(w.log.text), want+"\n") {
+				t.Errorf("add(said and cites %v) = %v, writing %q;\nwant it ending %s", tt.said, err, w.log.text, want)
+			}
+		})
 	}
 }

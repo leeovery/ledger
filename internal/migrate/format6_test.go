@@ -33,7 +33,7 @@ func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
 				write(t, p.Root, attributes.File, tt.before)
 			}
 			before := snapshot(t, p.Root)
-			m := migrate.Migrator{Migrations: migrate.Migrations()}
+			m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
 
 			r, err := m.Migrate(t.Context(), p)
 
@@ -67,7 +67,7 @@ func TestMigrationToFormat6LeavesUnionLinesThereAsTheyAre(t *testing.T) {
 	write(t, p.Root, settings.File, "format = 5\nowner = \"Lee\"\n")
 	there := string(attributes.Union()) + string(filter.Attributes())
 	write(t, p.Root, attributes.File, there)
-	m := migrate.Migrator{Migrations: migrate.Migrations()}
+	m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
 
 	r, err := m.Migrate(t.Context(), p)
 

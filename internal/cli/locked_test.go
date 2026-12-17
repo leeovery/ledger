@@ -80,7 +80,7 @@ func TestAReaderOfALockedRecordSaysSoOnceAndGoesOnWithWhatItCanRead(t *testing.T
 		{"area", "ipad"},
 		{"search", "first"},
 		{"affected"},
-		{"refs", ".ledger/sessions/2026-12-01.md"},
+		{"refs", sessionPath},
 		{"agent", "close", "--area", "ipad"},
 	}
 	for _, args := range tests {

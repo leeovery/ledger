@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	sessionFile = ".ledger/sessions/2026-12-01.md"
+	sessionFile = ".ledger/sessions/2026/12/01-" + lee + ".md"
 	logFile     = ".ledger/record.jsonl"
 )
 
@@ -115,7 +115,7 @@ func (f *flow) append(name, text string) {
 // the fields given after, as JSON, and gives the id it took.
 func (f *flow) decide(title, slug, more string) string {
 	f.t.Helper()
-	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#` + slug + `","area":"a","title":"` + title + `","text":"x"` + more + `}`
+	input := `{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"` + slug + `"},"area":"a","title":"` + title + `","text":"x"` + more + `}`
 	code, stdout, stderr := f.ledger(input, "add")
 	if code != 0 {
 		f.t.Fatalf("ledger add %s = %d, stdout %q, stderr %q", input, code, stdout, stderr)
@@ -133,7 +133,7 @@ func (f *flow) decideAs(id, title, slug, more string) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		f.t.Fatal(err)
 	}
-	write(f.t, log, string(held)+`{"type":"decision","id":"`+id+`","date":"2026-12-11","by":"p4tq8n","said":"sessions/2026-12-01.md#`+slug+`","area":"a","title":"`+title+`","text":"x"`+more+`}`+"\n")
+	write(f.t, log, string(held)+`{"type":"decision","id":"`+id+`","date":"2026-12-11","by":"p4tq8n","said":{"day":"2026-12-01","person":"p4tq8n","heading":"`+slug+`"},"area":"a","title":"`+title+`","text":"x"`+more+`}`+"\n")
 }
 
 // commit commits everything, with the hooks turned on.
@@ -193,7 +193,7 @@ func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *tes
 	t.Parallel()
 	f := newFlow(t)
 	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndDalia)
-	input := `{"type":"decision","by":"Dalia","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"first","text":"x"}`
+	input := `{"type":"decision","by":"Dalia","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"first","text":"x"}`
 	if code, stdout, stderr := f.ledger(input, "add"); code != 0 {
 		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

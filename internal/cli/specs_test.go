@@ -16,7 +16,7 @@ func specs(l *ledger) {
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "ipad.md"), "# iPad\n\nBuilds D5, answers Q2, as Q1 asked.\n")
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n\nWaits on Q2. Not `D5 and more`.\n")
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "built", "first.md"), "# First\n\nBuilt D5.\n")
-	l.add(dec("title", q("The iPad spec signed off"), "evidence", `["specs/ipad.md"]`))
+	l.add(dec("title", q("The iPad spec signed off"), "specs", `["ipad"]`))
 }
 
 func TestAgentListsEachLiveSpecWithItsSignOffAndTheOpenQuestionsItCites(t *testing.T) {

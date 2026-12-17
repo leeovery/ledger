@@ -10,7 +10,7 @@ import (
 // part Q4, cited by specs/ipad.md, and Q5, part of Q1, in area keys.
 func tree(l *ledger) {
 	question := func(text string, fields ...string) string {
-		return entry("question", append([]string{"by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q(text)}, fields...)...)
+		return entry("question", append([]string{"by", q("Lee"), "said", said, "area", q("ipad"), "text", q(text)}, fields...)...)
 	}
 	l.add(
 		question("Which key?"),

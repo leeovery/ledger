@@ -62,13 +62,22 @@ func NewRules(people People) Rules {
 	return Rules{Kinds: DefaultKinds(), People: people}
 }
 
-// Resolve is e with each name in by, for, agreed, ask and from read as the
-// id of whom it names, as People reads it: Claude writes names, and the
-// record holds ids (D5pgvw). It refuses a name that matches no one, Claude
-// in agreed, and a contact where a person goes, or the reverse.
+// Resolve is e with each name in by, for, agreed, ask and from, and the
+// person of each section its said and cites name, read as the id of whom it
+// names, as People reads it: Claude writes names, and the record holds ids
+// (D5pgvw). It refuses a name that matches no one, Claude in agreed, and a
+// contact where a person goes, or the reverse.
 func (r Rules) Resolve(e Entry) (Entry, error) {
 	e = e.clone()
 	var err error
+	if e.Said, err = r.place("said", e.Said); err != nil {
+		return Entry{}, err
+	}
+	for i, c := range e.Cites {
+		if e.Cites[i], err = r.place("cites", c); err != nil {
+			return Entry{}, err
+		}
+	}
 	if e.By, err = r.optionalPerson("by", e.By); err != nil {
 		return Entry{}, err
 	}
@@ -87,6 +96,17 @@ func (r Rules) Resolve(e Entry) (Entry, error) {
 		return Entry{}, err
 	}
 	return e, nil
+}
+
+// place is p with the person whose session file its section names read as
+// their id; a frozen file's place, or a section naming no one, as it is.
+func (r Rules) place(field string, p Place) (Place, error) {
+	if p.Frozen != "" || p.Section.Person == "" {
+		return p, nil
+	}
+	who, err := r.People.Person(field, string(p.Section.Person))
+	p.Section.Person = who
+	return p, err
 }
 
 func (r Rules) optionalPerson(field string, who Person) (Person, error) {

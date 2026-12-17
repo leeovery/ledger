@@ -15,7 +15,9 @@ import (
 // a question's parts where it has any, a blank line, then a line for each
 // thing that has happened to it, each said as what happened, its date, and
 // by whom, and last the specs citing it, by their paths from .ledger/, where
-// any do. Each person and contact is named by their current name in people.
+// any do. Each person and contact is named by their current name in people,
+// and where it was said, and each place it cites, by its path from .ledger/,
+// a session file's built from the layout, and its heading (D2raru).
 func writeHistory(w io.Writer, h record.History, specs []string, people record.People) error {
 	out := &lines{w: w, people: people}
 	e := h.Entry
@@ -27,6 +29,10 @@ func writeHistory(w io.Writer, h record.History, specs []string, people record.P
 	for _, f := range fields {
 		switch {
 		case inHeader(f.Name), saidBelow(f.Name, h):
+		case f.Name == "said":
+			out.say("said: %s", e.Said)
+		case f.Name == "cites":
+			out.say("cites: %s", placesText(e.Cites))
 		case namesPeople(f.Name):
 			out.say("%s: %s", f.Name, out.names(f))
 		default:
@@ -175,13 +181,17 @@ func writeTrial(out *lines, t *record.Trial) {
 }
 
 // writeProgressLists writes the lists a progress entry adds, each under its
-// line as show words a list field: its evidence, its sources and what it is
-// related to.
+// line as show words a list field: its evidence, its specs, its sources and
+// what it is related to.
 func writeProgressLists(out *lines, p record.Entry) {
+	specs := make([]string, len(p.Specs))
+	for i, n := range p.Specs {
+		specs[i] = string(n)
+	}
 	lists := []struct {
 		name  string
 		items []string
-	}{{"evidence", p.Evidence}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)}}
+	}{{"evidence", p.Evidence}, {"specs", specs}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)}}
 	for _, l := range lists {
 		if len(l.items) > 0 {
 			out.say("  %s: %s", l.name, strings.Join(l.items, "; "))
@@ -239,6 +249,16 @@ func fieldText(f record.Field) string {
 		}
 	}
 	return string(f.Value)
+}
+
+// placesText words places, each as its path and heading, joined by
+// semicolons, as show words a list field.
+func placesText(places []record.Place) string {
+	words := make([]string, len(places))
+	for i, p := range places {
+		words[i] = p.String()
+	}
+	return strings.Join(words, "; ")
 }
 
 // marked is a reliant's id, with the mark of Claude's call after it where it

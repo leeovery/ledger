@@ -68,7 +68,7 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 	lee.git("push", "-q", "origin", "main")
 	sam, clone := samsMachine(t, lee)
 
-	if code, _, stderr := sam.ledger(`{"type":"decision","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"t","text":"x"}`, "add"); code != 1 || !strings.HasSuffix(stderr, "ledger join --name NAME\n") {
+	if code, _, stderr := sam.ledger(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"t","text":"x"}`, "add"); code != 1 || !strings.HasSuffix(stderr, "ledger join --name NAME\n") {
 		t.Fatalf("ledger add on Sam's machine before joining = %d, stderr %q; want 1, naming ledger join", code, stderr)
 	}
 	_, onboarding, _ := sam.ledger("", "agent")
@@ -79,14 +79,15 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 	if got := strings.TrimSpace(sam.gitAt(clone, "config", "--global", "--get", "ledger.person")); got != id {
 		t.Errorf("Sam's global ledger.person = %q, want %s", got, id)
 	}
-	call := sam.add(`{"type":"decision","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"Sam's call","text":"x"}`)
-	question := sam.add(`{"type":"question","by":"Sam","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","text":"Which key?"}`)
+	write(t, filepath.Join(clone, ".ledger", "sessions", "2026", "12", "01-"+id+".md"), "# 1 Dec 2026\n\n## The iPad key\n\nSam's talk.\n")
+	call := sam.add(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"Sam's call","text":"x"}`)
+	question := sam.add(`{"type":"question","by":"Sam","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","text":"Which key?"}`)
 	sam.gitAt(clone, "add", "-A")
 	sam.gitAt(clone, "commit", "-q", "-m", "Sam joins")
 	sam.gitAt(clone, "push", "-q", "origin", "main")
 
 	lee.git("pull", "-q", "--ff-only", "origin", "main")
-	leeCall := lee.add(`{"type":"decision","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"Lee's call","text":"x"}`)
+	leeCall := lee.add(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"Lee's call","text":"x"}`)
 	_, leeSees, _ := lee.ledger("", "agent")
 	_, samSees, _ := sam.ledger("", "agent")
 	_, shown, _ := lee.ledger("", "show", call)
@@ -104,6 +105,45 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 	}
 	if log := lee.read(logFile); !strings.Contains(log, `"by":"Claude","with":"`+id+`"`) || strings.Contains(log, `"Sam"`) {
 		t.Errorf("the log reads\n%s\nwant Sam named by id alone", log)
+	}
+}
+
+func TestTwoPeopleWritingTheirOwnSessionFilesOnOneDayMergeAndRebaseWithNoConflict(t *testing.T) {
+	t.Parallel()
+	for _, w := range together {
+		t.Run(w.name, func(t *testing.T) {
+			t.Parallel()
+			lee := plainAndPushed(t)
+			sam, clone := samsMachine(t, lee)
+			id := join(t, sam)
+			samsFile := ".ledger/sessions/2026/12/01-" + id + ".md"
+			const samsTalk = "# 1 Dec 2026\n\n## Pedals\n\nSam's talk.\n"
+			write(t, filepath.Join(clone, filepath.FromSlash(samsFile)), samsTalk)
+			samsCall := sam.add(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"pedals"},"area":"a","title":"Sam's call","text":"x"}`)
+			sam.gitAt(clone, "add", "-A")
+			sam.gitAt(clone, "commit", "-q", "-m", "Sam's talk")
+			sam.gitAt(clone, "push", "-q", "origin", "main")
+			leesChoice := lee.talk("Lee", 1)
+			lee.git("fetch", "-q", "origin")
+
+			out, err := lee.gitMay(w.args...)
+
+			if err != nil {
+				t.Fatalf("git %s = %v, %q; want no conflict, and the hooks to pass", strings.Join(w.args, " "), err, out)
+			}
+			lee.replaysWith(3, samsCall, leesChoice)
+			lee.heldOnce("The iPad key", "Lee talk")
+			if got := lee.read(samsFile); got != samsTalk {
+				t.Errorf("%s on Lee's machine reads %q, want Sam's talk as Sam wrote it, %q", samsFile, got, samsTalk)
+			}
+			if out, err := lee.gitMay("push", "-q", "origin", "main"); err != nil {
+				t.Fatalf("git push of Lee's main = %v, %q; want the pre-push check to pass", err, out)
+			}
+			sam.gitAt(clone, "pull", "-q", "--ff-only", "origin", "main")
+			if code, stdout, stderr := sam.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger check on Sam's machine after the pull = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+			}
+		})
 	}
 }
 

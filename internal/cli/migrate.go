@@ -20,8 +20,9 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"migration in turn. Every other command refuses to write until it has. The migrations run in memory, the log " +
 			"they leave must load and the settings they leave must read, and then every file they changed is written, " +
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
-			"which migration failed and why. It prints each migration applied, and what it did, then what each format applied " +
-			"brings, what of the record git ignores, and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
+			"which migration failed and why. It stages every file it wrote or removed, a file it moved as both, and commits nothing. " +
+			"It prints each migration applied, and what it did, then what each format applied " +
+			"brings, what of the record git ignores, what it staged, and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
 			"format is refused: upgrade Ledger instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -43,6 +44,9 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 				if ignored, err = ignores.Find(cmd.Context(), p.Git(deps.Git)); err != nil {
 					sayNotice(deps.Err, fmt.Sprintf("the record is migrated, but what of it git ignores can't be read: %v", err))
 				}
+				if r.Unstaged != nil {
+					sayNotice(deps.Err, fmt.Sprintf("the record is migrated, but git couldn't stage it: %v", r.Unstaged))
+				}
 			}
 			if asJSON {
 				return writeJSON(deps.Out, migrateResult(r, ignored))
@@ -56,8 +60,9 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 
 // writeMigrate prints each migration applied, the format the record moved
 // to, what each format applied brings, what of the record git ignores, the
-// files to commit, then to reread the practice; or that the record is at
-// this Ledger's format already.
+// files it staged to commit, or to stage and commit where git couldn't
+// stage them, then to reread the practice; or that the record is at this
+// Ledger's format already.
 func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) error {
 	out := &lines{w: w}
 	if r.From == r.To {
@@ -74,7 +79,11 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) erro
 	for _, i := range ignored {
 		out.say("report: %s", i.Report())
 	}
-	out.say("next: stage and commit %s", record.AndList(r.Changed))
+	if r.Unstaged != nil {
+		out.say("next: stage and commit %s", record.AndList(r.Changed))
+	} else {
+		out.say("staged %s; next: commit them", record.AndList(r.Changed))
+	}
 	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
 	return out.err
 }

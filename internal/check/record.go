@@ -10,6 +10,7 @@ import (
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // judged is what a check found in the subject's own files.
@@ -19,10 +20,11 @@ type judged struct {
 }
 
 // judge judges the record as the subject holds it: the log replays; each
-// entry's said and cites are in a place's form, naming a session file or a
-// frozen one, and the ids it names exist; each line the subject adds names
-// only the people the settings know now; no session file uses a heading
-// twice; and each page cites only what is in force or open. It reports a
+// entry's said and cites are in a place's form, naming a session file's
+// section or a heading in a frozen file, and the ids it names exist; each
+// line the subject adds names only the people the settings know now; each
+// file under sessions/ is a session file of one of the people, and none
+// uses a heading twice; and each page cites only what is in force or open. It reports a
 // heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
@@ -36,7 +38,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	}
 	var j judged
 	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings)...)
-	headings, err := sessionHeadings(v.tree)
+	sessions, err := sessionProblems(v.tree, v.p.Rules().People)
 	if err != nil {
 		return judged{}, err
 	}
@@ -45,7 +47,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	j.problems = slices.Concat(l.problems, headings)
+	j.problems = slices.Concat(l.problems, sessions)
 	if state != nil {
 		cited := citations(pages.read, state, reports)
 		j.problems = append(j.problems, cited.problems...)
@@ -151,35 +153,59 @@ func logProblems(errs ...error) []Finding {
 	return out
 }
 
-// sessionHeadings are the headings each session file uses twice: a said
-// names a session file's heading by its slug alone, so each is used once.
-// Union, or a commit replayed onto a branch holding its text, repeats a
-// section (D121), so the refusal says to take the later copy out, whole.
-func sessionHeadings(tree fs.FS) ([]Finding, error) {
-	files, err := project.SessionFiles(tree)
+// sessionProblems are the problems with the files under sessions/ in tree:
+// each outside the layout, by year, month and person; each naming no person
+// of people (D2ye9r); and each heading a session file uses twice.
+func sessionProblems(tree fs.FS, people record.People) ([]Finding, error) {
+	folder, err := project.SessionFiles(tree)
 	if err != nil {
 		return nil, err
 	}
 	var problems []Finding
-	for _, f := range files {
-		text, err := fs.ReadFile(tree, f)
+	for _, f := range folder.Outside {
+		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id",
+			record.SessionLayout)})
+	}
+	for _, s := range folder.Sessions {
+		f := project.SessionFile(s)
+		if !people.Has(s.Person) {
+			problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+				"is the session file of %s, who isn't one of the project's people: a session file is named for its person's id, as %s lists them",
+				s.Person, settings.PeopleFile)})
+		}
+		repeated, err := sessionHeadings(tree, f)
 		if err != nil {
 			return nil, err
 		}
-		first := make(map[string]int)
-		for _, h := range markdown.Headings(string(text)) {
-			slug := h.Path[len(h.Path)-1]
-			at, seen := first[slug]
-			switch {
-			case slug == "":
-			case seen:
-				problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
-					"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
-						"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading; "+
-						"delete several from the bottom up, or check again after each, because deleting one moves the lines below it", slug, at, h.Line)})
-			default:
-				first[slug] = h.Line
-			}
+		problems = append(problems, repeated...)
+	}
+	return problems, nil
+}
+
+// sessionHeadings are the headings the session file f uses twice: a said
+// names a session file's heading by its slug alone, so each is used once.
+// Union, or a commit replayed onto a branch holding its text, repeats a
+// section (D121), so the refusal says to take the later copy out, whole.
+func sessionHeadings(tree fs.FS, f string) ([]Finding, error) {
+	text, err := fs.ReadFile(tree, f)
+	if err != nil {
+		return nil, err
+	}
+	var problems []Finding
+	first := make(map[string]int)
+	for _, h := range markdown.Headings(string(text)) {
+		slug := h.Path[len(h.Path)-1]
+		at, seen := first[slug]
+		switch {
+		case slug == "":
+		case seen:
+			problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
+				"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
+					"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading; "+
+					"delete several from the bottom up, or check again after each, because deleting one moves the lines below it", slug, at, h.Line)})
+		default:
+			first[slug] = h.Line
 		}
 	}
 	return problems, nil
