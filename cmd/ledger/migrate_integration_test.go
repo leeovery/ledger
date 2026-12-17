@@ -196,35 +196,53 @@ func TestAFormat6RecordMigratesThenCommitsAndPushesThroughTheHooks(t *testing.T)
 
 func TestABranchMadeBeforeMigratingMigratesItselfAndMergesAsOne(t *testing.T) {
 	t.Parallel()
-	f := plainFormat6(t)
-	f.git("checkout", "-q", "-b", "feature")
-	f.append(logFile, `{"type":"question","id":"Q2","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#refunds","area":"billing","text":"Refunds by card?"}`+"\n"+
-		`{"type":"answer","date":"2026-12-02","by":"Claude","said":"sessions/2026-12-01.md#refunds","id":"Q2","dropped":"moot"}`+"\n")
-	f.git("commit", "-qam", "Q2, answered by Claude, at format 6", "--no-verify")
-	f.git("checkout", "-q", "main")
-	f.mustLedger("migrate")
-	f.commit("migrate to format 7")
-	f.git("push", "-q", "origin", "main")
-	f.git("checkout", "-q", "feature")
+	for _, tt := range []struct {
+		name string
+		more func(f *flow) // what the branch adds before it commits its migration
+	}{
+		{"its migration committed alone", func(*flow) {}},
+		{"its migration committed with a new entry", func(f *flow) {
+			// The machine takes Lee's id from the migration, as joining
+			// would, so ledger add takes the entry.
+			f.git("config", "ledger.person", "p938es")
+			f.decide("Refunds by card", "refunds", "")
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := plainFormat6(t)
+			f.git("checkout", "-q", "-b", "feature")
+			f.append(logFile, `{"type":"question","id":"Q2","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#refunds","area":"billing","text":"Refunds by card?"}`+"\n"+
+				`{"type":"answer","date":"2026-12-02","by":"Claude","said":"sessions/2026-12-01.md#refunds","id":"Q2","dropped":"moot"}`+"\n")
+			f.git("commit", "-qam", "Q2, answered by Claude, at format 6", "--no-verify")
+			f.git("checkout", "-q", "main")
+			f.mustLedger("migrate")
+			f.commit("migrate to format 7")
+			f.git("push", "-q", "origin", "main")
+			f.git("checkout", "-q", "feature")
 
-	f.mustLedger("migrate")
-	f.commit("migrate to format 7")
-	if out, err := f.gitMay("push", "-q", "origin", "feature"); err != nil {
-		t.Fatalf("git push of the branch that migrated itself = %v, %q; want the pre-push check to pass", err, out)
-	}
-	f.git("checkout", "-q", "main")
-	if out, err := f.gitMay("merge", "-q", "--no-edit", "--no-ff", "feature"); err != nil {
-		t.Fatalf("git merge of the branch that migrated itself = %v, %q; want it merged with no conflict, the pre-merge-commit check passing", err, out)
-	}
-	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
-		t.Fatalf("git push of the merge = %v, %q; want the pre-push check to pass", err, out)
-	}
+			f.mustLedger("migrate")
+			tt.more(f)
+			f.commit("migrate to format 7")
+			if out, err := f.gitMay("push", "-q", "origin", "feature"); err != nil {
+				t.Fatalf("git push of the branch that migrated itself = %v, %q; want the pre-push check to pass", err, out)
+			}
+			f.git("checkout", "-q", "main")
+			if out, err := f.gitMay("merge", "-q", "--no-edit", "--no-ff", "feature"); err != nil {
+				t.Fatalf("git merge of the branch that migrated itself = %v, %q; want it merged with no conflict, the pre-merge-commit check passing", err, out)
+			}
+			if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+				t.Fatalf("git push of the merge = %v, %q; want the pre-push check to pass", err, out)
+			}
 
-	if log, branchs := f.read(logFile), f.git("show", "feature:"+logFile); log != branchs {
-		t.Errorf("the log merged reads\n%s\nwant the branch's, holding main's lines, its Q2 and Claude's answer, each once:\n%s", log, branchs)
-	}
-	if moved := f.git("ls-files", ".ledger/sessions"); moved != ".ledger/sessions/2026/11/30-p938es.md\n.ledger/sessions/2026/12/01-p938es.md\n" {
-		t.Errorf("the session files merged are\n%s\nwant each moved once, under Lee's id", moved)
+			log, branchs := f.read(logFile), f.git("show", "feature:"+logFile)
+			if log != branchs || !strings.Contains(log, `"by":"Claude","with":"p938es"`) || !strings.Contains(log, `{"type":"answer","id":"Q2","date":"2026-12-02","by":"Claude","with":"p938es"`) {
+				t.Errorf("the log merged reads\n%s\nwant the branch's, holding main's lines, its Q2 and Claude's old answer to it, each once:\n%s", log, branchs)
+			}
+			if moved := f.git("ls-files", ".ledger/sessions"); moved != ".ledger/sessions/2026/11/30-p938es.md\n.ledger/sessions/2026/12/01-p938es.md\n" {
+				t.Errorf("the session files merged are\n%s\nwant each moved once, under Lee's id", moved)
+			}
+		})
 	}
 }
 

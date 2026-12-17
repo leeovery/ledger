@@ -230,13 +230,15 @@ type pastFormat struct {
 // lines are the lines of the log the commits before the format hold,
 // beyond bases: each parent at an older format of a commit that tip or any
 // ref holds, and none of bases does, that migrated it to the format or
-// later, as a branch that migrated itself did: its log is the parent's, read
-// through the migrations, line for line. Any ref, as a merge's index has no
-// MERGE_HEAD while its hook runs to say which branch it joins. A commit
-// that moves the settings on and nothing else migrates nothing, so the
-// parent's lines count for nothing through it, nor through a merge. Lines
-// made before the rules that judge them now count as held, as a commit
-// before that format held them (D6ujs8).
+// later, as a branch that migrated itself did: its log starts with the
+// parent's, read through the migrations, line for line, as the log only
+// ever grows, so the migration may be committed with new entries. Any ref,
+// as a merge's index has no MERGE_HEAD while its hook runs to say which
+// branch it joins. A commit that moves the settings on and nothing else
+// migrates nothing, as the parent's lines aren't their migrated form, so
+// they count for nothing through it, nor through a merge that kept them so.
+// Lines made before the rules that judge them now count as held, as a
+// commit before that format held them (D6ujs8).
 func (pf pastFormat) lines(ctx context.Context, tip string, bases []git.Branch) (map[string]bool, error) {
 	not := make([]string, len(bases))
 	for i, b := range bases {
@@ -260,8 +262,8 @@ func (pf pastFormat) lines(ctx context.Context, tip string, bases []git.Branch) 
 }
 
 // migrated are the lines of the log of each of c's parents at an older
-// format that c migrated: c's log is the parent's, read through the
-// migrations, line for line.
+// format that c migrated: c's log starts with the parent's, read through
+// the migrations, line for line, in order.
 func (pf pastFormat) migrated(ctx context.Context, c git.Parented) ([]string, error) {
 	older, err := pf.olderParents(ctx, c)
 	if err != nil || len(older) == 0 {
@@ -277,22 +279,27 @@ func (pf pastFormat) migrated(ctx context.Context, c git.Parented) ([]string, er
 		if err != nil {
 			return nil, err
 		}
-		if bytes.Equal(before, after) {
-			lines = append(lines, record.LineTexts(before)...)
+		if startsWith(after, before) {
+			lines = append(lines, before...)
 		}
 	}
 	return lines, nil
 }
 
-// log is the log the commit holds, as treeOf reads it: through the
-// migrations, where the commit is at an older format.
-func (pf pastFormat) log(commit string) ([]byte, error) {
+// startsWith reports whether log's first lines are prefix's, in order.
+func startsWith(log, prefix []string) bool {
+	return len(log) >= len(prefix) && slices.Equal(log[:len(prefix)], prefix)
+}
+
+// log is the lines of the log the commit holds, as treeOf reads it:
+// through the migrations, where the commit is at an older format.
+func (pf pastFormat) log(commit string) ([]string, error) {
 	tree, err := pf.treeOf(commit)
 	if err != nil {
 		return nil, err
 	}
 	log, err := read(tree, project.LogPath)
-	return log.data, err
+	return record.LineTexts(log.data), err
 }
 
 // olderParents are c's parents whose settings name a format older than the
