@@ -20,7 +20,7 @@ type Part int
 const (
 	Log      Part = iota + 1 // .ledger/record.jsonl
 	Pages                    // the three pages and the settings' pages, those that exist
-	Sessions                 // .ledger/sessions/<date>.md, the session files before format 7
+	Sessions                 // each file git sees under .ledger/sessions/ outside the layout, as the session files before format 7, .ledger/sessions/<date>.md, were
 	Settings                 // .ledger.toml
 	Access                   // .ledger/access/*, the access files, dotfiles aside
 )

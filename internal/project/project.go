@@ -59,31 +59,42 @@ type SessionFolder struct {
 	Outside  []string
 }
 
-// SessionFiles are what tree, a tree rooted at the repository's root, holds
-// under the session files' folder: nothing where there is no folder.
-func SessionFiles(tree fs.FS) (SessionFolder, error) {
+// SessionFiles sorts files, each a path from the repository's root, in
+// order, as a tree lists what git would track, into what the session files'
+// folder holds. A dotfile, such as .DS_Store or an editor's swap file, is
+// no file of the record, so it is passed over, as is each file outside the
+// folder.
+func SessionFiles(files []string) SessionFolder {
 	var folder SessionFolder
-	err := fs.WalkDir(tree, SessionsDir, func(f string, d fs.DirEntry, err error) error {
-		switch {
-		case errors.Is(err, fs.ErrNotExist) && f == SessionsDir:
-			return fs.SkipAll
-		case err != nil:
-			return err
-		case d.IsDir():
-			return nil
+	for _, f := range files {
+		rest, under := strings.CutPrefix(f, SessionsDir+"/")
+		if !under || dotted(rest) {
+			continue
 		}
 		if s, ok := sessionAt(f); ok {
 			folder.Sessions = append(folder.Sessions, s)
 		} else {
 			folder.Outside = append(folder.Outside, f)
 		}
-		return nil
-	})
+	}
+	folder.Sessions = record.SortSessions(folder.Sessions)
+	return folder
+}
+
+// dotted reports whether p, a path, lies in a dotfile or a dot folder.
+func dotted(p string) bool {
+	return slices.ContainsFunc(strings.Split(p, "/"), func(e string) bool { return strings.HasPrefix(e, ".") })
+}
+
+// WorkingSessions are what the session files' folder holds in the working
+// tree, as SessionFiles sorts what git sees there: a file git ignores is
+// none of it.
+func (p Project) WorkingSessions(ctx context.Context, r git.Runner) (SessionFolder, error) {
+	seen, err := p.SeenWorkingTree(ctx, r, []string{SessionsDir}, func(string) bool { return true })
 	if err != nil {
 		return SessionFolder{}, fmt.Errorf("list the session files: %w", err)
 	}
-	folder.Sessions = record.SortSessions(folder.Sessions)
-	return folder, nil
+	return SessionFiles(seen.Files()), nil
 }
 
 // OutsideDir are paths, from the repository's root, that lie outside .ledger/,

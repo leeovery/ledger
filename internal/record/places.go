@@ -57,13 +57,12 @@ var (
 	headingSlug = regexp.MustCompile(`^` + markdown.SlugPattern + `$`)
 )
 
-// placeForm is how a said or cites must read, in the log.
-const placeForm = `a session file's section, as {"day":"2026-12-16","person":"p4tq8n","heading":"billing"}, or a frozen file's <path>#<slug>/<slug>`
+// wholeSection is a session file's section as a line of the log names it.
+const wholeSection = `{"day":"2026-12-16","person":"p4tq8n","heading":"billing"}`
 
-// placeShape is what a said or cites may be given as: a heading alone, a
-// section, whole or in part, or a frozen file's heading path.
-const placeShape = `a heading, as "billing"; a session file's section, as {"day":"2026-12-16","person":"p4tq8n","heading":"billing"}; ` +
-	`or a frozen file's <path>#<slug>/<slug>`
+// placeShape is what a said or cites may be: a heading alone, a section,
+// whole or in part, or a frozen file's heading path.
+const placeShape = `a heading, as "billing"; a session file's section, as ` + wholeSection + `; or a frozen file's <path>#<slug>/<slug>`
 
 // target is the heading a place names: its file, from .ledger/; its
 // heading path, slugs outermost first, which a match ends with; which match
@@ -99,7 +98,7 @@ func (p Place) formError(field string) error {
 	m := frozenPlace.FindStringSubmatch(p.Frozen)
 	switch {
 	case m == nil || !insideLedger(m[1]):
-		return fmt.Errorf("%s must be %s, not %q", field, placeForm, p.Frozen)
+		return fmt.Errorf("%s must be %s, not %q", field, placeShape, p.Frozen)
 	case strings.HasPrefix(m[1], SessionsDir+"/"):
 		return fmt.Errorf(`%s %s names a session file by its path: name its section by its heading, as "%s", `+
 			`with its day where it is another day's, as {"day":"2026-12-16","heading":"%s"}`, field, p.Frozen, m[2], m[2])
@@ -117,7 +116,7 @@ func (s Section) formError(field string) error {
 	case s.Person == Claude:
 		return fmt.Errorf("%s names a section of Claude's session file, but Claude keeps none: a session file is a person's", field)
 	case !s.complete():
-		return fmt.Errorf("%s must name its section's day, person and heading, as %s", field, placeForm)
+		return fmt.Errorf("%s must name its section's day, person and heading, as %s", field, wholeSection)
 	}
 	return nil
 }

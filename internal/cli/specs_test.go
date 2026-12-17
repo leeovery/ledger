@@ -76,3 +76,34 @@ func TestReadsNameTheSpecsCitingAnEntry(t *testing.T) {
 		})
 	}
 }
+
+func TestShowGivesWhereEachPlaceAndSpecAnEntryNamesLiesNow(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "specs", "ipad.md"), "# iPad\n")
+	write(t, filepath.Join(l.root, ".ledger", "specs", "built", "first.md"), "# First\n")
+	l.add(dec("specs", `["ipad","first"]`, "cites", `["specs/first.md#first"]`))
+
+	_, text, _ := l.run(t.Context(), "", "show", "D1")
+	_, asJSON, _ := l.run(t.Context(), "", "show", "D1", "--json")
+
+	for _, want := range []string{
+		"\nsaid: .ledger/sessions/2026/12/01-" + lee + ".md#the-ipad-key\n",
+		"\nspecs: .ledger/specs/ipad.md; .ledger/specs/built/first.md\n",
+		"\ncites: .ledger/specs/built/first.md#first\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("ledger show D1:\n%s\nwant it to hold %q", text, want)
+		}
+	}
+	for _, want := range []string{
+		`"said":` + saidLine + `,`,
+		`"specs":["ipad","first"],`,
+		`"cites":["specs/first.md#first"]`,
+		`"paths":{"said":".ledger/sessions/2026/12/01-` + lee + `.md#the-ipad-key","cites":[".ledger/specs/built/first.md#first"],` +
+			`"specs":[".ledger/specs/ipad.md",".ledger/specs/built/first.md"]}`,
+	} {
+		if !strings.Contains(asJSON, want) {
+			t.Errorf("ledger show D1 --json:\n%s\nwant it to hold %s", asJSON, want)
+		}
+	}
+}

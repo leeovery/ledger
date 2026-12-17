@@ -111,6 +111,24 @@ func (l lineage) defaultLines() (map[string]bool, error) {
 	return lines, nil
 }
 
+// holds reports whether the text the subject keeps holds the file f: every
+// file of a commit the default branch holds, or one any ref holds.
+func (l lineage) holds(f string) (bool, error) {
+	if l.onDefault {
+		return true, nil
+	}
+	for _, rf := range l.refs {
+		_, err := fs.Stat(rf.tree, f)
+		switch {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return false, fmt.Errorf("read %s of %s: %w", f, rf.name, err)
+		}
+	}
+	return false, nil
+}
+
 // defaultTips are the commits the default branch, d, is at: each of its
 // refs, and its local branch, checked out or not, where no remote holds it.
 func defaultTips(d git.DefaultBranch) []string {

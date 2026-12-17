@@ -258,31 +258,34 @@ func TestLocateReadsNoSettings(t *testing.T) {
 }
 
 func TestSessionFilesAreThoseInTheLayoutByDayThenPersonAndTheRestApart(t *testing.T) {
-	tree := fstest.MapFS{
-		SessionsDir + "/2026/12/02-p4tq8n.md": {},
-		SessionsDir + "/2026/12/01-p7dxw2.md": {},
-		SessionsDir + "/2026/11/30-p4tq8n.md": {},
-		SessionsDir + "/2026/12/01-p4tq8n.md": {},
-		SessionsDir + "/2026-12-01.md":        {},
-		SessionsDir + "/2026/12/notes.txt":    {},
-		SessionsDir + "/2026/13/01-p4tq8n.md": {},
-		Dir + "/product.md":                   {},
+	files := []string{
+		Dir + "/product.md",
+		SessionsDir + "/.DS_Store",
+		SessionsDir + "/2026-12-01.md",
+		SessionsDir + "/2026/.cache/01-p4tq8n.md",
+		SessionsDir + "/2026/11/30-p4tq8n.md",
+		SessionsDir + "/2026/12/.02-p4tq8n.md.swp",
+		SessionsDir + "/2026/12/01-p4tq8n.md",
+		SessionsDir + "/2026/12/01-p7dxw2.md",
+		SessionsDir + "/2026/12/02-p4tq8n.md",
+		SessionsDir + "/2026/12/notes.txt",
+		SessionsDir + "/2026/13/01-p4tq8n.md",
 	}
 
-	got, err := SessionFiles(tree)
+	got := SessionFiles(files)
 
 	wantSessions := record.Sessions{
 		{Day: "2026-11-30", Person: lee}, {Day: "2026-12-01", Person: lee}, {Day: "2026-12-01", Person: "p7dxw2"}, {Day: "2026-12-02", Person: lee},
 	}
-	wantOutside := []string{SessionsDir + "/2026/12/notes.txt", SessionsDir + "/2026/13/01-p4tq8n.md", SessionsDir + "/2026-12-01.md"}
-	if err != nil || !slices.Equal(got.Sessions, wantSessions) || !slices.Equal(got.Outside, wantOutside) {
-		t.Errorf("SessionFiles() = %+v, %v;\nwant sessions %+v, and outside %q", got, err, wantSessions, wantOutside)
+	wantOutside := []string{SessionsDir + "/2026-12-01.md", SessionsDir + "/2026/12/notes.txt", SessionsDir + "/2026/13/01-p4tq8n.md"}
+	if !slices.Equal(got.Sessions, wantSessions) || !slices.Equal(got.Outside, wantOutside) {
+		t.Errorf("SessionFiles() = %+v;\nwant sessions %+v, and outside %q, each dotfile passed over", got, wantSessions, wantOutside)
 	}
 }
 
-func TestSessionFilesOfATreeWithNoSessionsFolderAreNone(t *testing.T) {
-	if got, err := SessionFiles(fstest.MapFS{}); err != nil || len(got.Sessions)+len(got.Outside) != 0 {
-		t.Errorf("SessionFiles() of a tree with no sessions folder = %+v, %v; want none", got, err)
+func TestSessionFilesOfNoneAreNone(t *testing.T) {
+	if got := SessionFiles(nil); len(got.Sessions)+len(got.Outside) != 0 {
+		t.Errorf("SessionFiles() of no files = %+v; want none", got)
 	}
 }
 

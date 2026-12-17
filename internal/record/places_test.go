@@ -73,12 +73,12 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a section without its day, as a line of the log may not be",
 			said: Place{Section: Section{Session: Session{Person: lee}, Heading: "the-ipad-key"}},
-			want: "said must name its section's day, person and heading, as " + placeForm,
+			want: "said must name its section's day, person and heading, as " + wholeSection,
 		},
 		{
 			name: "a section without its person",
 			said: section("2026-12-01", "", "the-ipad-key"),
-			want: "said must name its section's day, person and heading, as " + placeForm,
+			want: "said must name its section's day, person and heading, as " + wholeSection,
 		},
 		{
 			name: "a heading that isn't a slug",
@@ -128,17 +128,17 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a path that climbs out of .ledger",
 			said: frozen("history/../sessions/2026-12-01.md#the-ipad-key"),
-			want: `said must be ` + placeForm + `, not "history/../sessions/2026-12-01.md#the-ipad-key"`,
+			want: `said must be ` + placeShape + `, not "history/../sessions/2026-12-01.md#the-ipad-key"`,
 		},
 		{
 			name: "a path that isn't plain",
 			said: frozen("history/space-homing/../space-homing/log.md#decision"),
-			want: `said must be ` + placeForm + `, not "history/space-homing/../space-homing/log.md#decision"`,
+			want: `said must be ` + placeShape + `, not "history/space-homing/../space-homing/log.md#decision"`,
 		},
 		{
 			name: "a zeroth match",
 			said: frozen(frozenLog + "decision~0"),
-			want: `said must be ` + placeForm + `, not "history/space-homing/log.md#decision~0"`,
+			want: `said must be ` + placeShape + `, not "history/space-homing/log.md#decision~0"`,
 		},
 		{
 			name: "a frozen file that doesn't exist",
@@ -299,7 +299,7 @@ func TestAPlacesFormAndFileArePlaces(t *testing.T) {
 
 	want := []string{
 		`.ledger/record.jsonl:2: said's heading must be a heading's slug: lower-cased, its punctuation dropped and its spaces turned to hyphens, as billing, not "The iPad key"`,
-		".ledger/record.jsonl:2: cites must name its section's day, person and heading, as " + placeForm,
+		".ledger/record.jsonl:2: cites must name its section's day, person and heading, as " + wholeSection,
 		".ledger/record.jsonl:2: cites product.md#product, but product.md is not frozen in .ledger.toml",
 	}
 	if !slices.Equal(errorTexts(places), want) {

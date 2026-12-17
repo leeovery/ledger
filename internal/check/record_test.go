@@ -37,21 +37,26 @@ func TestJudgePassesASoundRecord(t *testing.T) {
 }
 
 func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
+	natashas := `{"day":"2026-12-01","person":"p2ntsh","heading":"the-ipad-key"}`
 	tree := ledgerTree([]string{
 		dec("D1", "by", q("Natasha")),
 		question("Q1", "for", q("Natasha")),
-		dec("D2", "by", q("Claude"), "with", q(lee)),
+		dec("D2", "by", q("Claude"), "with", q(lee), "said", natashas),
 		dec("D3", "by", q("Natasha")),
 		question("Q2", "for", q("Natasha")),
+		dec("D4", "said", natashas),
+		dec("D5", "cites", "["+natashas+"]"),
 	})
 	v := inCommit(newProject(t, plainSettings), tree)
-	v.held = map[int]bool{1: true, 2: true}
+	v.held = map[int]bool{1: true, 2: true, 3: true}
 
 	got, err := judge(t.Context(), v)
 
 	want := []Finding{
 		{File: logPath, Line: 4, Text: "by names Natasha, who isn't one of the people, nor Claude"},
 		{File: logPath, Line: 5, Text: "for names Natasha, who isn't one of the people, nor Claude"},
+		{File: logPath, Line: 6, Text: "said names p2ntsh, who isn't one of the people"},
+		{File: logPath, Line: 7, Text: "cites names p2ntsh, who isn't one of the people"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
 		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
@@ -166,7 +171,7 @@ func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 	got := judgeAll(t, tree)
 
 	wantProblems := []Finding{
-		{File: logPath, Line: 4, Text: `cites must name its section's day, person and heading, as a session file's section, as {"day":"2026-12-16","person":"p4tq8n","heading":"billing"}, or a frozen file's <path>#<slug>/<slug>`},
+		{File: logPath, Line: 4, Text: `cites must name its section's day, person and heading, as {"day":"2026-12-16","person":"p4tq8n","heading":"billing"}`},
 		{File: logPath, Line: 4, Text: "evidence specs/billing.md names a spec, which Ledger places: name it in specs, as billing"},
 		{File: logPath, Line: 5, Text: "said product.md#product, but product.md is not frozen in .ledger.toml"},
 		{File: logPath, Line: 3, Text: "related D9, which does not exist"},
@@ -289,17 +294,60 @@ func TestJudgeRefusesAFileUnderSessionsOutsideTheLayout(t *testing.T) {
 		".ledger/sessions/2026-12-02.md", "# 2 Dec\n",
 		".ledger/sessions/2026/12/notes.txt", "x\n",
 		".ledger/sessions/2026/12/02-lee.md", "# 2 Dec\n",
+		".ledger/sessions/.DS_Store", "x",
+		".ledger/sessions/2026/12/.02-p4tq8n.md.swp", "x",
 	)
 
 	got := problems(t, tree)
 
 	const why = "is no session file: a file under sessions/ is one person's talk on one day, at " +
-		"sessions/<year>/<month>/<day>-<person id>.md, as sessions/2026/12/16-p4tq8n.md; move it there with git mv, named for its day and its person's id"
+		"sessions/<year>/<month>/<day>-<person id>.md, as sessions/2026/12/16-p4tq8n.md; move it there with git mv, named for its day and its person's id, or out of sessions/ where it holds no talk"
 	want := []Finding{
+		{File: ".ledger/sessions/2026-12-02.md", Text: why},
 		{File: ".ledger/sessions/2026/12/02-lee.md", Text: why},
 		{File: ".ledger/sessions/2026/12/notes.txt", Text: why},
-		{File: ".ledger/sessions/2026-12-02.md", Text: why},
 	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestJudgeKeepsASessionFileTheLineageHoldsOfSomeoneSinceTakenOut(t *testing.T) {
+	daliasFile := ".ledger/sessions/2026/12/02-p9zzzz.md"
+	tests := []struct {
+		name string
+		l    lineage
+	}{
+		{"HEAD holding it", holding(head(files(daliasFile, "# 2 Dec\n")))},
+		{"the default branch holding it", holding(onMain(files(daliasFile, "# 2 Dec\n")))},
+		{"a commit the default branch holds", lineage{onDefault: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := inCommit(newProject(t, plainSettings), ledgerTree(nil, daliasFile, "# 2 Dec\n"))
+			v.lineage = tt.l
+
+			got, err := judge(t.Context(), v)
+
+			if err != nil || len(got.problems) != 0 {
+				t.Errorf("judge() of a session file of someone no longer listed, %s, = %+v, %v; want no problems", tt.name, got.problems, err)
+			}
+		})
+	}
+}
+
+func TestJudgeRefusesALiveSpecNamedAsABuiltSpecIs(t *testing.T) {
+	tree := ledgerTree(nil,
+		".ledger/specs/billing.md", "# Billing, again\n",
+		".ledger/specs/built/billing.md", "# Billing\n",
+		".ledger/specs/keys.md", "# Keys\n",
+		".ledger/specs/built/first.md", "# First\n",
+	)
+
+	got := problems(t, tree)
+
+	want := []Finding{{File: ".ledger/specs/billing.md",
+		Text: "is named billing, as the built spec specs/built/billing.md is: the record names a spec by its name, live or built, so rename this one with git mv, to a name no spec has"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
 	}

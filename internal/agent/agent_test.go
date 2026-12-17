@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,6 +55,20 @@ func TestPracticeNamesSourcesEvidenceAndSpecs(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
+func TestPracticeNamesSpecsWhereverAnEntryTakesThem(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	if want := `Record the decisions the work rests on, dated today, with the spec in "specs", by its name`; !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+	for line := range strings.Lines(got) {
+		kind, fields, ok := strings.Cut(line, ": ")
+		if ok && slices.Contains([]string{"decision", "finding", "experiment", "progress"}, kind) && !strings.Contains(fields, "specs") {
+			t.Errorf("Practice() lists the fields of %s without specs: %q", kind, line)
 		}
 	}
 }

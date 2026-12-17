@@ -71,7 +71,11 @@ func TestSpecNameOfIsTheNameOfASpecsPathLiveOrBuilt(t *testing.T) {
 	}{
 		{"specs/keys.md", "keys", true},
 		{"./specs/keys.md", "keys", true},
+		{"../.ledger/specs/keys.md", "keys", true},
+		{"specs/../specs/built/keys.md", "keys", true},
 		{"specs/built/keys.md", "keys", true},
+		{"../specs/keys.md", "", false},
+		{"https://example.com/specs/keys.md", "", false},
 		{"specs/built/2026/keys.md", "", false},
 		{"specs/drafts/keys.md", "", false},
 		{"specs/keys.txt", "", false},
@@ -150,6 +154,7 @@ func TestEvidenceNamingASpecIsRefused(t *testing.T) {
 	}{
 		{"specs/keys.md", "keys"},
 		{"./specs/keys.md", "keys"},
+		{"../.ledger/specs/keys.md", "keys"},
 		{"specs/built/keys.md", "keys"},
 	}
 	for _, tt := range tests {
@@ -238,6 +243,33 @@ func TestSignedOffFindsABuiltSpecByItsName(t *testing.T) {
 
 			if got != tt.want || ok != tt.wantOK {
 				t.Errorf("SignedOff(%q) with specs keys = %q, %v, want %q, %v", tt.file, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestWhereASpecOrAPlaceLiesNowFollowsASpecIntoTheBuiltSpecs(t *testing.T) {
+	there := func(files ...string) func(string) bool {
+		return func(f string) bool { return slices.Contains(files, f) }
+	}
+	tests := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"a spec while live", SpecName("keys").PathNow(there("specs/keys.md")), "specs/keys.md"},
+		{"a spec once built", SpecName("keys").PathNow(there("specs/built/keys.md")), "specs/built/keys.md"},
+		{"a spec nowhere", SpecName("keys").PathNow(there()), "specs/keys.md"},
+		{"a section", said.PathNow("said", there()), "sessions/2026/12/01-p4tq8n.md#the-ipad-key"},
+		{"a cites into a live spec", Place{Frozen: "specs/keys.md#why"}.PathNow("cites", there("specs/keys.md")), "specs/keys.md#why"},
+		{"a cites into a spec since built", Place{Frozen: "specs/keys.md#why"}.PathNow("cites", there("specs/built/keys.md")), "specs/built/keys.md#why"},
+		{"a said into a spec since built, which never follows it", Place{Frozen: "specs/keys.md#why"}.PathNow("said", there("specs/built/keys.md")), "specs/keys.md#why"},
+		{"a frozen file's heading", Place{Frozen: "history/a.md#b/c~2"}.PathNow("cites", there()), "history/a.md#b/c~2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("PathNow() = %q, want %q", tt.got, tt.want)
 			}
 		})
 	}

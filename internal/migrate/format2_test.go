@@ -67,7 +67,7 @@ func TestMigrationToFormat2(t *testing.T) {
 			if tt.plan {
 				write(t, p.Root, planFile, plan)
 			}
-			m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
+			m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 			r, err := m.Migrate(t.Context(), p)
 
@@ -87,7 +87,7 @@ func TestMigrationToFormat2MovesPlanToNowItsTextUnchanged(t *testing.T) {
 	p := newProject(t, 2)
 	write(t, p.Root, planFile, plan)
 	before := snapshot(t, p.Root)
-	m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
+	m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 	if _, err := m.Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestMigrationToFormat2KeepsPlansMode(t *testing.T) {
 			if err := os.Chmod(filepath.Join(p.Root, planFile), mode); err != nil {
 				t.Fatal(err)
 			}
-			m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
+			m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 			if _, err := m.Migrate(t.Context(), p); err != nil {
 				t.Fatal(err)
@@ -169,7 +169,7 @@ func TestMigrationToFormat2Refuses(t *testing.T) {
 				write(t, p.Root, nowFile, tt.now)
 			}
 			before := snapshot(t, p.Root)
-			m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
+			m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 			_, err := m.Migrate(t.Context(), p)
 

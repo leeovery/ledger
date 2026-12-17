@@ -160,11 +160,11 @@ func (m Migrator) read(ctx context.Context, p project.Project, steps []Migration
 		}
 	}
 	if anyReads(steps, Sessions) {
-		sessions, err := daySessionFiles(work)
+		folder, err := p.WorkingSessions(ctx, m.Git)
 		if err != nil {
 			return nil, nil, err
 		}
-		if parts[Sessions], err = readEach(work, sessions, texts); err != nil {
+		if parts[Sessions], err = readEach(work, folder.Outside, texts); err != nil {
 			return nil, nil, err
 		}
 	}

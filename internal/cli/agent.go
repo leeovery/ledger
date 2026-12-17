@@ -230,7 +230,7 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener 
 	if err != nil {
 		return standingView{}, err
 	}
-	folder, err := project.SessionFiles(p.WorkingTree())
+	folder, err := p.WorkingSessions(ctx, repo.Runner)
 	if err != nil {
 		return standingView{}, err
 	}
@@ -449,7 +449,7 @@ func newCloseCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sessions, err := closeSessions(cmd.Context(), p, c)
+			sessions, err := closeSessions(cmd.Context(), p, deps.Git, c)
 			if err != nil {
 				return err
 			}
@@ -473,7 +473,7 @@ func newCloseCommand(deps Deps) *cobra.Command {
 
 // closeSessions are the session files the closing read covers: those the
 // area's entries name, where it has one, else each from its Since on.
-func closeSessions(ctx context.Context, p project.Project, c agent.Close) (record.Sessions, error) {
+func closeSessions(ctx context.Context, p project.Project, r git.Runner, c agent.Close) (record.Sessions, error) {
 	if c.Area != "" {
 		state, err := p.Loader().Load(ctx)
 		if err != nil {
@@ -481,7 +481,7 @@ func closeSessions(ctx context.Context, p project.Project, c agent.Close) (recor
 		}
 		return state.AreaSessions(c.Area)
 	}
-	folder, err := project.SessionFiles(p.WorkingTree())
+	folder, err := p.WorkingSessions(ctx, r)
 	// Dates written as 2026-12-11 sort as the days do.
 	return slices.DeleteFunc(folder.Sessions, func(s record.Session) bool { return s.Day < c.Since }), err
 }

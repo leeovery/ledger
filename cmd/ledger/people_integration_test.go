@@ -147,6 +147,51 @@ func TestTwoPeopleWritingTheirOwnSessionFilesOnOneDayMergeAndRebaseWithNoConflic
 	}
 }
 
+func TestASessionFileOfSomeoneTakenOutOfThePeopleStaysValidAndANewOneIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndDalia)
+	daliasFile := ".ledger/sessions/2026/12/01-" + dalia + ".md"
+	write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 1 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
+	f.decide("first", "the-ipad-key", "")
+	f.commit("Dalia's talk")
+	f.git("push", "-q", "origin", "main")
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
+	f.decide("second", "the-ipad-key", "")
+	f.git("add", "-A")
+
+	if out, err := f.gitMay("commit", "-q", "-m", "Dalia leaves"); err != nil {
+		t.Fatalf("git commit once Dalia leaves the people = %v, %q; want her committed session file kept, and the commit through", err, out)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Fatalf("git push once Dalia leaves the people = %v, %q; want it through", err, out)
+	}
+	write(t, filepath.Join(f.root, ".ledger", "sessions", "2026", "12", "02-"+dalia+".md"), "# 2 Dec 2026\n")
+	f.git("add", "-A")
+	out, err := f.gitMay("commit", "-q", "-m", "a new file of Dalia's")
+	if want := "is the session file of " + dalia + ", who isn't one of the project's people"; err == nil || !strings.Contains(out, want) {
+		t.Errorf("git commit of a new session file of Dalia's, who has left = %v, %q; want it refused, saying %q", err, out, want)
+	}
+}
+
+func TestDotfilesAndWhatGitIgnoresUnderSessionsAreNoneOfTheRecord(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, ".gitignore"), "*.bak\n")
+	write(t, filepath.Join(f.root, ".ledger", "sessions", ".DS_Store"), "finder\n")
+	write(t, filepath.Join(f.root, ".ledger", "sessions", "2026", "12", ".01-"+lee+".md.swp"), "swap\n")
+	write(t, filepath.Join(f.root, ".ledger", "sessions", "2026", "12", "01-"+lee+".md.bak"), "backup\n")
+	f.decide("first", "the-ipad-key", "")
+
+	if code, stdout, stderr := f.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check beside a .DS_Store, a swap file and an ignored backup = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+	f.git("add", "-A")
+	if out, err := f.gitMay("commit", "-q", "-m", "D1"); err != nil {
+		t.Errorf("git commit holding the .DS_Store and the swap file = %v, %q; want it through", err, out)
+	}
+}
+
 func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpens(t *testing.T) {
 	t.Parallel()
 	lee := encryptedAndPushed(t)

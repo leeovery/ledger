@@ -134,11 +134,18 @@ type personField struct {
 }
 
 // persons are e's fields naming one of the people, each by its name in the
-// log: by and for, which may name Claude, with, and each in agreed.
+// log: by and for, which may name Claude, with, each in agreed, and the
+// person whose session file each said and cites names a section of.
 func (e Entry) persons() []personField {
 	out := []personField{{"by", e.By, true}, {"for", e.For, true}, {"with", e.With, false}}
 	for _, a := range e.Agreed {
 		out = append(out, personField{"agreed", a, false})
+	}
+	for field, p := range e.places() {
+		// Places refuses a section of Claude's, as Claude keeps no session file.
+		if p.Frozen == "" && p.Section.Person != Claude {
+			out = append(out, personField{field, p.Section.Person, false})
+		}
 	}
 	return out
 }

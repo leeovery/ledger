@@ -28,7 +28,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 - Commit each change to the record as soon as it's made, naming its files and never staging everything, then push: another session may be working in the same checkout, and anything left uncommitted can be swept into its commit.
 - Update the pages as each decision settles, not once it is built. Early on nothing is built, and the pages still say what's decided.
-- When work first touches an area the record doesn't cover yet, read that area's existing docs and code first. Move a doc the code was built from to specs/built/ first, then cite it there. Record the decisions the work rests on, dated today, with the doc in "evidence". A doc Lee settled gives Lee's decisions; anything else is your own call. Recording what the code or a doc already does isn't deciding something new: those are your calls, and wait for Lee's agreement like any other. The doc's open points become questions. The other docs stay where they are. Bring in only what the work rests on, never a pass over every area.
+- When work first touches an area the record doesn't cover yet, read that area's existing docs and code first. Move a doc the code was built from to specs/built/ first, then cite it there. Record the decisions the work rests on, dated today, with the spec in "specs", by its name. A doc Lee settled gives Lee's decisions; anything else is your own call. Recording what the code or a doc already does isn't deciding something new: those are your calls, and wait for Lee's agreement like any other. The doc's open points become questions. The other docs stay where they are. Bring in only what the work rests on, never a pass over every area.
 - A change to the product that contradicts a decision in force records a new decision replacing or updating it, the same day, however small the change. A quick fix made outside any design is no exception.
 
 ## When to write a spec
@@ -109,11 +109,11 @@ assign: ids, for
 {"type":"assign","by":"Lee","said":"billing","ids":["Q9fz2c"],"for":"Claude"}
 agree: ids, your decisions Lee agrees, by Lee alone
 {"type":"agree","by":"Lee","said":"billing","ids":["D4hq9r"]}
-finding: text, known (read, documented, measured or spike); how, command, result, sources, evidence
+finding: text, known (read, documented, measured or spike); how, command, result, sources, evidence, specs
 {"type":"finding","by":"Claude","said":"billing","area":"billing","text":"The gateway settles in two days.","known":"documented","how":"Its API docs, under settlement."}
-experiment: title, question, method, status planned; prediction and rule before it runs
+experiment: title, question, method, status planned; prediction and rule before it runs; evidence, specs
 {"type":"experiment","by":"Claude","said":"billing","area":"billing","title":"Retry timing","question":"Does a retry on day 3 recover more?","method":"Split failed payments by retry day.","status":"planned","prediction":"Day 3 recovers a third more.","rule":"Retry on day 3 if it recovers a fifth more."}
-progress: id; status running, done with results, or dropped with why; no status is a note, with why
+progress: id; status running, done with results, or dropped with why; no status is a note, with why; evidence, specs
 {"type":"progress","by":"Claude","said":"billing","id":"E8mj3d","status":"running"}
 retag: ids, area, why; no said
 {"type":"retag","by":"Claude","ids":["D7k2mx","Q9fz2c"],"area":"payments","why":"Billing became payments."}

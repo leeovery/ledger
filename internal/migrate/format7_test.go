@@ -37,11 +37,12 @@ const (
 // Claude, and Sam, since taken out of the people: F1's line in an order of
 // its own, which the rewrite puts in the line's order. Its entries were said in its session
 // files of 30 Nov and 1 Dec, by their paths, and in a frozen file, and name
-// specs by their paths in evidence, live and built.
+// specs by their paths in evidence, live and built, however written, and a
+// session file whole.
 var format6Log = strings.Join([]string{
 	`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"sessions/2026-11-30.md#keys","area":"ipad","title":"t","text":"x"}`,
 	`{"type":"decision","id":"D2","date":"2026-12-01","by":"Claude","said":"sessions/2026-12-01.md#keys","area":"ipad","title":"t","text":"x","agreed":["Lee"],` +
-		`"evidence":["specs/keys.md","../src/keys.go","specs/built/first.md","./specs/keys.md"],"cites":["sessions/2026-11-30.md#keys","history/old.md#a"]}`,
+		`"evidence":["specs/keys.md","../src/keys.go","specs/built/first.md","./specs/keys.md","sessions/2026-11-30.md","../.ledger/specs/keys.md"],"cites":["sessions/2026-11-30.md#keys","history/old.md#a"]}`,
 	`{"type":"question","id":"Q1","date":"2026-12-01","by":"Claude","said":"history/old.md#a","area":"ipad","text":"q"}`,
 	`{"type":"question","id":"Q2","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#keys","area":"ipad","for":"counsel","text":"q"}`,
 	`{"type":"decision","id":"D3","date":"2026-12-01","by":"Dalia","said":"sessions/2026-12-01.md#keys","area":"ipad","title":"t","text":"x","agreed":["Lee"]}`,
@@ -67,7 +68,7 @@ const (
 var format7Log = strings.Join([]string{
 	`{"type":"decision","id":"D1","date":"2026-12-01","by":"` + lee + `","said":` + at30Nov + `,"area":"ipad","title":"t","text":"x"}`,
 	`{"type":"decision","id":"D2","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":` + at1Dec + `,"area":"ipad","title":"t","text":"x",` +
-		`"evidence":["../src/keys.go"],"specs":["keys","first"],"agreed":["` + lee + `"],"cites":[` + at30Nov + `,"history/old.md#a"]}`,
+		`"evidence":["../src/keys.go","sessions/2026/11/30-` + lee + `.md"],"specs":["keys","first"],"agreed":["` + lee + `"],"cites":[` + at30Nov + `,"history/old.md#a"]}`,
 	`{"type":"question","id":"Q1","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":"history/old.md#a","area":"ipad","for":"` + lee + `","text":"q"}`,
 	`{"type":"question","id":"Q2","date":"2026-12-01","by":"` + lee + `","said":` + at1Dec + `,"area":"ipad","for":"` + lee + `","ask":"` + counsel + `","text":"q"}`,
 	`{"type":"decision","id":"D3","date":"2026-12-01","by":"` + lee + `","from":"` + dalia + `","said":` + at1Dec + `,"area":"ipad","title":"t","text":"x"}`,
@@ -99,13 +100,17 @@ const (
 )
 
 // The session files of the format 6 record below, the owner's, before and
-// after the migration, and a file beside them that is no session file.
+// after the migration, and files beside them that are none: a note, a file
+// named for a day that is none, and a dotfile, which is no file of the
+// record.
 const (
 	session30Nov    = ".ledger/sessions/2026-11-30.md"
 	session1Dec     = ".ledger/sessions/2026-12-01.md"
 	moved30Nov      = ".ledger/sessions/2026/11/30-" + lee + ".md"
 	moved1Dec       = ".ledger/sessions/2026/12/01-" + lee + ".md"
 	sessionNotes    = ".ledger/sessions/notes.md"
+	sessionNoDay    = ".ledger/sessions/2026-13-01.md"
+	sessionDotfile  = ".ledger/sessions/.DS_Store"
 	sessionText30   = "# 30 Nov 2026\n\n## Keys\n"
 	sessionText1Dec = "# 1 Dec 2026\n\n## Keys\n"
 )
@@ -123,6 +128,8 @@ func format6(t *testing.T) project.Project {
 	write(t, p.Root, session30Nov, sessionText30)
 	write(t, p.Root, session1Dec, sessionText1Dec)
 	write(t, p.Root, sessionNotes, "# Notes\n")
+	write(t, p.Root, sessionNoDay, "# No day\n")
+	write(t, p.Root, sessionDotfile, "finder\n")
 	write(t, p.Root, ".ledger/history/old.md", "# Old\n\n## A\n")
 	write(t, p.Root, ".ledger/specs/keys.md", "# Keys\n")
 	write(t, p.Root, ".ledger/specs/built/first.md", "# First\n")
@@ -135,11 +142,13 @@ const attributesFile = ".ledger/.gitattributes"
 func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 	p := format6(t)
 
-	r, err := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 	did := "gave Lee the person's id " + lee + ", in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dalia " + dalia +
 		", counsel " + counsel + " and Sam " + sam + "; renamed .ledger/access/LEE to .ledger/access/" + lee +
 		"; moved 2 session files into .ledger/sessions/<year>/<month>/<day>-" + lee + ".md, as Lee's" +
+		"; left each file under sessions/ that is no session file where it is: .ledger/sessions/2026-13-01.md and .ledger/sessions/notes.md; " +
+		"only session files may lie there, so move each out with git mv" +
 		"; rewrote 12 lines of the log to name the people by id, and the sections of session files and the specs by name, and took out 1 line agreeing only decisions now their agreer's own" +
 		"; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
 	changed := []string{
@@ -166,7 +175,7 @@ func TestMigrationToFormat7NamesEachAgreementOfAContactItDrops(t *testing.T) {
 	write(t, p.Root, logFile, `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["Dalia","Lee"]}`+"\n"+
 		`{"type":"decision","id":"D2","date":"2026-12-01","by":"Lee","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["counsel"]}`+"\n")
 
-	r, err := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 	if want := "; dropped each contact's agreement, as only a person agrees: Dalia on D1 and counsel on D2;"; err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, want) {
 		t.Errorf("Migrate() = %+v, %v; want what it did to hold %q", r, err, want)
@@ -194,7 +203,7 @@ func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 				write(t, p.Root, ".ledger/access/"+f, "recipient: age1pq1"+f+"\n")
 			}
 
-			if _, err := (migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+			if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 				t.Fatal(err)
 			}
 
@@ -250,7 +259,7 @@ func TestMigrationToFormat7RefusesEveryAccessFileButTheOwnersAndWritesNothing(t 
 				write(t, p.Root, ".ledger/access/"+f, "recipient: age1pq1"+f+"\n")
 			}
 
-			_, err := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+			_, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 			fixer, ok := errors.AsType[interface {
 				error
@@ -279,7 +288,7 @@ func TestMigrationToFormat7KeepsThePeopleFilePlainInAnEncryptedRecord(t *testing
 	encrypted := attributes6 + "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
 	write(t, p.Root, attributesFile, encrypted)
 
-	if _, err := (migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 
@@ -290,7 +299,7 @@ func TestMigrationToFormat7KeepsThePeopleFilePlainInAnEncryptedRecord(t *testing
 
 func TestMigrationToFormat7IsTheSameOnEveryRun(t *testing.T) {
 	first, second := format6(t), format6(t)
-	m := migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}
+	m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 	var reports []migrate.Report
 	for _, p := range []project.Project{first, second} {
@@ -312,11 +321,11 @@ func TestMigrationToFormat7IsTheSameOnEveryRun(t *testing.T) {
 func TestMigrationToFormat7MovesEachSessionFileIntoTheLayoutUnderTheOwner(t *testing.T) {
 	p := format6(t)
 
-	if _, err := (migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 
-	for f, want := range map[string]string{moved30Nov: sessionText30, moved1Dec: sessionText1Dec, sessionNotes: "# Notes\n"} {
+	for f, want := range map[string]string{moved30Nov: sessionText30, moved1Dec: sessionText1Dec, sessionNotes: "# Notes\n", sessionNoDay: "# No day\n", sessionDotfile: "finder\n"} {
 		if got := read(t, p.Root, f); got != want {
 			t.Errorf("%s reads %q, want %q", f, got, want)
 		}
@@ -330,7 +339,7 @@ func TestMigrationToFormat7MovesEachSessionFileIntoTheLayoutUnderTheOwner(t *tes
 
 func TestMigrationToFormat7StagesEverythingItWritesAndCommitsNothing(t *testing.T) {
 	p := format6(t)
-	git := &stager{}
+	git := newStager()
 
 	r, err := migrate.Migrator{Git: git, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
@@ -340,8 +349,8 @@ func TestMigrationToFormat7StagesEverythingItWritesAndCommitsNothing(t *testing.
 		append([]string{"add", "--"}, literal(written)...),
 		append([]string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--"}, literal(removed)...),
 	}
-	if err != nil || r.Unstaged != nil || !reflect.DeepEqual(git.ran, want) {
-		t.Errorf("Migrate() = %v, unstaged %v, running git\n%q\nwant\n%q", err, r.Unstaged, git.ran, want)
+	if err != nil || r.Unstaged != nil || !reflect.DeepEqual(git.staged, want) {
+		t.Errorf("Migrate() = %v, unstaged %v, staging\n%q\nwant\n%q", err, r.Unstaged, git.staged, want)
 	}
 }
 
@@ -373,7 +382,7 @@ func literal(paths []string) []string {
 
 func TestMigrationToFormat7LeavesARecordThatLoads(t *testing.T) {
 	p := format6(t)
-	if _, err := (migrate.Migrator{Git: &stager{}, Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	p = reopen(t, p, 7)

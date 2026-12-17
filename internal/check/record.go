@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
@@ -24,7 +26,8 @@ type judged struct {
 // section or a heading in a frozen file, and the ids it names exist; each
 // line the subject adds names only the people the settings know now; each
 // file under sessions/ is a session file of one of the people, and none
-// uses a heading twice; and each page cites only what is in force or open. It reports a
+// uses a heading twice; no live spec is named as a built spec is; and each
+// page cites only what is in force or open. It reports a
 // heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
@@ -38,7 +41,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	}
 	var j judged
 	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings)...)
-	sessions, err := sessionProblems(v.tree, v.p.Rules().People)
+	sessions, err := sessionProblems(v.tree, v.p.Rules().People, v.lineage)
 	if err != nil {
 		return judged{}, err
 	}
@@ -47,7 +50,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	j.problems = slices.Concat(l.problems, sessions)
+	j.problems = slices.Concat(l.problems, sessions, specNames(v.tree))
 	if state != nil {
 		cited := citations(pages.read, state, reports)
 		j.problems = append(j.problems, cited.problems...)
@@ -153,23 +156,27 @@ func logProblems(errs ...error) []Finding {
 	return out
 }
 
-// sessionProblems are the problems with the files under sessions/ in tree:
-// each outside the layout, by year, month and person; each naming no person
-// of people (D2ye9r); and each heading a session file uses twice.
-func sessionProblems(tree fs.FS, people record.People) ([]Finding, error) {
-	folder, err := project.SessionFiles(tree)
-	if err != nil {
-		return nil, err
-	}
+// sessionProblems are the problems with the files under sessions/ in tree,
+// of those git would track: each outside the layout, by year, month and
+// person; each of a person not among people (D2ye9r), unless the text the
+// subject keeps, l, holds it, as a session file of someone since taken out
+// stays theirs, as their entries do (D90); and each heading a session file
+// uses twice.
+func sessionProblems(tree project.Tree, people record.People, l lineage) ([]Finding, error) {
+	folder := project.SessionFiles(tree.Files())
 	var problems []Finding
 	for _, f := range folder.Outside {
 		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
-			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id",
+			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id, or out of sessions/ where it holds no talk",
 			record.SessionLayout)})
 	}
 	for _, s := range folder.Sessions {
 		f := project.SessionFile(s)
-		if !people.Has(s.Person) {
+		unknown, err := unknownPerson(f, s.Person, people, l)
+		if err != nil {
+			return nil, err
+		}
+		if unknown {
 			problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
 				"is the session file of %s, who isn't one of the project's people: a session file is named for its person's id, as %s lists them",
 				s.Person, settings.PeopleFile)})
@@ -181,6 +188,38 @@ func sessionProblems(tree fs.FS, people record.People) ([]Finding, error) {
 		problems = append(problems, repeated...)
 	}
 	return problems, nil
+}
+
+// unknownPerson reports whether the session file f, of who, names someone
+// the people don't list, where l, the text the subject keeps, doesn't hold
+// it.
+func unknownPerson(f string, who record.Person, people record.People, l lineage) (bool, error) {
+	if people.Has(who) {
+		return false, nil
+	}
+	kept, err := l.holds(f)
+	return !kept, err
+}
+
+// specNames are the problems with the names of the live specs in tree: a
+// live spec named as a built spec is, as the record names a spec by its
+// name, live or built (D2raru), so the two would read as one, the built
+// one's sign-off the live one's.
+func specNames(tree project.Tree) []Finding {
+	var problems []Finding
+	for _, f := range tree.Files() {
+		if !record.IsLiveSpec(f) {
+			continue
+		}
+		name, _ := record.SpecNameOf(strings.TrimPrefix(f, project.Dir+"/"))
+		if !tree.Holds(path.Join(project.Dir, name.Built())) {
+			continue
+		}
+		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+			"is named %s, as the built spec %s is: the record names a spec by its name, live or built, so rename this one with git mv, to a name no spec has",
+			name, name.Built())})
+	}
+	return problems
 }
 
 // sessionHeadings are the headings the session file f uses twice: a said

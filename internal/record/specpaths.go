@@ -42,10 +42,12 @@ func BuiltSpec(p string) (string, bool) {
 type SpecName string
 
 // SpecNameOf is the name of the spec at p, a path from .ledger/, live or
-// built; false for any other path.
+// built, however the path is written, as ../.ledger/specs/people.md is
+// specs/people.md; false for any other path.
 func SpecNameOf(p string) (SpecName, bool) {
-	p = path.Clean(p)
-	if path.Ext(p) != ".md" || path.Dir(p) != SpecsDir && path.Dir(p) != BuiltSpecsDir {
+	root, inRepo := EvidencePath(p)
+	p, inLedger := strings.CutPrefix(root, Dir+"/")
+	if !inRepo || !inLedger || path.Ext(p) != ".md" || path.Dir(p) != SpecsDir && path.Dir(p) != BuiltSpecsDir {
 		return "", false
 	}
 	return SpecName(strings.TrimSuffix(path.Base(p), ".md")), true
@@ -56,6 +58,16 @@ func (n SpecName) Live() string { return path.Join(SpecsDir, string(n)+".md") }
 
 // Built is where the spec lies once built, from .ledger/.
 func (n SpecName) Built() string { return path.Join(BuiltSpecsDir, string(n)+".md") }
+
+// PathNow is where the spec named n lies now, from .ledger/, by holds, which
+// reports whether a path from .ledger/ is there: built where only its built
+// path is, else live, there or not.
+func (n SpecName) PathNow(holds func(string) bool) string {
+	if !holds(n.Live()) && holds(n.Built()) {
+		return n.Built()
+	}
+	return n.Live()
+}
 
 // formError is the problem with n, if there is one: a spec's name is its
 // file's name, without .md, and no path.

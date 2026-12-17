@@ -142,6 +142,18 @@ func (p Place) String() string {
 	return p.Section.Path() + "#" + p.Section.Heading
 }
 
+// PathNow is p, given in field, as it lies now, by holds, which reports
+// whether a path from .ledger/ is there: a cites into a live spec since
+// built names its heading in specs/built/, as Ledger follows it there
+// (D69). Any other place reads as String gives it.
+func (p Place) PathNow(field string, holds func(string) bool) string {
+	file, heading, _ := strings.Cut(p.Frozen, "#")
+	if built, follows := builtPlace(field, file); follows && !holds(file) && holds(built) {
+		return built + "#" + heading
+	}
+	return p.String()
+}
+
 // filled is p with what a section leaves out given: its day, day, and its
 // person, who, as Claude may name a section by its heading alone, or by its
 // day and heading (D2raru). A frozen file's place is as it is.
