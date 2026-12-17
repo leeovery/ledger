@@ -338,3 +338,34 @@ func TestErrorsFromGhPassThrough(t *testing.T) {
 		t.Errorf("Enable() with gh signed out = %v, want gh's error kept", err)
 	}
 }
+
+func TestKeylessIsAWorkflowLedgerWroteWithNoServiceListed(t *testing.T) {
+	tests := []struct {
+		name  string
+		setUp func(t *testing.T) *world
+		want  bool
+	}{
+		{"no workflow", func(t *testing.T) *world { t.Helper(); return newWorld(t, "") }, false},
+		{"Ledger's workflow, no service", func(t *testing.T) *world { t.Helper(); return newWorld(t, "").withWorkflow(t) }, true},
+		{"Ledger's workflow, the service listed", servingWithWorkflow, false},
+		{"Ledger's workflow, the service removed", func(t *testing.T) *world {
+			t.Helper()
+			return newWorld(t, encrypted).listing(t, serving(", removed = 2026-12-17")).withWorkflow(t)
+		}, true},
+		{"a workflow of someone else's at the path", func(t *testing.T) *world {
+			t.Helper()
+			w := newWorld(t, "")
+			write(t, filepath.Join(w.root, github.WorkflowPath), "name: Ledger\n")
+			return w
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := tt.setUp(t)
+
+			if got, err := github.Keyless(w.project(t)); err != nil || got != tt.want {
+				t.Errorf("Keyless() = %v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+}

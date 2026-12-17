@@ -474,3 +474,32 @@ func TestGitHubOnStoppedSettingTheSecretTakesTheGrantBack(t *testing.T) {
 		})
 	}
 }
+
+// The check set up while the record was plain has no key: encrypt on says
+// to run github on again, and github on then gives it one.
+func TestEncryptOnWithTheCheckOnGitHubSetUpSaysToGiveItAKey(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndSam)
+	f.mustLedger("key", "new", "lee")
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.git("push", "-q", "origin", "main")
+	gh := f.withFakeGh()
+	f.mustLedger("github", "on")
+	f.commit("the check on GitHub")
+
+	stdout := f.mustLedger("encrypt", "on")
+
+	want := "then run ledger github on again, to give the check on GitHub a key of its own: set up while the record was plain, it reads no entries until it has one\n"
+	if !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger encrypt on with the check on GitHub keyless = %q; want it to end %q", stdout, want)
+	}
+	f.commit("encrypted")
+	if stdout := f.mustLedger("github", "on"); !strings.HasPrefix(stdout, "listed GitHub checks among the services") {
+		t.Errorf("ledger github on once encrypted = %q; want GitHub checks listed and given a key", stdout)
+	}
+	if _, ok := gh.secret(t, "LEDGER_KEY"); !ok {
+		t.Error("ledger github on once encrypted set no LEDGER_KEY secret")
+	}
+}

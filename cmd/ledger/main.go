@@ -8,8 +8,8 @@ import (
 	"os"
 	"os/exec" //nolint:depguard // for LookPath alone, finding the ledger git's hooks call; git still runs through internal/git
 	"os/signal"
-	"syscall"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/leeovery/ledger/internal/check"

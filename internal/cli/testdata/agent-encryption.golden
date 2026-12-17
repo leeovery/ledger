@@ -18,6 +18,7 @@ Only when Lee asks.
 - If `ledger key list` shows no key, run `ledger key new NAME`, naming it as Lee likes, such as their first name in lower case. It prints the public key, and says to keep a copy of the key itself somewhere safe. Pass that on to Lee: a key lost with no one else holding access leaves the record sealed for good.
 - Run `ledger encrypt on`, with --key NAME where the keys folder holds several. It makes the project key, writes an access file for Lee, adds the filter's lines to .ledger/.gitattributes, sets encrypt = true in .ledger.toml, and stages .ledger/ again, encrypted.
 - Commit what it staged, .ledger.toml and .ledger/, as one commit, then push.
+- If the check on GitHub was set up while the record was plain, `ledger encrypt on` says so: the check reads no entries until it has a key. Offer Lee `ledger github on` again, which gives it one, as "The check on GitHub" says.
 - Every other person's checkout is locked once they pull it. Their summary says so, and its fix line has Claude join for them, which asks for access with their key, or one it makes. Grant each request as "Who holds access" says.
 - `ledger encrypt off` keeps the record plain in git again, only when Lee asks. It cuts each access file to its public key, kept for when encryption is turned on again. Commit and push what it staged. History keeps the sealed lines.
 
