@@ -1955,7 +1955,7 @@ func (r *repo) migrated() {
 
 // olderFound is what a check finds of the working tree or the index of a
 // format 6 record.
-var olderFound = []Finding{{File: ".ledger.toml", Text: project.OlderHookNotice(6, record.Format)}}
+var olderFound = []Finding{{File: ".ledger.toml", Text: project.OlderHookNotice(6, record.Format, false)}}
 
 func TestTheWorkingTreeAndTheIndexOfAnOlderRecordFindOnlyThatItWaitsOnItsMigration(t *testing.T) {
 	r := format6Repo(t, leesQuestion)
@@ -1966,6 +1966,18 @@ func TestTheWorkingTreeAndTheIndexOfAnOlderRecordFindOnlyThatItWaitsOnItsMigrati
 		if got := r.check(s); !reflect.DeepEqual(got.Problems, olderFound) || got.Format != 6 || len(got.Reports) != 0 {
 			t.Errorf("Check(%+v) of a format 6 record = %+v; want only %+v, at format 6", s, got, olderFound)
 		}
+	}
+}
+
+func TestAHookSaysTheCommitOfAnOlderRecordIsRefused(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.git("add", "-A")
+
+	got, err := Checker{Git: git.Exec{}, Migrations: migrate.Migrations(), ByHook: true}.Check(t.Context(), r.project(), Index())
+
+	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: " + project.MigrateNow}}
+	if err != nil || !reflect.DeepEqual(got.Problems, want) {
+		t.Errorf("Check(index) by a hook of a format 6 record = %+v, %v; want only %+v", got.Problems, err, want)
 	}
 }
 

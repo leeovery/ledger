@@ -184,7 +184,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		rd.noteLock(disk)
 	}
 	if ok && !s.isCommit() && project.MigratesHere(v.format, v.p.Writes(), rd.lock) {
-		return waitsOnMigration(v), nil
+		return waitsOnMigration(v, c.ByHook), nil
 	}
 	if ok && !rd.lock.Locked() {
 		problem, err := c.beforeFormat7(ctx, repo, v.p, v.tree, s)
@@ -231,10 +231,11 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 
 // waitsOnMigration is the check of v, the working tree or the index, whose
 // record is at a format older than the one its Ledger writes, on a machine
-// that can open it: it waits on ledger migrate, which is all it says.
-func waitsOnMigration(v subjectView) Result {
+// that can open it: it waits on ledger migrate, which is all it says, and
+// that the commit is refused, where a git hook checks it, byHook.
+func waitsOnMigration(v subjectView, byHook bool) Result {
 	return Result{
-		Problems:  []Finding{{File: settings.File, Text: project.OlderHookNotice(v.format, v.p.Writes())}},
+		Problems:  []Finding{{File: settings.File, Text: project.OlderHookNotice(v.format, v.p.Writes(), byHook)}},
 		Format:    v.format,
 		Encrypted: v.p.Settings.Encrypt,
 	}

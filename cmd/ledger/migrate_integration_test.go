@@ -248,7 +248,7 @@ func TestABranchMadeBeforeMigratingMigratesItselfAndMergesAsOne(t *testing.T) {
 
 // olderHook is what a git hook says of the record at format 6, to this
 // Ledger.
-const olderHook = "the record is format 6, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit"
+const olderHook = "the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: run ledger migrate now, do the steps it prints, and commit"
 
 func TestTheHooksRefuseACommitOfCodeAloneWhileTheRecordIsOlder(t *testing.T) {
 	t.Parallel()
