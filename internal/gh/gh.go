@@ -15,6 +15,9 @@ import (
 // ErrMissing is returned, wrapped, when there is no gh on the PATH.
 var ErrMissing = errors.New("gh, GitHub's command line, is not installed, or not on the PATH")
 
+// ErrNoSecret is returned, wrapped, when the secret to delete isn't there.
+var ErrNoSecret = errors.New("the repository has no such secret")
+
 // ErrSignedOut is returned, wrapped, when gh is signed in to no account on
 // github.com.
 var ErrSignedOut = errors.New("gh is not signed in to GitHub")
@@ -77,9 +80,13 @@ func (c CLI) SetSecret(ctx context.Context, repo, name string, value []byte) err
 }
 
 // DeleteSecret deletes the secret name of repo, as owner/name, from GitHub
-// Actions.
+// Actions. Where repo has no such secret, its error matches ErrNoSecret, as
+// gh exits 1 saying GitHub answered HTTP 404.
 func (c CLI) DeleteSecret(ctx context.Context, repo, name string) error {
 	_, err := c.gh(ctx, nil, "secret", "delete", name, "--repo", repo)
+	if e, ok := errors.AsType[*Error](err); ok && e.class == nil && exitedWith(e.Err, 1) && strings.Contains(e.Stderr, ": HTTP 404: ") {
+		e.class = ErrNoSecret
+	}
 	return err
 }
 

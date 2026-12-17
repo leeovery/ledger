@@ -4,6 +4,7 @@ package git_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -43,5 +44,29 @@ func TestRemoteURLReadsThroughInsteadOf(t *testing.T) {
 
 	if err != nil || !there || got != "git@github.com:acme/shop.git" {
 		t.Errorf("RemoteURL(origin) = %q, %v, %v; want git@github.com:acme/shop.git", got, there, err)
+	}
+}
+
+// Staged names what the next commit changes under the paths asked, before
+// the first commit and after it.
+func TestStagedIsWhatTheNextCommitChanges(t *testing.T) {
+	repo := realRepo(t)
+	writeFile(t, filepath.Join(repo, "a", "one"), "1\n")
+	writeFile(t, filepath.Join(repo, "a", "two"), "2\n")
+	writeFile(t, filepath.Join(repo, "b"), "b\n")
+	runGit(t, repo, "add", "-A")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	if got, err := r.Staged(t.Context(), []string{"a"}); err != nil || !slices.Equal(got, []string{"a/one", "a/two"}) {
+		t.Fatalf("Staged(a) before the first commit = %q, %v; want a/one and a/two", got, err)
+	}
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+	writeFile(t, filepath.Join(repo, "a", "one"), "1\n")
+	runGit(t, repo, "rm", "-q", "a/two")
+	runGit(t, repo, "add", "-A")
+
+	got, err := r.Staged(t.Context(), []string{"a", "b"})
+
+	if err != nil || !slices.Equal(got, []string{"a/two"}) {
+		t.Errorf("Staged(a, b) = %q, %v; want a/two alone, removed, as a/one is unchanged", got, err)
 	}
 }

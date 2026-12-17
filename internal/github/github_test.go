@@ -36,6 +36,7 @@ const (
 	originURL      = "remote get-url origin"
 	originHead     = "symbolic-ref --quiet --short refs/remotes/origin/HEAD"
 	askOriginHead  = "ls-remote --symref origin HEAD"
+	stagedRead     = "diff --cached --name-only --no-renames -z -- :(top,literal).ledger :(top,literal)" + github.WorkflowPath
 	stageWorkflow  = "add -- :(top,literal)" + github.WorkflowPath
 	stageTakenFlow = "rm --cached --quiet --ignore-unmatch -- :(top,literal)" + github.WorkflowPath
 )
@@ -73,6 +74,7 @@ func newWorld(t *testing.T, beside string) *world {
 		Stdout(originHead, "origin/main\n").
 		Stdout(stageWorkflow, "").
 		Stdout(stageTakenFlow, "").
+		Stdout(stagedRead, github.WorkflowPath+"\x00").
 		Index(map[string]string{})
 	return &world{root: root, git: fake}
 }

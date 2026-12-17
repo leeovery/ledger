@@ -17,7 +17,7 @@ When the summary says to onboard first, this machine's person isn't one of the p
 - Then run `ledger agent` again, and `ledger agent spec` if you had read it: both are worded for the person at the keyboard, and now speak to them by name.
 - If the summary's onboard line is followed by a fix line, git's config holds a ledger.person that isn't a person's id. The fix changes their git config, so ask Lee before you run it, then join.
 - If they are one of the people listed, they are on a machine new to them: see the next section.
-- When a second person joins a project whose remote, origin, is on GitHub, offer Lee `ledger github on`, which checks each pull request, as `ledger agent encryption` says.
+- When a second person joins a project whose record isn't encrypted and whose remote, origin, is on GitHub, offer Lee `ledger github on`, which checks each pull request, as `ledger agent encryption` says. On an encrypted record, it waits for the grant, below.
 
 ## A second machine
 - Someone already one of the people joins on a new machine by their own name: the machine takes their id, and people.toml doesn't change.
@@ -29,6 +29,7 @@ When the summary says to onboard first, this machine's person isn't one of the p
 - In an encrypted project, joining asks for access: join uses their key, or makes one named for them, and writes .ledger/access/<their id>.request, holding only its public key. Commit it and push. A request opens nothing.
 - Someone with access grants it. Once they pull the request, their summary says the person is waiting for access, and gives the command, `ledger access add NAME`.
 - Run it only once Lee says to: whoever is granted reads everything the record holds, from its first encrypted line. Then commit .ledger/access/ and push. Once the person who asked pulls it, the record opens on their machine by itself.
+- Once a grant gives a second person access, on a project whose remote, origin, is on GitHub, offer Lee `ledger github on`, which checks each pull request, as `ledger agent encryption` says. It changes access, so it runs here, on a machine whose key opens the record, never on the machine that asked.
 - To turn a request down, once Lee says to, take it out with git rm, then commit and push.
 - Turning encryption on, and every other change to who holds access, is in `ledger agent encryption`.
 

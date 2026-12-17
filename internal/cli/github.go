@@ -28,14 +28,17 @@ func newGitHubOnCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "on",
 		Short: "Check each pull request on GitHub, and each push to the default branch, with ledger check",
-		Long: "Write " + github.WorkflowPath + ", a GitHub Actions workflow that runs ledger check --commit HEAD on each pull request, at the commit merging it would make, " +
-			"and on each push to the default branch, installing this Ledger's version with go install, and stage it. " +
+		Long: "Write " + github.WorkflowPath + ", a GitHub Actions workflow that runs ledger check --commit HEAD --since BASE on each pull request, at the commit merging it would make, " +
+			"and on each push to the default branch, judging every commit each brings, installing this Ledger's version with go install, and stage it. " +
+			"The repository is origin's on GitHub, read as set and as git reads it, or the one --repo names; the default branch is the one origin's HEAD names. " +
 			"On an encrypted record it first makes a key in memory, lists the service " + github.ServiceName + " in .ledger/people.toml and gives it access, " +
 			"as ledger service add does, then sets the repository's " + github.SecretName + " secret to its private key with gh secret set, fed on stdin: " +
-			"no file ever holds it, and GitHub never shows it again. Where the secret can't be set, it takes the access back. " +
+			"no file ever holds it, and GitHub never shows it again. Where giving access or setting the secret fails, or is interrupted, it takes the access back. " +
 			"Run again with the service listed, it rewrites only the workflow, leaving the service and its secret as they are; " +
 			"with the service removed, it brings it back with a new key. It commits nothing. " +
-			"It refuses, writing nothing, a development build of Ledger, which no workflow can install, and a repository whose remote, origin, isn't on GitHub; " +
+			"It names what is staged under .ledger/ and the workflow to commit, then how to make the check required, with branches up to date before merging. " +
+			"It refuses, writing nothing, a development build of Ledger, which no workflow can install, a repository whose remote, origin, isn't on GitHub, " +
+			"and one whose default branch neither this clone nor origin names; " +
 			"on an encrypted record, where gh is missing or not signed in, and where the record is locked on this machine.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -65,9 +68,8 @@ func newGitHubOnCommand(deps Deps) *cobra.Command {
 // what is left to commit, and how to make the check required.
 func writeGitHubOn(w io.Writer, done github.Enabled, version string) error {
 	out := &lines{w: w}
-	var staged []string
 	if done.Granted.Service.ID != "" {
-		staged = sayServiceAdded(out, done.Granted)
+		sayServiceAdded(out, done.Granted)
 		out.say("set the %s secret of %s to the private key of %s, which no file holds", github.SecretName, done.Repo, github.ServiceName)
 	}
 	out.say("wrote %s, which checks each pull request, and each push to %s, with Ledger %s, and staged it", github.WorkflowPath, done.Branch, version)
@@ -75,9 +77,11 @@ func writeGitHubOn(w io.Writer, done github.Enabled, version string) error {
 		out.say("left %s and the %s secret of %s as they are; to give it a new key, run ledger github off, then ledger github on",
 			done.Kept.Name, github.SecretName, done.Repo)
 	}
-	out.say("next: commit %s, and push", record.AndList(append(staged, github.WorkflowPath)))
-	out.say("then make the check required: on GitHub, in the settings of %s, under Rules, add a branch ruleset for %s requiring the status check %s",
-		done.Repo, done.Branch, github.CheckName)
+	if len(done.Staged) > 0 {
+		out.say("next: commit %s, and push", record.AndList(done.Staged))
+	}
+	out.say("then, if it isn't required yet, make the check required: on GitHub, in the settings of %s, under Rules, add a branch ruleset for %s "+
+		"that requires the status check %s to pass, with branches up to date before merging", done.Repo, done.Branch, github.CheckName)
 	return out.err
 }
 
@@ -89,9 +93,11 @@ func newGitHubOffCommand(deps Deps) *cobra.Command {
 		Long: "Take " + github.WorkflowPath + " out, and stage its removal. Where .ledger/people.toml lists the service " + github.ServiceName +
 			", it removes it, as ledger service remove does: its access file goes, an encrypted record gets a new project key, " +
 			"and its line stays, marked removed; then it deletes the repository's " + github.SecretName + " secret with gh secret delete. " +
-			"On a record with no service, it takes the workflow out alone. It commits nothing. " +
+			"A secret already gone counts as deleted. It removes .github/workflows/ and .github/ where taking the workflow leaves them empty. " +
+			"On a record with no service, it takes the workflow out alone. It commits nothing, and says to take the check out of the default branch's required checks. " +
 			"It refuses, writing nothing, where there is neither the workflow nor the service; and, where it removes the service, " +
-			"a repository whose remote, origin, isn't on GitHub, gh missing or not signed in, and as ledger service remove refuses, as where the record is locked on this machine.",
+			"a repository whose remote, origin, isn't on GitHub, gh missing or not signed in, and as ledger service remove refuses, as where the record is locked on this machine. " +
+			"Where the secret can't be deleted, it has taken the workflow out and removed the service, and says so, exiting 1, with how to delete the secret by hand.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -135,5 +141,7 @@ func writeGitHubOff(w io.Writer, done github.Disabled, people record.People) err
 	}
 	out.say("next: commit %s, and push", record.AndList(staged))
 	saySealing(out, done.Removed.Access)
+	out.say("then take the status check %s out of the default branch's rules on GitHub, in the repository's settings, under Rules, "+
+		"or every pull request after waits on a check that never reports", github.CheckName)
 	return out.err
 }

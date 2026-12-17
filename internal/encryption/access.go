@@ -721,7 +721,7 @@ func opened(ctx context.Context, repo git.Repo, p project.Project, held []age.Id
 		return current{}, err
 	}
 	if len(cur.ring.Keys()) == 0 {
-		return current{}, errLockedHere
+		return current{}, ErrLockedHere
 	}
 	return cur, nil
 }
@@ -748,9 +748,10 @@ func ringOf(entries []entry, held []age.Identity) (crypt.Ring, error) {
 	return ring, nil
 }
 
-// errLockedHere refuses a change of access on a machine where the record
-// is locked: no key here opens an access file.
-var errLockedHere error = &refusedError{
+// ErrLockedHere refuses a change of access on a machine where the record
+// is locked: no key here opens an access file. It is returned, wrapped,
+// so a command that changes access for some other end can say so.
+var ErrLockedHere error = &refusedError{
 	why: fmt.Sprintf("the record is locked on this machine: no key here opens an access file in %s", access.Dir),
 	fix: access.GetAccess,
 }

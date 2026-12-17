@@ -13,6 +13,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/atomicfile"
+	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/people"
@@ -73,6 +74,10 @@ type Enabled struct {
 	Granted people.ServiceChanged
 	// Kept is the service listed already, left as it is, with its secret.
 	Kept record.Named[record.Service]
+	// Staged are the files of the record and the workflow that the index
+	// holds otherwise than HEAD, which the next commit changes: those this
+	// run wrote, with any staged before it, as by ledger github off.
+	Staged []string
 }
 
 // Enable writes the workflow, at this Ledger's version, and stages it. On
@@ -121,6 +126,9 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, in On) (Enabled,
 		}
 		return Enabled{}, err
 	}
+	if done.Staged, err = repo.Staged(ctx, []string{project.Dir, WorkflowPath}); err != nil {
+		return Enabled{}, fmt.Errorf("wrote %s and staged it, but can't read what is staged: %w", WorkflowPath, err)
+	}
 	return done, nil
 }
 
@@ -162,7 +170,7 @@ func (e Enabler) grant(ctx context.Context, p project.Project, in On, repo strin
 	}
 	granted, err := e.Service.Add(ctx, p, people.AddService{Name: ServiceName, Key: key.Recipient().String(), Held: in.Held})
 	if err != nil {
-		return people.ServiceChanged{}, undo(err, "")
+		return people.ServiceChanged{}, undo(needsAccess("on", err), "")
 	}
 	if err := e.GitHub.SetSecret(ctx, repo, SecretName, []byte(key.String()+"\n")); err != nil {
 		unset := fmt.Errorf("can't set the %s secret of %s: %w", SecretName, repo, err)
@@ -208,6 +216,21 @@ func (e *takenBackError) Fix() string {
 	return e.fix
 }
 
+// needsAccess is err, giving or taking GitHub checks' access for ledger
+// github and command, worded for this command where it is that no key
+// here opens the record: what gives this machine access is no matter to
+// it, as its person may have joined and asked already.
+func needsAccess(command string, err error) error {
+	if !errors.Is(err, encryption.ErrLockedHere) {
+		return err
+	}
+	return &refusedError{
+		why: fmt.Sprintf("ledger github %s changes the access of %s, so needs a machine whose key opens the record, and no key here opens an access file in %s",
+			command, ServiceName, access.Dir),
+		fix: "run it on a machine whose key opens the record; where you've asked for access from this one, run it here once your request is granted and you've pulled the grant",
+	}
+}
+
 // signedIn refuses where gh is missing or signed out, saying how to set it
 // up.
 func signedIn(ctx context.Context, github secrets) error {
@@ -232,7 +255,7 @@ func (e *ghError) Unwrap() error { return e.err }
 // Fix is how to set gh up.
 func (e *ghError) Fix() string {
 	if errors.Is(e.err, gh.ErrMissing) {
-		return "install GitHub's command line, gh, from cli.github.com, then sign in with gh auth login"
+		return "install GitHub's command line, gh, from cli.github.com, sign in with gh auth login, then run the command again"
 	}
 	return "sign gh in to GitHub with gh auth login, then run the command again"
 }

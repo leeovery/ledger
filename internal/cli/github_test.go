@@ -42,6 +42,7 @@ const (
 	originRead       = "config --show-scope --get remote.origin.url"
 	stageWorkflow    = "add -- :(top,literal)" + github.WorkflowPath
 	stageWorkflowOut = "rm --cached --quiet --ignore-unmatch -- :(top,literal)" + github.WorkflowPath
+	stagedRead       = "diff --cached --name-only --no-renames -z -- :(top,literal).ledger :(top,literal)" + github.WorkflowPath
 )
 
 // onGitHub gives l's repository a remote, origin, on GitHub as acme/shop,
@@ -50,7 +51,8 @@ func (l *ledger) onGitHub() *ledger {
 	l.git.Stdout(originRead, "local\tgit@github.com:acme/shop.git\n").
 		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
 		Stdout(stageWorkflow, "").
-		Stdout(stageWorkflowOut, "")
+		Stdout(stageWorkflowOut, "").
+		Stdout(stagedRead, github.WorkflowPath+"\x00")
 	return l
 }
 
@@ -62,7 +64,12 @@ func (l *ledger) withWorkflow(version string) *ledger {
 }
 
 // requiredLine is what github on says, last, of making the check required.
-const requiredLine = "then make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main requiring the status check ledger\n"
+const requiredLine = "then, if it isn't required yet, make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main " +
+	"that requires the status check ledger to pass, with branches up to date before merging\n"
+
+// unrequiredLine is what github off says, last, of the required check.
+const unrequiredLine = "then take the status check ledger out of the default branch's rules on GitHub, in the repository's settings, under Rules, " +
+	"or every pull request after waits on a check that never reports\n"
 
 func TestGitHubOnOnAPlainRecordWritesTheWorkflowAlone(t *testing.T) {
 	l := newLedger(t).onGitHub()
@@ -95,6 +102,46 @@ func TestGitHubOnAgainLeavesTheServiceAndItsSecretAlone(t *testing.T) {
 	}
 	if len(l.github.calls) != 0 {
 		t.Errorf("ledger github on again asked gh %q, want nothing", l.github.calls)
+	}
+}
+
+// With nothing staged, as when github on runs again with nothing changed,
+// there's nothing to commit, and github on says none.
+func TestGitHubOnWithNothingStagedGivesNoCommitLine(t *testing.T) {
+	l := encryptedAndServing(t).onGitHub().withWorkflow("1.4.1")
+	l.git.Stdout(stagedRead, "")
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "on")
+
+	if code != 0 || stderr != "" || strings.Contains(stdout, "next: commit") || !strings.HasSuffix(stdout, requiredLine) {
+		t.Errorf("ledger github on with nothing staged = %d, stdout %q, stderr %q; want 0, no commit line", code, stdout, stderr)
+	}
+}
+
+// The commit line names what is staged under .ledger/ and the workflow, as
+// git lists it: after github off, then on, the people's rings rotated by
+// off, uncommitted, are among it.
+func TestGitHubOnNamesWhatIsStaged(t *testing.T) {
+	l := newLedger(t).onGitHub()
+	l.git.Stdout(stagedRead, ".github/workflows/ledger.yml\x00.ledger/access/"+lee+"\x00.ledger/people.toml\x00")
+
+	_, stdout, _ := l.run(t.Context(), "", "github", "on")
+
+	if want := "next: commit .github/workflows/ledger.yml, .ledger/access/" + lee + " and .ledger/people.toml, and push\n"; !strings.Contains(stdout, want) {
+		t.Errorf("ledger github on = %q, want it to say %q", stdout, want)
+	}
+}
+
+// --repo names the repository on GitHub where origin reaches it by an ssh
+// host alias.
+func TestGitHubOnTakesTheRepositoryFromRepo(t *testing.T) {
+	l := newLedger(t).onGitHub()
+	l.git.Stdout(originRead, "local\tgit@github-work:acme/stock.git\n").Stdout("remote get-url origin", "git@github-work:acme/stock.git\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "github", "on", "--repo", "acme/shop")
+
+	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, requiredLine) {
+		t.Errorf("ledger github on --repo acme/shop = %d, stdout %q, stderr %q; want 0, naming acme/shop", code, stdout, stderr)
 	}
 }
 
@@ -147,7 +194,7 @@ func TestGitHubOnRefusesAndWritesNothing(t *testing.T) {
 			},
 			"ledger: the check on an encrypted record keeps its key as the repository's LEDGER_KEY secret, which needs gh signed in to GitHub: " +
 				"gh auth status: exec: \"gh\": executable file not found in $PATH: gh, GitHub's command line, is not installed, or not on the PATH\n" +
-				"fix: install GitHub's command line, gh, from cli.github.com, then sign in with gh auth login\n",
+				"fix: install GitHub's command line, gh, from cli.github.com, sign in with gh auth login, then run the command again\n",
 		},
 	}
 	for _, tt := range tests {
@@ -172,7 +219,7 @@ func TestGitHubOffOnAPlainRecordTakesTheWorkflowOut(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "github", "off")
 
-	want := "took .github/workflows/ledger.yml out, and staged it\nnext: commit .github/workflows/ledger.yml, and push\n"
+	want := "took .github/workflows/ledger.yml out, and staged it\nnext: commit .github/workflows/ledger.yml, and push\n" + unrequiredLine
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger github off = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}

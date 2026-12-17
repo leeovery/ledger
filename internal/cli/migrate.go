@@ -28,7 +28,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
 			"which migration failed and why. It stages every file it wrote or removed, a file it moved as both, and commits nothing. " +
 			"It prints each migration applied, and what it did, then what each format applied " +
-			"brings, what of the record git ignores, what it staged, what each branch made before it does, who joins, on the move to format 7, by whether this machine's person is one of the people, " +
+			"brings, what of the record git ignores, " + github.WorkflowPath + " where it rewrote the workflow's Ledger version to this one's, so the check on GitHub reads the new format, " +
+			"what it staged, what each branch made before it does, who joins, on the move to format 7, by whether this machine's person is one of the people, " +
 			"and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
 			"format is refused: upgrade Ledger instead.",
 		Args: cobra.NoArgs,
@@ -68,7 +69,7 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			return writeMigrate(deps.Out, r, ignored, join, workflow)
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the formats before and after, and each migration applied, as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the formats before and after, each migration applied, what of the record git ignores, and the workflow it rewrote, as JSON")
 	return cmd
 }
 

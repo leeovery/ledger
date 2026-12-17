@@ -54,7 +54,7 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 		return RequestedHeld, nil
 	case isUnsettled(err):
 		return askedInMerge(p, held, person, err)
-	case !errors.Is(err, errLockedHere):
+	case !errors.Is(err, ErrLockedHere):
 		return RequestedUnknown, err
 	}
 	entries, err := readAccess(ctx, repo, p)

@@ -142,6 +142,26 @@ func TestDeleteSecretNamesTheRepository(t *testing.T) {
 	}
 }
 
+func TestDeleteSecretReadsASecretAlreadyGoneAsErrNoSecret(t *testing.T) {
+	fake := newFake().seed("secret delete LEDGER_KEY --repo acme/shop", gh.Result{Stderr: sample(t, "secret-delete-not-found.stderr")}, &exitError{code: 1})
+
+	err := gh.CLI{Runner: fake}.DeleteSecret(t.Context(), "acme/shop", "LEDGER_KEY")
+
+	if !errors.Is(err, gh.ErrNoSecret) {
+		t.Errorf("DeleteSecret() of a secret already gone = %v, want ErrNoSecret", err)
+	}
+}
+
+func TestDeleteSecretReadsAnyOtherFailureAsItself(t *testing.T) {
+	fake := newFake().seed("secret delete LEDGER_KEY --repo acme/shop", gh.Result{Stderr: []byte("failed to delete secret LEDGER_KEY: HTTP 403: Resource not accessible by integration\n")}, &exitError{code: 1})
+
+	err := gh.CLI{Runner: fake}.DeleteSecret(t.Context(), "acme/shop", "LEDGER_KEY")
+
+	if err == nil || errors.Is(err, gh.ErrNoSecret) {
+		t.Errorf("DeleteSecret() refused = %v, want an error that isn't ErrNoSecret", err)
+	}
+}
+
 func TestACallMadeOnceTheContextHasEndedSaysSo(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

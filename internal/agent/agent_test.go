@@ -632,12 +632,24 @@ func TestSetupSaysInitOnAProjectSetUpJoinsNoOne(t *testing.T) {
 }
 
 // D6863s: once a second person joins, pull requests come, so the people
-// topic offers the check on them.
-func TestPeopleOffersTheCheckOnGitHubWhenASecondPersonJoins(t *testing.T) {
+// topic offers the check on them: at the join, on a plain record; on an
+// encrypted one, by whoever grants the second person access, as github on
+// changes access and needs a machine whose key opens the record.
+func TestPeopleOffersTheCheckOnGitHubWhenASecondPersonCanOpenTheRecord(t *testing.T) {
 	got := agent.People("Sam")
 
-	if want := "When a second person joins a project whose remote, origin, is on GitHub, offer Sam `ledger github on`"; !strings.Contains(got, want) {
-		t.Errorf("People() never says %q", want)
+	for _, want := range []string{
+		"When a second person joins a project whose record isn't encrypted and whose remote, origin, is on GitHub, offer Sam `ledger github on`",
+		"Once a grant gives a second person access, on a project whose remote, origin, is on GitHub, offer Sam `ledger github on`",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("People() never says %q", want)
+		}
+	}
+	_, granted, _ := strings.Cut(got, "## Access asked for and granted")
+	granted, _, _ = strings.Cut(granted, "\n## ")
+	if !strings.Contains(granted, "Once a grant gives a second person access") {
+		t.Error("People() offers github on after a grant outside the section on access asked for and granted")
 	}
 }
 
@@ -646,7 +658,10 @@ func TestPeopleOffersTheCheckOnGitHubWhenASecondPersonJoins(t *testing.T) {
 func TestEncryptionCoversServicesAndTheCheckOnGitHub(t *testing.T) {
 	got := agent.Encryption("Sam")
 
-	for _, want := range []string{"## Services", "`ledger service add NAME KEY`", "## The check on GitHub", "`ledger github on`", "`ledger github off`"} {
+	for _, want := range []string{
+		"## Services", "`ledger service add NAME KEY`", "## The check on GitHub", "`ledger github on`", "`ledger github off`",
+		"with branches up to date before merging", "comes out of the default branch's required checks",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Encryption() never says %q", want)
 		}

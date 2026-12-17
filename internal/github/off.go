@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 
 	"filippo.io/age"
 
+	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
@@ -87,7 +89,7 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disab
 		done.Workflow = true
 	}
 	if serves {
-		if err := d.GitHub.DeleteSecret(ctx, done.Repo, SecretName); err != nil {
+		if err := d.GitHub.DeleteSecret(ctx, done.Repo, SecretName); err != nil && !errors.Is(err, gh.ErrNoSecret) {
 			return done, &undeletedError{repo: done.Repo, err: err}
 		}
 		done.Deleted = true
@@ -108,15 +110,23 @@ func (d Disabler) remove(ctx context.Context, p project.Project, in Off, service
 	}
 	removed, err := d.Service.Remove(ctx, p, people.RemoveService{Name: string(service.ID), Held: in.Held})
 	if err != nil {
-		return Disabled{}, err
+		return Disabled{}, needsAccess("off", err)
 	}
 	return Disabled{Removed: removed, Repo: repo}, nil
 }
 
-// takeWorkflow removes the workflow, at at on disk, and stages its removal.
+// takeWorkflow removes the workflow, at at on disk, and the folders it
+// leaves empty, .github/workflows/ then .github/, and stages its removal.
 func takeWorkflow(ctx context.Context, repo git.Repo, at string) error {
 	if err := os.Remove(at); err != nil {
 		return err
+	}
+	workflows := path.Dir(WorkflowPath)
+	for _, dir := range []string{workflows, path.Dir(workflows)} {
+		removed, err := removeIfEmpty(filepath.Join(repo.Dir, filepath.FromSlash(dir)))
+		if err != nil || !removed {
+			return err
+		}
 	}
 	if err := repo.StageRemoved(ctx, []string{WorkflowPath}); err != nil {
 		return fmt.Errorf("stage the removal of %s: %w", WorkflowPath, err)
@@ -141,4 +151,14 @@ func (e *undeletedError) Unwrap() error { return e.err }
 // Fix is how to delete the secret.
 func (e *undeletedError) Fix() string {
 	return "delete it with gh secret delete " + SecretName + " --repo " + e.repo + ", or in the repository's settings on GitHub, under Secrets and variables, then Actions"
+}
+
+// removeIfEmpty removes the folder dir where it holds nothing, and reports
+// whether it did.
+func removeIfEmpty(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) > 0 {
+		return false, err
+	}
+	return true, os.Remove(dir)
 }

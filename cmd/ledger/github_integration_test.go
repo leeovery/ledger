@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,7 +17,8 @@ const workflowFile = ".github/workflows/ledger.yml"
 
 // fakeGh is a stand-in for gh, first on the machine's PATH: signed in, it
 // notes each call in calls, and keeps each secret set, as fed on stdin, in
-// a file of its name in secrets, which deleting it removes; but while a
+// a file of its name in secrets, which deleting it removes, failing as gh
+// does where there's no such secret; but while a
 // file is at refusing, it refuses to set one, as GitHub refuses a person
 // who can't change the repository's settings. It reaches no network.
 type fakeGh struct {
@@ -37,7 +39,8 @@ func (f *flow) withFakeGh() fakeGh {
 		"'auth status') exit 0 ;;\n" +
 		"'secret set') if [ -e '" + gh.refusing + "' ]; then echo 'HTTP 403: Resource not accessible by integration' >&2; exit 1; fi\n" +
 		"  mkdir -p '" + gh.secrets + "' && cat > '" + gh.secrets + "'/\"$3\" ;;\n" +
-		"'secret delete') rm '" + gh.secrets + "'/\"$3\" ;;\n" +
+		"'secret delete') if [ ! -e '" + gh.secrets + "'/\"$3\" ]; then echo \"failed to delete secret $3: HTTP 404: Not Found (https://api.github.com/repos/$5/actions/secrets/$3)\" >&2; exit 1; fi\n" +
+		"  rm '" + gh.secrets + "'/\"$3\" ;;\n" +
 		"*) exit 1 ;;\n" +
 		"esac\n"
 	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
@@ -113,8 +116,9 @@ func TestGitHubOnGivesTheCheckAKeyOnlyTheSecretHoldsAndOffTakesItAway(t *testing
 		"locked the ring for GitHub checks, in .ledger/access/" + id + ", and staged it\n" +
 		"set the LEDGER_KEY secret of acme/shop to the private key of GitHub checks, which no file holds\n" +
 		"wrote " + workflowFile + ", which checks each pull request, and each push to main, with Ledger " + released + ", and staged it\n" +
-		"next: commit .ledger/people.toml, .ledger/access/" + id + " and " + workflowFile + ", and push\n" +
-		"then make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main requiring the status check ledger\n"
+		"next: commit " + workflowFile + ", .ledger/access/" + id + " and .ledger/people.toml, and push\n" +
+		"then, if it isn't required yet, make the check required: on GitHub, in the settings of acme/shop, under Rules, add a branch ruleset for main " +
+		"that requires the status check ledger to pass, with branches up to date before merging\n"
 	if stdout != want {
 		t.Errorf("ledger github on = %q, want %q", stdout, want)
 	}
@@ -162,6 +166,16 @@ func TestGitHubOnGivesTheCheckAKeyOnlyTheSecretHoldsAndOffTakesItAway(t *testing
 	}
 	if _, err := os.Stat(filepath.Join(p.root, workflowFile)); !os.IsNotExist(err) {
 		t.Errorf("ledger github off left the workflow: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(p.root, ".github")); !os.IsNotExist(err) {
+		t.Errorf("ledger github off left .github/, empty: %v", err)
+	}
+
+	stdout = p.mustLedger("github", "on")
+	rings := slices.Sorted(slices.Values([]string{".ledger/access/" + id, ".ledger/access/" + lee}))
+	want = "next: commit " + rings[0] + " and " + rings[1] + ", and push\n"
+	if !strings.Contains(stdout, want) {
+		t.Errorf("ledger github on after off, nothing committed between = %q; want it to name only what differs from HEAD, the rings off and on locked again, as %q", stdout, want)
 	}
 }
 
@@ -346,5 +360,49 @@ func TestGitHubOnChecksThePushesToTheBranchOriginsHEADNames(t *testing.T) {
 	if !strings.HasPrefix(stdout, "wrote "+workflowFile+", which checks each pull request, and each push to trunk,") ||
 		!strings.Contains(f.read(workflowFile), "branches: [\"trunk\"]") {
 		t.Errorf("ledger github on with trunk the default branch = %q, the workflow %q; want pushes to trunk checked", stdout, f.read(workflowFile))
+	}
+}
+
+// Sam has joined and asked for access, which no one has granted yet: github
+// on refuses, saying it needs a machine whose key opens the record, never
+// sending Sam back to join.
+func TestGitHubOnOnAMachineWithNoAccessSaysItNeedsOne(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.withFakeGh()
+	clone := p.samsClone()
+
+	p.asSam(func() {
+		p.cd(clone)
+		defer p.cd(p.root)
+		code, stdout, stderr := p.ledger("", "github", "on", "--repo", "acme/shop")
+
+		want := "ledger: ledger github on changes the access of GitHub checks, so needs a machine whose key opens the record, and no key here opens an access file in .ledger/access\n" +
+			"fix: run it on a machine whose key opens the record; where you've asked for access from this one, run it here once your request is granted and you've pulled the grant\n"
+		if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) || strings.Contains(stderr, "ledger join") {
+			t.Errorf("ledger github on with no access here = %d, stdout %q, stderr %q; want 1, ending %q", code, stdout, stderr, want)
+		}
+		if status := p.gitAt(clone, "status", "--porcelain"); status != "" {
+			t.Errorf("ledger github on with no access here left git status %q, want nothing changed", status)
+		}
+	})
+}
+
+// A secret someone deleted on GitHub already is as github off would leave
+// it: off goes through, and says the secret is deleted.
+func TestGitHubOffWithTheSecretGoneAlreadyGoesThrough(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	gh := p.withFakeGh()
+	p.mustLedger("github", "on")
+	p.commit("the check on GitHub")
+	if err := os.RemoveAll(gh.secrets); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := p.ledger("", "github", "off")
+
+	if code != 0 || !strings.Contains(stdout, "deleted the LEDGER_KEY secret of acme/shop\n") {
+		t.Errorf("ledger github off with the secret gone already = %d, stdout %q, stderr %q; want 0, the secret deleted", code, stdout, stderr)
 	}
 }

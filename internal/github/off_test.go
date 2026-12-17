@@ -3,11 +3,14 @@ package github_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
@@ -92,13 +95,25 @@ func TestOffLeavesAServiceRemovedAlreadyAlone(t *testing.T) {
 
 func TestOffSaysWhatItDidWhereTheSecretCantBeDeleted(t *testing.T) {
 	w := newWorld(t, encrypted).listing(t, serving("")).withWorkflow(t)
-	gh := &fakeGitHub{deleteErr: errors.New("gh secret delete: HTTP 404: Not Found")}
+	gh := &fakeGitHub{deleteErr: errors.New("gh secret delete: HTTP 403: Resource not accessible by integration")}
 
 	done, err := w.disabler(gh, &removing{}).Disable(t.Context(), w.project(t), github.Off{})
 
-	want := "can't delete the LEDGER_KEY secret of acme/shop: gh secret delete: HTTP 404: Not Found; its key opens nothing recorded after, as GitHub checks is removed"
+	want := "can't delete the LEDGER_KEY secret of acme/shop: gh secret delete: HTTP 403: Resource not accessible by integration; its key opens nothing recorded after, as GitHub checks is removed"
 	if err == nil || err.Error() != want || !done.Workflow || done.Removed.Service.ID != githubChecks || done.Deleted {
 		t.Errorf("Disable() with the secret undeleted = %+v, %v; want the workflow out and GitHub checks removed, then %q", done, err, want)
+	}
+}
+
+// A secret someone deleted already, on GitHub, is as off would leave it.
+func TestOffCountsASecretAlreadyGoneAsDeleted(t *testing.T) {
+	w := servingWithWorkflow(t)
+	hub := &fakeGitHub{deleteErr: fmt.Errorf("gh secret delete: %w", gh.ErrNoSecret)}
+
+	done, err := w.disabler(hub, &removing{}).Disable(t.Context(), w.project(t), github.Off{})
+
+	if err != nil || !done.Deleted || !done.Workflow || done.Removed.Service.ID != githubChecks {
+		t.Errorf("Disable() with the secret gone already = %+v, %v; want all done, the secret counted deleted", done, err)
 	}
 }
 
@@ -135,8 +150,8 @@ func TestOffRefusesAndWritesNothing(t *testing.T) {
 		{
 			name:  "a machine with no access, with the service listed",
 			world: servingWithWorkflow,
-			gh:    &fakeGitHub{}, service: &removing{refusal: errors.New("the record is locked on this machine")},
-			want: "the record is locked on this machine",
+			gh:    &fakeGitHub{}, service: &removing{refusal: encryption.ErrLockedHere},
+			want: "ledger github off changes the access of GitHub checks, so needs a machine whose key opens the record, and no key here opens an access file in .ledger/access",
 		},
 	}
 	for _, tt := range tests {
@@ -154,5 +169,24 @@ func TestOffRefusesAndWritesNothing(t *testing.T) {
 				t.Errorf("Disable(), refused, asked gh %q; want no secret deleted", tt.gh.calls)
 			}
 		})
+	}
+}
+
+// off leaves no empty folder of its own behind, and leaves alone a folder
+// holding anything else.
+func TestOffTakesOutTheFoldersItLeavesEmpty(t *testing.T) {
+	w := newWorld(t, "").withWorkflow(t)
+	other := filepath.Join(w.root, ".github", "dependabot.yml")
+	write(t, other, "version: 2\n")
+
+	if _, err := w.disabler(&fakeGitHub{}, &removing{}).Disable(t.Context(), w.project(t), github.Off{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(w.root, ".github", "workflows")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Disable() left .github/workflows/, empty: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("Disable() took %s with it: %v", other, err)
 	}
 }

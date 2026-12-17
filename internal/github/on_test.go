@@ -3,6 +3,7 @@ package github_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/people"
@@ -139,7 +141,7 @@ func TestOnAgainWithTheServiceListedRewritesTheWorkflowAlone(t *testing.T) {
 }
 
 func TestOnRefusesAndWritesNothing(t *testing.T) {
-	locked := errors.New("the record is locked on this machine")
+	locked := fmt.Errorf("give GitHub checks access: %w", encryption.ErrLockedHere)
 	tests := []struct {
 		name    string
 		beside  string
@@ -181,7 +183,7 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 		},
 		{
 			name: "a machine with no access, on an encrypted record", beside: encrypted, gh: &fakeGitHub{}, service: &adding{refusal: locked},
-			want: "the record is locked on this machine",
+			want: "ledger github on changes the access of GitHub checks, so needs a machine whose key opens the record, and no key here opens an access file in .ledger/access",
 		},
 	}
 	for _, tt := range tests {

@@ -44,12 +44,12 @@ Change it only when Lee says to. Each command stages .ledger/access/ and commits
 - Commit and push what either stages, on the default branch.
 
 ## The check on GitHub
-- `ledger github on` writes .github/workflows/ledger.yml, which runs `ledger check` on each pull request, at the commit merging it would make, and on each push to the default branch. Run it only when Lee asks, or agrees when offered.
-- It needs the remote, origin, on GitHub. On an encrypted record it also needs gh signed in: it lists the service GitHub checks, gives it a key made in memory, and stores that key only as the repository's LEDGER_KEY secret. No file holds the key, and GitHub never shows it again.
-- Commit and push what it staged. Then pass on its last line to Lee: making the check required is theirs to do, in the repository's settings on GitHub.
+- `ledger github on` writes .github/workflows/ledger.yml, which runs `ledger check` on each pull request, at the commit merging it would make, and on each push to the default branch, judging every commit each brings. Run it only when Lee asks, or agrees when offered.
+- It needs the remote, origin, on GitHub, or `--repo OWNER/NAME` where origin reaches GitHub through an ssh host alias. On an encrypted record it also needs a machine whose key opens the record, and gh signed in as someone who can set the repository's secrets: it lists the service GitHub checks, gives it a key made in memory, and stores that key only as the repository's LEDGER_KEY secret. No file holds the key, and GitHub never shows it again.
+- Commit and push what it staged. Then pass on its last line to Lee: making the check required, with branches up to date before merging, is theirs to do, in the repository's settings on GitHub. A squash merge or a rebase merge makes a commit the check never judged, so only a branch up to date keeps the crossing rule.
 - Running it again rewrites the workflow alone, at this Ledger's version. `ledger migrate` rewrites that version too, so the check reads the record's format.
 - To give the check a new key, run `ledger github off`, then `ledger github on`.
-- `ledger github off` takes the workflow out, removes the service, and deletes the secret. Commit and push what it staged.
+- `ledger github off` takes the workflow out, removes the service, and deletes the secret. Commit and push what it staged. Then pass on its last line to Lee: the check comes out of the default branch's required checks, or every pull request after waits on a check that never reports.
 - A pull request from a fork gets no secrets, so its check reads no entries, and judges only what stays plain: the people, the access files, the files' names, and access changed on both sides of a merge.
 - Anyone who can change the repository's workflows can use the secret to read the record.
 
