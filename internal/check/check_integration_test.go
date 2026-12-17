@@ -1955,7 +1955,7 @@ func (r *repo) migrated() {
 
 // olderFound is what a check finds of the working tree or the index of a
 // format 6 record.
-var olderFound = []Finding{{File: ".ledger.toml", Text: project.OlderHookNotice(6, record.Format, false)}}
+var olderFound = []Finding{{File: ".ledger.toml", Text: project.OlderHookNotice(6, record.Format)}}
 
 func TestTheWorkingTreeAndTheIndexOfAnOlderRecordFindOnlyThatItWaitsOnItsMigration(t *testing.T) {
 	r := format6Repo(t, leesQuestion)

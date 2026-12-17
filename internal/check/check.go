@@ -113,7 +113,9 @@ type Checker struct {
 	// project is located. A record kept plain never asks it.
 	Keys project.Opener
 	// ByHook is the check run by one of git's hooks: a commit it checks
-	// leaves its plain lines to pre-push's scan of every commit it sends.
+	// leaves its plain lines to pre-push's scan of every commit it sends,
+	// and the index of a record at an older format it says the commit of is
+	// refused.
 	ByHook bool
 	// ReflogAction is GIT_REFLOG_ACTION, as git sets it for the hooks of
 	// the command running them, such as "merge feat" or "pull"; "" where it
@@ -184,7 +186,11 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		rd.noteLock(disk)
 	}
 	if ok && !s.isCommit() && project.MigratesHere(v.format, v.p.Writes(), rd.lock) {
-		return waitsOnMigration(v, c.ByHook), nil
+		notice := project.OlderHookNotice
+		if c.ByHook {
+			notice = project.OlderCommitNotice
+		}
+		return waitsOnMigration(v, notice), nil
 	}
 	if ok && !rd.lock.Locked() {
 		problem, err := c.beforeFormat7(ctx, repo, v.p, v.tree, s)
@@ -231,11 +237,11 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 
 // waitsOnMigration is the check of v, the working tree or the index, whose
 // record is at a format older than the one its Ledger writes, on a machine
-// that can open it: it waits on ledger migrate, which is all it says, and
-// that the commit is refused, where a git hook checks it, byHook.
-func waitsOnMigration(v subjectView, byHook bool) Result {
+// that can open it: it waits on ledger migrate, which is all it says, as
+// notice words it.
+func waitsOnMigration(v subjectView, notice func(format, writes int) string) Result {
 	return Result{
-		Problems:  []Finding{{File: settings.File, Text: project.OlderHookNotice(v.format, v.p.Writes(), byHook)}},
+		Problems:  []Finding{{File: settings.File, Text: notice(v.format, v.p.Writes())}},
 		Format:    v.format,
 		Encrypted: v.p.Settings.Encrypt,
 	}
