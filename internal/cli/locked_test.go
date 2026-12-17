@@ -101,6 +101,49 @@ func TestAReaderOfALockedRecordSaysSoOnceAndGoesOnWithWhatItCanRead(t *testing.T
 	}
 }
 
+// olderLocked is what a command that reads the record says first of one at
+// format 7, to a Ledger that writes format 8, where it is locked here, so
+// can't be migrated here and is read as far as it opens.
+const olderLocked = "ledger: the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
+
+func TestAReaderOfAnOlderRecordLockedHereSaysSoAndGoesOnWithWhatItCanRead(t *testing.T) {
+	tests := [][]string{
+		{"list"},
+		{"list", "--json"},
+		{"show", "D1"},
+		{"overview"},
+		{"search", "first"},
+		{"check"},
+		{"access", "list"},
+	}
+	for _, args := range tests {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			l, _ := lockedLedger(t)
+			wantCode, wantStdout, wantStderr := l.run(t.Context(), "", args...)
+			l.writes = 8
+
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != wantCode || stdout != wantStdout || stderr != olderLocked+wantStderr {
+				t.Errorf("ledger %q of an older record locked here = %d, stdout %q, stderr %q; want %d, %q, and %q",
+					args, code, stdout, stderr, wantCode, wantStdout, olderLocked+wantStderr)
+			}
+		})
+	}
+}
+
+func TestTheSummaryOfAnOlderRecordLockedHereSumsUpWhatItCanReadThenSaysToMigrate(t *testing.T) {
+	l, key := lockedLedger(t)
+	l.writes = 8
+
+	code, stdout, stderr := l.run(t.Context(), "", "agent")
+
+	older := ".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated\n"
+	if code != 0 || stderr != "" || !strings.Contains(stdout, lockedAt(key)) || !strings.Contains(stdout, "in the record: 1 decision in force") || strings.Count(stdout, older) != 1 {
+		t.Errorf("ledger agent of an older record locked at D2 = %d, stderr %q:\n%s\nwant 0, nothing on stderr, the lock named, D1 counted, and %q once", code, stderr, stdout, older)
+	}
+}
+
 func TestAWriterRefusesALockedRecordAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		command string

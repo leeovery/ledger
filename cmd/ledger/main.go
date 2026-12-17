@@ -43,6 +43,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	repo := git.Repo{Runner: git.Exec{}}
 	writes := record.Format // the record's format this Ledger writes, given to all that read or write it
+	migrations := migrate.Migrations()
 	binary, at := onPath(), self()
 	folder := keysFolder()
 	machine := setup.Machine{Git: git.Exec{}, Binary: binary, Self: at}
@@ -57,11 +58,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Out:         stdout,
 		Err:         stderr,
 		ReadFile:    os.ReadFile,
-		Checker:     check.Checker{Git: git.Exec{}},
+		Checker:     check.Checker{Git: git.Exec{}, Migrations: migrations},
 		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},
-		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrate.Migrations()},
+		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrations},
 		Keys:        folder,
 		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),
 		Machine:     machine,

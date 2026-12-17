@@ -13,30 +13,75 @@ import (
 )
 
 // openReading is open for a command that reads the record: where the record
-// is locked on this machine, it says so on deps.Err, a line naming where,
-// and goes on with what the machine can read, the log read as far as its
-// keys open it (D104). Where the machine's keys can't be read, it reads as
-// a machine with none, as reopening the record said why, or the command
-// reopening it does.
+// is at an older format, it refuses it, naming ledger migrate, unless it is
+// locked on this machine; where it is locked here, it says so on deps.Err,
+// a line naming where, after the older format, and goes on with what the
+// machine can read, the log read as far as its keys open it (D104, D6ujs8).
 func openReading(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
-		p, err := open(ctx)
-		if err != nil || !p.Settings.Encrypt {
-			return p, err
-		}
-		var opener project.Opener = keyring(deps, p)
-		lock, err := p.LockOnDisk(ctx, opener)
+		p, opener, lock, err := readable(ctx, open, deps)
 		if err != nil {
-			opener = project.NoKeys
-			if lock, err = p.LockOnDisk(ctx, opener); err != nil {
-				return project.Project{}, err
-			}
+			return project.Project{}, err
 		}
 		if lock.Locked() {
 			sayNotice(deps.Err, project.LockedHere+", so only what it can read is shown: "+lock.Where())
 		}
-		return p.WithKeys(opener), nil
+		if opener != nil {
+			p = p.WithKeys(opener)
+		}
+		return p, nil
 	}
+}
+
+// openReadable is open for a command that reads only the record's plain
+// files, as access list reads the access files: it refuses a record at an
+// older format, unless it is locked on this machine, as openReading does,
+// and says nothing of the lock.
+func openReadable(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
+	return func(ctx context.Context) (project.Project, error) {
+		p, _, _, err := readable(ctx, open, deps)
+		return p, err
+	}
+}
+
+// readable is the project open finds, the keys that open its record here,
+// and where it is locked on this machine, as lockHere finds them; refusing
+// a record at an older format, but one locked here, which can't be
+// migrated here and is read as far as it opens, saying on deps.Err, a line,
+// that it is older.
+func readable(ctx context.Context, open func(ctx context.Context) (project.Project, error), deps Deps) (project.Project, project.Opener, project.Lock, error) {
+	p, err := open(ctx)
+	if err != nil {
+		return project.Project{}, nil, project.Lock{}, err
+	}
+	opener, lock, err := lockHere(ctx, deps, p)
+	if err == nil {
+		err = p.Readable(lock)
+	}
+	if err != nil {
+		return project.Project{}, nil, project.Lock{}, err
+	}
+	sayNotice(deps.Err, p.OlderNotice())
+	return p, opener, lock, nil
+}
+
+// lockHere is where p's record is locked on this machine, and the keys that
+// open it here: none for a record kept plain. Where the machine's keys
+// can't be read, it reads as a machine with none, as reopening the record
+// said why, or the command reopening it does.
+func lockHere(ctx context.Context, deps Deps, p project.Project) (project.Opener, project.Lock, error) {
+	if !p.Settings.Encrypt {
+		return nil, project.Lock{}, nil
+	}
+	var opener project.Opener = keyring(deps, p)
+	lock, err := p.LockOnDisk(ctx, opener)
+	if err != nil {
+		opener = project.NoKeys
+		if lock, err = p.LockOnDisk(ctx, opener); err != nil {
+			return nil, project.Lock{}, err
+		}
+	}
+	return opener, lock, nil
 }
 
 // checkedLocked is what a check says of a record locked on this machine.

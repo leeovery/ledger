@@ -369,36 +369,55 @@ func pushingBoth(t *testing.T) (*ledger, string) {
 	return l, "refs/heads/main " + good + " refs/heads/main " + none + "\nrefs/heads/old " + bad + " refs/heads/feature " + none + "\n"
 }
 
-func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
+func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		arrange func(t *testing.T) (l *ledger, stdin string)
+	}{
+		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing},
+		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, _ := tt.arrange(t)
+			l.writes = 8
+
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if code != 1 || stdout != "" || stderr != olderChecked {
+				t.Errorf("ledger %q of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 1, nothing, and %q alone",
+					tt.args, code, stdout, stderr, olderChecked)
+			}
+		})
+	}
+}
+
+func TestGitHooksJudgeACommitAtAnOlderFormatAsItsMigrationReadsIt(t *testing.T) {
 	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
-	// The hook's commit or push goes on, so there's no command to run again.
-	const hookNotice = "ledger: the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit\n"
 	tests := []struct {
 		name    string
 		args    []string
 		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
-		notice  string                                       // what the hook says, of format 7 to a Ledger writing format 8
 	}{
-		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, hookNotice},
-		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, hookNotice},
-		{"pre-merge-commit, refused", []string{"hook", "pre-merge-commit"}, committing, hookNotice},
-		{"pre-push, passing", prePush, passing, hookNotice},
-		{"pre-push, refused", prePush, pushingBad, hookNotice},
-		{"pre-push of two commits", prePush, pushingBoth, hookNotice},
-		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger, ""},
-		{"pre-push on a branch from before Ledger", prePush, beforeLedger, ""},
+		{"pre-push, passing", prePush, passing},
+		{"pre-push, refused", prePush, pushingBad},
+		{"pre-push of two commits", prePush, pushingBoth},
+		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger},
+		{"pre-push on a branch from before Ledger", prePush, beforeLedger},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l, stdin := tt.arrange(t)
 			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
-			l.writes = 8
+			writingFormat8(l)
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
-			if code != wantCode || stdout != wantStdout || stderr != tt.notice+wantStderr {
-				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q\nwant %d, %q and %q",
-					tt.args, code, stdout, stderr, wantCode, wantStdout, tt.notice+wantStderr)
+			if code != wantCode || stdout != wantStdout || stderr != wantStderr {
+				t.Errorf("ledger %q of format 7 commits, by a Ledger writing format 8 = %d, stdout %q, stderr %q\nwant them judged as at format 8, saying nothing of their format: %d, %q and %q",
+					tt.args, code, stdout, stderr, wantCode, wantStdout, wantStderr)
 			}
 		})
 	}

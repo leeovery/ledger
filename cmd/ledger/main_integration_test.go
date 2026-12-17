@@ -98,9 +98,10 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 
 	code, stdout, stderr := m.ledger("", "list", "--json")
 
-	notice := "ledger: the record is format 2, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
-	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
-		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
+	refused := `{"error":{"kind":"failed","message":".ledger.toml: the record is format 2, older than this Ledger, which writes format 7, so it neither reads nor writes it until it's migrated",` +
+		`"fix":"run ledger migrate now, do the steps it prints, and commit, then run this command again"}}` + "\n"
+	if code != 1 || stdout != refused || stderr != "" {
+		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 1, %q and nothing", code, stdout, stderr, refused)
 	}
 	if code, _, stderr := m.ledger(input, "add"); code != 1 || !strings.HasSuffix(stderr, "then run this command again\n") {
 		t.Fatalf("ledger add = %d, stderr %q; want 1, saying to migrate then run it again", code, stderr)

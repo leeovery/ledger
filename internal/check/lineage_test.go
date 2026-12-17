@@ -460,6 +460,17 @@ func TestHeldLinesAreThoseARefHoldsWhereverTheyAre(t *testing.T) {
 	}
 }
 
+func TestHeldLinesOfACommitBeforeTheFormatAreEveryLineItHas(t *testing.T) {
+	l := holding(head(files(logPath, "shared\n")))
+	l.before = true
+
+	got, err := heldLines(files(logPath, "shared\nmine\nmine too\n"), l)
+
+	if want := map[int]bool{1: true, 2: true, 3: true}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("heldLines() of a commit before the format = %v, %v; want %v: every line it has", got, err, want)
+	}
+}
+
 func TestBlankLinesRefusesABlankLineNoRefHolds(t *testing.T) {
 	tests := []struct {
 		name string

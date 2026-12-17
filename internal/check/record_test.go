@@ -1,9 +1,12 @@
 package check
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -339,4 +342,95 @@ func TestJudgeComparesNoSessionFilesPersonWithThePeopleNow(t *testing.T) {
 	if got := problems(t, tree); len(got) != 0 {
 		t.Errorf("judge() of the session file of someone no longer listed = %+v, want no problems: it stays theirs (D90)", got)
 	}
+}
+
+func TestJudgeCountsALineACommitBeforeTheFormatHeldAsHeldByEveryRule(t *testing.T) {
+	before := []string{
+		question("Q1", "for", q(lee)),
+		change("answer", "by", q("Claude"), "with", q(lee), "id", q("Q1"), "dropped", q("moot")),
+		dec("D1", "by", q("Natasha")),
+	}
+	tree := ledgerTree(append(slices.Clone(before),
+		question("Q2", "for", q(lee)),
+		change("answer", "by", q("Claude"), "with", q(lee), "id", q("Q2"), "dropped", q("moot")),
+		dec("D2", "by", q("Natasha")),
+	))
+	v := inCommit(newProject(t, plainSettings), tree)
+	asked := 0
+	v.lineage.earlier = func() (map[string]bool, error) {
+		asked++
+		earlier := make(map[string]bool)
+		for _, line := range before {
+			earlier[strings.TrimSuffix(line, "\n")] = true
+		}
+		return earlier, nil
+	}
+
+	got, err := judge(t.Context(), v)
+
+	want := []Finding{
+		{File: logPath, Line: 6, Text: "by names Natasha, who isn't one of the people, nor Claude"},
+		{File: logPath, Line: 5, Text: "an answer by Claude to Q2, which is for Lee: Claude answers only a question for Claude, so Lee answers it, or assigns it to Claude"},
+	}
+	if err != nil || !reflect.DeepEqual(got.problems, want) {
+		t.Errorf("judge() = %+v, %v;\nwant %+v: only the lines no commit before the format held", got.problems, err, want)
+	}
+	if asked == 0 {
+		t.Error("judge() never asked what the commits before the format held")
+	}
+}
+
+func TestJudgeAsksWhatCommitsBeforeTheFormatHeldOnlyOfALineARuleRefuses(t *testing.T) {
+	v := inCommit(newProject(t, plainSettings), ledgerTree([]string{dec("D1"), question("Q1", "for", q(lee))}))
+	v.lineage.earlier = func() (map[string]bool, error) {
+		t.Error("judge() asked what the commits before the format held, though no rule refuses a line")
+		return nil, nil
+	}
+
+	if got, err := judge(t.Context(), v); err != nil || len(got.problems) != 0 {
+		t.Errorf("judge() = %+v, %v; want nothing refused", got.problems, err)
+	}
+}
+
+func TestJudgeSaysWhereWhatCommitsBeforeTheFormatHeldCantBeRead(t *testing.T) {
+	v := inCommit(newProject(t, plainSettings), ledgerTree([]string{dec("D1", "by", q("Natasha"))}))
+	v.lineage.earlier = func() (map[string]bool, error) { return nil, errors.New("git log failed") }
+
+	if _, err := judge(t.Context(), v); err == nil || err.Error() != "git log failed" {
+		t.Errorf("judge() error = %v, want git's", err)
+	}
+}
+
+func TestJudgeRefusesTwoResearchReportsWithOneNumberNamingBoth(t *testing.T) {
+	tests := []struct {
+		name  string
+		files []string
+		want  []Finding
+	}{
+		{"one number each", []string{".ledger/research/07-survey.md", "report\n"}, nil},
+		{"two with one number", []string{".ledger/research/06-alder.md", "report\n"}, []Finding{
+			{File: ".ledger/research/06-willow.md", Text: reportShared("R6", ".ledger/research/06-alder.md")},
+		}},
+		{"three with one number, a zero more", []string{".ledger/research/006-alder.md", "report\n", ".ledger/research/06-birch.md", "report\n"}, []Finding{
+			{File: ".ledger/research/06-birch.md", Text: reportShared("R6", ".ledger/research/006-alder.md")},
+			{File: ".ledger/research/06-willow.md", Text: reportShared("R6", ".ledger/research/006-alder.md")},
+		}},
+		{"a file beyond the research folder", []string{".ledger/research/old/06-alder.md", "report\n", "docs/06-alder.md", "report\n"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := problems(t, ledgerTree([]string{dec("D1", "sources", `["R6"]`)}, tt.files...))
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("judge() = %+v;\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// reportShared is how the check refuses a research report that is id, as
+// first is.
+func reportShared(id, first string) string {
+	return "is research report " + id + ", as " + first + " is: the record names a report by its number, so each number is one file's; " +
+		"rename one of the two with git mv, to a number no report has"
 }

@@ -12,14 +12,16 @@ import (
 // accessFindings are what the subject's .ledger/access holds against it,
 // from format 7, when each file there is named by the id of one of the
 // people, alone for their access file, or with ".request" for their
-// request (D34w9t). Dotfiles are passed over. It refuses a file named as no
-// one's access file or request, a folder, a file that isn't what its name
-// says, a request holding a ring, and an encrypted record with no access
-// file, which no key would open, a request opening nothing. A request beside its person's access file asks for
-// nothing, and is reported. The names are read whether the record is locked
-// here or not, as they and the requests are plain.
+// request (D34w9t): a commit before it, read through the migrations, keeps
+// its access files as it named them. Dotfiles are passed over. It refuses a
+// file named as no one's access file or request, a folder, a file that
+// isn't what its name says, a request holding a ring, and an encrypted
+// record with no access file, which no key would open, a request opening
+// nothing. A request beside its person's access file asks for nothing, and
+// is reported. The names are read whether the record is locked here or
+// not, as they and the requests are plain.
 func accessFindings(v subjectView) (problems, reports []Finding, err error) {
-	if v.p.Settings.Format < settings.PeopleFormat {
+	if v.format < settings.PeopleFormat {
 		return nil, nil, nil
 	}
 	names, folders := accessNames(v.tree.Files())

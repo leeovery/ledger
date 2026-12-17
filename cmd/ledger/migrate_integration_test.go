@@ -18,16 +18,39 @@ const (
 	text1Dec     = "# 1 Dec 2026\n\n## Refunds\n\nRefunds pro-rate.\n"
 	format6Lines = `{"type":"decision","id":"D1","date":"2026-11-30","by":"Lee","said":"sessions/2026-11-30.md#billing","area":"billing","title":"Bill monthly","text":"x"}` + "\n" +
 		`{"type":"decision","id":"D2","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#refunds","area":"billing","title":"Refunds pro-rate","text":"x",` +
-		`"evidence":["sessions/2026-11-30.md"],"cites":["sessions/2026-11-30.md#billing"]}` + "\n"
+		`"evidence":["sessions/2026-11-30.md"],"cites":["sessions/2026-11-30.md#billing"]}` + "\n" +
+		`{"type":"question","id":"Q1","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#refunds","area":"billing","text":"Monthly or yearly?"}` + "\n" +
+		claudeAnswers6
+	// claudeAnswers6 is Claude's answer to Lee's Q1, at format 6, which
+	// format 7 refuses of a new entry.
+	claudeAnswers6 = `{"type":"answer","date":"2026-12-02","by":"Claude","said":"sessions/2026-12-01.md#refunds","id":"Q1","dropped":"moot"}` + "\n"
 )
 
 // encryptedFormat6 is a flow whose record is format 6, kept encrypted with
-// lee's key, its owner Lee, with session files of 30 Nov and 1 Dec, all
-// committed and pushed. It is made at this Ledger's format, then taken back
-// to format 6's shape by hand, as no command writes an older format.
+// lee's key, as atFormat6 makes it.
 func encryptedFormat6(t *testing.T) *flow {
 	t.Helper()
 	f := encryptedAndPushed(t)
+	f.git("mv", ".ledger/access/"+lee, ".ledger/access/lee")
+	return atFormat6(t, f)
+}
+
+// plainFormat6 is a flow whose record is format 6, kept plain, as atFormat6
+// makes it.
+func plainFormat6(t *testing.T) *flow {
+	t.Helper()
+	f := newFlow(t)
+	f.commit("set up")
+	f.git("push", "-q", "origin", "main")
+	return atFormat6(t, f)
+}
+
+// atFormat6 is f, its record taken back by hand to format 6's shape, as no
+// command writes an older format: its owner Lee, with session files of 30
+// Nov and 1 Dec, all committed and pushed past the hooks, which refuse a
+// commit at an older format, as a Ledger before format 7 committed it.
+func atFormat6(t *testing.T, f *flow) *flow {
+	t.Helper()
 	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 7\n", "format = 6\nowner = \"Lee\"\n", 1))
 	var attrs strings.Builder
 	for line := range strings.Lines(f.read(".ledger/.gitattributes")) {
@@ -37,7 +60,6 @@ func encryptedFormat6(t *testing.T) *flow {
 	}
 	write(t, filepath.Join(f.root, ".ledger", ".gitattributes"), attrs.String())
 	f.git("rm", "-qf", peopleFile)
-	f.git("mv", ".ledger/access/"+lee, ".ledger/access/lee")
 	f.git("rm", "-qf", sessionFile)
 	write(t, filepath.Join(f.root, filepath.FromSlash(flat30Nov)), text30Nov)
 	write(t, filepath.Join(f.root, filepath.FromSlash(flat1Dec)), text1Dec)
@@ -58,9 +80,8 @@ func TestAnEncryptedFormat6RecordMigratesThroughTheFilterAndReadsOnAnotherMachin
 	if want := "migrated the record from format 6 to format 7\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
-	// The hooks refusing the migration's own commit is mended apart.
-	f.git("commit", "-q", "--no-verify", "-m", "migrate to format 7")
-	f.git("push", "-q", "--no-verify", "origin", "main")
+	f.git("commit", "-q", "-m", "migrate to format 7")
+	f.git("push", "-q", "origin", "main")
 	for _, p := range []string{logFile, moved30Nov, moved1Dec} {
 		if blob := f.git("cat-file", "blob", "HEAD:"+p); !allStored(blob) {
 			t.Errorf("git stores %s as %q once migrated, want every line sealed", p, blob)
@@ -143,4 +164,123 @@ func leesOtherMachine(t *testing.T, f *flow) *machine {
 		t.Fatal(err)
 	}
 	return other
+}
+
+func TestAFormat6RecordMigratesThenCommitsAndPushesThroughTheHooks(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		format func(t *testing.T) *flow
+	}{
+		{"kept plain", plainFormat6},
+		{"kept encrypted", encryptedFormat6},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := tt.format(t)
+			f.mustLedger("migrate")
+
+			if out, err := f.gitMay("commit", "-q", "-m", "migrate to format 7"); err != nil || out != "" {
+				t.Fatalf("git commit of the migration = %v, %q; want the pre-commit check to pass, saying nothing", err, out)
+			}
+			if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil || out != "" {
+				t.Fatalf("git push of the migration = %v, %q; want the pre-push check to pass, saying nothing", err, out)
+			}
+			if code, stdout, stderr := f.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger check once migrated = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestABranchMadeBeforeMigratingMigratesItselfAndMergesAsOne(t *testing.T) {
+	t.Parallel()
+	f := plainFormat6(t)
+	f.git("checkout", "-q", "-b", "feature")
+	f.append(logFile, `{"type":"question","id":"Q2","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#refunds","area":"billing","text":"Refunds by card?"}`+"\n"+
+		`{"type":"answer","date":"2026-12-02","by":"Claude","said":"sessions/2026-12-01.md#refunds","id":"Q2","dropped":"moot"}`+"\n")
+	f.git("commit", "-qam", "Q2, answered by Claude, at format 6", "--no-verify")
+	f.git("checkout", "-q", "main")
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	f.git("push", "-q", "origin", "main")
+	f.git("checkout", "-q", "feature")
+
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	if out, err := f.gitMay("push", "-q", "origin", "feature"); err != nil {
+		t.Fatalf("git push of the branch that migrated itself = %v, %q; want the pre-push check to pass", err, out)
+	}
+	f.git("checkout", "-q", "main")
+	if out, err := f.gitMay("merge", "-q", "--no-edit", "--no-ff", "feature"); err != nil {
+		t.Fatalf("git merge of the branch that migrated itself = %v, %q; want it merged with no conflict, the pre-merge-commit check passing", err, out)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Fatalf("git push of the merge = %v, %q; want the pre-push check to pass", err, out)
+	}
+
+	if log, branchs := f.read(logFile), f.git("show", "feature:"+logFile); log != branchs {
+		t.Errorf("the log merged reads\n%s\nwant the branch's, holding main's lines, its Q2 and Claude's answer, each once:\n%s", log, branchs)
+	}
+	if moved := f.git("ls-files", ".ledger/sessions"); moved != ".ledger/sessions/2026/11/30-p938es.md\n.ledger/sessions/2026/12/01-p938es.md\n" {
+		t.Errorf("the session files merged are\n%s\nwant each moved once, under Lee's id", moved)
+	}
+}
+
+// olderHook is what a git hook says of the record at format 6, to this
+// Ledger.
+const olderHook = "the record is format 6, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit"
+
+func TestTheHooksRefuseACommitOfCodeAloneWhileTheRecordIsOlder(t *testing.T) {
+	t.Parallel()
+	f := plainFormat6(t)
+	write(t, filepath.Join(f.root, "main.go"), "package main\n")
+	f.git("add", "main.go")
+
+	out, err := f.gitMay("commit", "-q", "-m", "code")
+
+	if err == nil || out != ".ledger.toml: "+olderHook+"\n" {
+		t.Fatalf("git commit of code alone on a format 6 record = %v, %q; want the pre-commit check to refuse it, saying only to migrate", err, out)
+	}
+	f.mustLedger("migrate")
+	if out, err := f.gitMay("commit", "-q", "-m", "migrate to format 7, and code"); err != nil || out != "" {
+		t.Errorf("git commit of code once migrated = %v, %q; want it to pass, saying nothing", err, out)
+	}
+}
+
+func TestTheHooksPassACommitOnAnOlderRecordLockedHere(t *testing.T) {
+	t.Parallel()
+	f := encryptedFormat6(t)
+	sam, clone := samsMachine(t, f)
+	sam.mustLedger("key", "new", "sam")
+	write(t, filepath.Join(clone, "main.go"), "package main\n")
+	sam.gitAt(clone, "add", "main.go")
+
+	out, stderr, err := sam.gitMayAt(clone, "commit", "-q", "-m", "code")
+
+	if err != nil || out != "" || !strings.HasPrefix(stderr, "ledger: "+olderHook+"\nledger: the record is locked on this machine, so its content wasn't checked: ") {
+		t.Errorf("git commit of code on a format 6 record locked here = %v, %q, %q; want it to pass, saying the record is older, then locked", err, out, stderr)
+	}
+}
+
+func TestTheFirstSessionAfterTheMigrationOnboardsAMachineWithNoPerson(t *testing.T) {
+	t.Parallel()
+	f := plainFormat6(t)
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	f.unseat()
+
+	summary := f.mustLedger("agent")
+
+	want := "# Where the record stands\nonboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; " +
+		"ask their name, offering Lee, or someone new, run ledger join --name NAME, commit what it staged, and carry on\n"
+	if !strings.HasPrefix(summary, want) {
+		t.Fatalf("ledger agent on a machine with no person, once migrated:\n%s\nwant it to open %q", summary, want)
+	}
+	if joined := f.mustLedger("join", "--name", "Lee"); !strings.Contains(joined, "p938es") {
+		t.Errorf("ledger join --name Lee = %q, want it to name Lee's id, p938es, which the migration gave him", joined)
+	}
+	if summary := f.mustLedger("agent"); !strings.HasPrefix(summary, "# Where the record stands\nat the keyboard: Lee\n") {
+		t.Errorf("ledger agent once joined:\n%s\nwant Lee at the keyboard", summary)
+	}
 }

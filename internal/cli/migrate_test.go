@@ -217,7 +217,7 @@ func TestMigrateMovesAFormat1RecordToFormat2(t *testing.T) {
 	}
 }
 
-func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
+func TestAFormat2RecordIsRefusedAKeepAndMigratesToFormat3RewritingNothing(t *testing.T) {
 	l := newLedger(t)
 	l.add(dec(), dec(), dec("relies_on", `["D1"]`), dec("replaces", `["D1"]`, "reason", q("changed-mind")))
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
@@ -229,7 +229,7 @@ func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
 
 	code, _, stderr := l.run(t.Context(), keep, "add")
 
-	refused := "ledger: .ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it can be read but not written until it's migrated\n" +
+	refused := "ledger: .ledger.toml: the record is format 2, older than this Ledger, which writes format 3, so it neither reads nor writes it until it's migrated\n" +
 		migrateFix
 	if code != 1 || stderr != refused || read(t, l.root, ".ledger/record.jsonl") != log {
 		t.Fatalf("ledger add of a keep at format 2 = %d, stderr %q; want 1, %q, and the log as it was", code, stderr, refused)
@@ -248,13 +248,9 @@ func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
 	if got := read(t, l.root, ".ledger/record.jsonl"); got != log {
 		t.Errorf("ledger migrate rewrote the log to %q, want it as it was", got)
 	}
-
-	if code, stdout, stderr := l.run(t.Context(), keep, "add"); code != 0 || stdout != "keep D3\n" {
-		t.Errorf("ledger add of a keep at format 3 = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, "keep D3\n")
-	}
 }
 
-func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
+func TestAFormat3RecordIsRefusedAWithdrawAndMigratesToFormat4RewritingNothing(t *testing.T) {
 	l := newLedger(t)
 	l.add(dec())
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
@@ -266,7 +262,7 @@ func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
 
 	code, _, stderr := l.run(t.Context(), withdraw, "add")
 
-	refused := "ledger: .ledger.toml: the record is format 3, older than this Ledger, which writes format 4, so it can be read but not written until it's migrated\n" +
+	refused := "ledger: .ledger.toml: the record is format 3, older than this Ledger, which writes format 4, so it neither reads nor writes it until it's migrated\n" +
 		migrateFix
 	if code != 1 || stderr != refused || read(t, l.root, ".ledger/record.jsonl") != log {
 		t.Fatalf("ledger add of a withdraw at format 3 = %d, stderr %q; want 1, %q, and the log as it was", code, stderr, refused)
@@ -285,10 +281,6 @@ func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
 	}
 	if got := read(t, l.root, ".ledger/record.jsonl"); got != log {
 		t.Errorf("ledger migrate rewrote the log to %q, want it as it was", got)
-	}
-
-	if code, stdout, stderr := l.run(t.Context(), withdraw, "add"); code != 0 || stdout != "withdraw D1\n" {
-		t.Errorf("ledger add of a withdraw at format 4 = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, "withdraw D1\n")
 	}
 }
 
@@ -433,13 +425,12 @@ func TestMigrateSaysWhichMigrationFailedAndWritesNothing(t *testing.T) {
 // Execute shows it.
 const migrateFix = "fix: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 
-// olderNotice is the line a reader gives on stderr for a record at format 7,
-// to a Ledger that writes format 8.
-const olderNotice = "ledger: the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
+// olderRefused is how a command that reads or writes the record refuses
+// one at format 7, to a Ledger that writes format 8, as Execute shows it.
+const olderRefused = "ledger: .ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated\n" +
+	migrateFix
 
 func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
-	refused := "ledger: .ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it can be read but not written until it's migrated\n" +
-		migrateFix
 	tests := []struct {
 		name  string
 		setUp func(t *testing.T) *ledger
@@ -461,8 +452,8 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.args...)
 
-			if code != 1 || stdout != "" || stderr != refused {
-				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.args, code, stdout, stderr, refused)
+			if code != 1 || stdout != "" || stderr != olderRefused {
+				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.args, code, stdout, stderr, olderRefused)
 			}
 			if after := snapshot(t, l.root); !maps.Equal(after, before) {
 				t.Errorf("ledger %q of an older record changed the files", tt.args)
@@ -480,62 +471,160 @@ func encryptedAndSetUp(t *testing.T) *ledger {
 	return l
 }
 
-func TestAccessListOfAnOlderRecordGoesOnWithANoticeOnStderrOnce(t *testing.T) {
-	l := encryptedAndSetUp(t)
-	wantCode, wantStdout, wantStderr := l.run(t.Context(), "", "access", "list")
-	l.writes = 8
-
-	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
-
-	if wantCode != 0 || code != wantCode || stdout != wantStdout || stderr != olderNotice+wantStderr {
-		t.Errorf("ledger access list of an older record = %d, stdout %q, stderr %q; want 0, %q and %q",
-			code, stdout, stderr, wantStdout, olderNotice+wantStderr)
+func TestAReaderRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
+	tests := []struct {
+		setUp func(t *testing.T) *ledger
+		args  []string
+	}{
+		{newLedger, []string{"show", "D1"}},
+		{newLedger, []string{"overview"}},
+		{newLedger, []string{"area", "ipad"}},
+		{newLedger, []string{"list"}},
+		{newLedger, []string{"affected"}},
+		{newLedger, []string{"search", "globe"}},
+		{newLedger, []string{"refs", sessionPath}},
+		{newLedger, []string{"agent", "close"}},
+		{newLedger, []string{"agent", "spec"}},
+		{encryptedAndSetUp, []string{"access", "list"}},
 	}
-}
-
-func TestAReaderOfAnOlderRecordGoesOnWithANoticeOnStderr(t *testing.T) {
-	tests := [][]string{
-		{"show", "D1"},
-		{"show", "D1", "--json"},
-		{"show", "D9"},
-		{"show", "D9", "--json"},
-		{"overview"},
-		{"overview", "--json"},
-		{"area", "ipad"},
-		{"list", "--json"},
-		{"affected"},
-		{"search", "globe"},
-		{"refs", sessionPath},
-		{"check"},
-		{"check", "--json"},
-		{"check", "--staged"},
-		{"agent", "close"},
-		{"agent", "spec"},
-	}
-	for _, args := range tests {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			l := newLedger(t)
-			history(l)
-			l.git.Index(map[string]string{
-				".ledger.toml":         read(t, l.root, ".ledger.toml"),
-				".ledger/record.jsonl": read(t, l.root, ".ledger/record.jsonl"),
-			})
-			wantCode, wantStdout, wantStderr := l.run(t.Context(), "", args...)
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			l := tt.setUp(t)
 			l.writes = 8
 
-			code, stdout, stderr := l.run(t.Context(), "", args...)
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 
-			if code != wantCode || stdout != wantStdout || stderr != olderNotice+wantStderr {
-				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want %d, %q and %q",
-					args, code, stdout, stderr, wantCode, wantStdout, olderNotice+wantStderr)
+			if code != 1 || stdout != "" || stderr != olderRefused {
+				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.args, code, stdout, stderr, olderRefused)
 			}
 		})
 	}
 }
 
-func TestTheSummarySaysWhenTheRecordIsOlderOnce(t *testing.T) {
-	said := "\naffected: none\nlive specs: none\n.ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it can be read but not written until it's migrated\n" +
-		migrateFix + "\n# How to keep the record\n"
+func TestACommandThatDoesntReadTheRecordGoesOnAtAnOlderFormat(t *testing.T) {
+	filtering := func(l *ledger) string {
+		l.git.Stdout("rev-parse --path-format=absolute --git-path index", filepath.Join(l.root, ".git", "index")+"\n").Index(map[string]string{})
+		return packets("git-filter-client", "version=2") + packets("capability=clean", "capability=smudge") +
+			packets("command=clean", "pathname=.ledger/now.md") + packets("a plain line")
+	}
+	none := func(*ledger) string { return "" }
+	tests := []struct {
+		args    []string
+		arrange func(l *ledger) (stdin string)
+	}{
+		{[]string{"setup"}, none},
+		{[]string{"key", "list"}, none},
+		{[]string{"filter"}, filtering},
+		{[]string{"help"}, none},
+		{[]string{"show", "--help"}, none},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			l := newLedger(t)
+			stdin := tt.arrange(l)
+			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
+			l.writes = 8
+
+			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
+
+			if code != wantCode || stdout != wantStdout || stderr != wantStderr {
+				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want it as at the format this Ledger writes: %d, %q and %q",
+					tt.args, code, stdout, stderr, wantCode, wantStdout, wantStderr)
+			}
+		})
+	}
+}
+
+func TestAReaderGivenJSONRefusesAnOlderRecordInItsDocument(t *testing.T) {
+	const want = `{"error":{"kind":"failed","message":".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated",` +
+		`"fix":"run ledger migrate now, do the steps it prints, and commit, then run this command again"}}` + "\n"
+	for _, args := range [][]string{{"show", "D1", "--json"}, {"overview", "--json"}, {"list", "--json"}, {"area", "ipad", "--json"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			l := newLedger(t)
+			l.writes = 8
+
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != 1 || stdout != want || stderr != "" {
+				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want 1, %q and nothing", args, code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+// olderChecked is what a check, or a git hook, finds of the working tree or
+// the index while the record is format 7, to a Ledger that writes format 8.
+const olderChecked = ".ledger.toml: the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit\n"
+
+func TestACheckOfAnOlderRecordFindsOnlyThatItWaitsOnItsMigration(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"check"}, olderChecked},
+		{[]string{"check", "--staged"}, olderChecked},
+		{[]string{"check", "--json"}, `{"problems":[{"file":".ledger.toml","message":"the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit"}],"reports":[]}` + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			l := newLedger(t)
+			// A page citing what doesn't exist, which the check would
+			// otherwise refuse.
+			write(t, filepath.Join(l.root, ".ledger", "product.md"), "- A point (D8).\n")
+			l.git.Index(map[string]string{".ledger.toml": read(t, l.root, ".ledger.toml"), peopleFile: thePeople, ".ledger/record.jsonl": "", ".ledger/product.md": "- A point (D8).\n"})
+			l.writes = 8
+
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if code != 1 || stdout != tt.want || stderr != "" {
+				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want 1, %q alone, and nothing", tt.args, code, stdout, stderr, tt.want)
+			}
+		})
+	}
+}
+
+// writingFormat8 is l as a Ledger that writes format 8, its migration to 8
+// changing nothing.
+func writingFormat8(l *ledger) {
+	l.writes = 8
+	l.migrator.Migrations = append(migrate.Migrations(), migrate.Migration{
+		To:     8,
+		Brings: "nothing new",
+		Apply:  func(migrate.Texts) (migrate.Change, error) { return migrate.Change{}, nil },
+	})
+}
+
+func TestACheckOfACommitAtAnOlderFormatReadsItThroughTheMigrations(t *testing.T) {
+	for _, commit := range []string{"good", "bad"} {
+		t.Run(commit, func(t *testing.T) {
+			l, good, bad := pushed(t)
+			id := map[string]string{"good": good, "bad": bad}[commit]
+			wantCode, wantStdout, wantStderr := l.run(t.Context(), "", "check", "--commit", id)
+			writingFormat8(l)
+
+			code, stdout, stderr := l.run(t.Context(), "", "check", "--commit", id)
+
+			if code != wantCode || stdout != wantStdout || stderr != wantStderr {
+				t.Errorf("ledger check --commit of a format 7 commit, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want it judged as at format 8: %d, %q and %q",
+					code, stdout, stderr, wantCode, wantStdout, wantStderr)
+			}
+		})
+	}
+}
+
+func TestACheckOfACommitThatCantBeMigratedSaysWhy(t *testing.T) {
+	l, good, _ := pushed(t)
+	l.writes = 8
+
+	code, stdout, stderr := l.run(t.Context(), "", "check", "--commit", good)
+
+	want := "ledger: read commit " + good + " as format 8: this Ledger writes format 8 but has no migration to format 8, so it can't move the record from format 7\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger check --commit of a format 7 commit, with no migration to format 8 = %d, stdout %q, stderr %q; want 1, nothing, and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestTheSummaryOfAnOlderRecordSaysOnlyToMigrate(t *testing.T) {
 	for _, args := range [][]string{{"agent"}, {"hook", "session-start"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
@@ -543,8 +632,11 @@ func TestTheSummarySaysWhenTheRecordIsOlderOnce(t *testing.T) {
 
 			code, stdout, stderr := l.run(t.Context(), "", args...)
 
-			if code != 0 || !strings.Contains(stdout, said) || strings.Count(stdout, "run ledger migrate now") != 1 || stderr != "" {
-				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 0, holding %q once, and nothing", args, code, stdout, stderr, said)
+			want := "# Where the record stands\n" +
+				".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated\n" +
+				migrateFix + "\n# How to keep the record\n"
+			if code != 0 || !strings.HasPrefix(stdout, want) || stderr != "" {
+				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want 0, opening %q, then the practice, and nothing", args, code, stdout, stderr, want)
 			}
 		})
 	}

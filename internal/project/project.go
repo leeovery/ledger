@@ -346,27 +346,9 @@ func (p Project) withSettings(s settings.Settings) (Project, error) {
 			return Project{}, fmt.Errorf("%s: pages entry %q names %s, which is no page", settings.File, page, e)
 		}
 	}
-	p.Settings, p.rules = s, record.NewRules(peopleOf(s))
+	p.Settings, p.rules = s, record.NewRules(record.NewPeople(s.People, s.Contacts))
 	p.rules.WithRequired = s.Format >= settings.PeopleFormat
 	return p, nil
-}
-
-// peopleOf are the people and contacts s names. A record before format 7
-// names its people by name, so each is read as a person whose id is their
-// name: its log reads, and is checked, as it was written, until migrate
-// gives each an id.
-func peopleOf(s settings.Settings) record.People {
-	if s.Format >= settings.PeopleFormat {
-		return record.NewPeople(s.People, s.Contacts)
-	}
-	var persons []record.Named[record.Person]
-	for _, name := range append([]string{s.Former.Owner}, s.Former.People...) {
-		id := record.Person(name)
-		if name != "" && id != record.Claude && !slices.ContainsFunc(persons, func(p record.Named[record.Person]) bool { return p.ID == id }) {
-			persons = append(persons, record.Named[record.Person]{ID: id, Name: name})
-		}
-	}
-	return record.NewPeople(persons, nil)
 }
 
 // Rules are the rules the project's record is replayed by.
@@ -449,23 +431,26 @@ func (e *NewerFormatError) Fix() string { return "upgrade Ledger" }
 const migrateNow = "run ledger migrate now, do the steps it prints, and commit"
 
 // olderFormatError is a record at a format older than the one this Ledger
-// writes.
+// writes, which waits on its migration to be read or written (D6ujs8).
 type olderFormatError struct {
 	format int // the record's, from the settings
 	writes int // this Ledger's
 }
 
 func (e *olderFormatError) Error() string {
-	return fmt.Sprintf("%s: the record is format %d, older than this Ledger, which writes format %d, so it can be read but not written until it's migrated",
+	return fmt.Sprintf("%s: the record is format %d, older than this Ledger, which writes format %d, so it neither reads nor writes it until it's migrated",
 		settings.File, e.format, e.writes)
 }
 
-// Fix moves the record to the format this Ledger writes, then writes again.
+// Fix moves the record to the format this Ledger writes, then runs the
+// command again.
 func (e *olderFormatError) Fix() string { return migrateNow + ", then run this command again" }
 
-// OlderNotice is what a command that reads the record says beside what it
-// read, where the record's format, as its settings stood when the project
-// was opened, is older than the one this Ledger writes; "" where it isn't.
+// OlderNotice is what a command that reads a record locked on this machine
+// says beside what it read, where the record's format, as its settings
+// stood when the project was opened, is older than the one this Ledger
+// writes; "" where it isn't. Only a record locked here is read at an older
+// format, as Readable says.
 func (p Project) OlderNotice() string {
 	return OlderNotice(p.Settings.Format, p.writes)
 }
@@ -477,9 +462,9 @@ func OlderNotice(format, writes int) string {
 	return olderNotice(format, writes, migrateNow+", then run this command again")
 }
 
-// OlderHookNotice is what a git hook says of a record of format, as
-// OlderNotice does, but with nothing to run again: the commit or push the
-// hook checks goes on, or is refused, as it would be anyway.
+// OlderHookNotice is what a git hook, or a check, says of a record of
+// format, as OlderNotice does, but with nothing to run again: the commit or
+// push the hook checks goes on, or is refused, as the check says.
 func OlderHookNotice(format, writes int) string {
 	return olderNotice(format, writes, migrateNow)
 }
@@ -495,9 +480,31 @@ func olderNotice(format, writes int, fix string) string {
 
 // Writable is the problem with writing the record, as its settings stood when
 // the project was opened, where its format is older than the one this Ledger
-// writes. Reads go on; a writer is refused through Writer, under the lock.
+// writes. A writer of the log is refused through Writer, under the lock.
 func (p Project) Writable() error {
 	return FormatWritable(p.Settings.Format, p.writes)
+}
+
+// Readable is the problem with reading the record, as its settings stood
+// when the project was opened, where its format is older than the one this
+// Ledger writes: it waits on its migration to be read, as to be written
+// (D6ujs8). Where lock says the record is locked on this machine, which
+// can't migrate what it can't open, it is read as far as it opens.
+func (p Project) Readable(lock Lock) error {
+	if lock.Locked() {
+		return nil
+	}
+	return p.Writable()
+}
+
+// FormatIn is the format the settings tree holds name, and whether it
+// holds settings naming one.
+func FormatIn(tree fs.FS) (int, bool) {
+	text, err := fs.ReadFile(tree, settings.File)
+	if err != nil {
+		return 0, false
+	}
+	return settings.FormatOf(text)
 }
 
 // FormatWritable is the problem with writing a record of format to a Ledger

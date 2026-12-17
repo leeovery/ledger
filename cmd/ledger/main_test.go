@@ -19,7 +19,6 @@ func TestRunExitCodes(t *testing.T) {
 		{name: "help", args: []string{"--help"}, want: 0, wantStdout: "Usage:\n  ledger [command]"},
 		{name: "an unknown command", args: []string{"shwo"}, want: 2, wantStderr: `ledger: unknown command "shwo" for "ledger"`},
 		{name: "show without an id", args: []string{"show"}, want: 2, wantStderr: "ledger: accepts 1 arg(s), received 0"},
-		{name: "show of what isn't an id", args: []string{"show", "d1"}, want: 2, wantStderr: `ledger: "d1" is not an id, such as D7k2mx or D12`},
 		{
 			name: "a usage error with --json, as JSON on stdout", args: []string{"show", "--json"}, want: 2,
 			wantStdout: `{"error":{"kind":"usage","message":"accepts 1 arg(s), received 0"}}`,

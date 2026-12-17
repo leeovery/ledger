@@ -89,51 +89,36 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	// refuses what it can't, so it opens with the filter mended alone.
 	encrypting := deps
 	encrypting.Open = openWritable(mended)
-	// A writer refuses a record at an older format, and the summary and
-	// migrate say the format themselves: only readers give the notice. A
-	// writer of the log refuses it under the log's lock; the encrypt and
-	// access commands write the settings and access files, so refuse it as
-	// they open the project.
+	// A command that reads or writes the record refuses one at an older
+	// format, unless it is locked here, as the summary and migrate say for
+	// themselves (D6ujs8). A writer of the log refuses it under the log's
+	// lock; the encrypt and access commands write the settings and access
+	// files, so refuse it as they open the project. A check says itself
+	// where the record waits on its migration, or is locked, from what it
+	// reads; and access list reads only the access files: only the other
+	// readers open the record as far as the keys here do.
 	writes := deps
 	writes.Open = openWritable(deps.Open)
-	noticing := deps
-	noticing.Open = openNoticingOlder(deps.Open, deps.Err)
-	// A check says itself where the record is locked, from what it reads out
-	// of git, and access list reads only the access files: only the other
-	// readers open the record as far as the keys here do.
-	reads := noticing
-	reads.Open = openReading(noticing.Open, deps)
+	reads := deps
+	reads.Open = openReading(deps.Open, deps)
+	lists := deps
+	lists.Open = openReadable(deps.Open, deps)
 	root.AddCommand(newAddCommand(deps), newShowCommand(reads))
 	root.AddCommand(newOverviewCommand(reads))
 	root.AddCommand(newAreaCommand(reads))
 	root.AddCommand(newListCommand(reads))
 	root.AddCommand(newAffectedCommand(reads))
 	root.AddCommand(newSearchCommand(reads))
-	root.AddCommand(newCheckCommand(noticing))
+	root.AddCommand(newCheckCommand(deps))
 	root.AddCommand(newRefsCommand(reads))
 	root.AddCommand(newSetupCommand(deps))
 	root.AddCommand(newInitCommand(deps))
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
-	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes, noticing), newFilterCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes, lists), newFilterCommand(deps))
 	root.AddCommand(newJoinCommand(writes), newContactCommand(writes))
 	return root
-}
-
-// openNoticingOlder is open for a command that reads the record: where the
-// record is at an older format than this Ledger writes, it says so on w, a
-// line, and to migrate now, then goes on, so a session heals at its next
-// command whichever it is.
-func openNoticingOlder(open func(ctx context.Context) (project.Project, error), w io.Writer) func(ctx context.Context) (project.Project, error) {
-	return func(ctx context.Context) (project.Project, error) {
-		p, err := open(ctx)
-		if err != nil {
-			return p, err
-		}
-		sayNotice(w, p.OlderNotice())
-		return p, nil
-	}
 }
 
 // openWritable is open for a command that writes the record: where the

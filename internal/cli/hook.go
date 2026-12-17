@@ -185,8 +185,7 @@ type hookCheck struct {
 	cmd     *cobra.Command
 	checker check.Checker
 	p       project.Project
-	noticed bool // whether it has said the record is at an older format
-	locked  bool // whether it has said the record is locked on this machine
+	locked  bool // whether it has said the record is locked on this machine, and older where it is
 }
 
 func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
@@ -197,11 +196,13 @@ func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
 
 // check checks s, the index or a commit, prints what it found as ledger
 // check does, on stderr, which git shows for a push as for a commit, and
-// reports whether it refused. Where the record s holds is at an older
-// format, it says so first, and to migrate, and where it is locked on this
-// machine, it says so, each once however many subjects the hook checks.
-// Where there was nothing to check, as on a branch from before Ledger, it
-// says nothing.
+// reports whether it refused: the check refuses the index while the record
+// is at an older format, a commit of code alone included. Where the record
+// is locked on this machine, it says so, once however many subjects the
+// hook checks, first saying the record is at an older format where it is:
+// the check passes an older record only where it is locked here. Where
+// there was nothing to check, as on a branch from before Ledger, it says
+// nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
 	result, err := h.judge(s)
 	return result.Refused(), err
@@ -214,12 +215,9 @@ func (h *hookCheck) judge(s check.Subject) (check.Result, error) {
 	if err != nil || result.Nothing {
 		return check.Result{}, err
 	}
-	if notice := project.OlderHookNotice(result.Format, h.p.Writes()); notice != "" && !h.noticed {
-		h.noticed = true
-		sayNotice(h.cmd.ErrOrStderr(), notice)
-	}
 	if result.Lock.Locked() && !h.locked {
 		h.locked = true
+		sayNotice(h.cmd.ErrOrStderr(), project.OlderHookNotice(result.Format, h.p.Writes()))
 		sayNotice(h.cmd.ErrOrStderr(), checkedLocked(result.Lock))
 	}
 	return result, writeCheck(h.cmd.ErrOrStderr(), result)

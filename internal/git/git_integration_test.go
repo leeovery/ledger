@@ -4,6 +4,7 @@ package git_test
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -816,6 +817,43 @@ func TestChangesSentAreTheCommitsTheRemoteLacksAndTheFilesEachChanged(t *testing
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("ChangesSent() pushing to %s = %+v, %v; want %+v", name, got, err, want)
 		}
+	}
+}
+
+func TestChangingFollowsEveryRefAndEverySideOfAMergeTheFileIsTheSameOnBothSidesOf(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 6\n")
+	commitAll(t, repo, "root")
+	root := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "other")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 7\n")
+	commitAll(t, repo, "other moves on")
+	other := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "feature", "main")
+	writeFile(t, filepath.Join(repo, "README.md"), "feature\n")
+	commitAll(t, repo, "before")
+	before := commitOf(t, r, "HEAD")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 7\n")
+	commitAll(t, repo, "feature moves on")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 7\n")
+	commitAll(t, repo, "main moves on")
+	main := commitOf(t, r, "HEAD")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "feature")
+	merge := commitOf(t, r, "HEAD")
+	byCommit := func(a, b git.Parented) int { return cmp.Compare(a.Commit, b.Commit) }
+
+	got, err := r.Changing(t.Context(), merge, []string{main}, ".ledger.toml")
+
+	want := []git.Parented{{Commit: feature, Parents: []string{before}}, {Commit: other, Parents: []string{root}}}
+	slices.SortFunc(want, byCommit)
+	if slices.SortFunc(got, byCommit); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Changing(the merge, not main) = %+v, %v; want %+v: the feature's change beyond main, though the merge takes .ledger.toml from both alike, and the other branch's", got, err, want)
+	}
+	if got, err := r.Changing(t.Context(), merge, nil, ".ledger.toml"); err != nil || len(got) != 4 || got[len(got)-1].Commit != root {
+		t.Errorf("Changing(the merge) = %+v, %v; want the four changes, the root's last", got, err)
 	}
 }
 

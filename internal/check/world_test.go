@@ -92,10 +92,10 @@ func (mapTree) Links() []git.Link { return nil }
 
 func (mapTree) Target(p string) string { return p }
 
-// inCommit is what judge reads of tree, held as a commit of the project p
-// holds it.
+// inCommit is what judge reads of tree, held as a commit of the project p,
+// at p's format, holds it.
 func inCommit(p project.Project, tree fstest.MapFS) subjectView {
-	return subjectView{tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p}
+	return subjectView{tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p, format: p.Settings.Format}
 }
 
 // ledgerTree is a tree holding the log of these lines, the session file and

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/markdown"
@@ -82,9 +83,17 @@ func defaultRef(tree fs.FS, branch string) ref {
 // lineage is what the subject keeps: the text its refs hold.
 type lineage struct {
 	refs      []ref
-	onDefault bool           // a commit the default branch holds, which adds nothing of its own
-	mend      mend           // what a mend of a clash may change of the log
-	sc        record.Scanner // reads the ids a line of the log names
+	onDefault bool // a commit the default branch holds, which adds nothing of its own
+	// before is a commit at a format older than the one its Ledger writes,
+	// read through the migrations, whose every line a commit before that
+	// format holds: itself.
+	before bool
+	// earlier, where set, gives the lines of the log the commits before the
+	// format its Ledger writes hold, as pastFormat reads them; asked only of
+	// a line a rule refuses, as it asks git.
+	earlier func() (map[string]bool, error)
+	mend    mend           // what a mend of a clash may change of the log
+	sc      record.Scanner // reads the ids a line of the log names
 	// tips are the default branch's tips, each read by readTip only where a
 	// clash asks which line they hold.
 	tips    []string
@@ -142,8 +151,10 @@ func heldPaths(s settings.Settings) []string {
 // text where it meets each of the default branch's refs, and a pushed tip
 // of the default branch what the remote held of it, each commit's text
 // opened with the keys of its own time where p or the commit's own settings
-// keep the record encrypted. A subject with nothing committed before it
-// keeps nothing.
+// keep the record encrypted, and read through the migrations where the
+// commit is at an older format than p's. Each also counts as held the lines
+// of the commits before p's format, as pastFormat finds them. A subject
+// with nothing committed before it keeps nothing.
 func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subject, tip string) (lineage, error) {
 	if tip == "" {
 		return lineage{}, nil
@@ -155,7 +166,14 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 		if err != nil {
 			return git.Tree{}, err
 		}
-		return rd.opened(ctx, p, commit, t)
+		if format, ok := project.FormatIn(t); ok && format < p.Writes() {
+			// The migrations read files held leaves out, as the session
+			// files of the layout before format 7.
+			if t, err = repo.CommitTree(ctx, commit, paths, everything); err != nil {
+				return git.Tree{}, err
+			}
+		}
+		return rd.current(ctx, p, commit, t)
 	}
 	d, err := repo.DefaultBranch(ctx)
 	if err != nil {
@@ -166,6 +184,8 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 		return lineage{}, err
 	}
 	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) }}
+	past := pastFormat{repo: repo, treeOf: treeOf, writes: p.Writes()}
+	l.earlier = sync.OnceValues(func() (map[string]bool, error) { return past.lines(ctx, tip, bases) })
 	if subject.isCommit() {
 		if l.onDefault, err = onDefault(ctx, repo, d, bases, tip); err != nil {
 			return lineage{}, err
@@ -190,6 +210,84 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 		return lineage{}, err
 	}
 	return l, nil
+}
+
+// pastFormat reads, in repo, the commits before the format writes, each
+// commit's tree as treeOf reads it.
+type pastFormat struct {
+	repo   git.Repo
+	treeOf func(commit string) (git.Tree, error)
+	writes int
+}
+
+// lines are the lines of the log the commits before the format hold,
+// beyond bases: each parent at an older format of a commit that tip or any
+// ref holds, and none of bases does, that moved the settings on to the
+// format or later, as a branch that migrated itself did. Any ref, as a
+// merge's index has no MERGE_HEAD while its hook runs to say which branch
+// it joins. Lines made before the rules that judge them now count as held,
+// as a commit before that format held them (D6ujs8).
+func (pf pastFormat) lines(ctx context.Context, tip string, bases []git.Branch) (map[string]bool, error) {
+	not := make([]string, len(bases))
+	for i, b := range bases {
+		not[i] = b.Commit
+	}
+	changes, err := pf.repo.Changing(ctx, tip, not, settings.File)
+	if err != nil {
+		return nil, err
+	}
+	lines := make(map[string]bool)
+	for _, c := range changes {
+		older, err := pf.olderParents(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		for _, parent := range older {
+			tree, err := pf.treeOf(parent)
+			if err != nil {
+				return nil, err
+			}
+			log, err := read(tree, project.LogPath)
+			if err != nil {
+				return nil, err
+			}
+			for _, line := range record.LineTexts(log.data) {
+				lines[line] = true
+			}
+		}
+	}
+	return lines, nil
+}
+
+// olderParents are c's parents whose settings name a format older than the
+// one pf reads before, where c's own name it or a later one; none otherwise.
+func (pf pastFormat) olderParents(ctx context.Context, c git.Parented) ([]string, error) {
+	format, err := formatAt(ctx, pf.repo, c.Commit)
+	if err != nil || format < pf.writes {
+		return nil, err
+	}
+	var older []string
+	for _, parent := range c.Parents {
+		format, err := formatAt(ctx, pf.repo, parent)
+		if err != nil {
+			return nil, err
+		}
+		if format > 0 && format < pf.writes {
+			older = append(older, parent)
+		}
+	}
+	return older, nil
+}
+
+// formatAt is the format the settings the commit holds name; 0 where it
+// holds none naming one.
+func formatAt(ctx context.Context, repo git.Repo, commit string) (int, error) {
+	t, err := repo.CommitTree(ctx, commit, []string{settings.File}, everything)
+	if err != nil {
+		return 0, err
+	}
+	format, _ := project.FormatIn(t)
+	return format, nil
 }
 
 // heads finds the refs of HEAD and a merge under way, in repo, whose
@@ -402,8 +500,9 @@ func (m mend) renamed(c line) bool {
 // heldLines are the lines of the subject's log, in tree, by number from 1,
 // that a ref of the lineage holds, wherever git's union rule put them: the
 // first copy of each, as the log is read, a later copy being no entry. A
-// line no ref holds is the subject's own. A commit the default branch holds
-// holds every line it has.
+// line no ref holds is the subject's own. A commit the default branch
+// holds, or one before the format its Ledger writes, holds every line it
+// has.
 func heldLines(tree fs.FS, l lineage) (map[int]bool, error) {
 	now, err := read(tree, project.LogPath)
 	if err != nil {
@@ -422,7 +521,7 @@ func heldLines(tree fs.FS, l lineage) (map[int]bool, error) {
 	lines := make(map[int]bool)
 	seen := make(map[string]bool)
 	for i, line := range record.LineTexts(now.data) {
-		if l.onDefault || committed[line] && !seen[line] {
+		if l.onDefault || l.before || committed[line] && !seen[line] {
 			lines[i+1] = true
 		}
 		seen[line] = true

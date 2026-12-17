@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -419,4 +420,135 @@ func reopen(t *testing.T, p project.Project, writes int) project.Project {
 		t.Fatal(err)
 	}
 	return again
+}
+
+// committedTree is every file under root but git's, as a commit holding them
+// reads out of git, each read.
+func committedTree(t *testing.T, root string) git.Tree {
+	t.Helper()
+	const commit = "1111111111111111111111111111111111111111"
+	files := snapshot(t, root)
+	maps.DeleteFunc(files, func(f, _ string) bool { return strings.HasPrefix(f, ".git/") })
+	tree, err := git.Repo{Runner: gittest.New().Tree(commit, files)}.CommitTree(t.Context(), commit, []string{"."}, func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
+// filesOf is every file tree holds, by its path, with its text.
+func filesOf(t *testing.T, tree fs.FS) map[string]string {
+	t.Helper()
+	files := make(map[string]string)
+	err := fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(tree, p)
+		files[p] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestCurrentReadsACommitAtFormat6AsTheMigrationWritesItButItsAccessFiles(t *testing.T) {
+	p := format6(t)
+	tree := committedTree(t, p.Root)
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := migrate.Current(migrate.Migrations(), p, tree)
+
+	if err != nil {
+		t.Fatalf("Current() error = %v", err)
+	}
+	want := filesOf(t, committedTree(t, p.Root))
+	delete(want, ".ledger/access/"+lee)
+	want[".ledger/access/LEE"] = "recipient: age1pq1x\n"
+	if read := filesOf(t, got); !maps.Equal(read, want) {
+		t.Errorf("Current() reads\n%q\nwant what migrate writes, the access file as it was\n%q", read, want)
+	}
+	if before := filesOf(t, tree); before[settings.File] != settings6 {
+		t.Errorf("the tree read through the migrations holds settings %q after, want it left as it was", before[settings.File])
+	}
+}
+
+func TestCurrentReadsACommitHoldingAccessFilesTheMigrationRefuses(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, ".ledger/access/sam", "recipient: age1pq1y\n")
+	tree := committedTree(t, p.Root)
+
+	got, err := migrate.Current(migrate.Migrations(), p, tree)
+
+	if err != nil {
+		t.Fatalf("Current() of a commit holding Sam's access file beside Lee's error = %v, want it read", err)
+	}
+	if f := filesOf(t, got); f[".ledger/access/sam"] == "" || f[".ledger/access/LEE"] == "" || f[logFile] != format7Log {
+		t.Errorf("Current() reads\n%q\nwant both access files as they were, and the log migrated", f)
+	}
+}
+
+func TestCurrentLeavesATreeItHasNothingToMigrate(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+	}{
+		{"at the format this Ledger writes", map[string]string{settings.File: "format = 7\n", logFile: decision("D1", "one")}},
+		{"holding no settings", map[string]string{"README.md": "# Old\n"}},
+		{"its format newer", map[string]string{settings.File: "format = 8\n", logFile: decision("D1", "one")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const commit = "1111111111111111111111111111111111111111"
+			tree, err := git.Repo{Runner: gittest.New().Tree(commit, tt.files)}.CommitTree(t.Context(), commit, []string{"."}, func(string) bool { return true })
+			if err != nil {
+				t.Fatal(err)
+			}
+			ran := false
+			migrations := []migrate.Migration{{To: 7, Reads: []migrate.Part{migrate.Log}, Apply: func(migrate.Texts) (migrate.Change, error) {
+				ran = true
+				return migrate.Change{}, nil
+			}}}
+
+			got, err := migrate.Current(migrations, newProject(t, 7), tree)
+
+			if err != nil || ran || !maps.Equal(filesOf(t, got), tt.files) {
+				t.Errorf("Current() = %q, %v, a migration run %t; want the tree as it was, none run", filesOf(t, got), err, ran)
+			}
+		})
+	}
+}
+
+func TestCurrentSaysWhichMigrationFailed(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, logFile, "not a line of the log\n")
+
+	_, err := migrate.Current(migrate.Migrations(), p, committedTree(t, p.Root))
+
+	if want := "the migration to format 7 failed: .ledger/record.jsonl:1: "; err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("Current() of a log that doesn't parse error = %v, want it to start %q", err, want)
+	}
+}
+
+func TestCurrentHandsAMigrationThePagesTheTreeHolds(t *testing.T) {
+	p := newProject(t, 2)
+	write(t, p.Root, settings.File, settings1+"pages = [\"docs/*.md\"]\n")
+	write(t, p.Root, "docs/a.md", "# A (D1)\n")
+	var handed []string
+	migrations := []migrate.Migration{{To: 2, Reads: []migrate.Part{migrate.Pages}, Apply: func(in migrate.Texts) (migrate.Change, error) {
+		handed = slices.Sorted(maps.Keys(in))
+		return migrate.Change{Did: "read the pages"}, nil
+	}}}
+
+	if _, err := migrate.Current(migrations, p, committedTree(t, p.Root)); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{productFile, "docs/a.md"}; !slices.Equal(handed, slices.Sorted(slices.Values(want))) {
+		t.Errorf("a migration reading the pages of a commit is handed %q, want %q", handed, want)
+	}
 }

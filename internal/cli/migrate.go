@@ -17,7 +17,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 		Use:   "migrate",
 		Short: "Move the record to the format this Ledger writes",
 		Long: "Move the record from the format .ledger.toml names to the one this Ledger writes, through each numbered " +
-			"migration in turn. Every other command refuses to write until it has. The migrations run in memory, the log " +
+			"migration in turn. Every other command that reads or writes the record refuses it until it has, unless the record is locked on " +
+			"this machine, which can't migrate it; a check reads an older commit through the migrations. The migrations run in memory, the log " +
 			"they leave must load and the settings they leave must read, and then every file they changed is written, " +
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
 			"which migration failed and why. It stages every file it wrote or removed, a file it moved as both, and commits nothing. " +

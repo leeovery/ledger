@@ -188,17 +188,16 @@ func TestAsReadsTheSettingsTheTreeHolds(t *testing.T) {
 	}
 }
 
-func TestARecordBeforeFormat7NamesItsPeopleByName(t *testing.T) {
-	p, err := Open(t.Context(), repoAt(newProject(t, "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\", \"Lee\", \"Claude\"]\n")), record.Format)
+func TestARecordBeforeFormat7HasNoPeopleUntilMigrated(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")), record.Format)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got := p.Rules().People.Persons()
+	people := p.Rules().People
 
-	want := []record.Named[record.Person]{{ID: "Lee", Name: "Lee"}, {ID: "Dalia", Name: "Dalia"}}
-	if !slices.Equal(got, want) || len(p.Rules().People.Contacts()) != 0 {
-		t.Errorf("People of a format 6 record = %v, contacts %v; want %v, each by name, and no contacts", got, p.Rules().People.Contacts(), want)
+	if len(people.Persons()) != 0 || len(people.Contacts()) != 0 {
+		t.Errorf("the people of a format 6 record = %v, contacts %v; want none: only the migration reads a record's people by name", people.Persons(), people.Contacts())
 	}
 }
 
@@ -389,10 +388,12 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 	}
 }
 
-func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
+// olderFormat is how Ledger refuses a record at format 1, to read it or
+// write it, where it writes format 2.
+const olderFormat = ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it neither reads nor writes it until it's migrated"
+
+func TestARecordOfAnOlderFormatIsNeitherWrittenNorRead(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
-	write(t, filepath.Join(root, ".ledger", "record.jsonl"),
-		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"t","text":"x"}`+"\n")
 	p, err := Open(t.Context(), repoAt(root), 2)
 	if err != nil {
 		t.Fatal(err)
@@ -400,12 +401,35 @@ func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
 
 	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(decision))
 
-	want := ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated"
-	if fix := fixOf(err); err == nil || err.Error() != want || fix != migrateFix {
-		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, want, migrateFix)
+	if fix := fixOf(err); err == nil || err.Error() != olderFormat || fix != migrateFix {
+		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, olderFormat, migrateFix)
 	}
-	if s, err := p.Loader().Load(t.Context()); err != nil || len(s.Lines()) != 1 {
-		t.Errorf("Load() = %v; want the record read", err)
+	if err := p.Readable(Lock{}); err == nil || err.Error() != olderFormat || fixOf(err) != migrateFix {
+		t.Errorf("Readable() = %v; want %q, fix %q", err, olderFormat, migrateFix)
+	}
+}
+
+func TestARecordOfAnOlderFormatLockedHereIsReadAsFarAsItOpens(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 1\nowner = \"Lee\"\n")), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = p.Readable(Lock{File: LogPath, Line: 1, Key: "k7x2"})
+
+	if err != nil {
+		t.Errorf("Readable() of an older record locked here = %v, want nil: a machine that can't open it can't migrate it", err)
+	}
+}
+
+func TestARecordAtTheFormatThisLedgerWritesIsReadable(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 2\nowner = \"Lee\"\n")), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.Readable(Lock{}); err != nil {
+		t.Errorf("Readable() = %v, want nil", err)
 	}
 }
 
@@ -501,7 +525,7 @@ func TestFormatWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
 		},
 		{
 			name: "an older record", format: 1, writes: 2,
-			want:    ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated",
+			want:    olderFormat,
 			wantFix: migrateFix,
 		},
 	}
@@ -605,6 +629,30 @@ func TestFilesReportsAreNumberedByTheirNames(t *testing.T) {
 	}
 	if want := []int{6, 123}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("Reports() = %v, %v; want %v", got, err, want)
+	}
+}
+
+func TestSharedReportsAreTheNumbersTwoOrMoreReportFilesHave(t *testing.T) {
+	files := []string{
+		".ledger/research/07-survey.md",
+		".ledger/research/06-willow.md",
+		".ledger/research/12-b.md",
+		".ledger/research/006-alder.md",
+		".ledger/research/12-a.md",
+		".ledger/research/notes.md",
+		".ledger/research/09-folder/09-inside.md",
+		".ledger/research/09-other.md",
+		"docs/07-survey.md",
+	}
+
+	got := SharedReports(files)
+
+	want := []SharedReport{
+		{ID: "R6", Files: []string{".ledger/research/006-alder.md", ".ledger/research/06-willow.md"}},
+		{ID: "R12", Files: []string{".ledger/research/12-a.md", ".ledger/research/12-b.md"}},
+	}
+	if !slices.EqualFunc(got, want, func(a, b SharedReport) bool { return a.ID == b.ID && slices.Equal(a.Files, b.Files) }) {
+		t.Errorf("SharedReports() = %+v, want %+v", got, want)
 	}
 }
 

@@ -34,7 +34,8 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
 			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
-			"where it stands, and still prints the practice. " +
+			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
+			"unless the record is locked on this machine, which can't migrate it. " +
 			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -50,11 +51,13 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
 // the settings don't, there are no people to word the practice for, so it
-// says why alone. Where the record's format is newer than this Ledger knows, it
-// says so in place of where the record stands, then prints the practice;
-// where it is older, it says so after. Where git holds settings the
-// working tree doesn't, it says so, and what to do, alone. Its error is a folder not set up for
-// Ledger, or a failure to ask git or to write.
+// says why alone. Where the record's format is newer than this Ledger knows,
+// or older, it says so, and only that, in place of where the record stands,
+// then prints the practice; but a record locked on this machine, which
+// can't migrate it, is summed up as far as it opens, its older format said
+// after. Where git holds settings the working tree doesn't, it says so, and
+// what to do, alone. Its error is a folder not set up for Ledger, or a
+// failure to ask git or to write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	out := &lines{w: deps.Out}
 	p, err := deps.Open(ctx)
@@ -70,6 +73,16 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		return out.err
 	case err != nil:
 		writeUnreadable(out, err)
+		return out.err
+	}
+	lock, err := lockIfOlder(ctx, deps, p)
+	if err != nil {
+		writeUnreadable(out, err)
+		return out.err
+	}
+	if err := p.Readable(lock); err != nil {
+		writeInstead(out, err)
+		writePractice(out, atKeyboard, record.DefaultKinds())
 		return out.err
 	}
 	repo := p.Git(deps.Git)
@@ -95,6 +108,17 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	writeFormat(out, p)
 	writePractice(out, me.name(), p.Rules().Kinds)
 	return out.err
+}
+
+// lockIfOlder is where p's record is locked on this machine, asked only of
+// a record at an older format, which waits on its migration unless it is:
+// no other summary needs it before reading the record.
+func lockIfOlder(ctx context.Context, deps Deps, p project.Project) (project.Lock, error) {
+	if p.Writable() == nil {
+		return project.Lock{}, nil
+	}
+	_, lock, err := lockHere(ctx, deps, p)
+	return lock, err
 }
 
 // atKeyboard is how the practice names the person at the keyboard where
@@ -172,7 +196,8 @@ func writeSettingsElsewhere(ctx context.Context, out *lines, deps Deps, elsewher
 
 // writeInstead says, where the summary would be, why the record can't be
 // summed up from here, and what to do: the record at a format newer than
-// this Ledger knows, or the settings in git but not in the working tree.
+// this Ledger knows, or older, waiting on its migration, or the settings in
+// git but not in the working tree.
 func writeInstead(out *lines, err error) {
 	out.say("# Where the record stands")
 	out.say("%s", messageOf(err))
@@ -180,7 +205,8 @@ func writeInstead(out *lines, err error) {
 }
 
 // writeFormat says, where the record's format is older than the one this
-// Ledger writes, that it can't be written until it's migrated, and how.
+// Ledger writes, as only a record locked on this machine is summed up at,
+// that it can't be read or written until it's migrated, and how.
 func writeFormat(out *lines, p project.Project) {
 	if err := p.Writable(); err != nil {
 		out.say("%s", messageOf(err))

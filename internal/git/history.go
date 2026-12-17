@@ -230,6 +230,34 @@ func (r Repo) DefaultBases(ctx context.Context, d DefaultBranch, tip string) ([]
 	return bases, nil
 }
 
+// Parented is a commit, and its parents.
+type Parented struct {
+	Commit  string
+	Parents []string
+}
+
+// Changing are the commits tip or any ref holds, and none of not holds,
+// that change the file at path, from the repository's root, newest first,
+// each with its parents. Every side of a merge is followed, and a merge is
+// among them where the file differs from one of its parents.
+func (r Repo) Changing(ctx context.Context, tip string, not []string, path string) ([]Parented, error) {
+	args := []string{"log", "--full-history", "--format=%H %P", "--all", "--end-of-options", tip}
+	for _, n := range not {
+		args = append(args, "^"+n)
+	}
+	out, err := r.git(ctx, append(append(args, "--"), pathspecs([]string{path})...)...)
+	if err != nil {
+		return nil, err
+	}
+	var commits []Parented
+	for line := range strings.Lines(string(out)) {
+		if ids := strings.Fields(line); len(ids) > 0 {
+			commits = append(commits, Parented{Commit: ids[0], Parents: ids[1:]})
+		}
+	}
+	return commits, nil
+}
+
 // IsAncestor reports whether the commit a is part of b's history.
 func (r Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	_, ok, err := r.query(ctx, "merge-base", "--is-ancestor", "--end-of-options", a, b)

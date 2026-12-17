@@ -25,8 +25,9 @@ type judged struct {
 // section or a heading in a frozen file, and the ids it names exist; each
 // line the subject adds names only the people the settings know now; each
 // file under sessions/ is a session file, named for a person's id, and none
-// uses a heading twice; no live spec is named as a built spec is; and each
-// page cites only what is in force or open. It reports a
+// uses a heading twice; no live spec is named as a built spec is; no two
+// research reports have one number; and each page cites only what is in
+// force or open. It reports a
 // heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
@@ -49,7 +50,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	j.problems = slices.Concat(l.problems, sessions, specNames(v.tree))
+	j.problems = slices.Concat(l.problems, sessions, specNames(v.tree), sharedReports(v.tree))
 	if state != nil {
 		cited := citations(pages.read, state, reports)
 		j.problems = append(j.problems, cited.problems...)
@@ -66,9 +67,9 @@ type logJudged struct {
 }
 
 // judgeLog judges the subject's log and what its entries name, holding each
-// line the subject holds of its own to the people its rules know now. It
-// gives the record replayed, or nil where it doesn't replay, and the
-// research reports.
+// line the subject adds, as ifAdded says, to the people its rules know now
+// and to who speaks. It gives the record replayed, or nil where it doesn't
+// replay, and the research reports.
 func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.State, record.Reports, logJudged, error) {
 	rules := v.p.Rules()
 	log, err := read(v.tree, project.LogPath)
@@ -83,12 +84,19 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	if err != nil {
 		return nil, record.Reports{}, logJudged{}, err
 	}
+	texts := record.LineTexts(log.data)
 	var j logJudged
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
-		if err := rules.EnsurePeople(l.Entry); err != nil && !v.held[l.Num] {
-			j.problems = append(j.problems, logProblems(&record.LineError{Num: l.Num, Err: err})...)
+		var refused []error
+		if err := rules.EnsurePeople(l.Entry); err != nil {
+			refused = append(refused, &record.LineError{Num: l.Num, Err: err})
 		}
+		found, err := v.ifAdded(l, texts[l.Num-1], refused)
+		if err != nil {
+			return nil, record.Reports{}, logJudged{}, err
+		}
+		j.problems = append(j.problems, found...)
 	}
 	state, err := record.Replay(lines, rules)
 	// A log that doesn't replay can't say which entries are in force, so
@@ -107,11 +115,30 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(state.References(l)...)...)
-		if !v.held[l.Num] {
-			j.problems = append(j.problems, logProblems(state.Speaks(l)...)...)
+		found, err := v.ifAdded(l, texts[l.Num-1], state.Speaks(l))
+		if err != nil {
+			return nil, record.Reports{}, logJudged{}, err
 		}
+		j.problems = append(j.problems, found...)
 	}
 	return state, reports, j, nil
+}
+
+// ifAdded are refused, the refusals of the subject's line l, whose text is
+// text, as findings, where the subject adds l: none where a ref holds it,
+// or a commit before the format the subject is at held it, which is asked
+// only of a line a rule refuses, as it asks git.
+func (v subjectView) ifAdded(l record.Line, text string, refused []error) ([]Finding, error) {
+	if len(refused) == 0 || v.held[l.Num] {
+		return nil, nil
+	}
+	if v.lineage.earlier != nil {
+		earlier, err := v.lineage.earlier()
+		if err != nil || earlier[text] {
+			return nil, err
+		}
+	}
+	return logProblems(refused...), nil
 }
 
 // unreplayed is why the log, text, doesn't replay, on its line, with how to
@@ -195,6 +222,21 @@ func specNames(tree project.Tree) []Finding {
 		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
 			"is named %s, as the built spec %s is: the record names a spec by its name, live or built, so rename this one with git mv, to a name no spec has",
 			name, name.Built())})
+	}
+	return problems
+}
+
+// sharedReports are the problems with the research reports in tree: each
+// file after the first that one report is, naming the first, as the record
+// names a report by its number alone, so the two would read as one.
+func sharedReports(tree project.Tree) []Finding {
+	var problems []Finding
+	for _, r := range project.SharedReports(tree.Files()) {
+		for _, f := range r.Files[1:] {
+			problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+				"is research report %s, as %s is: the record names a report by its number, so each number is one file's; rename one of the two with git mv, to a number no report has",
+				r.ID, r.Files[0])})
+		}
 	}
 	return problems
 }
