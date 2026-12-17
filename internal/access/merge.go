@@ -40,27 +40,41 @@ func FilesIn(t Tree) (Files, error) {
 }
 
 // Crossed reports whether ours and theirs, the two sides of a merge, each
-// changed the files in Dir since base, where they parted: an access file
-// or a request added, changed or taken out. A merge where access changed
-// on both sides ends with a rotate run in it, as such changes crossing can
-// leave the newest project key with someone who has left, or whose access
-// was taken away, or a ring short of the other side's key (D529g4).
+// changed the access files in Dir since base, where they parted: one
+// added, as a grant adds one, changed or taken out. A merge where access
+// changed on both sides ends with a rotate run in it, as such changes
+// crossing can leave the newest project key with someone who has left, or
+// whose access was taken away, or a ring short of the other side's key
+// (D529g4). A request locks no ring, so carries no key to anyone: one
+// added or taken out changes no access, and two joins on two branches
+// merge with no rotate, which neither joiner, holding no access, could run.
 func Crossed(base, ours, theirs Files) bool {
-	return !maps.Equal(base, ours) && !maps.Equal(base, theirs)
+	rings := base.accessFiles()
+	return !maps.Equal(rings, ours.accessFiles()) && !maps.Equal(rings, theirs.accessFiles())
 }
 
 // Unrotated are the names of the access files merged, what a merge of ours
-// and theirs holds, holds as either side holds them, requests aside, in
-// order: a rotate in the merge writes every access file afresh, so where
-// one stands as a side left it, none has run (D529g4).
+// and theirs holds, holds as either side holds them, in order: a rotate in
+// the merge writes every access file afresh, so where one stands as a side
+// left it, none has run (D529g4).
 func Unrotated(merged, ours, theirs Files) []string {
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(merged)) {
-		if _, request, ok := nameOf(name); !ok || request {
-			continue
-		}
-		if text := merged[name]; text == ours[name] || text == theirs[name] {
+	for name, text := range merged.accessFiles() {
+		if text == ours[name] || text == theirs[name] {
 			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// accessFiles are f's access files, its requests and any file named as
+// neither aside.
+func (f Files) accessFiles() Files {
+	out := make(Files)
+	for name, text := range f {
+		if _, request, ok := nameOf(name); ok && !request {
+			out[name] = text
 		}
 	}
 	return out

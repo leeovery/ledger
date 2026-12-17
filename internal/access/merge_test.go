@@ -11,19 +11,27 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-func TestCrossedIsEachSideChangingTheFilesSinceTheyParted(t *testing.T) {
-	base := access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1"}
+// A request locks no ring, so only access files count toward a crossing:
+// two joins, or a join beside a grant, merge with no rotate.
+func TestCrossedIsEachSideChangingTheAccessFilesSinceTheyParted(t *testing.T) {
+	base := access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim"}
 	tests := []struct {
 		name         string
 		ours, theirs access.Files
 		want         bool
 	}{
 		{"neither side changed them", base, base, false},
-		{"ours alone changed one", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2"}, base, false},
-		{"theirs alone took one out", base, access.Files{"p4tq8n": "lee 2"}, false},
-		{"ours rotated and theirs took one out", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2"}, access.Files{"p4tq8n": "lee 3"}, true},
-		{"ours added a request and theirs one access file", access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim"},
-			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p3t6h5": "dana"}, true},
+		{"ours alone changed one", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"}, base, false},
+		{"theirs alone took one out", base, access.Files{"p4tq8n": "lee 2", "p6gc8z.request": "kim"}, false},
+		{"ours rotated and theirs took one out", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"}, access.Files{"p4tq8n": "lee 3", "p6gc8z.request": "kim"}, true},
+		{"ours added an access file and theirs another", access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "p7qkex": "pat"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "p3t6h5": "dana"}, true},
+		{"ours took a request out and theirs added one", access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "p3t6h5.request": "dana"}, false},
+		{"ours added a request and theirs granted one", access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "p3t6h5.request": "dana"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, false},
+		{"ours rotated and theirs granted a request", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

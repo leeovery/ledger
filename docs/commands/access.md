@@ -73,24 +73,25 @@ New lines seal with the new key on your machine at once. On other machines, they
 
 ## Access changed on two branches
 
-If both sides of a merge changed `.ledger/access/`, Ledger refuses the merge until a new project key is made in it. Here, Pat was given access on a branch while Dana left on `main`:
+If both sides of a merge changed the access files, Ledger refuses the merge until a new project key is made in it. Here, Pat was given access on a branch while Dana left on `main`:
 
 ```text
-both sides of this merge changed .ledger/access since they parted, and .ledger/access/p6n69r and .ledger/access/p8n6x5 are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge
+both sides of this merge changed the access files in .ledger/access since they parted, and .ledger/access/p9b2h2 and .ledger/access/p9wpum are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge
 ```
 
 Run `ledger access rotate`, then commit the merge:
 
 ```text
-made the project key c69ffac1, and locked it, with both sides' rings, for Sam, Pat
+made the project key ea3798f7, and locked it, with both sides' rings, for Sam, Pat
 staged .ledger/access/
 next: commit the merge, and push
-new lines seal with c69ffac1 here at once, and on other machines once it reaches the default branch
+new lines seal with ea3798f7 here at once, and on other machines once it reaches the default branch
 ```
 
 - The rotate reads both sides from git, so it works even if git stopped on a conflict in the access files.
 - Both rings stay, so every line sealed on either side still opens.
 - Anyone who left, or whose access was taken, on either side, gets no file and no new key.
+- A request gives no access, so it counts on neither side. Two people joining on two branches at once merge as usual.
 
 Merge a branch that changes access: never rebase or cherry-pick it. Ledger doesn't catch a rebase, which can leave someone who has left holding the newest key.
 

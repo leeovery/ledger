@@ -18,7 +18,7 @@ const (
 
 // crossingRefused is what the hooks say of a merge where both sides changed
 // access and no rotate has run in it.
-const crossingRefused = "both sides of this merge changed .ledger/access since they parted"
+const crossingRefused = "both sides of this merge changed the access files in .ledger/access since they parted"
 
 // trio is a pair whose people are Lee, Sam and Dana, Sam given access, and
 // Dana with a keys folder and a key of her own, given access only where a
@@ -354,4 +354,54 @@ func TestAMergeWhereOneSideChangedAccessPasses(t *testing.T) {
 	if out, err := tr.gitMay("merge", "-q", "--no-edit", "grant"); err != nil {
 		t.Errorf("git merge of a grant into main, which changed no access = %v, %q; want it through", err, out)
 	}
+}
+
+// mergesUnrotated pulls main into clone, on m, with a merge, and fails the
+// test unless the hooks let the merge through, with no rotate, and then
+// the push of it: a request holds no ring, so carries no key to anyone.
+func mergesUnrotated(t *testing.T, m *machine, clone string) {
+	t.Helper()
+	if out, stderr, err := m.gitMayAt(clone, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main"); err != nil {
+		t.Fatalf("git pull, merging main into %s = %v, %q, %q; want the merge through with no rotate", clone, err, out, stderr)
+	}
+	if parents := strings.Fields(m.gitAt(clone, "rev-list", "--parents", "-n", "1", "HEAD")); len(parents) != 3 {
+		t.Fatalf("HEAD after git pull is %q, want a merge commit", parents)
+	}
+	if out, stderr, err := m.gitMayAt(clone, "push", "-q", "origin", "main"); err != nil {
+		t.Errorf("git push of the merge = %v, %q, %q; want the pre-push check to pass", err, out, stderr)
+	}
+}
+
+// Kim and Sam join an encrypted record on two machines at once. Sam, who
+// has no access and so can't rotate, pulls Kim's request with a merge.
+func TestTwoJoinsOnTwoBranchesOfAnEncryptedRecordMergeWithNoRotate(t *testing.T) {
+	t.Parallel()
+	f := encryptedAndPushed(t)
+	kim, kimsClone := samsMachine(t, f)
+	sam, samsClone := samsMachine(t, f)
+	joinAs(t, kim, "Kim")
+	pushJoin(kim, kimsClone)
+	joinAs(t, sam, "Sam")
+	sam.gitAt(samsClone, "commit", "-q", "-m", "Sam joins")
+
+	mergesUnrotated(t, sam, samsClone)
+}
+
+// Lee grants Kim's request on main while Sam, on a clone made before,
+// asks for access; Sam pulls the grant with a merge.
+func TestAGrantOnOneSideAndAJoinOnTheOtherMergeWithNoRotate(t *testing.T) {
+	t.Parallel()
+	f := encryptedAndPushed(t)
+	kim, kimsClone := samsMachine(t, f)
+	joinAs(t, kim, "Kim")
+	pushJoin(kim, kimsClone)
+	sam, samsClone := samsMachine(t, f)
+	joinAs(t, sam, "Sam")
+	sam.gitAt(samsClone, "commit", "-q", "-m", "Sam joins")
+	f.git("pull", "-q", "--ff-only", "origin", "main")
+	f.mustLedger("access", "add", "Kim")
+	f.commit("Kim given access")
+	f.git("push", "-q", "origin", "main")
+
+	mergesUnrotated(t, sam, samsClone)
 }

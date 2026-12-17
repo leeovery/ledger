@@ -11,9 +11,9 @@ import (
 )
 
 // crossing is the problem with s, a merge whose two sides each changed
-// .ledger/access since they parted, where an access file in v, the merge's
-// view, is as one side holds it: no ledger access rotate has run in it
-// (D529g4). Its sides are HEAD and the commit a merge under way joins:
+// the access files in .ledger/access since they parted, as access.Crossed
+// says, requests aside, where an access file in v, the merge's view, is as
+// one side holds it: no ledger access rotate has run in it (D529g4). Its sides are HEAD and the commit a merge under way joins:
 // MERGE_HEAD, or, as git's pre-merge-commit hook runs, before git writes
 // it, the commit c.ReflogAction names; and a merge commit's two parents.
 // Only a record at format 7 or later, kept encrypted by v's settings, is
@@ -59,10 +59,10 @@ func (c Checker) sidesOf(ctx context.Context, repo git.Repo, v subjectView, s Su
 	return repo.MergeSides(ctx, action)
 }
 
-// unrotatedMerge is the problem with s, a merge whose sides both changed
-// .ledger/access, whose access files of names are as one side holds them.
-// A merge under way is mended by a rotate in it; a merge commit is undone,
-// and made again with one.
+// unrotatedMerge is the problem with s, a merge whose sides both changed the
+// access files in .ledger/access, whose access files of names are as one
+// side holds them. A merge under way is mended by a rotate in it; a merge
+// commit is undone, and made again with one.
 func unrotatedMerge(names []string, s Subject) Finding {
 	paths := make([]string, len(names))
 	for i, name := range names {
@@ -77,7 +77,7 @@ func unrotatedMerge(names []string, s Subject) Finding {
 		fix = "undo the merge before it's pushed, keeping what isn't committed, with git reset --keep HEAD^; then merge again, run ledger access rotate in the merge, and commit it"
 	}
 	return Finding{
-		Text: fmt.Sprintf("both sides of this merge changed %s since they parted, and %s %s, so no ledger access rotate has run in it: "+
+		Text: fmt.Sprintf("both sides of this merge changed the access files in %s since they parted, and %s %s, so no ledger access rotate has run in it: "+
 			"without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; %s",
 			access.Dir, record.AndList(paths), stands, fix),
 	}
