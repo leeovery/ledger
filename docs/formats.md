@@ -7,7 +7,7 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 `ledger init` writes the format into `.ledger.toml`:
 
 ```toml
-format = 7
+format = 8
 ```
 
 Ledger reads `format` before any other setting, and compares it with the format it writes itself. The answer decides what Ledger will do:
@@ -18,7 +18,7 @@ Ledger reads `format` before any other setting, and compares it with the format 
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
 | Older than this Ledger writes | No | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-This Ledger writes format 7. A record set up by an earlier Ledger is at a format from 1 to 6 until you migrate it.
+This Ledger writes format 8. A record set up by an earlier Ledger is at a format from 1 to 7 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -46,6 +46,12 @@ git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 8: services
+
+The move from format 7 to format 8 adds an empty `services` list to `.ledger/people.toml`, and changes nothing else. Format 8 brings services, such as a check on GitHub, which hold access without being people. A Ledger from before it reads `people.toml` strictly, so it can't read the line of a service. At format 8, that Ledger asks you to upgrade instead. [`ledger service`: give a service its own access](commands/service.md) shows how to add one.
+
+A branch made before format 8 migrates itself before it merges, as a branch made before format 7 does, below.
 
 ## Format 7: people by id, and no owner
 

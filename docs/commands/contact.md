@@ -49,7 +49,7 @@ Q2auf3 2026-12-16, billing, open, for Sam, ask counsel: Must a refund show VAT?
 | If `NAME` is | Then |
 |---|---|
 | A contact already | Refused: use their name as it is, or another |
-| One of the people | Refused: a person and a contact never share a name |
+| One of the people, or a service | Refused: a person, a contact and a service never share a name |
 | Shaped as an id, such as `p57dyh` | Refused: no one goes by an id as their name |
 | Claude | Refused: no one but Claude goes by it |
 

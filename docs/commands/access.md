@@ -43,7 +43,7 @@ ledger access list [--json]
 | `rotate` | Adds a new project key, and encrypts the ring again for each access file |
 | `list` | Prints each access file and request by name, with its public key |
 
-`NAME` is one of the people, by name, or by id if two people share the name. Each access file is named by that id, and each request by the id and `.request`.
+`NAME` is one of the people, by name, or by id if two people share the name. Each access file is named by that id, and each request by the id and `.request`. A service holds an access file too, named by the id of the service. [`ledger service`: give a service its own access](service.md) adds and removes one.
 
 | Flag | What it does |
 |---|---|
@@ -162,6 +162,22 @@ removed .ledger/access/p57dyh, Dana's access file, and .ledger/access/p57dyh.req
 
 That covers only the request in your checkout. If Dana asked on another branch, that request arrives when the branch merges. Dana then shows as waiting again, until you grant it or take it out with `git rm`.
 
+## Services hold access too
+
+A service, such as a check on GitHub, holds access in an access file named by its id. `ledger access list` marks each one:
+
+```text
+Sam age1pq1…
+GitHub checks (service) age1pq1…
+```
+
+Every new project key is locked for each service too, as for each person. A service added on one branch while another rotates is a change of access, as a grant is. `ledger access add` and `ledger access remove` refuse a service, because its access comes and goes with it:
+
+```text
+ledger: GitHub checks is a service, whose access comes and goes with it
+fix: ledger service add NAME KEY lists a service and gives it access, and ledger service remove 'GitHub checks' takes it out, access and all
+```
+
 ## What it refuses
 
 Every `ledger access` command refuses if the record isn't encrypted, apart from `ledger access remove` of someone who has left. Each also refuses:
@@ -185,7 +201,7 @@ fix: Pat joins first, on their own machine, with ledger join --name NAME, which 
 
 `ledger access add` refuses these too:
 
-- Claude, and a contact;
+- Claude, a contact or a service;
 - someone who has left the project;
 - someone with an access file already, because a person keeps one;
 - with `KEY`, someone who has asked already, whose request you grant instead;

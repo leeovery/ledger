@@ -1,9 +1,9 @@
 # Settings: what `.ledger.toml` holds
 
-`.ledger.toml` sits at the root of your repository and holds five settings. Only `format` is required, and `ledger init` writes it. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them. The people and contacts live apart, in `.ledger/people.toml`.
+`.ledger.toml` sits at the root of your repository and holds five settings. Only `format` is required, and `ledger init` writes it. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them. The people, contacts and services live apart, in `.ledger/people.toml`.
 
 ```toml
-format = 7
+format = 8
 pages = ["CLAUDE.md", "docs/*.md"]
 frozen = [".ledger/history/"]
 page_limits = { ".ledger/product.md" = 340 }
@@ -25,7 +25,11 @@ Paths in `.ledger.toml` start at the root of the repository. Paths inside the re
 
 ## People in people.toml
 
-`.ledger/people.toml` lists the people, who use Ledger, and the contacts, who don't. Each has an id and a name, on a line of their own with a blank line after it:
+`.ledger/people.toml` lists three kinds of name, each with an id, on a line of its own with a blank line after it:
+
+- the people, who use Ledger;
+- the contacts, who don't;
+- the services, such as a check on GitHub, which hold access to an encrypted record without being people.
 
 ```toml
 people = [
@@ -39,9 +43,14 @@ contacts = [
   { id = "c5ax4c", name = "counsel" },
 
 ]
+
+services = [
+  { id = "s52nvw", name = "GitHub checks" },
+
+]
 ```
 
-`ledger init` writes the first person, `ledger join` adds each person after, and `ledger contact add` adds a contact. The file stays plain in an encrypted record, so a machine with no key can still join. To rename someone, change their name: Ledger prints the current name everywhere, history included.
+`ledger init` writes the first person, `ledger join` adds each person after, and `ledger contact add` adds a contact. `ledger service add` adds a service, and `ledger service remove` takes its line out again. A name belongs to one line only: a person, a contact and a service never share one. The file stays plain in an encrypted record, so a machine with no key can still join. To rename someone, change their name: Ledger prints the current name everywhere, history included.
 
 A person who has left keeps their line, with one more field, `left`, the day they left. `ledger leave` writes it, as `left = 2026-12-17`, a TOML date with no quotes. Ledger then prints them as `Dana (left)`. Only people leave, so a contact with `left` is refused. [`ledger leave`: mark someone as having left the project](commands/leave.md) covers the rest.
 
@@ -61,7 +70,7 @@ ledger: .ledger/people.toml: p57dyh is listed twice, as Dana and Danielle: keep 
 
 - Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file, such as at the next join or contact. A rename of each of them on two more branches in that time lists both twice.
 
-A line never leaves `people.toml`. `ledger check` refuses any id the record uses that the file doesn't list, wherever the record uses it. Its fix is to put the line back as it was, with `left` if they had left. If they hadn't, run `ledger leave` with their id once it is back. [Several people: one record, each with sessions of their own](people.md) shows how people join and leave.
+Only the line of a service ever leaves `people.toml`, because no entry names a service. `ledger check` refuses any id the record uses that the file doesn't list, wherever the record uses it. Its fix is to put the line back as it was, with `left` if they had left. If they hadn't, run `ledger leave` with their id once it is back. [Several people: one record, each with sessions of their own](people.md) shows how people join and leave.
 
 ## Pages and patterns
 

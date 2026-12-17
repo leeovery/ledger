@@ -95,7 +95,7 @@ The files `ledger init` makes for the record:
 |---|---|
 | `.ledger.toml` | The settings, such as the format |
 | `.ledger/record.jsonl` | The log: every entry, one a line |
-| `.ledger/people.toml` | The people and the contacts, each an id and a name |
+| `.ledger/people.toml` | The people, the contacts and the services, each an id and a name |
 | `.ledger/sessions/` | One file a person a day, such as `2026/12/16-p545sb.md` |
 | `.ledger/product.md` | The product as it stands, citing ids |
 | `.ledger/now.md` | The phase, then one line a thread in flight |

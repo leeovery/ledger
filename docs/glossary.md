@@ -2,7 +2,7 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Access file:** a file in `.ledger/access/` of an encrypted record, one for each person who can read it, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
+**Access file:** the file in `.ledger/access/` that lets one person or service read an encrypted record, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
 
 **Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced or withdrawn. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
@@ -111,6 +111,8 @@ Ledger checks every id a page cites before each commit.
 **`roadmap.md`:** the page of what you might build, `.ledger/roadmap.md`, which a project has only once it needs one. Next lists decided pieces of work in the order they're to be built. Later lists what's possible: open questions, and decisions not yet scheduled. Each line cites a decision or question, and leaves for `now.md` once work on it starts, or goes once it's dropped from Later. Nothing is on both pages.
 
 **Sealed line:** a line of an encrypted record as git stores it. It starts `L1:` and the id of its project key, and the encrypted text follows. On a machine with the key, Ledger's filter opens it, so the file on disk reads plain.
+
+**Service:** something that isn't a person, such as a check on GitHub, given access to an encrypted record with a key of its own. A service has an id starting with s, such as s52nvw, and a name. Both are listed under `services` in `.ledger/people.toml`. It holds an access file named by that id, but never joins, and no entry names it. `ledger service add` adds one, and `ledger service remove` takes it out, line and access file both.
 
 **Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start`, which prints the summary and the practice when you start a new session, after a `/clear` and after a compaction. A resumed session gets nothing.
 

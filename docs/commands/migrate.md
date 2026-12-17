@@ -11,8 +11,10 @@ ledger migrate
 
 ```text
 format 7: gave Sam the person's id p8nbdy, in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dana c36vfx; moved 1 session file into .ledger/sessions/<year>/<month>/<day>-p8nbdy.md, as Sam's; rewrote 3 lines of the log to name the people by id, the sections of session files and the specs by name, and the session files evidence names by the paths they moved to
-migrated the record from format 6 to format 7
+format 8: added an empty list of services to .ledger/people.toml
+migrated the record from format 6 to format 8
 format 7 brings people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name
+format 8 brings services: holders of access that aren't people, such as a check on GitHub, each listed in .ledger/people.toml under services, with an access file of its own, given with ledger service add NAME KEY and taken with ledger service remove NAME
 staged .ledger/.gitattributes, .ledger/people.toml, .ledger/record.jsonl, .ledger/sessions/2026/12/16-p8nbdy.md, .ledger/sessions/2026-12-16.md and .ledger.toml; next: commit them
 then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
 then each person joins at their first session after this, as the summary says, this machine's among them, as git's config names no ledger.person
@@ -32,7 +34,7 @@ The output comes in eight parts:
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 7, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 8, the format this Ledger writes`.
 
 ## Usage
 
@@ -44,6 +46,12 @@ ledger migrate [--json]
 |---|---|
 | `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
 | `--help` | Prints the help |
+
+## The move to format 8
+
+The migration to format 8 adds an empty `services` list to `.ledger/people.toml`, after the people and the contacts, and changes nothing else. Format 8 brings services, which hold access without being people, as [`ledger service`: give a service its own access](service.md) shows. A Ledger from before it reads `people.toml` strictly, so it can't read a service's line. At format 8, that Ledger asks you to upgrade instead.
+
+A record with no `people.toml` is left as it is.
 
 ## The move to format 7
 
@@ -77,7 +85,7 @@ Each branch made before the migration runs `ledger migrate` itself, and commits,
 
 The migration to format 6 writes two union lines into `.ledger/.gitattributes`, beside any lines there, and rewrites nothing else. Numbered ids stay valid. Format 6 brings random ids, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
 
-A branch made before format 6 migrates itself to format 7 before it merges, like any branch made before format 7.
+A branch made before format 6 migrates itself to the format this Ledger writes before it merges, like any branch made before format 7.
 
 ## The move to format 5
 

@@ -49,7 +49,7 @@ ledger: Dana is one of the people already, as p57dyh, and this machine's person 
 fix: where you're Dana, run git config ledger.person p57dyh in this repository, so this project knows you by that id; else join under a name of your own
 ```
 
-It refuses a name that a contact goes by, too, because a person and a contact never share a name. It refuses a name no one can go by, such as Claude, or one shaped as an id. An id is taken only as the id of one of the people:
+It also refuses a name that a contact goes by, because a person, a contact and a service never share a name. It refuses a service by name or id, because a service is never the person at the keyboard. It refuses a name no one can go by, such as Claude, or one shaped as an id. An id is taken only as the id of one of the people:
 
 ```text
 ledger: p6kmrt is a person's id, and no one of the project's people has it
