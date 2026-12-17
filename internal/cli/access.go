@@ -174,13 +174,18 @@ func sayChanged(out *lines, done encryption.Changed) {
 	out.say("staged %s/", access.Dir)
 }
 
-// ownFile words e, an access file or a request, as its person's.
+// ownFile words e, an access file or a request, as its holder's.
 func ownFile(people record.People, e access.Entry) string {
 	// A possessive takes the bare name: "Dana (left)'s" reads badly.
-	if e.Request {
-		return people.Label(string(e.Holder)) + "'s request for access"
+	name := people.Label(string(e.Holder))
+	switch {
+	case e.Request:
+		return name + "'s request for access"
+	case people.HasService(record.Service(e.Holder)):
+		// A service's name is any words, which a possessive reads badly after.
+		return "the access file of " + name
 	}
-	return people.Label(string(e.Holder)) + "'s access file"
+	return name + "'s access file"
 }
 
 // sayRemoved says which of the Removed person's files done removed, if any.

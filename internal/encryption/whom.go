@@ -39,9 +39,10 @@ func holder(people record.People, word string) (record.Named[record.Person], err
 	return findPerson(people, word, &refusedError{why: fmt.Sprintf("%s isn't one of the people, so has no access to take away", word), fix: fix})
 }
 
-// findPerson is the one of people that word names, by their name or their id. It
-// refuses Claude and a contact, who hold no access, and a name two of the
-// people share, and with unknown a word naming none of them.
+// findPerson is the one of people that word names, by their name or their
+// id. It refuses Claude and a contact, who hold no access; a service, whose
+// access comes and goes with it (D7nsx4); a name two of the people share;
+// and with unknown a word naming none of them.
 func findPerson(people record.People, word string, unknown error) (record.Named[record.Person], error) {
 	if record.IsClaude(word) {
 		return record.Named[record.Person]{}, &refusedError{why: "no access is given to Claude, who works in a person's session, with their key"}
@@ -55,6 +56,12 @@ func findPerson(people record.People, word string, unknown error) (record.Named[
 	}
 	if _, err := people.Contact("NAME", word); err == nil {
 		return record.Named[record.Person]{}, &refusedError{why: fmt.Sprintf("%s is a contact, outside Ledger, who holds no access: give it to one of the people", word)}
+	}
+	if service, ok := people.ServiceOf(word); ok {
+		return record.Named[record.Person]{}, &refusedError{
+			why: fmt.Sprintf("%s is a service, whose access comes and goes with it", service.Name),
+			fix: "ledger service add NAME KEY lists a service and gives it access, and ledger service remove " + shellword.Quote(service.Name) + " takes it out, access and all",
+		}
 	}
 	return record.Named[record.Person]{}, unknown
 }

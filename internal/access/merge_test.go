@@ -34,6 +34,8 @@ func TestCrossedIsEachSideChangingTheAccessFilesSinceTheyParted(t *testing.T) {
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, false},
 		{"ours rotated and theirs granted a request", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"},
 			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z": "kim"}, true},
+		{"ours rotated and theirs added a service, as a grant does", access.Files{"p4tq8n": "lee 2", "p8nbdy": "sam 2", "p6gc8z.request": "kim"},
+			access.Files{"p4tq8n": "lee 1", "p8nbdy": "sam 1", "p6gc8z.request": "kim", "s4abcd": "github"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,10 +88,10 @@ func TestFilesInReadsTheFilesDirectlyInTheFolderPassingOverDotfiles(t *testing.T
 }
 
 // merging are the people of the merges these tests make: Lee, Sam, Kim,
-// and Dana, who has left.
+// and Dana, who has left; and the service GitHub checks.
 var merging = record.NewPeople([]record.Named[record.Person]{
 	{ID: "p4tq8n", Name: "Lee"}, {ID: "p8nbdy", Name: "Sam"}, {ID: "p6gc8z", Name: "Kim"}, {ID: "p3t6h5", Name: "Dana", Left: "2026-12-17"},
-}, nil)
+}, nil).WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks"}})
 
 func TestHeldReadsEachFileOfThePeopleStillOnTheProject(t *testing.T) {
 	lee, kim := newIdentity(t).Recipient().String(), newIdentity(t).Recipient().String()
@@ -150,7 +152,7 @@ func (k keyed) held(t *testing.T, keys map[string]string) access.Held {
 
 func TestMergedKeepsWhatEitherSideHoldsButWhatOneTookOutSinceTheyParted(t *testing.T) {
 	keys := make(map[string]string)
-	for _, name := range []string{"lee", "sam", "sam's new", "kim", "dana"} {
+	for _, name := range []string{"lee", "sam", "sam's new", "kim", "dana", "github"} {
 		keys[name] = newIdentity(t).Recipient().String()
 	}
 	both := keyed{"p4tq8n": "lee", "p8nbdy": "sam"}
@@ -173,6 +175,9 @@ func TestMergedKeepsWhatEitherSideHoldsButWhatOneTookOutSinceTheyParted(t *testi
 		{"keeps the key one side changed", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam's new"}, both, keyed{"p4tq8n": "lee", "p8nbdy": "sam's new"}},
 		{"keeps a key both sides gave alike", both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"},
 			keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "p6gc8z": "kim"}},
+		{"keeps a service one side added", both, both, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "s4abcd": "github"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam", "s4abcd": "github"}},
+		{"takes out a service one side removed", keyed{"p4tq8n": "lee", "s4abcd": "github"}, keyed{"p4tq8n": "lee"},
+			keyed{"p4tq8n": "lee", "p8nbdy": "sam", "s4abcd": "github"}, keyed{"p4tq8n": "lee", "p8nbdy": "sam"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,6 +226,8 @@ func TestEntryNamedReadsANameByItsShape(t *testing.T) {
 	}{
 		{"p8nbdy", access.Entry{Holder: "p8nbdy"}, true},
 		{"p8nbdy.request", access.Entry{Holder: "p8nbdy", Request: true}, true},
+		{"s4abcd", access.Entry{Holder: "s4abcd"}, true},
+		{"s4abcd.request", access.Entry{}, false},
 		{"c7hw2d", access.Entry{}, false},
 		{"desk", access.Entry{}, false},
 		{".p8nbdy", access.Entry{}, false},

@@ -69,7 +69,7 @@ func TestRevokeRefusesTheLastAccessFileAndWritesNothing(t *testing.T) {
 
 	_, err := e.access().Revoke(t.Context(), e.project(t), e.held(), record.Named[record.Person]{ID: leeID, Name: "Lee"})
 
-	if want := "Lee's is the only access file, and taking it away would lock everyone out of the record"; err == nil || err.Error() != want {
+	if want := "Lee holds the only access file, and taking it away would lock everyone out of the record"; err == nil || err.Error() != want {
 		t.Errorf("Revoke(Lee), the only access file = %v, want %q", err, want)
 	}
 	if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {

@@ -1,6 +1,7 @@
-// Package people adds to a project's people and contacts: a person joining
-// from their own machine, and a contact, outside Ledger, whose answer or
-// word the record carries (D873ft, D5pgvw).
+// Package people changes a project's people, contacts and services: a
+// person joining from their own machine, or leaving; a contact, outside
+// Ledger, whose answer or word the record carries; and a service, holding
+// access without being a person (D873ft, D5pgvw, D3nyz2, D7nsx4).
 package people
 
 import (

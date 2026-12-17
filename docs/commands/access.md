@@ -194,7 +194,7 @@ fix: Pat joins first, on their own machine, with ledger join --name NAME, which 
 `ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the last access file too, because no one could read the record without it. A request beside it doesn't count:
 
 ```text
-ledger: Sam's is the only access file, and taking it away would lock everyone out of the record
+ledger: Sam holds the only access file, and taking it away would lock everyone out of the record
 fix: give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY
 ```
 

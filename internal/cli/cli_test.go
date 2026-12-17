@@ -62,10 +62,11 @@ type ledger struct {
 	// ids is the source of new ids, where a test fixes them; otherwise each
 	// is the number after the highest of its kind.
 	ids func(record.Prefix) record.ID
-	// newPerson and newContact draw the ids of new people and contacts,
-	// in order, so a test can name them.
+	// newPerson, newContact and newService draw the ids of new people,
+	// contacts and services, in order, so a test can name them.
 	newPerson  func() record.Person
 	newContact func() record.Contact
+	newService func() record.Service
 }
 
 // drawn is a source of ids of the prefix, in order: the prefix, then 2, 3
@@ -78,10 +79,11 @@ func drawn[T ~string](prefix string) func() T {
 	}
 }
 
-// The ids drawn first for a new person and a new contact.
+// The ids drawn first for a new person, a new contact and a new service.
 const (
 	firstPerson  = "p2newz"
 	firstContact = "c2newz"
+	firstService = "s2newz"
 )
 
 func newLedger(t *testing.T) *ledger {
@@ -114,7 +116,7 @@ func newLedger(t *testing.T) *ledger {
 		t: t, root: root, git: fake, binary: binary, writes: record.Format,
 		migrator:  migrate.Migrator{Git: fake, Migrations: migrate.Migrations()},
 		keys:      keys.Folder(filepath.Join(t.TempDir(), "keys")),
-		newPerson: drawn[record.Person]("p"), newContact: drawn[record.Contact]("c"),
+		newPerson: drawn[record.Person]("p"), newContact: drawn[record.Contact]("c"), newService: drawn[record.Service]("s"),
 	}
 }
 
@@ -175,27 +177,29 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 	}
 	access := encryption.Access{Git: l.git, Now: now}
 	deps := cli.Deps{
-		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
-		Locate:      func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
-		Now:         now,
-		NewID:       newID,
-		Out:         &out,
-		Err:         &errOut,
-		ReadFile:    func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
-		Checker:     check.Checker{Git: l.git, Migrations: l.migrator.Migrations},
-		Initialiser: setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary, NewPerson: l.newPerson},
-		Guard:       claudehooks.Guard{Git: l.git, Format: l.writes},
-		Git:         l.git,
-		Migrator:    l.migrator,
-		Keys:        l.keys,
-		LedgerKey:   l.given,
-		Machine:     setup.Machine{Git: l.git, Binary: l.binary, Self: l.binary},
-		Disabler:    encryption.Disabler{Git: l.git, Reopener: encryption.Reopener{Git: l.git}},
-		Reopener:    encryption.Reopener{Git: l.git},
-		Access:      access,
-		Joiner:      people.Joiner{Git: l.git, NewPerson: l.newPerson, Keys: l.keys, Access: access},
-		Leaver:      people.Leaver{Git: l.git, Now: now, Access: access},
-		NewContact:  l.newContact,
+		Open:           func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, l.writes) },
+		Locate:         func(ctx context.Context) (project.Project, error) { return project.Locate(ctx, repo, l.writes) },
+		Now:            now,
+		NewID:          newID,
+		Out:            &out,
+		Err:            &errOut,
+		ReadFile:       func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
+		Checker:        check.Checker{Git: l.git, Migrations: l.migrator.Migrations},
+		Initialiser:    setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary, NewPerson: l.newPerson},
+		Guard:          claudehooks.Guard{Git: l.git, Format: l.writes},
+		Git:            l.git,
+		Migrator:       l.migrator,
+		Keys:           l.keys,
+		LedgerKey:      l.given,
+		Machine:        setup.Machine{Git: l.git, Binary: l.binary, Self: l.binary},
+		Disabler:       encryption.Disabler{Git: l.git, Reopener: encryption.Reopener{Git: l.git}},
+		Reopener:       encryption.Reopener{Git: l.git},
+		Access:         access,
+		Joiner:         people.Joiner{Git: l.git, NewPerson: l.newPerson, Keys: l.keys, Access: access},
+		Leaver:         people.Leaver{Git: l.git, Now: now, Access: access},
+		NewContact:     l.newContact,
+		ServiceAdder:   people.ServiceAdder{Git: l.git, NewService: l.newService, Access: access},
+		ServiceRemover: people.ServiceRemover{Git: l.git, Access: access},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))

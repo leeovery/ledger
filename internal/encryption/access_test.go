@@ -658,14 +658,14 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 		{
 			name:    "removing the last access file",
 			act:     remove("Lee"),
-			want:    "Lee's is the only access file, and taking it away would lock everyone out of the record",
+			want:    "Lee holds the only access file, and taking it away would lock everyone out of the record",
 			wantFix: "give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY",
 		},
 		{
 			name:    "removing the last access file, a request beside it",
 			files:   map[string]string{samID + ".request": request},
 			act:     remove("Lee"),
-			want:    "Lee's is the only access file, and taking it away would lock everyone out of the record",
+			want:    "Lee holds the only access file, and taking it away would lock everyone out of the record",
 			wantFix: "give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY",
 		},
 		{
@@ -719,7 +719,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			name:  "rotating with a file in access named for no one",
 			files: map[string]string{"desk": request},
 			act:   rotate,
-			want:  ".ledger/access/desk names no one: an access file is named by the id of one of the people, and a request by their id and .request",
+			want:  ".ledger/access/desk names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and .request",
 			wantFix: "take it out with git rm .ledger/access/desk, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them; " +
 				"then run the command again",
 		},

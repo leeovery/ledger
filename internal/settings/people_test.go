@@ -185,6 +185,21 @@ func TestParsePeopleRefuses(t *testing.T) {
 			want: ".ledger/people.toml: s4abcd is listed twice, as GitHub checks and CI: keep the line with the name they go by now",
 		},
 		{
+			name: "a service named as one of the people",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\nservices = [\n  { id = \"s4abcd\", name = \"lee\" },\n]\n",
+			want: ".ledger/people.toml: Lee is listed twice, as p4tq8n and s4abcd: keep one line",
+		},
+		{
+			name: "a service named as a contact",
+			text: "contacts = [\n  { id = \"c7hw2d\", name = \"CI\" },\n]\nservices = [\n  { id = \"s4abcd\", name = \"ci\" },\n]\n",
+			want: ".ledger/people.toml: CI is listed twice, as c7hw2d and s4abcd: keep one line",
+		},
+		{
+			name: "two services of one name",
+			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\" },\n  { id = \"s5bcde\", name = \"github checks\" },\n]\n",
+			want: ".ledger/people.toml: GitHub checks is listed twice, as s4abcd and s5bcde: keep one line",
+		},
+		{
 			name: "a service marked as having left",
 			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\", left = 2026-12-17 },\n]\n",
 			want: `.ledger/people.toml: unknown key "services.left"`,
@@ -375,5 +390,52 @@ func TestWithServicesAddsAnEmptyListAfterTheRest(t *testing.T) {
 	}
 	if got, want := string(WithServices([]byte(listed7))), string(EncodePeople(Who{People: listedWho.People, Contacts: listedWho.Contacts})); got != want {
 		t.Errorf("WithServices(listed7) = %q, want what EncodePeople writes of the same people, %q", got, want)
+	}
+}
+
+// withNightly is listed with the service Nightly build added, written whole
+// as EncodePeople writes it.
+const withNightly = "people = [\n" +
+	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+	"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
+	"]\n\n" +
+	"contacts = [\n" +
+	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n\n" +
+	"services = [\n" +
+	"  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n" +
+	"  { id = \"s5bcde\", name = \"Nightly build\" },\n\n" +
+	"]\n"
+
+func TestAddServiceAddsALineAtTheEndOfTheServices(t *testing.T) {
+	got, err := AddService([]byte(listedTight), record.Named[record.Service]{ID: "s5bcde", Name: "Nightly build"})
+
+	if err != nil || string(got) != withNightly {
+		t.Errorf("AddService() = %q, %v; want %q", got, err, withNightly)
+	}
+}
+
+func TestAddServiceRefusesAServicesNameAnotherGoesBy(t *testing.T) {
+	_, err := AddService([]byte(listed), record.Named[record.Service]{ID: "s5bcde", Name: "Dalia"})
+
+	if want := ".ledger/people.toml: Dalia is listed twice, as p7dxw2 and s5bcde: keep one line"; err == nil || err.Error() != want {
+		t.Errorf("AddService(Dalia) error = %v, want %q", err, want)
+	}
+}
+
+func TestRemoveServiceTakesItsLineOut(t *testing.T) {
+	got, err := RemoveService([]byte(withNightly), "s4abcd")
+
+	want := strings.Replace(withNightly, "  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n", "", 1)
+	if err != nil || string(got) != want {
+		t.Errorf("RemoveService(s4abcd) = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestRemoveServiceRefusesAnIDNoServiceHas(t *testing.T) {
+	for _, id := range []record.Service{"s9gxne", "p4tq8n"} {
+		if _, err := RemoveService([]byte(listed), id); err == nil || err.Error() != ".ledger/people.toml lists no service as "+string(id) {
+			t.Errorf("RemoveService(%s) error = %v, want it refused, as no service", id, err)
+		}
 	}
 }

@@ -55,9 +55,10 @@ type Gone struct {
 // It stages what it writes, and commits nothing (D123). It refuses, before
 // writing anything, a record of another format than the one this Ledger
 // writes; a machine whose person isn't one of the people still on the
-// project; Claude, a contact, and a name or id no one of the people has;
-// one who has left already; and the person at the keyboard, whom someone
-// else marks; and as taking access away refuses.
+// project; Claude, a contact, a service, which ledger service remove takes
+// out instead, and a name or id no one of the people has; one who has left
+// already; and the person at the keyboard, whom someone else marks; and as
+// taking access away refuses.
 func (l Leaver) Leave(ctx context.Context, p project.Project, in Leave) (Gone, error) {
 	if err := p.Writable(); err != nil {
 		return Gone{}, err
@@ -117,10 +118,17 @@ func whoLeaves(people record.People, name string, keyboard record.Person) (recor
 }
 
 // unknownLeaver refuses name, which names none of people: a contact, who
-// never leaves, as only people do, or no one.
+// never leaves, as only people do, a service, which is removed instead
+// (D7nsx4), or no one.
 func unknownLeaver(people record.People, name string) error {
 	if _, err := people.Contact("NAME", name); err == nil {
 		return &refusedError{why: fmt.Sprintf("%s is a contact, outside Ledger, and only the people leave: a contact's line stays as it is", name)}
+	}
+	if service, ok := people.ServiceOf(name); ok {
+		return &refusedError{
+			why: fmt.Sprintf("%s is a service, and only the people leave", service.Name),
+			fix: "take it out with ledger service remove " + shellword.Quote(service.Name) + ", which takes its access too",
+		}
 	}
 	return &refusedError{
 		why: fmt.Sprintf("%s isn't one of the people", name),

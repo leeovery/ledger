@@ -1,0 +1,48 @@
+package record
+
+import (
+	"fmt"
+	"slices"
+)
+
+// serviceNote is the word Ledger prints beside the name of a service, as
+// Name and NameIn print it (D7nsx4).
+const serviceNote = "service"
+
+// WithServices is p with services listed as its services, in place of any
+// it lists.
+func (p People) WithServices(services []Named[Service]) People {
+	p.services = slices.Clone(services)
+	return p
+}
+
+// Services are the services, in the order listed.
+func (p People) Services() []Named[Service] { return slices.Clone(p.services) }
+
+// HasService reports whether id is one of the services.
+func (p People) HasService(id Service) bool {
+	return slices.ContainsFunc(p.services, func(n Named[Service]) bool { return n.ID == id })
+}
+
+// ServiceOf is the service word names, by its id, or else by its name, case
+// aside, if one does: a service is never named by an entry, so only a
+// command naming one asks (D7nsx4).
+func (p People) ServiceOf(word string) (Named[Service], bool) {
+	if found := matching(p.services, word); len(found) > 0 {
+		return found[0], true
+	}
+	return Named[Service]{}, false
+}
+
+// Holds reports whether h may hold access, as an access file named by it
+// does: one of the people, those who have left among them, whose access
+// the check refuses, or a service (D34w9t, D7nsx4).
+func (p People) Holds(h Holder) bool {
+	return p.Has(Person(h)) || p.HasService(Service(h))
+}
+
+// namesService refuses word, given in field and naming a service, which
+// holds access and is named by no entry (D7nsx4); instead is what to give.
+func namesService(field, word, instead string) error {
+	return fmt.Errorf("%s names %s, a service, which holds access and is named by no entry: %s", field, word, instead)
+}

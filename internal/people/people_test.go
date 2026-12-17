@@ -271,7 +271,7 @@ func TestJoinRefusesAndWritesNothing(t *testing.T) {
 		{
 			name:  "a contact's name",
 			joins: "Counsel",
-			want:  "counsel is a contact's name, as " + counsel + ", and a person and a contact never share one",
+			want:  "counsel is a contact's name, as " + counsel + ", and a person, a contact and a service never share a name",
 			fix:   "join under a name of your own, such as your full name",
 		},
 		{name: "no name", joins: " ", want: "no name is given", fix: "join under a name of your own, such as your full name"},
@@ -570,7 +570,7 @@ func TestAddContactRefusesAndWritesNothing(t *testing.T) {
 		want string
 	}{
 		{"Counsel", "counsel is a contact already, as " + counsel},
-		{"dalia", "Dalia is the name of one of the people, as " + dalia + ", and a person and a contact never share one"},
+		{"dalia", "Dalia is the name of one of the people, as " + dalia + ", and a person, a contact and a service never share a name"},
 		{dalia, dalia + " is shaped as a person's id, and no one goes by an id as their name"},
 		{counsel, counsel + " is shaped as a contact's id, and no one goes by an id as their name"},
 		{"", "no name is given"},

@@ -163,7 +163,7 @@ func TestRotateInAMergeRefusesAndWritesNothing(t *testing.T) {
 		{
 			name: "a file there named for no one",
 			base: []string{leeID}, ours: []string{leeID}, theirs: []string{leeID}, disk: map[string]string{"desk": "a note\n"}, held: []string{leeID},
-			want:    ".ledger/access/desk names no one: an access file is named by the id of one of the people, and a request by their id and .request",
+			want:    ".ledger/access/desk names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and .request",
 			wantFix: "take it out with git rm .ledger/access/desk, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them; then run the command again",
 		},
 	}

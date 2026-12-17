@@ -22,10 +22,12 @@ type Settings struct {
 	Format int // the record's format
 	// People are those who use Ledger, each an id with a name; Claude is
 	// always one, unlisted. Contacts are those outside it whose answer or
-	// word the record carries (D5pgvw). From format 7, PeopleFile lists
-	// both, and Parse, reading .ledger.toml alone, leaves them to be set.
+	// word the record carries (D5pgvw). Services hold access without being
+	// people (D7nsx4). From format 7, PeopleFile lists them, and Parse,
+	// reading .ledger.toml alone, leaves them to be set.
 	People   []record.Named[record.Person]
 	Contacts []record.Named[record.Contact]
+	Services []record.Named[record.Service]
 	// Pages are checked beyond .ledger/product.md, now.md and glossary.md.
 	Pages []string
 	// Frozen are files, or folders of them, that never change once committed.

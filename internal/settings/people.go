@@ -223,6 +223,31 @@ func AddContact(text []byte, c record.Named[record.Contact]) ([]byte, error) {
 	return rewrite(text, func(w *Who) { w.Contacts = append(w.Contacts, c) })
 }
 
+// AddService is text, the text of PeopleFile, with a service added as the
+// last of the services, the whole file written as EncodePeople writes it
+// (D7nsx4).
+func AddService(text []byte, s record.Named[record.Service]) ([]byte, error) {
+	return rewrite(text, func(w *Who) { w.Services = append(w.Services, s) })
+}
+
+// RemoveService is text, the text of PeopleFile, with the line of the
+// service with id taken out, the whole file written as EncodePeople writes
+// it: a service is named in no entry, so its line can go, unlike a
+// person's (D7nsx4, D3nyz2). It refuses an id no service has.
+func RemoveService(text []byte, id record.Service) ([]byte, error) {
+	var listed bool
+	out, err := rewrite(text, func(w *Who) {
+		w.Services = slices.DeleteFunc(w.Services, func(s record.Named[record.Service]) bool {
+			listed = listed || s.ID == id
+			return s.ID == id
+		})
+	})
+	if err == nil && !listed {
+		return nil, fmt.Errorf("%s lists no service as %s", PeopleFile, id)
+	}
+	return out, err
+}
+
 // MarkLeft is text, the text of PeopleFile, with the line of the person
 // with id marked as having left on day, the whole file written as
 // EncodePeople writes it (D3nyz2). It refuses an id none of the people has.
@@ -296,9 +321,9 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 
 // twice are the problems of one person, contact or service listed twice, as
 // a union merge of one entry changed on both sides leaves them: an id on two
-// lines, and a name both a person's and a contact's. Each names the lines,
-// to keep one. An entry whose id or name is a problem of its own is passed
-// over, so only that problem is named.
+// lines, and a name two kinds share, or two services, as sharedNames finds
+// them. Each names the lines, to keep one. An entry whose id or name is a
+// problem of its own is passed over, so only that problem is named.
 func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact], services []record.Named[record.Service]) []string {
 	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts), asStrings(services)), unread)
 	var problems []string
@@ -318,16 +343,40 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 			problems = append(problems, listedTwice(n.ID, names, keepOne(left)))
 		}
 	}
-	people := record.NewPeople(slices.DeleteFunc(slices.Clone(persons), func(p record.Named[record.Person]) bool { return unread(asString(p)) }), nil)
+	return append(problems, sharedNames(readable(persons), readable(contacts), readable(services))...)
+}
+
+// sharedNames are the problems of a name listed twice: a contact's that one
+// of the people goes by, a service's that one of the people or a contact
+// goes by, and one two services go by (D5pgvw, D7nsx4).
+func sharedNames(persons []record.Named[record.Person], contacts []record.Named[record.Contact], services []record.Named[record.Service]) []string {
+	var problems []string
+	people := record.NewPeople(persons, nil)
 	for _, c := range contacts {
-		if unread(asString(c)) {
-			continue
-		}
-		if shared, ok := errors.AsType[*record.SharedNameError](people.CheckContactName(c.Name)); ok {
-			problems = append(problems, listedTwice(shared.Name, append(shared.IDs, string(c.ID)), "keep one line"))
+		problems = appendShared(problems, people.CheckContactName(c.Name), string(c.ID))
+	}
+	people = record.NewPeople(persons, contacts)
+	for i, s := range services {
+		problems = appendShared(problems, people.CheckServiceName(s.Name), string(s.ID))
+		if before, ok := people.WithServices(services[:i]).ServiceOf(s.Name); ok {
+			problems = append(problems, listedTwice(before.Name, []string{string(before.ID), string(s.ID)}, "keep one line"))
 		}
 	}
 	return problems
+}
+
+// appendShared is problems with the name listed twice that err, a check of
+// the name of the one with id, finds, where it finds one.
+func appendShared(problems []string, err error, id string) []string {
+	if shared, ok := errors.AsType[*record.SharedNameError](err); ok {
+		return append(problems, listedTwice(shared.Name, append(shared.IDs, id), "keep one line"))
+	}
+	return problems
+}
+
+// readable are those of list whose id and name read, as named reads them.
+func readable[T ~string](list []record.Named[T]) []record.Named[T] {
+	return slices.DeleteFunc(slices.Clone(list), func(n record.Named[T]) bool { return unread(asString(n)) })
 }
 
 // earlier is the earlier of two days someone left, either "" where they

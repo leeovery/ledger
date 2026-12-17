@@ -8,11 +8,41 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// people are Lee and Sam, by id, and counsel among the contacts.
-var people = record.NewPeople(
-	[]record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p8nbdy", Name: "Sam"}},
-	[]record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
+// people are Lee and Sam, by id, and counsel among the contacts; serving
+// are people with GitHub checks among the services.
+var (
+	people = record.NewPeople(
+		[]record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p8nbdy", Name: "Sam"}},
+		[]record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
+	)
+	serving = people.WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks"}})
 )
+
+// A service holds access as one of the people does, in an access file
+// named by its id (D7nsx4).
+func TestEntriesReadsAServicesAccessFile(t *testing.T) {
+	got := access.Entries([]string{"p4tq8n", "s4abcd"}, serving)
+
+	want := []access.Entry{{Holder: "p4tq8n"}, {Holder: "s4abcd"}}
+	if !slices.Equal(got.Entries, want) || len(got.Refused()) != 0 {
+		t.Errorf("Entries(Lee's and GitHub checks') = %+v, refusing %+v; want %+v, and none refused", got, got.Refused(), want)
+	}
+}
+
+// A service's line goes when it is removed, so an access file of a service
+// the people file doesn't list is taken out, and the project key changed.
+func TestEntriesRefusesTheAccessFileOfAServiceThePeopleDontList(t *testing.T) {
+	got := access.Entries([]string{"p4tq8n", "s5bcde"}, serving)
+
+	want := access.Fault{
+		Path: ".ledger/access/s5bcde",
+		Why:  "is the access file of s5bcde, a service's id .ledger/people.toml doesn't list",
+		Fix:  "take it out with git rm .ledger/access/s5bcde, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after",
+	}
+	if !slices.Equal(got.Entries, []access.Entry{{Holder: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{{Holder: "s5bcde"}}) || !slices.Equal(got.Refused(), []access.Fault{want}) {
+		t.Errorf("Entries(Lee's and s5bcde) = %+v, refusing %+v; want Lee's read, and s5bcde unlisted, refused as %+v", got, got.Refused(), want)
+	}
+}
 
 func TestAPersonsAccessFileIsNamedByTheirIDAndTheirRequestByItAndRequest(t *testing.T) {
 	if got, want := access.Path("p8nbdy"), ".ledger/access/p8nbdy"; got != want {
@@ -44,13 +74,13 @@ func TestEntriesKeepsTheOrderOfTheNamesGiven(t *testing.T) {
 }
 
 func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
-	for _, name := range []string{"lee", "laptop", "P4TQ8N", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
+	for _, name := range []string{"lee", "laptop", "P4TQ8N", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request", "s4abcd.request"} {
 		t.Run(name, func(t *testing.T) {
-			got := access.Entries([]string{name}, people)
+			got := access.Entries([]string{name}, serving)
 
 			want := access.Fault{
 				Path: ".ledger/access/" + name,
-				Why:  "names no one: an access file is named by the id of one of the people, and a request by their id and .request",
+				Why:  "names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and .request",
 				Fix:  "take it out with git rm .ledger/access/" + name + ", then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them",
 			}
 			if len(got.Entries) != 0 || len(got.Unlisted) != 0 || !slices.Equal(got.Misnamed, []access.Fault{want}) || !slices.Equal(got.Refused(), []access.Fault{want}) {

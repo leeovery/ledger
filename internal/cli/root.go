@@ -71,6 +71,10 @@ type Deps struct {
 	Leaver people.Leaver
 	// NewContact draws a new contact's id: record.RandomContact.
 	NewContact func() record.Contact
+	// ServiceAdder lists a service and gives it access; ServiceRemover
+	// takes one out.
+	ServiceAdder   people.ServiceAdder
+	ServiceRemover people.ServiceRemover
 }
 
 // NewRootCommand builds the command tree.
@@ -94,7 +98,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	// A command that reads or writes the record refuses one at an older
 	// format, unless a reader finds it locked here, as the summary and
 	// migrate say for themselves (D6ujs8). A writer of the log refuses it
-	// under the log's lock; the encrypt, access, join, contact and leave commands
+	// under the log's lock; the encrypt, access, join, contact, leave and service commands
 	// write the settings, the people and the access files, so refuse it as
 	// they open the project, as does access list, which reads the access
 	// files by their people. A check says itself where the record waits on
@@ -118,7 +122,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
 	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes), newFilterCommand(deps))
-	root.AddCommand(newJoinCommand(writes), newContactCommand(writes), newLeaveCommand(writes))
+	root.AddCommand(newJoinCommand(writes), newContactCommand(writes), newLeaveCommand(writes), newServiceCommand(writes))
 	return root
 }
 

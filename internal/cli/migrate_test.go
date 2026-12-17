@@ -450,6 +450,8 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 		{"join, encrypted and open here", unseatedAndEncrypted, "", []string{"join", "--name", "Sam"}},
 		{"contact add", newLedger, "", []string{"contact", "add", "the accountant"}},
 		{"leave", newLedger, "", []string{"leave", "Dalia"}},
+		{"service add", encryptedAndSetUp, "", []string{"service", "add", "GitHub checks", "age1pq1x"}},
+		{"service remove", newLedger, "", []string{"service", "remove", "GitHub checks"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

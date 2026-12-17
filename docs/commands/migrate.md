@@ -65,7 +65,7 @@ In an encrypted record, the migration names Sam's access file by Sam's id too. I
 If Dana uses Ledger later, `ledger join --name Dana` is refused, because Dana is a contact's name:
 
 ```text
-ledger: Dana is a contact's name, as c36vfx, and a person and a contact never share one
+ledger: Dana is a contact's name, as c36vfx, and a person, a contact and a service never share a name
 fix: join under a name of your own, such as your full name
 ```
 
