@@ -8,18 +8,27 @@ import (
 	"testing"
 )
 
-// pair is Lee's repository, Ledger's hooks on, its record holding D1 and
-// a session file, encrypted for Lee's key and pushed. Lee and Sam each have
-// a keys folder of their own, and the global git config is the test's own.
+// pair is Lee's repository, Ledger's hooks on, its people Lee and Sam, its
+// record holding D1 and a session file, encrypted for Lee's key and pushed.
+// Lee and Sam each have a keys folder of their own, and the global git
+// config is the test's own.
 type pair struct {
 	*flow
 	lee, sam string // the folder XDG_CONFIG_HOME names for each, holding ledger/keys
 	samKey   string // Sam's public key, as ledger key new printed it
 }
 
+// samID is Sam's id, and leeAndSam lists Lee and Sam as the people of a
+// pair.
+const (
+	samID     = "p8nbdy"
+	leeAndSam = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + samID + "\", name = \"Sam\" },\n]\n"
+)
+
 func newPair(t *testing.T) *pair {
 	t.Helper()
 	p := &pair{flow: newFlow(t), lee: t.TempDir(), sam: t.TempDir()}
+	write(t, filepath.Join(p.root, filepath.FromSlash(peopleFile)), leeAndSam)
 	p.setenv("XDG_CONFIG_HOME", p.sam)
 	made := strings.Split(p.mustLedger("key", "new", "sam"), "\n")
 	p.samKey = made[2]
@@ -54,8 +63,8 @@ func (p *pair) asSam(do func()) {
 // giveSam gives Sam's key access, commits it and pushes it.
 func (p *pair) giveSam() {
 	p.t.Helper()
-	p.mustLedger("access", "add", "sam", p.samKey)
-	p.commit("sam given access")
+	p.mustLedger("access", "add", "Sam", p.samKey)
+	p.commit("Sam given access")
 	p.git("push", "-q", "origin", "main")
 }
 
@@ -79,11 +88,11 @@ func lastLine(text string) string {
 func TestSamGivenAccessOpensTheRecordAndARotationAfterAPull(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
-	stdout := p.mustLedger("access", "add", "sam", p.samKey)
-	if want := "locked the ring for sam, in .ledger/access/sam, and staged it\nnext: commit .ledger/access/sam, and push it: once sam pulls it, their key opens the record\n"; stdout != want {
-		t.Errorf("ledger access add sam = %q, want %q", stdout, want)
+	stdout := p.mustLedger("access", "add", "Sam", p.samKey)
+	if want := "locked the ring for Sam, in .ledger/access/" + samID + ", and staged it\nnext: commit .ledger/access/" + samID + ", and push it: once Sam pulls it, their key opens the record\n"; stdout != want {
+		t.Errorf("ledger access add Sam KEY = %q, want %q", stdout, want)
 	}
-	p.commit("sam given access")
+	p.commit("Sam given access")
 	p.git("push", "-q", "origin", "main")
 	clone := p.samsClone()
 	if got, want := read(t, filepath.Join(clone, logFile)), p.read(logFile); got != want {
@@ -92,7 +101,7 @@ func TestSamGivenAccessOpensTheRecordAndARotationAfterAPull(t *testing.T) {
 
 	key := newestKey(t, p.mustLedger("access", "rotate"))
 	p.commit("rotated")
-	if changed := p.git("show", "--name-only", "--format=", "HEAD"); changed != ".ledger/access/"+lee+"\n.ledger/access/sam\n" {
+	if changed := p.git("show", "--name-only", "--format=", "HEAD"); changed != ".ledger/access/"+lee+"\n.ledger/access/"+samID+"\n" {
 		t.Errorf("the rotation's commit changed %q, want the access files alone", changed)
 	}
 	p.decide("second", "the-ipad-key", "")
@@ -114,12 +123,12 @@ func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testi
 	p.giveSam()
 	clone := p.samsClone()
 
-	stdout := p.mustLedger("access", "remove", "sam")
+	stdout := p.mustLedger("access", "remove", "Sam")
 	key := newestKey(t, stdout)
-	if !strings.HasPrefix(stdout, "removed .ledger/access/sam\nmade the project key "+key+", and locked the ring again for Lee\nstaged .ledger/access/\nnext: commit .ledger/access/;") {
-		t.Errorf("ledger access remove sam = %q, want what it removed, the key it made, who it locked it for, and the commit left to make", stdout)
+	if !strings.HasPrefix(stdout, "removed .ledger/access/"+samID+", Sam's access file\nmade the project key "+key+", and locked the ring again for Lee\nstaged .ledger/access/\nnext: commit .ledger/access/;") {
+		t.Errorf("ledger access remove Sam = %q, want what it removed, the key it made, who it locked it for, and the commit left to make", stdout)
 	}
-	p.commit("sam's access taken away")
+	p.commit("Sam's access taken away")
 	p.decide("second", "the-ipad-key", "")
 	p.commit("D2")
 	p.git("push", "-q", "origin", "main")
@@ -138,27 +147,56 @@ func TestAccessListNamesEachFileAndItsPublicKey(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	p.giveSam()
-	write(t, filepath.Join(p.root, ".ledger", "access", "desk"), "recipient: "+p.samKey+"\n")
 	_, leesKey, _ := strings.Cut(strings.TrimSuffix(p.mustLedger("key", "list"), "\n"), " ")
 
 	code, stdout, stderr := p.ledger("", "access", "list")
 
-	want := "desk " + p.samKey + " (its public key alone, locking no ring: a request for access, which only ledger access add NAME grants)\n" +
-		"Lee " + leesKey + "\nsam " + p.samKey + "\n"
-	if code != 0 || stdout != want || stderr != "" {
+	if want := "Lee " + leesKey + "\nSam " + p.samKey + "\n"; code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want %q", code, stdout, stderr, want)
 	}
 }
 
-func TestTakingAwayTheLastAccessFileIsRefused(t *testing.T) {
+func TestTakingAwayTheLastAccessFileIsRefusedThoughARequestIsBesideIt(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		asking bool // whether Sam has asked for access
+	}{
+		{"alone", false},
+		{"Sam's request beside it", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			if tt.asking {
+				write(t, filepath.Join(p.root, ".ledger", "access", samID+".request"), "recipient: "+p.samKey+"\n")
+				p.commit("Sam asks")
+			}
+
+			code, stdout, stderr := p.ledger("", "access", "remove", "Lee")
+
+			want := "ledger: Lee's is the only access file, and taking it away would lock everyone out of the record\n" +
+				"fix: give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY\n"
+			if code != 1 || stdout != "" || stderr != want {
+				t.Errorf("ledger access remove Lee, the only access file = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
+			}
+			if status := p.git("status", "--porcelain"); status != "" {
+				t.Errorf("git status after the refusal = %q, want nothing changed", status)
+			}
+		})
+	}
+}
+
+func TestAccessByKeyIsRefusedForSomeoneNotOneOfThePeople(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 
-	code, stdout, stderr := p.ledger("", "access", "remove", "lee")
+	code, stdout, stderr := p.ledger("", "access", "add", "Pat", p.samKey)
 
-	want := "ledger: Lee's is the only access file, and taking it away would lock everyone out of the record\nfix: give another key access first, with ledger access add NAME KEY\n"
+	want := "ledger: Pat isn't one of the people, and access is given only to one of them\n" +
+		"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n"
 	if code != 1 || stdout != "" || stderr != want {
-		t.Errorf("ledger access remove lee, the only one = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
+		t.Errorf("ledger access add Pat KEY = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
 	if status := p.git("status", "--porcelain"); status != "" {
 		t.Errorf("git status after the refusal = %q, want nothing changed", status)
@@ -169,7 +207,7 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 
-	for _, args := range [][]string{{"access", "rotate"}, {"access", "add", "desk", p.samKey}, {"access", "remove", "lee"}} {
+	for _, args := range [][]string{{"access", "rotate"}, {"access", "add", "Sam", p.samKey}, {"access", "remove", "Lee"}} {
 		var code int
 		var stdout, stderr string
 		p.asSam(func() { code, stdout, stderr = p.ledger("", args...) })
@@ -199,8 +237,8 @@ func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	p.decide("second", "the-ipad-key", "")
 	p.commit("D2")
 	p.git("switch", "-q", "main")
-	p.mustLedger("access", "add", "sam", p.samKey)
-	p.commit("sam given access")
+	p.mustLedger("access", "add", "Sam", p.samKey)
+	p.commit("Sam given access")
 	p.git("merge", "-q", "--no-edit", "rotated")
 	p.git("push", "-q", "origin", "main")
 	clone := p.samsClone()
@@ -219,5 +257,22 @@ func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	}
 	if status := p.gitAt(clone, "status", "--porcelain", "--", ".ledger/access"); status != "" {
 		t.Errorf("git status of .ledger/access in Sam's clone after the refusal = %q, want nothing changed", status)
+	}
+}
+
+func TestTheHooksRefuseAFileInAccessNamedForNoOnePassingOverDotfiles(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	write(t, filepath.Join(p.root, ".ledger", "access", ".DS_Store"), "a file manager's\n")
+	p.commit("a dotfile")
+	write(t, filepath.Join(p.root, ".ledger", "access", "desk"), "recipient: "+p.samKey+"\n")
+	p.git("add", "-A")
+
+	out, err := p.gitMay("commit", "-q", "-m", "access by a key's name")
+
+	want := ".ledger/access/desk: names no one: an access file is named by the id of one of the people, and a request by their id and .request; " +
+		"take it out with git rm .ledger/access/desk; whoever it was for joins with ledger join, for someone with access to grant them"
+	if err == nil || !strings.Contains(out, want) {
+		t.Errorf("git commit of .ledger/access/desk = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)
 	}
 }

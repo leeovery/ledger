@@ -16,6 +16,7 @@ import (
 	"github.com/leeovery/ledger/internal/filelock"
 	"github.com/leeovery/ledger/internal/filter"
 	"github.com/leeovery/ledger/internal/git/gittest"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // encryptedSettings are the settings of a record encrypted.
@@ -45,22 +46,22 @@ func (e *encryptedWorld) disabler() encryption.Disabler {
 func TestDisableTakesTheFiltersLinesOutCutsEachAccessFileAndTurnsTheSettingOff(t *testing.T) {
 	e := newOnWorld(t)
 	sam := newIdentity(t).Recipient().String()
-	e.lock(t, "sam", sam)
+	e.lock(t, samID, sam)
 
 	got, err := e.disabler().Disable(t.Context(), e.project(t), keysOpening{ring: e.ring})
 	if err != nil {
 		t.Fatalf("Disable() error = %v", err)
 	}
 
-	if !slices.Equal(got.Cut, []string{"lee", "sam"}) {
-		t.Errorf("Disable() cut %q, want lee and sam", got.Cut)
+	if !slices.Equal(got.Cut, []record.Person{leeID, samID}) {
+		t.Errorf("Disable() cut %q, want Lee's and Sam's", got.Cut)
 	}
 	if got, want := e.read(t, ".ledger/.gitattributes"), string(attributes.Union()); got != want {
 		t.Errorf(".ledger/.gitattributes after Disable() reads %q, want the union lines alone, %q", got, want)
 	}
-	for name, recipient := range map[string]string{"lee": e.lee.Recipient(), "sam": sam} {
-		if got, want := e.read(t, ".ledger/access/"+name), "recipient: "+recipient+"\n"; got != want {
-			t.Errorf("access/%s after Disable() reads %q, want its recipient line alone", name, got)
+	for who, recipient := range map[string]string{leeID: e.lee.Recipient(), samID: sam} {
+		if got, want := e.read(t, ".ledger/access/"+who), "recipient: "+recipient+"\n"; got != want {
+			t.Errorf("access/%s after Disable() reads %q, want its recipient line alone", who, got)
 		}
 	}
 	if got, want := e.read(t, ".ledger.toml"), settingsText+"encrypt = false\n"; got != want {
@@ -72,21 +73,27 @@ func TestDisableTakesTheFiltersLinesOutCutsEachAccessFileAndTurnsTheSettingOff(t
 	}
 }
 
-func TestDisableTakesOutEachRequestForAccessNotGranted(t *testing.T) {
+func TestDisableLeavesEachRequestForAccessAsItIs(t *testing.T) {
 	e := newOnWorld(t)
-	writeFile(t, filepath.Join(e.root, ".ledger", "access", "p8nbdy"), "recipient: "+newIdentity(t).Recipient().String()+"\n")
-	e.git.Stdout("add -- :(top,literal).ledger/access/p8nbdy", "")
+	asking := newIdentity(t).Recipient().String()
+	e.ask(t, asking)
 
 	got, err := e.disabler().Disable(t.Context(), e.project(t), keysOpening{ring: e.ring})
 	if err != nil {
 		t.Fatalf("Disable() error = %v", err)
 	}
 
-	if !slices.Equal(got.Cut, []string{"lee"}) || !slices.Equal(got.Dropped, []string{"p8nbdy"}) {
-		t.Errorf("Disable() cut %q and dropped %q, want lee cut and the request p8nbdy dropped", got.Cut, got.Dropped)
+	if !slices.Equal(got.Cut, []record.Person{leeID}) {
+		t.Errorf("Disable() cut %q, want Lee's alone", got.Cut)
 	}
-	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "p8nbdy")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("access/p8nbdy after Disable(): %v, want it gone", err)
+	if request := e.read(t, ".ledger/access/"+samID+".request"); request != "recipient: "+asking+"\n" {
+		t.Errorf("Sam's request after Disable() reads %q, want it as it was", request)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", samID)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("access/%s after Disable(): %v, want no access file for Sam's request", samID, err)
+	}
+	if slices.ContainsFunc(ran(e.git), func(c string) bool { return strings.Contains(c, samID) }) {
+		t.Errorf("Disable() ran %q, want nothing staged of Sam's request", ran(e.git))
 	}
 }
 
@@ -111,7 +118,7 @@ func TestDisableChecksOutAgainWhatAKeyHereOpensFirst(t *testing.T) {
 // record with want, and the fix wantFix, and writes nothing.
 func refusesOff(t *testing.T, e *encryptedWorld, keys encryption.Keyring, want, wantFix string) {
 	t.Helper()
-	settingsBefore, accessBefore := e.read(t, ".ledger.toml"), e.read(t, ".ledger/access/lee")
+	settingsBefore, accessBefore := e.read(t, ".ledger.toml"), e.read(t, ".ledger/access/"+leeID)
 
 	_, err := e.disabler().Disable(t.Context(), e.project(t), keys)
 
@@ -125,8 +132,8 @@ func refusesOff(t *testing.T, e *encryptedWorld, keys encryption.Keyring, want, 
 	if got := e.read(t, ".ledger.toml"); got != settingsBefore {
 		t.Errorf(".ledger.toml after Disable() refused reads %q, want it as it was", got)
 	}
-	if got := e.read(t, ".ledger/access/lee"); got != accessBefore {
-		t.Errorf("access/lee after Disable() refused reads %q, want it as it was", got)
+	if got := e.read(t, ".ledger/access/"+leeID); got != accessBefore {
+		t.Errorf("Lee's access file after Disable() refused reads %q, want it as it was", got)
 	}
 	if got := ran(e.git); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "add ") }) {
 		t.Errorf("Disable() refused ran %q, want nothing staged", got)
@@ -166,9 +173,9 @@ func TestDisableTakesOutTheFiltersLinesAloneLeavingEveryOther(t *testing.T) {
 
 func TestDisableRefusesAFileInTheAccessFolderThatIsntAnAccessFile(t *testing.T) {
 	e := newOnWorld(t)
-	writeFile(t, filepath.Join(e.root, ".ledger", "access", "notes"), "not an access file\n")
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", kimID), "not an access file\n")
 
-	refusesOff(t, e, keysOpening{ring: e.ring}, ".ledger/access/notes isn't an access file: ", "move it out of .ledger/access, then run the command again")
+	refusesOff(t, e, keysOpening{ring: e.ring}, ".ledger/access/"+kimID+" isn't an access file: ", "move it out of .ledger/access, then run the command again")
 }
 
 func TestDisableRefusesARecordLockedHere(t *testing.T) {
@@ -192,7 +199,7 @@ func TestDisableRefusesAFileLeftSealedWithEditsOfThePersonsOwn(t *testing.T) {
 func TestDisableRefusingNamesWhatItCheckedOutAgainFirst(t *testing.T) {
 	e := newOnWorld(t)
 	const editedPath = ".ledger/record.jsonl"
-	e.setIndex(map[string]string{nowPath: e.index[nowPath], editedPath: sealed(t, e.ring, "{}\n"), ".ledger/access/lee": e.index[".ledger/access/lee"]})
+	e.setIndex(map[string]string{nowPath: e.index[nowPath], editedPath: sealed(t, e.ring, "{}\n"), ".ledger/access/" + leeID: e.index[".ledger/access/"+leeID]})
 	e.leaveSealed(t, nowPath)
 	writeFile(t, filepath.Join(e.root, ".ledger", "record.jsonl"), e.index[editedPath]+"an edit\n")
 
@@ -238,7 +245,7 @@ func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newOnWorld(t)
-			before, accessBefore := e.listing(t, listStaged), e.read(t, ".ledger/access/lee")
+			before, accessBefore := e.listing(t, listStaged), e.read(t, ".ledger/access/"+leeID)
 			if tt.fail != "" {
 				e.git.Seed(tt.fail, indexLocked, &gittest.ExitError{Code: 128})
 			}
@@ -261,8 +268,8 @@ func TestDisableThatFailsPutsBackWhatItWroteAndCanBeRunAgain(t *testing.T) {
 			if got := e.read(t, ".ledger/.gitattributes"); got != onAttributes() {
 				t.Errorf(".ledger/.gitattributes after Disable() failed at %s reads %q, want it put back", tt.name, got)
 			}
-			if got := e.read(t, ".ledger/access/lee"); got != accessBefore {
-				t.Errorf("access/lee after Disable() failed at %s reads %q, want it put back, locking the ring", tt.name, got)
+			if got := e.read(t, ".ledger/access/"+leeID); got != accessBefore {
+				t.Errorf("Lee's access file after Disable() failed at %s reads %q, want it put back, locking the ring", tt.name, got)
 			}
 			if got := e.read(t, ".ledger.toml"); got != encryptedSettings {
 				t.Errorf(".ledger.toml after Disable() failed at %s reads %q, want it as it was", tt.name, got)
@@ -385,7 +392,7 @@ func TestDisableTurnsOffARecordOpenedInPartOnceTheSecondKeyArrives(t *testing.T)
 		t.Fatal(err)
 	}
 	stored := sealed(t, e.ring, "# Now\n") + sealed(t, second, "under the second key\n")
-	e.setIndex(map[string]string{nowPath: stored, ".ledger/access/lee": e.index[".ledger/access/lee"]})
+	e.setIndex(map[string]string{nowPath: stored, ".ledger/access/" + leeID: e.index[".ledger/access/"+leeID]})
 	writeFile(t, filepath.Join(e.root, ".ledger", "now.md"), string(e.ring.Open([]byte(stored))))
 	d := e.disabler()
 	d.Reopener = encryption.Reopener{Git: checkingOut{e.world, both}}

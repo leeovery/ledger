@@ -21,7 +21,7 @@ const (
 	Pages                    // the three pages and the settings' pages, those that exist
 	Sessions                 // .ledger/sessions/<date>.md
 	Settings                 // .ledger.toml
-	Access                   // .ledger/access/*, the access files
+	Access                   // .ledger/access/*, the access files, dotfiles aside
 )
 
 // Texts are files, each by its path from the repository's root, with its

@@ -2,10 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	"filippo.io/age"
@@ -36,26 +33,20 @@ const accessRefusals = "It refuses where the record isn't encrypted, or is locke
 func newAccessAddCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "add NAME [KEY]",
-		Short: "Give someone access: lock the record's project keys for their public key",
-		Long: "Give one of the people access to the record, NAME being their name or id: lock its ring of project keys for the public key " +
-			"their access file, .ledger/access/ID, holds alone, as ledger join leaves it, and stage it. " +
-			"Given KEY, an age post-quantum public key as ledger key new prints it, lock the ring for KEY instead, in .ledger/access/NAME. " +
+		Short: "Give one of the people access: grant their request, or lock the record's project keys for their public key",
+		Long: "Give one of the people access to the record, NAME being their name or id. With NAME alone, grant their request: lock its ring of project keys for the public key " +
+			"their request, .ledger/access/ID.request, holds, as ledger join leaves it, in their access file, .ledger/access/ID, and stage the request renamed to it. " +
+			"Given KEY, an age post-quantum public key as ledger key new prints it, lock the ring for KEY instead, in .ledger/access/ID. " +
 			"It commits nothing. " + accessRefusals +
-			" It refuses one of the people whose access file isn't there, or locks the ring already, and with KEY, a NAME an access file has already.",
+			" It refuses Claude, a contact, someone not yet one of the people, who joins first, and one who has an access file already; " +
+			"with NAME alone, one who hasn't asked, and with KEY, one who has, whose request is granted instead.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
-				people := p.Rules().People
-				name, err := holder(people, args[0])
-				switch {
-				case err != nil:
-					return encryption.Changed{}, err
-				case len(args) == 2:
-					return deps.Access.Add(ctx, p, held, name, args[1])
-				case !people.Has(record.Person(name)):
-					return encryption.Changed{}, &record.UnknownNameError{Field: "NAME", Word: name}
+				if len(args) == 2 {
+					return deps.Access.Add(ctx, p, held, args[0], args[1])
 				}
-				return deps.Access.Grant(ctx, p, held, record.Named[record.Person]{ID: record.Person(name), Name: people.Name(name)})
+				return deps.Access.Grant(ctx, p, held, args[0])
 			})
 		},
 	}
@@ -64,25 +55,15 @@ func newAccessAddCommand(deps Deps) *cobra.Command {
 func newAccessRemoveCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove NAME",
-		Short: "Take a key's access away: a new project key, locked for everyone left",
-		Long: "Take the access .ledger/access/NAME gives away, a person's file found by their id, then by their name: remove it, add a new project key to the ring, lock the ring " +
+		Short: "Take a person's access away: a new project key, locked for everyone left",
+		Long: "Take away the access of one of the people, NAME being their name or id: remove their access file, .ledger/access/ID, add a new project key to the ring, lock the ring " +
 			"again for every access file left, and stage .ledger/access. Nothing is encrypted again: lines keep the key they " +
-			"were sealed with until they change, so NAME's key still opens what it opened before. It commits nothing. " +
-			accessRefusals + " It refuses the last access file, which would lock everyone out.",
+			"were sealed with until they change, so their key still opens what it opened before. A request is left as it is. It commits nothing. " +
+			accessRefusals + " It refuses one with no access file, and the last access file, which would lock everyone out, requests not counting.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
-				people := p.Rules().People
-				name, err := holder(people, args[0])
-				if err != nil {
-					return encryption.Changed{}, err
-				}
-				if who := record.Person(name); people.Has(who) {
-					if name, err = deps.Access.FileOf(p, record.Named[record.Person]{ID: who, Name: people.Name(name)}); err != nil {
-						return encryption.Changed{}, err
-					}
-				}
-				return deps.Access.Remove(ctx, p, held, name)
+				return deps.Access.Remove(ctx, p, held, args[0])
 			})
 		},
 	}
@@ -102,38 +83,14 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 	}
 }
 
-// holders words the access files named files as a list, each of one of
-// the people by their current name.
-func (l *lines) holders(files []string) string {
-	names := make([]string, len(files))
-	for i, file := range files {
-		names[i] = l.name(file)
+// holders words the access files of people as a list, each by their
+// current name.
+func (l *lines) holders(people []record.Person) string {
+	names := make([]string, len(people))
+	for i, who := range people {
+		names[i] = l.name(string(who))
 	}
 	return strings.Join(names, ", ")
-}
-
-// errNoAccessForClaude refuses access for Claude, who works in a person's
-// session, with their key.
-var errNoAccessForClaude = errors.New("no access is given to Claude, who works in a person's session, with their key")
-
-// holder is the name of the access file NAME gives: the id of the person
-// it names, as a person keeps one access file, named by their id; or NAME
-// as given, for a key of no person, such as a build machine's. It refuses
-// Claude and a contact, who hold no access.
-func holder(people record.People, name string) (string, error) {
-	if strings.EqualFold(name, string(record.Claude)) {
-		return "", errNoAccessForClaude
-	}
-	if found := people.Lookup(name); len(found) > 0 {
-		who, err := people.Person("NAME", name)
-		return string(who), err
-	}
-	if contacts := people.Contacts(); slices.ContainsFunc(contacts, func(c record.Named[record.Contact]) bool {
-		return strings.EqualFold(c.Name, name) || string(c.ID) == name
-	}) {
-		return "", fmt.Errorf("%s is a contact, outside Ledger, who holds no access: give it to one of the people", name)
-	}
-	return name, nil
 }
 
 // changeAccess opens the project, reads the machine's keys, and changes
@@ -155,19 +112,23 @@ func changeAccess(ctx context.Context, deps Deps, change func(context.Context, p
 }
 
 // writeAccessChanged says what a change of access did, and that the commit
-// is left to make, naming an access file of one of the people by their
-// current name in people.
+// is left to make, naming each person by their current name in people.
 func writeAccessChanged(w io.Writer, done encryption.Changed, people record.People) error {
 	out := &lines{w: w, people: people}
 	if done.Key == "" {
-		file := strings.Join(done.Locked, ", ")
-		name := out.name(file)
-		out.say("locked the ring for %s, in %s/%s, and staged it", name, access.Dir, file)
-		out.say("next: commit %s/%s, and push it: once %s pulls it, their key opens the record", access.Dir, file, name)
+		who := done.Locked[0]
+		name, file := out.name(string(who)), access.Path(who)
+		if done.Granted {
+			out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(who), file)
+			file = access.Dir + "/"
+		} else {
+			out.say("locked the ring for %s, in %s, and staged it", name, file)
+		}
+		out.say("next: commit %s, and push it: once %s pulls it, their key opens the record", file, name)
 		return out.err
 	}
 	if done.Removed != "" {
-		out.say("removed %s/%s", access.Dir, done.Removed)
+		out.say("removed %s, %s's access file", access.Path(done.Removed), out.name(string(done.Removed)))
 	}
 	out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
 	out.say("staged %s/", access.Dir)
@@ -179,10 +140,9 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the access files: each one's name and public key",
-		Long: "List each access file in .ledger/access, by name, with the public key it locks the ring for. A file that " +
-			"keeps only its public key, locking no ring, is marked: it asks for access, which only ledger access add NAME grants. It refuses " +
-			"where the record isn't encrypted.",
+		Short: "List the access files and requests: each one's person and public key",
+		Long: "List each access file in .ledger/access, by its person's name, with the public key it locks the ring for, and each request for access, " +
+			"marked, which only ledger access add NAME grants. It refuses where the record isn't encrypted.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -198,36 +158,36 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			}
 			out := &lines{w: deps.Out, people: p.Rules().People}
 			for _, h := range holders {
-				if h.Locked {
-					out.say("%s %s", out.name(h.Name), h.Recipient)
+				if h.Request {
+					out.say("%s %s %s", out.name(string(h.Person)), h.Recipient, requestMarked)
 				} else {
-					out.say("%s %s %s", out.name(h.Name), h.Recipient, recipientOnly)
+					out.say("%s %s", out.name(string(h.Person)), h.Recipient)
 				}
 			}
 			return out.err
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print each access file's name, public key and locks_ring as JSON: locks_ring is false for a file holding its public key alone, locking no ring")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print each file's name, public key and locks_ring as JSON: locks_ring is false for a request, which holds its public key alone")
 	return cmd
 }
 
 // AccessListResult is what ledger access list --json shows: the access
-// files, by name.
+// files and requests, by name.
 type AccessListResult struct {
 	AccessFiles []AccessFileResult `json:"access_files"`
 }
 
-// AccessFileResult is an access file: its name, its public key, and
-// whether it locks the ring. A file that holds only its public key locks
-// no ring.
+// AccessFileResult is an access file or a request: its file's name, its
+// public key, and whether it locks the ring. A request holds only its
+// public key, and locks no ring.
 type AccessFileResult struct {
 	Name      string `json:"name"`
 	PublicKey string `json:"public_key"`
 	LocksRing bool   `json:"locks_ring"`
 }
 
-// accessListResult maps the access files into what access list --json
-// shows.
+// accessListResult maps the access files and requests into what access
+// list --json shows.
 func accessListResult(holders []encryption.Holder) AccessListResult {
 	out := make([]AccessFileResult, len(holders))
 	for i, h := range holders {
@@ -236,5 +196,5 @@ func accessListResult(holders []encryption.Holder) AccessListResult {
 	return AccessListResult{AccessFiles: out}
 }
 
-// recipientOnly marks an access file that keeps only its public key.
-const recipientOnly = "(its public key alone, locking no ring: a request for access, which only ledger access add NAME grants)"
+// requestMarked marks a request for access, as access list prints it.
+const requestMarked = "(a request for access, which only ledger access add NAME grants)"

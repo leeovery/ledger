@@ -150,6 +150,7 @@ func (m Migrator) read(ctx context.Context, p project.Project, steps []Migration
 		if err != nil {
 			return nil, nil, err
 		}
+		accessFiles = slices.DeleteFunc(accessFiles, func(f string) bool { return access.Ignored(path.Base(f)) })
 		if parts[Access], err = readEach(work, accessFiles, texts); err != nil {
 			return nil, nil, err
 		}

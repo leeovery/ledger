@@ -135,7 +135,7 @@ func TestEncryptOffThenOnKeepsThePeople(t *testing.T) {
 	p.git("push", "-q", "origin", "main")
 	clone := p.samsClone()
 
-	if want := "locked it too for each key kept since encryption was last on: sam\n"; !strings.Contains(stdout, want) {
+	if want := "locked it too for each key kept since encryption was last on: Sam\n"; !strings.Contains(stdout, want) {
 		t.Errorf("ledger encrypt on again = %q, want it to say %q", stdout, want)
 	}
 	if blob := p.git("cat-file", "blob", "HEAD:"+logFile); !allStored(blob) {

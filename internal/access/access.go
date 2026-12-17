@@ -1,5 +1,6 @@
 // Package access locks a project's ring for one person's public key, as an
-// access file under .ledger/access holds it, and opens it again.
+// access file under .ledger/access holds it, and opens it again; and names
+// the files there, each person's access file or request for access.
 package access
 
 import (
@@ -17,7 +18,8 @@ import (
 )
 
 // Dir is the folder of a project's access files, from the repository's
-// root: one file for each key the ring is locked for, named for it.
+// root: one for each person the ring is locked for, named by their id, and
+// beside them the requests for access not yet granted.
 const Dir = record.Dir + "/access"
 
 // GetAccess is what a person does whose machine can't read a record: has
@@ -103,9 +105,9 @@ func parseRecipient(text string) (*age.HybridRecipient, error) {
 	return to, nil
 }
 
-// Request is an access file holding only the public key recipient, an age
-// post-quantum key (age1pq1…), locking no ring: a request for access, which
-// someone with access grants by locking the ring for it (D873ft).
+// Request is a request for access: the public key recipient alone, an age
+// post-quantum key (age1pq1…), locking no ring, which someone with access
+// grants by locking the ring for it in the person's access file (D873ft).
 func Request(recipient string) (File, error) {
 	to, err := parseRecipient(recipient)
 	if err != nil {

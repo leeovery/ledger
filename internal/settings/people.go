@@ -283,9 +283,10 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 // twice are the problems of one person or contact listed twice, as a
 // union merge of two changes to one line leaves them: an id on two lines,
 // and a name both a person's and a contact's. Each names the lines, to keep
-// one.
+// one. An entry whose id or name is a problem of its own is passed over, so
+// only that problem is named.
 func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact]) []string {
-	all := slices.Concat(asStrings(persons), asStrings(contacts))
+	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts)), unread)
 	var problems []string
 	for i, n := range all {
 		if slices.ContainsFunc(all[:i], func(m record.Named[string]) bool { return m.ID == n.ID }) {
@@ -303,13 +304,17 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 	}
 	for _, p := range persons {
 		for _, c := range contacts {
-			if strings.EqualFold(p.Name, c.Name) {
+			if !unread(asString(p)) && !unread(asString(c)) && strings.EqualFold(p.Name, c.Name) {
 				problems = append(problems, listedTwice(p.Name, []string{string(p.ID), string(c.ID)}))
 			}
 		}
 	}
 	return problems
 }
+
+// unread reports whether n is an entry whose id didn't read, or whose name
+// is empty: named reports each as a problem of its own.
+func unread(n record.Named[string]) bool { return n.ID == "" || n.Name == "" }
 
 // listedTwice is the problem of what, an id or a name, listed on the lines
 // of each of as, and its mend.
@@ -325,9 +330,14 @@ func listedTwice(what string, as []string) string {
 func asStrings[T ~string](list []record.Named[T]) []record.Named[string] {
 	out := make([]record.Named[string], len(list))
 	for i, n := range list {
-		out[i] = record.Named[string]{ID: string(n.ID), Name: n.Name}
+		out[i] = asString(n)
 	}
 	return out
+}
+
+// asString is a person or a contact, their id as a string.
+func asString[T ~string](n record.Named[T]) record.Named[string] {
+	return record.Named[string]{ID: string(n.ID), Name: n.Name}
 }
 
 // encoder writes TOML to w as a person writes .ledger.toml by hand: each

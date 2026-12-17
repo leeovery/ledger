@@ -2,7 +2,7 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Access file:** a file in `.ledger/access/` of an encrypted record, one for each key that can read it, such as `.ledger/access/dana`. It holds that public key, then the ring, encrypted so only that key opens it. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
+**Access file:** a file in `.ledger/access/` of an encrypted record, one for each person who can read it, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person keeps one access file or one request, never both. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
 
 **Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced or withdrawn. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
@@ -93,6 +93,8 @@ Ledger checks every id a page cites before each commit.
 **Replaced:** out of force, because a later entry of the same kind names it in `replaces`, with a reason. The replaced entry stays in the log, and `ledger show` says what replaced it.
 
 **Report:** a message that stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`, and the summary gives the same words without the prefix.
+
+**Request:** a file in `.ledger/access/` asking for access to an encrypted record, named by the person's id and `.request`, such as `.ledger/access/p57dyh.request`. `ledger join` writes it, holding only the public key of your key. It gives no access, and nothing encrypts the ring for it. `ledger access add NAME` grants it, renaming it to your access file.
 
 **Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
 

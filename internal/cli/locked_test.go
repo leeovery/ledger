@@ -167,7 +167,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 				if err != nil {
 					t.Fatal(err)
 				}
-				write(t, filepath.Join(l.root, ".ledger", "access", lee), "recipient: "+k.Recipient()+"\n")
+				write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+k.Recipient()+"\n")
 				// A key in the keys folder has the record's lines read again,
 				// which asks git what is under way.
 				for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
@@ -175,15 +175,37 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 				}
 				l.git.Stdout(branchTips, "")
 			},
-			want: "fix: your request, .ledger/access/" + lee + ", waits on someone with access, who grants it with ledger access add Lee; once you pull that, the record opens here",
+			want: "fix: your request, .ledger/access/" + lee + ".request, waits on someone with access, who grants it with ledger access add Lee; once you pull that, the record opens here",
+		},
+		{
+			name:    "no access file, the name shared",
+			arrange: func(t *testing.T, l *ledger) { t.Helper(); shareLeesName(t, l) },
+			want:    "fix: ledger join --name " + lee + " asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s",
+		},
+		{
+			name: "a request for a key here, the name shared",
+			arrange: func(t *testing.T, l *ledger) {
+				t.Helper()
+				shareLeesName(t, l)
+				k, err := l.keys.New("laptop")
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+k.Recipient()+"\n")
+				for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
+					l.git.Exit("rev-parse --verify --quiet --end-of-options "+head+"^{commit}", 1)
+				}
+				l.git.Stdout(branchTips, "")
+			},
+			want: "fix: your request, .ledger/access/" + lee + ".request, waits on someone with access, who grants it with ledger access add " + lee + "; once you pull that, the record opens here",
 		},
 		{
 			name: "a request for a key elsewhere",
 			arrange: func(t *testing.T, l *ledger) {
 				t.Helper()
-				write(t, filepath.Join(l.root, ".ledger", "access", lee), "recipient: "+publicKey(t)+"\n")
+				write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+publicKey(t)+"\n")
 			},
-			want: "fix: .ledger/access/" + lee + ", your access file, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it",
+			want: "fix: .ledger/access/" + lee + ".request, your request, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it",
 		},
 		{
 			name: "a file locking the ring for a key elsewhere",
@@ -211,6 +233,12 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 			}
 		})
 	}
+}
+
+// shareLeesName lists another person named Lee among l's people.
+func shareLeesName(t *testing.T, l *ledger) {
+	t.Helper()
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, "]\n\ncontacts", "  { id = \"p8nbdy\", name = \"Lee\" },\n]\n\ncontacts", 1))
 }
 
 func TestAnEncryptedRecordTheKeysOpenSaysNothingOfALock(t *testing.T) {

@@ -1,6 +1,7 @@
 package migrate_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -136,12 +137,11 @@ func TestMigrationToFormat7NamesEachAgreementOfAContactItDrops(t *testing.T) {
 func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 	tests := []struct {
 		name  string
-		files []string // the access files there, by name
+		files []string // the files in .ledger/access, by name
 		moved string   // the one moved to Lee's id; "" for none
 	}{
 		{"the only one, named for a key", []string{"laptop"}, "laptop"},
-		{"one named for the owner, among others", []string{"desk", "lee", "sam"}, "lee"},
-		{"none named for the owner, among others", []string{"desk", "laptop"}, ""},
+		{"the only one, a dotfile beside it", []string{".DS_Store", "laptop"}, "laptop"},
 		{"one named by the owner's id already", []string{lee}, ""},
 	}
 	for _, tt := range tests {
@@ -165,6 +165,67 @@ func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 			if tt.moved != "" {
 				if got := read(t, p.Root, ".ledger/access/"+lee); got != "recipient: age1pq1"+tt.moved+"\n" {
 					t.Errorf("access/%s reads %q, want what access/%s held", lee, got, tt.moved)
+				}
+			}
+		})
+	}
+}
+
+func TestMigrationToFormat7RefusesEveryAccessFileButTheOwnersAndWritesNothing(t *testing.T) {
+	const why = "the migration to format 7 failed: from format 7 each access file is named by its person's id, and Lee, the owner, " +
+		"is the one person the migration names, whose access file is the only one, or the one named for them; "
+	const then = "then run ledger migrate again, and commit it all together; once migrated, whoever each gave access joins with ledger join, for someone with access to grant them"
+	tests := []struct {
+		name    string
+		files   []string // the files in .ledger/access, by name
+		want    string
+		wantFix string
+	}{
+		{
+			name:    "others beside the one named for the owner",
+			files:   []string{"desk", "lee", "sam"},
+			want:    why + "it can't name .ledger/access/desk and .ledger/access/sam; nothing was written",
+			wantFix: "take each out with git rm .ledger/access/desk .ledger/access/sam, " + then,
+		},
+		{
+			name:    "a former person's beside the owner's id",
+			files:   []string{"dalia", lee},
+			want:    why + "it can't name .ledger/access/dalia; nothing was written",
+			wantFix: "take each out with git rm .ledger/access/dalia, " + then,
+		},
+		{
+			name:    "several, none named for the owner",
+			files:   []string{"desk", "laptop"},
+			want:    why + "none of .ledger/access/desk and .ledger/access/laptop is named for Lee, so which is theirs can't be told; nothing was written",
+			wantFix: "where one is Lee's, rename it to .ledger/access/Lee with git mv, and take out each other with git rm; " + then,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := format6(t)
+			remove(t, p.Root, ".ledger/access/LEE")
+			for _, f := range tt.files {
+				write(t, p.Root, ".ledger/access/"+f, "recipient: age1pq1"+f+"\n")
+			}
+
+			_, err := migrate.Migrator{Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+			fixer, ok := errors.AsType[interface {
+				error
+				Fix() string
+			}](err)
+			if !ok || err.Error() != tt.want || fixer.Fix() != tt.wantFix {
+				t.Fatalf("Migrate() with access files %q = %v; want %q, fix %q", tt.files, err, tt.want, tt.wantFix)
+			}
+			if got := read(t, p.Root, settings.File); got != settings6 {
+				t.Errorf("%s after the refusal reads %q, want it as it was", settings.File, got)
+			}
+			if got := read(t, p.Root, logFile); got != format6Log {
+				t.Errorf("the log after the refusal reads\n%s\nwant it as it was", got)
+			}
+			for _, f := range tt.files {
+				if got := read(t, p.Root, ".ledger/access/"+f); got != "recipient: age1pq1"+f+"\n" {
+					t.Errorf("access/%s after the refusal reads %q, want it as it was", f, got)
 				}
 			}
 		})

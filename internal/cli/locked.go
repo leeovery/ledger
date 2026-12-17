@@ -70,63 +70,80 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 	return nil
 }
 
-// myAccess is where the access file of the person at the keyboard stands,
-// as the summary of a record locked on this machine reads it.
-type myAccess int
+// myAccess is where the access file or request of the person at the
+// keyboard stands, as the summary of a record locked on this machine reads
+// it: how it stands, and the file, where they have one.
+type myAccess struct {
+	stands  accessStanding
+	file    string // from the repository's root
+	request bool   // whether the file is their request
+}
+
+// accessStanding is how the access of the person at the keyboard stands.
+type accessStanding int
 
 const (
-	accessUnread    myAccess = iota // none read, or one locking the ring for a key here
-	accessNone                      // they have no access file
-	accessAsking                    // it asks for access, for a key here
-	accessElsewhere                 // it is for a key on another machine, locking the ring or asking
+	accessUnread    accessStanding = iota // none read, or their access file is for a key here
+	accessNone                            // they have neither an access file nor a request
+	accessAsking                          // their request is for a key here
+	accessElsewhere                       // their access file or request is for a key on another machine
 )
 
-// readMyAccess is where me's access file stands in p's record, as the keys
-// held here read it. What can't be read is unread, leaving how access
-// comes in general.
+// readMyAccess is where me's access file or request stands in p's record,
+// as the keys held here read it; a person keeps one or the other. What
+// can't be read is unread, leaving how access comes in general.
 func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 	holders, err := deps.Access.List(p)
 	if err != nil || !me.known {
-		return accessUnread
+		return myAccess{}
 	}
-	i := slices.IndexFunc(holders, func(h encryption.Holder) bool { return h.Name == string(me.id) })
+	i := slices.IndexFunc(holders, func(h encryption.Holder) bool { return h.Person == me.id })
 	if i < 0 {
-		return accessNone
+		return myAccess{stands: accessNone}
 	}
-	held, err := deps.Keys.Read(deps.LedgerKey)
+	held, err := readKeys(deps)
 	if err != nil {
-		return accessUnread
+		return myAccess{}
 	}
-	here := slices.ContainsFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == holders[i].Recipient })
+	mine := holders[i]
+	found := myAccess{file: access.Entry{Person: mine.Person, Request: mine.Request}.Path(), request: mine.Request}
 	switch {
-	case !here:
-		return accessElsewhere
-	case !holders[i].Locked:
-		return accessAsking
+	case !slices.ContainsFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == mine.Recipient }):
+		found.stands = accessElsewhere
+	case mine.Request:
+		found.stands = accessAsking
 	}
-	return accessUnread
+	return found
 }
 
 // writeLocked says, in the summary, that the record is locked on this
 // machine, and where, then how access comes for me, as mine stands, naming
 // the keys folder: a person not yet one of the people joins, and so asks;
-// one with no access file asks; one whose request waits is granted; and
-// one whose file is for a key on another machine brings that key here,
-// never making another (D101).
+// one with neither an access file nor a request asks; one whose request
+// waits is granted; and one whose file is for a key on another machine
+// brings that key here, never making another (D101). Each command names me
+// as people.Handle does.
 func writeLocked(out *lines, lock project.Lock, folder keys.Folder, me keyboard, mine myAccess) {
 	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, lock.Where())
-	file := access.Dir + "/" + string(me.id)
 	switch {
 	case !me.known:
 		out.say("fix: join first: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s", folder)
-	case mine == accessNone:
-		out.say("fix: ledger join --name %s asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s", me.name(), folder)
-	case mine == accessAsking:
-		out.say("fix: your request, %s, waits on someone with access, who grants it with ledger access add %s; once you pull that, the record opens here", file, me.name())
-	case mine == accessElsewhere:
-		out.say("fix: %s, your access file, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it", file, folder)
+	case mine.stands == accessNone:
+		out.say("fix: ledger join --name %s asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s", me.handle(), folder)
+	case mine.stands == accessAsking:
+		out.say("fix: your request, %s, waits on someone with access, who grants it with ledger access add %s; once you pull that, the record opens here", mine.file, me.handle())
+	case mine.stands == accessElsewhere:
+		out.say("fix: %s, your %s, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it", mine.file, mine.what(), folder)
 	default:
 		out.say("fix: ask someone who can read the record to give your key access; your keys are in %s, "+
 			"where ledger key new makes one, and ledger key list prints its public key", folder)
 	}
+}
+
+// what words the file mine is: the person's request, or their access file.
+func (m myAccess) what() string {
+	if m.request {
+		return "request"
+	}
+	return "access file"
 }

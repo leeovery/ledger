@@ -5,6 +5,7 @@ package main
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -115,8 +116,8 @@ func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpe
 	sam.gitAt(clone, "add", "-A")
 	sam.gitAt(clone, "commit", "-q", "-m", "Sam joins")
 	sam.gitAt(clone, "push", "-q", "origin", "main")
-	if request := read(t, filepath.Join(clone, ".ledger", "access", id)); !strings.HasPrefix(request, "recipient: age1pq1") || strings.Count(request, "\n") != 1 {
-		t.Fatalf(".ledger/access/%s reads %q, want only Sam's public key", id, request)
+	if request := read(t, filepath.Join(clone, ".ledger", "access", id+".request")); !strings.HasPrefix(request, "recipient: age1pq1") || strings.Count(request, "\n") != 1 {
+		t.Fatalf(".ledger/access/%s.request reads %q, want only Sam's public key", id, request)
 	}
 
 	lee.git("pull", "-q", "--ff-only", "origin", "main")
@@ -124,10 +125,14 @@ func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpe
 	if want := "\nSam is waiting for access: ledger access add Sam\n"; !strings.Contains(summary, want) {
 		t.Fatalf("Lee's summary after the pull:\n%s\nwant it to hold %q", summary, want)
 	}
-	if granted := lee.mustLedger("access", "add", "Sam"); !strings.HasPrefix(granted, "locked the ring for Sam, in .ledger/access/"+id+", and staged it\n") {
-		t.Errorf("ledger access add Sam = %q, want Sam's request locked", granted)
+	granted := lee.mustLedger("access", "add", "Sam")
+	if want := "granted Sam's request: renamed .ledger/access/" + id + ".request to .ledger/access/" + id + ", locking the ring for its key, and staged it\n"; !strings.HasPrefix(granted, want) {
+		t.Errorf("ledger access add Sam = %q, want it to open %q", granted, want)
 	}
-	lee.commit("Sam given access")
+	if staged := lines(lee.git("diff", "--cached", "--name-status", "--no-renames")); !slices.Equal(staged, []string{"A\t.ledger/access/" + id, "D\t.ledger/access/" + id + ".request"}) {
+		t.Errorf("staged once granted = %q, want Sam's request gone and Sam's access file in its place, alone", staged)
+	}
+	lee.git("commit", "-q", "-m", "Sam given access")
 	lee.git("push", "-q", "origin", "main")
 	_, after, _ := lee.ledger("", "agent")
 	if strings.Contains(after, "waiting for access") {
@@ -190,7 +195,7 @@ func TestJoiningAsSomeoneWhoseKeyIsElsewhereIsRefusedAndWritesNothing(t *testing
 	code, stdout, stderr := laptop.ledger("", "join", "--name", "Lee")
 
 	want := "\nledger: Lee has access already: .ledger/access/" + lee + " locks the ring for a key on another machine, and no key here opens it\n" +
-		"fix: bring that key to this machine, into your keys folder, as each person keeps one key and one access file; ledger key list on the other machine names it\n"
+		"fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it\n"
 	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) {
 		t.Errorf("ledger join --name Lee on a second machine = %d, stdout %q, stderr %q; want 1, nothing, and stderr ending %q", code, stdout, stderr, want)
 	}
@@ -200,6 +205,11 @@ func TestJoiningAsSomeoneWhoseKeyIsElsewhereIsRefusedAndWritesNothing(t *testing
 	if out, _, err := laptop.gitMayAt(clone, "config", "--get", "ledger.person"); err == nil {
 		t.Errorf("ledger.person after the refusal = %q, want none set", out)
 	}
+}
+
+// lines is each line of text, sorted.
+func lines(text string) []string {
+	return slices.Sorted(slices.Values(strings.Split(strings.TrimSuffix(text, "\n"), "\n")))
 }
 
 // pushJoin commits and pushes, from clone on m, what joining staged.
@@ -219,8 +229,8 @@ func TestASecondMachineOfSomeoneWhoHasAskedIsToldToBringTheirKey(t *testing.T) {
 
 	code, stdout, stderr := second.ledger("", "join", "--name", "Kim")
 
-	want := "\nledger: Kim has asked for access already, from another machine: .ledger/access/" + id + " holds the public key of a key there, and no key here is it\n" +
-		"fix: bring that key to this machine, into your keys folder, as each person keeps one key and one access file; ledger key list on the other machine names it\n"
+	want := "\nledger: Kim has asked for access already, from another machine: .ledger/access/" + id + ".request holds the public key of a key there, and no key here is it\n" +
+		"fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it\n"
 	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) {
 		t.Errorf("ledger join --name Kim on a second machine = %d, stdout %q, stderr %q; want 1, nothing, and stderr ending %q", code, stdout, stderr, want)
 	}
@@ -229,54 +239,54 @@ func TestASecondMachineOfSomeoneWhoHasAskedIsToldToBringTheirKey(t *testing.T) {
 	}
 }
 
-func TestTurningEncryptionOffThenOnGrantsNoRequest(t *testing.T) {
+// TestARequestMergedInWhileEncryptionIsOffStaysARequestOnceItIsOn: Sam
+// asks for access while Lee turns encryption off, and Lee merges the
+// request in. Turning encryption on again locks the ring for Lee alone.
+func TestARequestMergedInWhileEncryptionIsOffStaysARequestOnceItIsOn(t *testing.T) {
 	t.Parallel()
 	f := encryptedAndPushed(t)
 	sam, clone := samsMachine(t, f)
 	id := join(t, sam)
+	request := read(t, filepath.Join(clone, ".ledger", "access", id+".request"))
+	f.turnEncryptionOff()
+	f.git("commit", "-q", "-m", "encryption off")
 	pushJoin(sam, clone)
-	f.git("pull", "-q", "--ff-only", "origin", "main")
+	f.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
 
-	off := f.turnEncryptionOff()
-	f.commit("encryption off")
-	f.mustLedger("encrypt", "on")
-	f.commit("encryption on")
+	on := f.mustLedger("encrypt", "on")
+	f.git("commit", "-q", "-m", "encryption on")
 
-	if want := "took out each request for access not granted, as turning encryption on again locks the record only for those with access: Sam\n"; !strings.Contains(off, want) {
-		t.Errorf("ledger encrypt off = %q, want it to hold %q", off, want)
+	if strings.Contains(on, "kept") {
+		t.Errorf("ledger encrypt on = %q, want no key kept locked for, as Sam's request gives none", on)
 	}
-	if got := f.git("ls-files", ".ledger/access"); got != ".ledger/access/"+lee+"\n" {
-		t.Errorf("git tracks %q under .ledger/access once encryption is on again, want Lee's file alone, and no access for Sam's request %s", got, id)
+	if got := lines(f.git("ls-files", ".ledger/access")); !slices.Equal(got, lines(".ledger/access/"+lee+"\n.ledger/access/"+id+".request\n")) {
+		t.Errorf("git tracks %q under .ledger/access once encryption is on again, want Lee's access file, and Sam's request %s.request as it was", got, id)
+	}
+	if got := f.read(".ledger/access/" + id + ".request"); got != request {
+		t.Errorf("Sam's request once encryption is on again reads %q, want it as Sam wrote it, %q", got, request)
+	}
+	sam.gitAt(clone, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+	if log := read(t, filepath.Join(clone, logFile)); !allStored(log) {
+		t.Errorf("Sam's log once encryption is on again reads %q, want it sealed: Sam's key opens nothing until granted", log)
 	}
 }
 
-func TestAccessGivenByKeyBeforeJoiningIsNamedByTheirIDOnceTheyJoin(t *testing.T) {
+func TestAccessGivenByKeyBeforeJoiningIsRefusedAndJoiningThenAsks(t *testing.T) {
 	t.Parallel()
 	f := encryptedAndPushed(t)
-	pat, clone := samsMachine(t, f)
+	pat, _ := samsMachine(t, f)
 	made := strings.Split(pat.mustLedger("key", "new", "pat"), "\n")
-	f.mustLedger("access", "add", "Pat", made[2])
-	f.commit("Pat given access")
-	f.git("push", "-q", "origin", "main")
-	pat.gitAt(clone, "pull", "-q", "--ff-only")
 
-	stdout := pat.mustLedger("join", "--name", "Pat")
-	found := regexp.MustCompile(`, as (p\w{5}), and staged it\n`).FindStringSubmatch(stdout)
-	if found == nil {
-		t.Fatalf("ledger join --name Pat = %q, want Pat added with a new id", stdout)
-	}
-	id := found[1]
+	code, stdout, stderr := f.ledger("", "access", "add", "Pat", made[2])
 
-	if want := "renamed .ledger/access/Pat to .ledger/access/" + id + ", as a person's access file is named by their id, and staged it\n"; !strings.Contains(stdout, want) || strings.Contains(stdout, "asked for access") {
-		t.Errorf("ledger join --name Pat = %q, want it to hold %q, and to ask for nothing", stdout, want)
+	want := "ledger: Pat isn't one of the people, and access is given only to one of them\n" +
+		"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Fatalf("ledger access add Pat KEY before Pat joins = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
-	if staged := pat.gitAt(clone, "diff", "--cached", "--name-status", "-M"); !strings.Contains(staged, "R100\t.ledger/access/Pat\t.ledger/access/"+id+"\n") {
-		t.Errorf("staged after joining = %q, want access/Pat renamed to access/%s", staged, id)
-	}
-	pushJoin(pat, clone)
-	f.git("pull", "-q", "--ff-only", "origin", "main")
-	if out := f.mustLedger("access", "remove", "Pat"); !strings.HasPrefix(out, "removed .ledger/access/"+id+"\n") {
-		t.Errorf("ledger access remove Pat = %q, want Pat's file, named by their id, removed", out)
+	id := joinAs(t, pat, "Pat")
+	if out := pat.mustLedger("agent"); !strings.Contains(out, "your request, .ledger/access/"+id+".request, waits on someone with access") {
+		t.Errorf("Pat's summary once joined:\n%s\nwant Pat's request waiting", out)
 	}
 }
 

@@ -91,6 +91,17 @@ func TestParsePeopleRefuses(t *testing.T) {
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Dalia\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"dalia\" },\n]\n",
 			want: ".ledger/people.toml: Dalia is listed twice, as p4tq8n and c7hw2d: keep one line",
 		},
+		{
+			name: "two people whose ids aren't of a person's shape",
+			text: "people = [\n  { id = \"x1\", name = \"Lee\" },\n  { id = \"x2\", name = \"Sam\" },\n]\n",
+			want: ".ledger/people.toml: people: \"x1\" is not an id of the shape Ledger gives for a person, such as p4tq8n\n" +
+				".ledger/people.toml: people: \"x2\" is not an id of the shape Ledger gives for a person, such as p4tq8n",
+		},
+		{
+			name: "a person and a contact with no name",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"\" },\n]\n",
+			want: ".ledger/people.toml: people: p4tq8n has no name\n.ledger/people.toml: contacts: c7hw2d has no name",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

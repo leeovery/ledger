@@ -15,21 +15,21 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// toFormat7 is the migration to format 7, which brings people by id, with
-// no owner, and contacts (D2pdsm, D49yqu, D5pgvw, D9rhpz). It gives the
-// owner a person's id, and each of the people listed beyond them, and each
-// other name the log uses, a contact's id, each made from their name, so
-// every machine makes the same (D90). It lists them in the people file, as
-// the one person and the contacts, merged by union, as its line in the
-// record's attributes says, and kept plain where the record is encrypted
-// (D6qbqw); takes the owner and the people out of the settings; renames an
-// access file named for the owner to their id; and rewrites every line of
-// the log naming them to name them by id, each entry by a contact the
-// former owner's, from them, each question for a contact the former
-// owner's, asking them, each of Claude's entries with the former owner, and
-// each question for no one the former owner's. It adds no machine's person:
-// the first session after it onboards whoever is at the keyboard (D3hvyr).
-// Knowing the owner lives only here.
+// toFormat7 is the migration to format 7, which brings people by id, with no
+// owner, and contacts (D2pdsm, D49yqu, D5pgvw, D9rhpz). It gives the owner a
+// person's id, and each of the people listed beyond them, and each other
+// name the log uses, a contact's id, each made from their name, so every
+// machine makes the same (D90). It lists them in the people file, as the one
+// person and the contacts, merged by union, as its line in the record's
+// attributes says, and kept plain where the record is encrypted (D6qbqw);
+// takes the owner and the people out of the settings; renames the owner's
+// access file to their id, refusing any other; and rewrites every line of
+// the log naming them to name them by id, each entry by a contact the former
+// owner's, from them, each question for a contact the former owner's, asking
+// them, each of Claude's entries with the former owner, and each question
+// for no one the former owner's. It adds no machine's person: the first
+// session after it onboards whoever is at the keyboard (D3hvyr). Knowing the
+// owner lives only here.
 func toFormat7() Migration {
 	return Migration{
 		To: 7,
@@ -59,6 +59,10 @@ func applyFormat7(in Texts) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
+	moved, err := m.ownersAccess(in)
+	if err != nil {
+		return Change{}, err
+	}
 	c := Change{
 		Write: Texts{
 			record.LogPath:      log,
@@ -66,7 +70,7 @@ func applyFormat7(in Texts) (Change, error) {
 			settings.PeopleFile: settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
 			attributes.File:     peopleAttributes(in[attributes.File]),
 		},
-		Move: m.ownersAccess(in),
+		Move: moved,
 	}
 	c.Did = m.did(n, c.Move)
 	return c, nil
@@ -83,17 +87,15 @@ func peopleAttributes(text []byte) []byte {
 	return out
 }
 
-// ownersAccess moves the former owner's access file to their id, as a
-// person's access file is named by their id, where no file has that name
-// already: the only access file, else the one named for them, matched
-// without case. It reads nothing of the machine it runs on, such as its
-// keys, so it moves the same file everywhere; an owner's file it leaves,
-// named for a key, join renames once the owner joins holding that key.
-func (m peopleMove) ownersAccess(in Texts) map[string]string {
-	to := path.Join(access.Dir, string(m.owner.ID))
-	if _, there := in[to]; there {
-		return nil
-	}
+// ownersAccess moves the former owner's access file to their id, as every
+// access file is named by its person's id from format 7 (D34w9t): the only
+// access file, else the one named by their id, or for them, matched without
+// case. It reads nothing of the machine it runs on, such as its keys, so it
+// moves the same file everywhere. It refuses, before anything changes, every
+// other access file, as the owner is the one person the migration names,
+// and none can be named for anyone else.
+func (m peopleMove) ownersAccess(in Texts) (map[string]string, error) {
+	to := access.Path(m.owner.ID)
 	files := slices.Sorted(func(yield func(string) bool) {
 		for f := range maps.Keys(in) {
 			if path.Dir(f) == access.Dir && !yield(f) {
@@ -101,15 +103,61 @@ func (m peopleMove) ownersAccess(in Texts) map[string]string {
 			}
 		}
 	})
-	if len(files) == 1 {
-		return map[string]string{files[0]: to}
+	owners := m.ownersAmong(files, to)
+	others := slices.DeleteFunc(files, func(f string) bool { return f == owners })
+	switch {
+	case len(others) > 0:
+		return nil, &othersAccessError{owner: m.owner.Name, files: others, found: owners != ""}
+	case owners == "" || owners == to:
+		return nil, nil
 	}
-	for _, f := range files {
-		if strings.EqualFold(path.Base(f), m.owner.Name) {
-			return map[string]string{f: to}
-		}
+	return map[string]string{owners: to}, nil
+}
+
+// ownersAmong is which of files, the access files, is the former owner's:
+// the only one, else the one at to, their id's path, else the one named for
+// them, matched without case; "" where none is, or two are named for them.
+func (m peopleMove) ownersAmong(files []string, to string) string {
+	switch {
+	case len(files) == 1:
+		return files[0]
+	case slices.Contains(files, to):
+		return to
 	}
-	return nil
+	named := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !strings.EqualFold(path.Base(f), m.owner.Name) })
+	if len(named) != 1 {
+		return ""
+	}
+	return named[0]
+}
+
+// othersAccessError is the access files the migration to format 7 refuses:
+// each but the owner's, as from format 7 an access file is named by its
+// person's id, and the owner is the one person the migration names. Where
+// the owner's isn't found among several, it is all of them.
+type othersAccessError struct {
+	owner string
+	files []string
+	found bool // whether the owner's was found, and isn't among files
+}
+
+func (e *othersAccessError) Error() string {
+	why := fmt.Sprintf("from format 7 each access file is named by its person's id, and %s, the owner, is the one person the migration names, "+
+		"whose access file is the only one, or the one named for them", e.owner)
+	if !e.found {
+		return fmt.Sprintf("%s; none of %s is named for %s, so which is theirs can't be told", why, record.AndList(e.files), e.owner)
+	}
+	return fmt.Sprintf("%s; it can't name %s", why, record.AndList(e.files))
+}
+
+// Fix is how to mend it by hand: take out each but the owner's, naming
+// theirs for them where it isn't, then migrate, and commit it together.
+func (e *othersAccessError) Fix() string {
+	then := "then run ledger migrate again, and commit it all together; once migrated, whoever each gave access joins with ledger join, for someone with access to grant them"
+	if !e.found {
+		return fmt.Sprintf("where one is %s's, rename it to %s/%s with git mv, and take out each other with git rm; %s", e.owner, access.Dir, e.owner, then)
+	}
+	return fmt.Sprintf("take each out with git rm %s, %s", strings.Join(e.files, " "), then)
 }
 
 // namesIn are the names the log's entries use, in by, for and agreed, in

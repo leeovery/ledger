@@ -35,6 +35,7 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
 - A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
 - A push that rewrites the log, a session file or a frozen file on the default branch is refused, even with `--force`.
+- A file in `.ledger/access/` is refused if its name makes it no one's access file or request, such as one named for a key. So is a request beside its person's access file. Dotfiles, such as `.DS_Store`, are passed over.
 - In an encrypted record, a file that git stored with a plain line is refused. This catches a machine without Ledger's filter committing plain text. A push checks every commit it sends, because history keeps a plain line that a later commit seals. The refusal names the commit and how to rewrite it, as [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md) shows.
 
 A merge commit passes if it keeps the lines of both sides. Any other file on the default branch can still be force-pushed. So can your own design branch after a rebase.

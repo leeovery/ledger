@@ -32,9 +32,9 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			".ledger.toml. It puts Ledger's filter in the global git config where it isn't there, then stages what git tracks " +
 			"of .ledger/ again, encrypted, and .ledger.toml. It commits nothing. It locks the project key for the key --key names in your keys " +
 			"folder, or the only one there, and for the public key of each access file kept when encryption was last turned " +
-			"off. It refuses where encryption is on already, where the keys folder holds no key, or several and --key names " +
+			"off, never a request's. It refuses where encryption is on already, where the keys folder holds no key, or several and --key names " +
 			"none, where turning encryption off isn't committed yet, where a file git tracks under .ledger/ is gone from disk, " +
-			"and where this machine's person isn't one of the people.",
+			"where your access file kept is for another key, or your request is kept, and where this machine's person isn't one of the people.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -89,9 +89,9 @@ func newEncryptOffCommand(deps Deps) *cobra.Command {
 		Use:   "off",
 		Short: "Turn encryption off: the record is kept plain in git again",
 		Long: "Turn encryption off for the record: take the filter's lines out of .ledger/.gitattributes, leaving every other, cut each access file in .ledger/access to " +
-			"its public key, take out each that only asks for access, as only a grant gives it, set encrypt = false in .ledger.toml, and stage .ledger/ again, plain, and .ledger.toml. It commits " +
-			"nothing. The record's history keeps its ciphertext. ledger encrypt on locks a new project key for each public key " +
-			"kept. It refuses where encryption is off already, where a file in .ledger/ still holds lines a checkout left " +
+			"its public key, leave each request for access as it is, set encrypt = false in .ledger.toml, and stage .ledger/ again, plain, and .ledger.toml. It commits " +
+			"nothing. The record's history keeps its ciphertext. ledger encrypt on locks a new project key for each access file's public key " +
+			"kept, and never for a request, which only ledger access add NAME grants. It refuses where encryption is off already, where a file in .ledger/ still holds lines a checkout left " +
 			"sealed, as where the record is locked on this machine, so ciphertext is never stored as plain text, where a " +
 			"merge left a file of the record unmerged, and where a file git tracks under .ledger/ is gone from disk.",
 		Args: cobra.NoArgs,
@@ -118,9 +118,6 @@ func writeEncryptOff(w io.Writer, done encryption.Disabled, people record.People
 	out.say("took Ledger's filter out of %s, so git stores %s/ as it is on disk", attributes.File, record.Dir)
 	if len(done.Cut) > 0 {
 		out.say("cut each access file to its public key, kept for when encryption is turned on again: %s", out.holders(done.Cut))
-	}
-	if len(done.Dropped) > 0 {
-		out.say("took out each request for access not granted, as turning encryption on again locks the record only for those with access: %s", out.holders(done.Dropped))
 	}
 	out.say("set encrypt = false in %s", settings.File)
 	out.say("staged %s/ again, plain, and %s", record.Dir, settings.File)

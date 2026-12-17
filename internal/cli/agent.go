@@ -118,6 +118,12 @@ func (k keyboard) name() string {
 	return k.people.Name(string(k.id))
 }
 
+// handle is what a command takes to name the keyboard's person: their
+// name, or their id where another shares it.
+func (k keyboard) handle() string {
+	return k.people.Handle(string(k.id))
+}
+
 // keyboardOf is p's person at the machine's keyboard.
 func keyboardOf(ctx context.Context, deps Deps, p project.Project) (keyboard, error) {
 	id, known, err := p.Keyboard(ctx, deps.Git)

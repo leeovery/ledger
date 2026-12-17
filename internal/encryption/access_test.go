@@ -21,20 +21,21 @@ import (
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/unlock"
 )
 
 const (
 	listAccess  = "ls-files --stage --full-name -z -- :(top,literal).ledger/access"
 	stageAccess = "add -- :(top,literal).ledger/access"
-	stageSam    = "add -- :(top,literal).ledger/access/sam"
+	stageSam    = "add -- :(top,literal).ledger/access/" + samID
 	// classicRecipient is an age public key that isn't post-quantum.
 	classicRecipient = "age1gjnq09s8lsqhele6mqmsshm7kltfaajd0s0mx8jcwk838rtfrefske7jp5"
 )
 
 // encryptedWorld is a world whose record is encrypted, its ring of one
-// project key locked for lee's key in the keys folder: what ledger encrypt
-// on leaves.
+// project key locked for lee's key in the keys folder, in Lee's access
+// file: what ledger encrypt on leaves.
 type encryptedWorld struct {
 	*world
 	lee  keys.Key
@@ -58,8 +59,8 @@ func newEncryptedWorld(t *testing.T) *encryptedWorld {
 	}
 	e := &encryptedWorld{world: w, lee: w.newKey(t, "lee"), ring: ring}
 	e.keys = []age.Identity{e.lee.Identity()}
-	e.lock(t, "lee", e.lee.Recipient())
-	committed := map[string]string{".ledger/now.md": sealed(t, ring, "# Now\n"), ".ledger/access/lee": e.read(t, ".ledger/access/lee")}
+	e.lock(t, leeID, e.lee.Recipient())
+	committed := map[string]string{".ledger/now.md": sealed(t, ring, "# Now\n"), ".ledger/access/" + leeID: e.read(t, ".ledger/access/"+leeID)}
 	// HEAD and main, the default branch, are one commit, and there's no remote.
 	w.git.Stdout(headCommit, "head\n").Stdout(mainCommit, "head\n").Stdout(commitHead, "head\n").Stdout("remote", "").Tree("head", committed)
 	w.setIndex(committed)
@@ -84,7 +85,8 @@ func sealed(t *testing.T, ring crypt.Ring, text string) string {
 	return string(out)
 }
 
-// lock writes the access file name, locking the ring for recipient.
+// lock writes the file named name in .ledger/access, locking the ring for
+// recipient.
 func (e *encryptedWorld) lock(t *testing.T, name, recipient string) {
 	t.Helper()
 	f, err := access.Lock(e.ring, recipient)
@@ -167,34 +169,38 @@ func adds(fake *gittest.Runner) bool {
 	return slices.ContainsFunc(ran(fake), func(c string) bool { return strings.HasPrefix(c, "add ") })
 }
 
-func TestAddLocksTheRingForTheKeyGivenAndStagesItAlone(t *testing.T) {
-	e := newEncryptedWorld(t)
-	sam := newIdentity(t)
+func TestAddLocksTheRingForTheKeyGivenInThePersonsAccessFileAndStagesItAlone(t *testing.T) {
+	for _, who := range []string{"Sam", "sam", samID} {
+		t.Run(who, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			sam := newIdentity(t)
 
-	got, err := e.access().Add(t.Context(), e.project(t), e.held(), "sam", sam.Recipient().String())
-	if err != nil {
-		t.Fatalf("Add(sam) error = %v", err)
-	}
+			got, err := e.access().Add(t.Context(), e.project(t), e.held(), who, sam.Recipient().String())
+			if err != nil {
+				t.Fatalf("Add(%s) error = %v", who, err)
+			}
 
-	if ring := e.opens(t, "sam", sam); !slices.Equal(keyIDs(ring), keyIDs(e.ring)) {
-		t.Errorf("sam's key opens %v, want the ring as it was, %v", ring, e.ring)
-	}
-	if want := (encryption.Changed{Locked: []string{"sam"}}); got.Key != "" || !slices.Equal(got.Locked, want.Locked) || got.Removed != "" {
-		t.Errorf("Add(sam) = %+v, want %+v", got, want)
-	}
-	staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
-	if !slices.Equal(staged, []string{stageSam}) {
-		t.Errorf("Add(sam) staged with %q, want %q alone", staged, stageSam)
-	}
-	if added := e.keysAdded(t); len(added) != 0 {
-		t.Errorf("the cache after Add(sam) holds %v more, want no key added", added)
+			if ring := e.opens(t, samID, sam); !slices.Equal(keyIDs(ring), keyIDs(e.ring)) {
+				t.Errorf("Sam's key opens %v, want the ring as it was, %v", ring, e.ring)
+			}
+			if want := []record.Person{samID}; got.Key != "" || !slices.Equal(got.Locked, want) || got.Removed != "" || got.Granted {
+				t.Errorf("Add(%s) = %+v, want Sam's access file locked alone", who, got)
+			}
+			staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
+			if !slices.Equal(staged, []string{stageSam}) {
+				t.Errorf("Add(%s) staged with %q, want %q alone", who, staged, stageSam)
+			}
+			if added := e.keysAdded(t); len(added) != 0 {
+				t.Errorf("the cache after Add(%s) holds %v more, want no key added", who, added)
+			}
+		})
 	}
 }
 
 func TestRotateAddsANewKeyToTheRingAndLocksItForEveryAccessFile(t *testing.T) {
 	e := newEncryptedWorld(t)
 	sam := newIdentity(t)
-	e.lock(t, "sam", sam.Recipient().String())
+	e.lock(t, samID, sam.Recipient().String())
 
 	got, err := e.access().Rotate(t.Context(), e.project(t), e.held())
 	if err != nil {
@@ -202,13 +208,13 @@ func TestRotateAddsANewKeyToTheRingAndLocksItForEveryAccessFile(t *testing.T) {
 	}
 
 	want := append(keyIDs(e.ring), got.Key)
-	for name, id := range map[string]age.Identity{"lee": e.lee.Identity(), "sam": sam} {
-		if ring := e.opens(t, name, id); !slices.Equal(keyIDs(ring), want) {
-			t.Errorf("%s's key opens %v after Rotate(), want the old ring and the new key, %v", name, keyIDs(ring), want)
+	for who, id := range map[string]age.Identity{leeID: e.lee.Identity(), samID: sam} {
+		if ring := e.opens(t, who, id); !slices.Equal(keyIDs(ring), want) {
+			t.Errorf("%s's key opens %v after Rotate(), want the old ring and the new key, %v", who, keyIDs(ring), want)
 		}
 	}
-	if !slices.Equal(got.Locked, []string{"lee", "sam"}) || got.Removed != "" {
-		t.Errorf("Rotate() = %+v, want lee and sam locked again, none removed", got)
+	if !slices.Equal(got.Locked, []record.Person{leeID, samID}) || got.Removed != "" {
+		t.Errorf("Rotate() = %+v, want Lee and Sam locked again, none removed", got)
 	}
 	if staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") }); !slices.Equal(staged, []string{stageAccess}) {
 		t.Errorf("Rotate() staged with %q, want %q", staged, stageAccess)
@@ -220,29 +226,29 @@ func TestRotateAddsANewKeyToTheRingAndLocksItForEveryAccessFile(t *testing.T) {
 
 func TestRemoveTakesTheFileAwayAndLocksANewRingForEveryoneLeft(t *testing.T) {
 	e := newEncryptedWorld(t)
-	sam, desk := newIdentity(t), newIdentity(t)
-	e.lock(t, "sam", sam.Recipient().String())
-	e.lock(t, "desk", desk.Recipient().String())
+	sam, kim := newIdentity(t), newIdentity(t)
+	e.lock(t, samID, sam.Recipient().String())
+	e.lock(t, kimID, kim.Recipient().String())
 
-	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "sam")
+	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Sam")
 	if err != nil {
-		t.Fatalf("Remove(sam) error = %v", err)
+		t.Fatalf("Remove(Sam) error = %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "sam")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("access/sam after Remove(sam): %v, want it gone", err)
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", samID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Sam's access file after Remove(Sam): %v, want it gone", err)
 	}
 	want := append(keyIDs(e.ring), got.Key)
-	for name, id := range map[string]age.Identity{"lee": e.lee.Identity(), "desk": desk} {
-		if ring := e.opens(t, name, id); !slices.Equal(keyIDs(ring), want) {
-			t.Errorf("%s's key opens %v after Remove(sam), want the old ring and the new key, %v", name, keyIDs(ring), want)
+	for who, id := range map[string]age.Identity{leeID: e.lee.Identity(), kimID: kim} {
+		if ring := e.opens(t, who, id); !slices.Equal(keyIDs(ring), want) {
+			t.Errorf("%s's key opens %v after Remove(Sam), want the old ring and the new key, %v", who, keyIDs(ring), want)
 		}
 	}
-	if !slices.Equal(got.Locked, []string{"desk", "lee"}) || got.Removed != "sam" {
-		t.Errorf("Remove(sam) = %+v, want desk and lee locked again, sam removed", got)
+	if !slices.Equal(got.Locked, []record.Person{leeID, kimID}) || got.Removed != samID {
+		t.Errorf("Remove(Sam) = %+v, want Lee and Kim locked again, Sam removed", got)
 	}
 	if staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") }); !slices.Equal(staged, []string{stageAccess}) {
-		t.Errorf("Remove(sam) staged with %q, want %q, staging sam's file gone too", staged, stageAccess)
+		t.Errorf("Remove(Sam) staged with %q, want %q, staging Sam's file gone too", staged, stageAccess)
 	}
 }
 
@@ -250,23 +256,27 @@ func TestAChangeOfAccessLeavesARequestForAccessUngranted(t *testing.T) {
 	for _, change := range []string{"rotate", "remove"} {
 		t.Run(change, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			e.lock(t, "desk", newIdentity(t).Recipient().String())
-			request := "recipient: " + newIdentity(t).Recipient().String() + "\n"
-			writeFile(t, filepath.Join(e.root, ".ledger", "access", "sam"), request)
+			e.lock(t, kimID, newIdentity(t).Recipient().String())
+			asking := newIdentity(t).Recipient().String()
+			e.ask(t, asking)
+			request := "recipient: " + asking + "\n"
 
 			var got encryption.Changed
 			var err error
 			if change == "rotate" {
 				got, err = e.access().Rotate(t.Context(), e.project(t), e.held())
 			} else {
-				got, err = e.access().Remove(t.Context(), e.project(t), e.held(), "desk")
+				got, err = e.access().Remove(t.Context(), e.project(t), e.held(), "Kim")
 			}
 			if err != nil {
 				t.Fatalf("%s error = %v", change, err)
 			}
 
-			if after := e.read(t, ".ledger/access/sam"); after != request || slices.Contains(got.Locked, "sam") {
-				t.Errorf("access/sam after %s reads %q, locked %q; want the request as it was, as only a grant gives access", change, after, got.Locked)
+			if after := e.read(t, ".ledger/access/"+samID+".request"); after != request || slices.Contains(got.Locked, samID) {
+				t.Errorf("Sam's request after %s reads %q, locked %q; want the request as it was, as only a grant gives access", change, after, got.Locked)
+			}
+			if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", samID)); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("access/%s after %s: %v, want no access file for Sam", samID, change, err)
 			}
 		})
 	}
@@ -281,15 +291,15 @@ func TestRemoveSealsWithTheNewKeyWhereTheRingHoldsAKeyDatedAhead(t *testing.T) {
 	if e.ring, err = e.ring.Add(ahead); err != nil {
 		t.Fatal(err)
 	}
-	e.lock(t, "lee", e.lee.Recipient())
-	e.lock(t, "sam", newIdentity(t).Recipient().String())
+	e.lock(t, leeID, e.lee.Recipient())
+	e.lock(t, samID, newIdentity(t).Recipient().String())
 
-	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "sam")
+	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Sam")
 	if err != nil {
-		t.Fatalf("Remove(sam) error = %v", err)
+		t.Fatalf("Remove(Sam) error = %v", err)
 	}
 
-	newest, _ := e.opens(t, "lee", e.lee.Identity()).Newest()
+	newest, _ := e.opens(t, leeID, e.lee.Identity()).Newest()
 	if newest.ID() != got.Key || !newest.Made().Equal(ahead.Made().Add(time.Nanosecond)) {
 		t.Errorf("the newest key lee's file locks after Remove(sam) is %s, made %v; want the new key, %s, made just after the key dated ahead, %v", newest.ID(), newest.Made(), got.Key, ahead.Made())
 	}
@@ -299,7 +309,7 @@ func TestRemoveDatesTheNewKeyPastEveryKeyTheMachineKnows(t *testing.T) {
 	for _, knownBy := range []string{"the default branch", "the cache"} {
 		t.Run(knownBy, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			e.lock(t, "sam", newIdentity(t).Recipient().String())
+			e.lock(t, samID, newIdentity(t).Recipient().String())
 			ahead, err := crypt.NewKey(made.AddDate(10, 0, 0))
 			if err != nil {
 				t.Fatal(err)
@@ -317,17 +327,17 @@ func TestRemoveDatesTheNewKeyPastEveryKeyTheMachineKnows(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				e.git.Tree("head", map[string]string{".ledger/now.md": sealed(t, e.ring, "# Now\n"), ".ledger/access/lee": string(lockFor(t, both, e.lee.Recipient()))})
+				e.git.Tree("head", map[string]string{".ledger/now.md": sealed(t, e.ring, "# Now\n"), ".ledger/access/" + leeID: string(lockFor(t, both, e.lee.Recipient()))})
 			}
 
-			got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "sam")
+			got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Sam")
 			if err != nil {
-				t.Fatalf("Remove(sam) error = %v", err)
+				t.Fatalf("Remove(Sam) error = %v", err)
 			}
 
-			newest, _ := e.opens(t, "lee", e.lee.Identity()).Newest()
+			newest, _ := e.opens(t, leeID, e.lee.Identity()).Newest()
 			if newest.ID() != got.Key || !newest.Made().After(ahead.Made()) {
-				t.Errorf("the new key %s, after Remove(sam), was made %v; want it after %s, which %s holds, made %v, so it seals", got.Key, newest.Made(), ahead.ID(), knownBy, ahead.Made())
+				t.Errorf("the new key %s, after Remove(Sam), was made %v; want it after %s, which %s holds, made %v, so it seals", got.Key, newest.Made(), ahead.ID(), knownBy, ahead.Made())
 			}
 		})
 	}
@@ -346,18 +356,18 @@ func lockFor(t *testing.T, ring crypt.Ring, recipient string) []byte {
 func TestAddWritesNothingWhereAFileIsAtItsPathWhenItWrites(t *testing.T) {
 	e := newEncryptedWorld(t)
 	a := e.access()
-	a.Git = appearing{next: a.Git, at: listAccess, file: filepath.Join(e.root, ".ledger", "access", "sam")}
+	a.Git = appearing{next: a.Git, at: listAccess, file: filepath.Join(e.root, ".ledger", "access", samID)}
 
-	_, err := a.Add(t.Context(), e.project(t), e.held(), "sam", newIdentity(t).Recipient().String())
+	_, err := a.Add(t.Context(), e.project(t), e.held(), "Sam", newIdentity(t).Recipient().String())
 
 	if !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), "so access stays as it was") {
-		t.Errorf("Add(sam), a file appearing at its path = %v; want it refused, access as it was", err)
+		t.Errorf("Add(Sam), a file appearing at its path = %v; want it refused, access as it was", err)
 	}
-	if got := e.read(t, ".ledger/access/sam"); got != "someone else's\n" {
-		t.Errorf("access/sam after Add(sam) reads %q, want the file that appeared left as it was", got)
+	if got := e.read(t, ".ledger/access/"+samID); got != "someone else's\n" {
+		t.Errorf("Sam's access file after Add(Sam) reads %q, want the file that appeared left as it was", got)
 	}
 	if adds(e.git) {
-		t.Errorf("Add(sam), a file appearing at its path, ran %q; want nothing staged", ran(e.git))
+		t.Errorf("Add(Sam), a file appearing at its path, ran %q; want nothing staged", ran(e.git))
 	}
 }
 
@@ -387,17 +397,17 @@ func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testin
 		knownBy string
 		act     act
 	}{
-		{"adding, a key the index seals with", "the index", "", add("sam", newIdentity(t).Recipient().String())},
-		{"removing, a key HEAD seals with", "HEAD", "", remove("lee")},
+		{"adding, a key the index seals with", "the index", "", add("Sam", newIdentity(t).Recipient().String())},
+		{"removing, a key HEAD seals with", "HEAD", "", remove("Lee")},
 		{"rotating, a key HEAD seals with", "HEAD", "", rotate},
 		{"rotating, a key the index seals with", "the index", "", rotate},
 		{"rotating, a key the index seals with, in the cache", "the index", "the cache", rotate},
-		{"removing, a key HEAD seals with, on the default branch", "HEAD", "the default branch", remove("lee")},
+		{"removing, a key HEAD seals with, on the default branch", "HEAD", "the default branch", remove("Lee")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			e.lock(t, "desk", newIdentity(t).Recipient().String())
+			e.lock(t, kimID, newIdentity(t).Recipient().String())
 			later, err := crypt.NewKey(made)
 			if err != nil {
 				t.Fatal(err)
@@ -417,7 +427,7 @@ func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testin
 				if err != nil {
 					t.Fatal(err)
 				}
-				files[".ledger/access/lee"] = string(lockFor(t, both, e.lee.Recipient()))
+				files[".ledger/access/"+leeID] = string(lockFor(t, both, e.lee.Recipient()))
 			}
 			if tt.where == "HEAD" {
 				e.git.Tree("head", files)
@@ -449,9 +459,10 @@ func TestTheChangesOfAccessRefuseARingLackingAKeyTheRecordIsSealedWith(t *testin
 
 func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 	other := newIdentity(t)
+	request := "recipient: " + other.Recipient().String() + "\n"
 	tests := []struct {
 		name     string
-		plain    bool              // whether the record isn't encrypted
+		settings string            // .ledger.toml, where it isn't the encrypted world's
 		files    map[string]string // more files in .ledger/access, by name
 		stranger bool              // whether the machine holds another's key, not lee's
 		act      act
@@ -459,67 +470,99 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 		wantFix  string
 	}{
 		{
-			name: "adding a name a key can't take",
-			act:  add("../sam", other.Recipient().String()),
-			want: `a key can't be named "../sam": a name is letters, digits, dots, hyphens and underscores, starting with a letter or digit`,
+			name: "adding for Claude",
+			act:  add("Claude", other.Recipient().String()),
+			want: "no access is given to Claude, who works in a person's session, with their key",
 		},
 		{
-			name:    "adding a name an access file has already",
-			act:     add("lee", other.Recipient().String()),
-			want:    "there's an access file named lee already",
-			wantFix: "give the key another name, or take lee's away first with ledger access remove lee",
+			name: "adding for a contact",
+			act:  add("Counsel", other.Recipient().String()),
+			want: "Counsel is a contact, outside Ledger, who holds no access: give it to one of the people",
 		},
 		{
-			name:    "adding a name an access file has in another case",
-			act:     add("LEE", other.Recipient().String()),
-			want:    "there's an access file named lee already",
-			wantFix: "give the key another name, or take lee's away first with ledger access remove lee",
+			name:    "adding for someone not yet one of the people",
+			act:     add("Pat", other.Recipient().String()),
+			want:    "Pat isn't one of the people, and access is given only to one of them",
+			wantFix: "Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat",
+		},
+		{
+			name: "adding for one of the people who has an access file already",
+			act:  add("LEE", other.Recipient().String()),
+			want: "Lee has access already: .ledger/access/" + leeID + " is theirs, and a person keeps one access file",
+		},
+		{
+			name:    "adding for one of the people who has asked",
+			files:   map[string]string{samID + ".request": request},
+			act:     add("Sam", other.Recipient().String()),
+			want:    "Sam has asked for access already, in .ledger/access/" + samID + ".request, with the public key of their own key",
+			wantFix: "grant it, with ledger access add Sam",
 		},
 		{
 			name:    "adding a key that isn't post-quantum",
-			act:     add("sam", classicRecipient),
+			act:     add("Sam", classicRecipient),
 			want:    "can't give that key access: the public key isn't an age post-quantum key, which starts age1pq1",
 			wantFix: "give the public key ledger key new or ledger key list printed, whole",
 		},
 		{
-			name:    "adding where the record isn't encrypted",
-			plain:   true,
-			act:     add("sam", other.Recipient().String()),
-			want:    "the record isn't encrypted: .ledger.toml doesn't set encrypt = true",
-			wantFix: "turn encryption on first, with ledger encrypt on",
+			name:     "adding where the record isn't encrypted",
+			settings: settingsText,
+			act:      add("Sam", other.Recipient().String()),
+			want:     "the record isn't encrypted: .ledger.toml doesn't set encrypt = true",
+			wantFix:  "turn encryption on first, with ledger encrypt on",
 		},
 		{
 			name:     "adding where the record is locked",
 			stranger: true,
-			act:      add("sam", other.Recipient().String()),
+			act:      add("Sam", other.Recipient().String()),
 			want:     "the record is locked on this machine: no key here opens an access file in .ledger/access",
 			wantFix:  access.GetAccess,
 		},
 		{
 			name:    "removing the last access file",
-			act:     remove("lee"),
-			want:    "lee's is the only access file, and taking it away would lock everyone out of the record",
-			wantFix: "give another key access first, with ledger access add NAME KEY",
+			act:     remove("Lee"),
+			want:    "Lee's is the only access file, and taking it away would lock everyone out of the record",
+			wantFix: "give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY",
 		},
 		{
-			name: "removing a name no access file has",
-			act:  remove("sam"),
-			want: "there's no access file named sam: there's lee",
+			name:    "removing the last access file, a request beside it",
+			files:   map[string]string{samID + ".request": request},
+			act:     remove("Lee"),
+			want:    "Lee's is the only access file, and taking it away would lock everyone out of the record",
+			wantFix: "give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY",
+		},
+		{
+			name: "removing one of the people with no access",
+			act:  remove("Sam"),
+			want: "Sam has no access to take away: there's no .ledger/access/" + samID,
+		},
+		{
+			name:    "removing one of the people who has only asked",
+			files:   map[string]string{samID + ".request": request},
+			act:     remove("Sam"),
+			want:    "Sam has no access to take away: .ledger/access/" + samID + ".request asks for it, and gives none until granted",
+			wantFix: "to turn the request down, take it out with git rm .ledger/access/" + samID + ".request",
+		},
+		{
+			name: "removing someone not one of the people",
+			act:  remove("laptop"),
+			want: "laptop isn't one of the people, and access is given only to one of them",
+			wantFix: "laptop joins first, on their own machine, with ledger join --name laptop, which asks for access; " +
+				"then grant it with ledger access add laptop",
 		},
 		{
 			name:     "removing where the record is locked",
-			files:    map[string]string{"desk": "recipient: " + other.Recipient().String() + "\n"},
+			files:    map[string]string{kimID: request},
 			stranger: true,
-			act:      remove("desk"),
+			act:      remove("Kim"),
 			want:     "the record is locked on this machine: no key here opens an access file in .ledger/access",
 			wantFix:  access.GetAccess,
 		},
 		{
-			name:    "rotating where the record isn't encrypted",
-			plain:   true,
-			act:     rotate,
-			want:    "the record isn't encrypted: .ledger.toml doesn't set encrypt = true",
-			wantFix: "turn encryption on first, with ledger encrypt on",
+			name:     "rotating where the record isn't encrypted",
+			settings: settingsText,
+			act:      rotate,
+			want:     "the record isn't encrypted: .ledger.toml doesn't set encrypt = true",
+			wantFix:  "turn encryption on first, with ledger encrypt on",
 		},
 		{
 			name:     "rotating where the record is locked",
@@ -529,18 +572,47 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			wantFix:  access.GetAccess,
 		},
 		{
-			name:    "rotating with a file in access that isn't an access file",
-			files:   map[string]string{"notes.txt": "who has access\n"},
+			name:     "rotating a record of a format before access files by person",
+			settings: "format = 6\nowner = \"Lee\"\nencrypt = true\n",
+			act:      rotate,
+			want:     "the record is format 6, whose access files are named for keys, and from format 7 each is named by its person's id",
+			wantFix:  "run ledger migrate, which names them so, then run the command again",
+		},
+		{
+			name:  "rotating with a file in access named for no one",
+			files: map[string]string{"desk": request},
+			act:   rotate,
+			want:  ".ledger/access/desk names no one: an access file is named by the id of one of the people, and a request by their id and .request",
+			wantFix: "take it out with git rm .ledger/access/desk; whoever it was for joins with ledger join, for someone with access to grant them; " +
+				"then run the command again",
+		},
+		{
+			name:    "rotating with a request beside its person's access file",
+			files:   map[string]string{samID: lockedFor(t, other), samID + ".request": request},
 			act:     rotate,
-			want:    ".ledger/access/notes.txt isn't an access file: the first line isn't \"recipient: \" and a public key",
+			want:    ".ledger/access/" + samID + ".request asks for access for Sam, who has it in .ledger/access/" + samID + ", and a person keeps an access file or a request, never both",
+			wantFix: "take the request out with git rm .ledger/access/" + samID + ".request; then run the command again",
+		},
+		{
+			name:    "rotating with a person's access file that isn't one",
+			files:   map[string]string{kimID: "who has access\n"},
+			act:     rotate,
+			want:    ".ledger/access/" + kimID + " isn't an access file: the first line isn't \"recipient: \" and a public key",
+			wantFix: "move it out of .ledger/access, then run the command again",
+		},
+		{
+			name:    "rotating with a person's request that isn't one",
+			files:   map[string]string{kimID + ".request": "please\n"},
+			act:     rotate,
+			want:    ".ledger/access/" + kimID + ".request isn't a request for access: the first line isn't \"recipient: \" and a public key",
 			wantFix: "move it out of .ledger/access, then run the command again",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			if tt.plain {
-				writeFile(t, filepath.Join(e.root, ".ledger.toml"), settingsText)
+			if tt.settings != "" {
+				writeFile(t, filepath.Join(e.root, ".ledger.toml"), tt.settings)
 			}
 			for name, text := range tt.files {
 				writeFile(t, filepath.Join(e.root, ".ledger", "access", name), text)
@@ -549,25 +621,15 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			if tt.stranger {
 				held = []age.Identity{other}
 			}
-			before := e.read(t, ".ledger/access/lee")
+			before := e.accessFiles(t)
 
 			err := tt.act(t.Context(), e.access(), e.project(t), held)
 
-			fix := ""
-			if f, ok := errors.AsType[interface {
-				error
-				Fix() string
-			}](err); ok {
-				fix = f.Fix()
+			if err == nil || err.Error() != tt.want || fixOf(err) != tt.wantFix {
+				t.Errorf("%s = %v, fix %q; want %q, fix %q", tt.name, err, fixOf(err), tt.want, tt.wantFix)
 			}
-			if err == nil || err.Error() != tt.want || fix != tt.wantFix {
-				t.Errorf("%s = %v, fix %q; want %q, fix %q", tt.name, err, fix, tt.want, tt.wantFix)
-			}
-			if got := e.read(t, ".ledger/access/lee"); got != before {
-				t.Errorf("%s, refused, rewrote access/lee", tt.name)
-			}
-			if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "sam")); !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("%s, refused, wrote access/sam: %v", tt.name, err)
+			if got := e.accessFiles(t); !maps.Equal(got, before) {
+				t.Errorf("%s, refused, changed .ledger/access: %d files, want the %d as they were", tt.name, len(got), len(before))
 			}
 			if adds(e.git) {
 				t.Errorf("%s, refused, ran %q; want nothing staged", tt.name, ran(e.git))
@@ -579,19 +641,33 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 	}
 }
 
+// lockedFor is an access file locking a ring of its own for id's key.
+func lockedFor(t *testing.T, id *age.HybridIdentity) string {
+	t.Helper()
+	key, err := crypt.NewKey(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := crypt.NewRing(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(lockFor(t, ring, id.Recipient().String()))
+}
+
 // act is a change of access, made with a machine's keys, held.
 type act func(ctx context.Context, a encryption.Access, p project.Project, held []age.Identity) error
 
-func add(name, recipient string) act {
+func add(who, recipient string) act {
 	return func(ctx context.Context, a encryption.Access, p project.Project, held []age.Identity) error {
-		_, err := a.Add(ctx, p, held, name, recipient)
+		_, err := a.Add(ctx, p, held, who, recipient)
 		return err
 	}
 }
 
-func remove(name string) act {
+func remove(who string) act {
 	return func(ctx context.Context, a encryption.Access, p project.Project, held []age.Identity) error {
-		_, err := a.Remove(ctx, p, held, name)
+		_, err := a.Remove(ctx, p, held, who)
 		return err
 	}
 }
@@ -617,7 +693,7 @@ func (e *encryptedWorld) accessFiles(t *testing.T) map[string]string {
 }
 
 func TestAChangeOfAccessThatFailsPutsBackWhatItWrote(t *testing.T) {
-	stageDesk := "add -- :(top,literal).ledger/access/desk"
+	stageKim := "add -- :(top,literal).ledger/access/" + kimID
 	tests := []struct {
 		name    string
 		fail    string // the git add that changes the index, then fails, if one does
@@ -625,17 +701,17 @@ func TestAChangeOfAccessThatFailsPutsBackWhatItWrote(t *testing.T) {
 		act     act
 		command string
 	}{
-		{name: "adding, staging", fail: stageDesk, act: add("desk", newIdentity(t).Recipient().String()), command: "ledger access add"},
-		{name: "adding, writing", locked: true, act: add("desk", newIdentity(t).Recipient().String()), command: "ledger access add"},
-		{name: "removing, staging", fail: stageAccess, act: remove("sam"), command: "ledger access remove"},
-		{name: "removing, writing", locked: true, act: remove("sam"), command: "ledger access remove"},
+		{name: "adding, staging", fail: stageKim, act: add("Kim", newIdentity(t).Recipient().String()), command: "ledger access add"},
+		{name: "adding, writing", locked: true, act: add("Kim", newIdentity(t).Recipient().String()), command: "ledger access add"},
+		{name: "removing, staging", fail: stageAccess, act: remove("Sam"), command: "ledger access remove"},
+		{name: "removing, writing", locked: true, act: remove("Sam"), command: "ledger access remove"},
 		{name: "rotating, staging", fail: stageAccess, act: rotate, command: "ledger access rotate"},
 		{name: "rotating, writing", locked: true, act: rotate, command: "ledger access rotate"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
-			e.lock(t, "sam", newIdentity(t).Recipient().String())
+			e.lock(t, samID, newIdentity(t).Recipient().String())
 			before, indexed := e.accessFiles(t), e.listing(t, listAccess)
 			a := e.access()
 			if tt.fail != "" {
@@ -700,36 +776,40 @@ func lockFolder(t *testing.T, dir string) {
 
 func TestAChangeOfAccessInterruptedStillPutsBackWhatItWrote(t *testing.T) {
 	e := newEncryptedWorld(t)
-	e.lock(t, "sam", newIdentity(t).Recipient().String())
+	e.lock(t, samID, newIdentity(t).Recipient().String())
 	before := e.accessFiles(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	a := e.access()
 	a.Git = interrupting{next: a.Git, at: stageAccess, cancel: cancel}
 
-	_, err := a.Remove(ctx, e.project(t), e.held(), "sam")
+	_, err := a.Remove(ctx, e.project(t), e.held(), "Sam")
 
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "so access stays as it was") {
-		t.Fatalf("Remove(sam) interrupted at staging = %v; want it interrupted, access as it was", err)
+		t.Fatalf("Remove(Sam) interrupted at staging = %v; want it interrupted, access as it was", err)
 	}
 	if got := e.accessFiles(t); !maps.Equal(got, before) {
-		t.Errorf("Remove(sam) interrupted left .ledger/access holding %d files, want the %d before, each as it was", len(got), len(before))
+		t.Errorf("Remove(Sam) interrupted left .ledger/access holding %d files, want the %d before, each as it was", len(got), len(before))
 	}
 	if added := e.keysAdded(t); len(added) != 0 {
-		t.Errorf("Remove(sam) interrupted left %v in the cache, want the key it made taken out", added)
+		t.Errorf("Remove(Sam) interrupted left %v in the cache, want the key it made taken out", added)
 	}
 }
 
-func TestListNamesEachAccessFileAndItsPublicKey(t *testing.T) {
+func TestListNamesEachAccessFileAndRequestAndItsPublicKeyPassingOverDotfiles(t *testing.T) {
 	e := newEncryptedWorld(t)
 	sam := newIdentity(t).Recipient().String()
-	writeFile(t, filepath.Join(e.root, ".ledger", "access", "sam"), "recipient: "+sam+"\n")
+	e.ask(t, sam)
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", ".DS_Store"), "a file manager's\n")
 
 	got, err := e.access().List(e.project(t))
 
-	want := []encryption.Holder{{Name: "lee", Recipient: e.lee.Recipient(), Locked: true}, {Name: "sam", Recipient: sam}}
+	want := []encryption.Holder{
+		{Name: leeID, Person: leeID, Recipient: e.lee.Recipient(), Locked: true},
+		{Name: samID + ".request", Person: samID, Recipient: sam, Request: true},
+	}
 	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("List() = %+v, %v; want %+v, sam's marked as locking no ring", got, err, want)
+		t.Errorf("List() = %+v, %v; want %+v, Sam's a request, locking no ring", got, err, want)
 	}
 }
 

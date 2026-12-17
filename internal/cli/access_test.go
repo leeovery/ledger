@@ -21,13 +21,13 @@ type accessFileJSON struct {
 
 func TestAccessListAsJSONGivesEachFilesNamePublicKeyAndWhetherItLocksTheRing(t *testing.T) {
 	l := encryptedAndSetUp(t)
-	lee, desk := publicKey(t), publicKey(t)
-	locked, err := access.Lock(ringOf(t), lee)
+	leesKey, daliasKey := publicKey(t), publicKey(t)
+	locked, err := access.Lock(ringOf(t), leesKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(l.root, ".ledger", "access", "lee"), string(locked.Encode()))
-	write(t, filepath.Join(l.root, ".ledger", "access", "desk"), "recipient: "+desk+"\n")
+	write(t, filepath.Join(l.root, ".ledger", "access", lee), string(locked.Encode()))
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia+".request"), "recipient: "+daliasKey+"\n")
 
 	code, stdout, stderr := l.run(t.Context(), "", "access", "list", "--json")
 
@@ -36,8 +36,8 @@ func TestAccessListAsJSONGivesEachFilesNamePublicKeyAndWhetherItLocksTheRing(t *
 	}
 	got := decodeJSON[accessListJSON](t, stdout).AccessFiles
 	want := []accessFileJSON{
-		{Name: "desk", PublicKey: desk, LocksRing: false},
-		{Name: "lee", PublicKey: lee, LocksRing: true},
+		{Name: lee, PublicKey: leesKey, LocksRing: true},
+		{Name: dalia + ".request", PublicKey: daliasKey, LocksRing: false},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ledger access list --json gives %+v, want %+v", got, want)
@@ -70,24 +70,38 @@ func TestAccessListAsJSONRefusesARecordThatIsntEncryptedAsJSON(t *testing.T) {
 	}
 }
 
-func TestAccessListNamesEachPersonsFileByTheirName(t *testing.T) {
+func TestAccessListNamesEachPersonsFileByTheirNameMarkingARequest(t *testing.T) {
 	l := encryptedAndSetUp(t)
 	key := publicKey(t)
 	locked, err := access.Lock(ringOf(t), key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(l.root, ".ledger", "access", dalia), string(locked.Encode()))
-	write(t, filepath.Join(l.root, ".ledger", "access", "build"), string(locked.Encode()))
+	write(t, filepath.Join(l.root, ".ledger", "access", lee), string(locked.Encode()))
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia+".request"), "recipient: "+key+"\n")
 
 	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
 
-	if want := "build " + key + "\nDalia " + key + "\n"; code != 0 || stdout != want || stderr != "" {
+	want := "Lee " + key + "\nDalia " + key + " (a request for access, which only ledger access add NAME grants)\n"
+	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
 }
 
-func TestAccessAddRefusesClaudeAndAContactAndWritesNothing(t *testing.T) {
+func TestAccessListRefusesAFileNamedForNoOne(t *testing.T) {
+	l := encryptedAndSetUp(t)
+	write(t, filepath.Join(l.root, ".ledger", "access", "build"), "recipient: "+publicKey(t)+"\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
+
+	want := "ledger: .ledger/access/build names no one: an access file is named by the id of one of the people, and a request by their id and .request\n" +
+		"fix: take it out with git rm .ledger/access/build; whoever it was for joins with ledger join, for someone with access to grant them; then run the command again\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger access list with access/build = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+}
+
+func TestAccessAddRefusesClaudeAContactAndSomeoneNotOneOfThePeopleAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
@@ -97,6 +111,11 @@ func TestAccessAddRefusesClaudeAndAContactAndWritesNothing(t *testing.T) {
 		{"Claude, with a key", []string{"Claude", "age1pq1x"}, "ledger: no access is given to Claude, who works in a person's session, with their key\n"},
 		{"a contact, by name", []string{"counsel"}, "ledger: counsel is a contact, outside Ledger, who holds no access: give it to one of the people\n"},
 		{"a contact, with a key", []string{"Counsel", "age1pq1x"}, "ledger: Counsel is a contact, outside Ledger, who holds no access: give it to one of the people\n"},
+		{
+			"someone not yet one of the people, with a key", []string{"Pat", "age1pq1x"},
+			"ledger: Pat isn't one of the people, and access is given only to one of them\n" +
+				"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

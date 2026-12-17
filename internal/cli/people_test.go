@@ -69,17 +69,29 @@ func TestJoinSaysWhatItDidAndWhatIsLeftToCommit(t *testing.T) {
 func TestJoinOfAnEncryptedRecordAsksForAccessAndTheSummaryOfSomeoneWithAccessSaysSo(t *testing.T) {
 	l := encryptedLedger(t)
 	l.filterSetUp().Index(map[string]string{})
-	l.unseated().git.Stdout("add -- :(top,literal).ledger/access/"+firstPerson, "")
+	l.unseated().git.Stdout("add -- :(top,literal).ledger/access/"+firstPerson+".request", "")
 
 	code, stdout, stderr := l.run(t.Context(), "", "join", "--name", "Sam")
 
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "asked for access: wrote .ledger/access/"+firstPerson+", holding only your public key, and staged it\n") ||
-		!strings.HasSuffix(stdout, "next: commit .ledger/people.toml and .ledger/access/"+firstPerson+", and push\n"+
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "asked for access: wrote .ledger/access/"+firstPerson+".request, holding only your public key, and staged it\n") ||
+		!strings.HasSuffix(stdout, "next: commit .ledger/people.toml and .ledger/access/"+firstPerson+".request, and push\n"+
 			"then someone with access grants it with ledger access add Sam, and once you pull that, the record opens here\n") {
 		t.Fatalf("ledger join --name Sam = %d, stdout %q, stderr %q; want the request written, and what is left to do", code, stdout, stderr)
 	}
-	if got := read(t, l.root, ".ledger/access/"+firstPerson); !strings.HasPrefix(got, "recipient: age1pq1") || strings.Count(got, "\n") != 1 {
-		t.Errorf(".ledger/access/%s reads %q, want only Sam's public key", firstPerson, got)
+	if got := read(t, l.root, ".ledger/access/"+firstPerson+".request"); !strings.HasPrefix(got, "recipient: age1pq1") || strings.Count(got, "\n") != 1 {
+		t.Errorf(".ledger/access/%s.request reads %q, want only Sam's public key", firstPerson, got)
+	}
+}
+
+func TestJoinOfARecordKeptPlainReadsNoKeys(t *testing.T) {
+	l := newLedger(t)
+	l.unseated()
+	l.given = "not a key"
+
+	code, stdout, stderr := l.run(t.Context(), "", "join", "--name", "Sam")
+
+	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "added Sam to the people in .ledger/people.toml") {
+		t.Errorf("ledger join --name Sam of a plain record, LEDGER_KEY no key = %d, stdout %q, stderr %q; want Sam added, the keys never read", code, stdout, stderr)
 	}
 }
 
@@ -90,12 +102,25 @@ func TestTheSummaryNamesEachPersonWaitingForAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(l.root, ".ledger", "access", dalia), "recipient: "+id.Recipient().String()+"\n")
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia+".request"), "recipient: "+id.Recipient().String()+"\n")
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
 	if want := "\nDalia is waiting for access: ledger access add Dalia\n"; !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with Dalia's request:\n%s\nwant it to hold %q", stdout, want)
+	}
+}
+
+func TestTheSummaryNamesAPersonWaitingForAccessByIDWhereTheirNameIsShared(t *testing.T) {
+	ours := ringOf(t)
+	l := sealedLedger(t, ours, ours)
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, "]\n\ncontacts", "  { id = \"p8nbdy\", name = \"Dalia\" },\n]\n\ncontacts", 1))
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia+".request"), "recipient: "+publicKey(t)+"\n")
+
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	if want := "\nDalia is waiting for access: ledger access add " + dalia + "\n"; !strings.Contains(stdout, want) {
+		t.Errorf("ledger agent with the request of one of two Dalias:\n%s\nwant it to hold %q", stdout, want)
 	}
 }
 
