@@ -117,7 +117,7 @@ func TestAWriterRefusesALockedRecordAndWritesNothing(t *testing.T) {
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.command)
 
 			want := "ledger: the record is locked on this machine, so ledger " + tt.command + " can't write it: " + lockedAt(key) + "\n" +
-				"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
+				"fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder\n"
 			if code != 1 || stdout != "" || stderr != want {
 				t.Errorf("ledger %s of a locked record = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.command, code, stdout, stderr, want)
 			}
@@ -157,7 +157,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 		{
 			name:    "a machine whose person isn't one of the people",
 			arrange: func(_ *testing.T, l *ledger) { l.git.Exit(personRead, 1) },
-			want:    "fix: join first: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s",
+			want:    "fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s",
 		},
 		{
 			name: "a request for a key here",
@@ -252,5 +252,17 @@ func TestAnEncryptedRecordTheKeysOpenSaysNothingOfALock(t *testing.T) {
 		if code != 0 || stderr != "" || strings.Contains(said, "locked") {
 			t.Errorf("ledger %q of an encrypted record the keys open = %d, stdout %q, stderr %q; want 0, and no lock said before the practice", args, code, stdout, stderr)
 		}
+	}
+}
+
+func TestTheSummaryOfALockedRecordOnAMachineNotJoinedNamesJoinOnce(t *testing.T) {
+	l, _ := lockedLedger(t)
+	l.git.Exit(personRead, 1)
+
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	said, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+	if n := strings.Count(said, "ledger join"); n != 1 {
+		t.Errorf("ledger agent on a machine not joined, the record locked:\n%s\nwant ledger join named once, got %d", said, n)
 	}
 }

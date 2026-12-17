@@ -354,3 +354,58 @@ func rename(t *testing.T, m *machine, clone, name string) {
 	path := filepath.Join(clone, filepath.FromSlash(peopleFile))
 	write(t, path, strings.Replace(read(t, path), `name = "Lee"`, `name = "`+name+`"`, 1))
 }
+
+// TestAccessByKeyAndARequestOnTwoBranchesLeaveTheRequestPassedOver: Lee
+// gives Sam's key access on main while Sam, on a branch, asks for it.
+// Rebased together they leave Sam's access file and request side by side:
+// the request asks for nothing, and blocks nothing.
+func TestAccessByKeyAndARequestOnTwoBranchesLeaveTheRequestPassedOver(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.git("push", "-q", "origin", "main")
+	sam, clone := samsMachine(t, f)
+	id := join(t, sam)
+	pushJoin(sam, clone)
+	f.git("pull", "-q", "--ff-only", "origin", "main")
+	f.mustLedger("key", "new", "lee")
+	f.mustLedger("encrypt", "on")
+	f.commit("encrypted")
+	f.git("push", "-q", "origin", "main")
+	sam.gitAt(clone, "pull", "-q", "--ff-only")
+	sam.mustLedger("join", "--name", "Sam")
+	sam.gitAt(clone, "commit", "-q", "-m", "Sam asks")
+	_, samsKey, _ := strings.Cut(strings.TrimSuffix(sam.mustLedger("key", "list"), "\n"), " ")
+	f.mustLedger("access", "add", "Sam", samsKey)
+	f.commit("Sam given access")
+	f.git("push", "-q", "origin", "main")
+	sam.gitAt(clone, "pull", "-q", "--rebase", "origin", "main")
+	if out, stderr, err := sam.gitMayAt(clone, "push", "-q", "origin", "main"); err != nil {
+		t.Fatalf("git push of Sam's request rebased beside Sam's access file = %v, %q, %q; want the pre-push check to pass", err, out, stderr)
+	}
+	f.git("pull", "-q", "--ff-only", "origin", "main")
+
+	code, listed, stderr := f.ledger("", "access", "list")
+	_, summary, _ := f.ledger("", "agent")
+	checked, report, _ := f.ledger("", "check")
+
+	if lines := strings.Split(strings.TrimSuffix(listed, "\n"), "\n"); code != 0 || len(lines) != 2 || strings.Contains(listed, "request") {
+		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want Lee's access file and Sam's, the request passed over", code, listed, stderr)
+	}
+	if strings.Contains(summary, "waiting for access") {
+		t.Errorf("Lee's summary:\n%s\nwant no one waiting: Sam has access", summary)
+	}
+	want := "report: .ledger/access/" + id + ".request: asks for access for Sam, who has it in .ledger/access/" + id +
+		", so it asks for nothing, and is passed over; take the request out with git rm .ledger/access/" + id + ".request\n"
+	if checked != 0 || !strings.Contains(report, want) {
+		t.Errorf("ledger check = %d, stdout %q; want 0, reporting %q", checked, report, want)
+	}
+	f.mustLedger("access", "rotate")
+	f.commit("rotated")
+	f.git("push", "-q", "origin", "main")
+	sam.gitAt(clone, "pull", "-q", "--ff-only")
+	if code, _, stderr := sam.ledger("", "list"); code != 0 || strings.Contains(stderr, "locked") {
+		t.Errorf("ledger list on Sam's machine after the rotation = %d, stderr %q; want the record open", code, stderr)
+	}
+}

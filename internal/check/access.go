@@ -1,32 +1,88 @@
 package check
 
 import (
-	"path"
+	"io/fs"
+	"slices"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// accessNames are the files in the subject's .ledger/access whose names
-// make them no one's access file or request: from format 7, each is named
-// by the id of one of the people, alone for their access file, or with
-// ".request" for their request, and a person keeps one or the other
-// (D34w9t). Dotfiles are passed over. The names are read whether the
-// record is locked here or not, as they are plain.
-func accessNames(v subjectView) []Finding {
+// accessFindings are what the subject's .ledger/access holds against it,
+// from format 7, when each file there is named by the id of one of the
+// people, alone for their access file, or with ".request" for their
+// request (D34w9t). Dotfiles are passed over. It refuses a file named as no
+// one's access file or request, a folder, a request holding a ring, and an
+// encrypted record with no access file, which no key would open, a request
+// opening nothing. A request beside its person's access file asks for
+// nothing, and is reported. The names are read whether the record is locked
+// here or not, as they and the requests are plain.
+func accessFindings(v subjectView) (problems, reports []Finding, err error) {
 	if v.p.Settings.Format < settings.PeopleFormat {
-		return nil
+		return nil, nil, nil
 	}
-	var names []string
-	for _, f := range v.tree.Files() {
-		if path.Dir(f) == access.Dir {
-			names = append(names, path.Base(f))
+	names, folders := accessNames(v.tree.Files())
+	listed := access.Entries(names, v.p.Rules().People)
+	problems = append(faultsFound(listed.Misnamed), folders...)
+	locks := false
+	for _, e := range listed.Entries {
+		if !e.Request {
+			locks = true
+			continue
+		}
+		data, err := fs.ReadFile(v.tree, e.Path())
+		if err != nil {
+			return nil, nil, err
+		}
+		if f, err := access.Parse(data); err == nil {
+			if fault, ok := access.RingInRequest(e, f); ok {
+				problems = append(problems, faultsFound([]access.Fault{fault})...)
+			}
 		}
 	}
-	_, wrong := access.Entries(names, v.p.Rules().People)
-	found := make([]Finding, len(wrong))
-	for i, w := range wrong {
-		found[i] = Finding{File: w.Path, Text: w.Why + "; " + w.Fix}
+	if v.p.Settings.Encrypt && !locks {
+		problems = append(problems, Finding{
+			File: access.Dir,
+			Text: "holds no access file, and the record is encrypted, so no key would open what is sealed from now on, a request opening nothing; " +
+				"bring back the access file of one of the people from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does",
+		})
 	}
-	return found
+	return problems, faultsFound(listed.Answered), nil
+}
+
+// accessNames are the names of the files directly in .ledger/access among
+// files, paths from the repository's root, and a problem for each folder
+// there not passed over, as it holds only files.
+func accessNames(files []string) ([]string, []Finding) {
+	var names []string
+	var folders []Finding
+	for _, f := range files {
+		rel, ok := strings.CutPrefix(f, access.Dir+"/")
+		if !ok {
+			continue
+		}
+		name, _, nested := strings.Cut(rel, "/")
+		folder := access.Dir + "/" + name
+		switch {
+		case !nested:
+			names = append(names, name)
+		case access.Ignored(name) || slices.ContainsFunc(folders, func(found Finding) bool { return found.File == folder }):
+		default:
+			folders = append(folders, Finding{
+				File: folder,
+				Text: "is a folder, and .ledger/access holds only access files and requests; take it out with git rm -r " + folder,
+			})
+		}
+	}
+	return names, folders
+}
+
+// faultsFound are faults as findings, each naming its file.
+func faultsFound(faults []access.Fault) []Finding {
+	out := make([]Finding, len(faults))
+	for i, f := range faults {
+		out[i] = Finding{File: f.Path, Text: f.Why + "; " + f.Fix}
+	}
+	return out
 }

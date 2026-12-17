@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 type (
@@ -100,7 +102,7 @@ type Named[T ~string] struct {
 }
 
 // People are a project's people, who use Ledger, and its contacts, outside
-// it, each an id with a name, as .ledger.toml lists them (D5pgvw).
+// it, each an id with a name, as .ledger/people.toml lists them (D5pgvw).
 type People struct {
 	persons  []Named[Person]
 	contacts []Named[Contact]
@@ -140,14 +142,15 @@ func (p People) Name(id string) string {
 	return id
 }
 
-// Handle is what a command takes to name the person or contact with id:
-// their name, or their id where another shares the name.
+// Handle is the word a printed command takes to name the person or contact
+// with id: their name, or their id where another shares the name, as one
+// shell word.
 func (p People) Handle(id string) string {
 	name := p.Name(id)
 	if len(matching(p.persons, name))+len(matching(p.contacts, name)) > 1 {
 		return id
 	}
-	return name
+	return shellword.Quote(name)
 }
 
 // Lookup are the people word names: the one with word as their id, or else
@@ -160,7 +163,7 @@ func (p People) Lookup(word string) []Named[Person] {
 // their id. field names what gave it, in the refusal. It refuses a word that
 // names no one, or a contact, and a name two of the people share.
 func (p People) Person(field, word string) (Person, error) {
-	if strings.EqualFold(word, string(Claude)) {
+	if IsClaude(word) {
 		return Claude, nil
 	}
 	found := matching(p.persons, word)
@@ -237,7 +240,7 @@ func (e *UnknownNameError) Error() string {
 // Fix is the command that adds them.
 func (e *UnknownNameError) Fix() string {
 	if e.Contact {
-		return "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add " + e.Word
+		return "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add " + shellword.Quote(e.Word)
 	}
 	return "a person joins with ledger join --name NAME, on their own machine; someone outside Ledger is a contact, added with ledger contact add NAME, and named in ask or from"
 }

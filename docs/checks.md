@@ -35,7 +35,8 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
 - A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
 - A push that rewrites the log, a session file or a frozen file on the default branch is refused, even with `--force`.
-- A file in `.ledger/access/` is refused if its name makes it no one's access file or request, such as one named for a key. So is a request beside its person's access file. Dotfiles, such as `.DS_Store`, are passed over.
+- A file in `.ledger/access/` is refused if its name makes it no one's access file or request, such as one named for a key. So are a folder there, and a request holding a ring. Dotfiles, such as `.DS_Store`, are passed over.
+- An encrypted record with no access file in `.ledger/access/` is refused, because no key would open it. A request doesn't count, because it opens nothing.
 - In an encrypted record, a file that git stored with a plain line is refused. This catches a machine without Ledger's filter committing plain text. A push checks every commit it sends, because history keeps a plain line that a later commit seals. The refusal names the commit and how to rewrite it, as [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md) shows.
 
 A merge commit passes if it keeps the lines of both sides. Any other file on the default branch can still be force-pushed. So can your own design branch after a rebase.
@@ -59,7 +60,8 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a file of the record that git ignores, or the `.ledger/` folder itself, once for each rule, naming the rule and where it is set;
 - git hooks that are off, naming why, such as a config entry missing or disabled, or the `ledger` they call gone;
 - Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix;
-- a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds.
+- a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds;
+- a request beside its person's access file, which asks for nothing.
 
 The evidence a replaced entry names is history, so Ledger stops looking for those files.
 

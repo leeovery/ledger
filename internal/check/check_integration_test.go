@@ -1498,10 +1498,12 @@ func TestCheckReportsAFileOfTheRecordGitIgnoresAndDoesntTrack(t *testing.T) {
 
 // newEncryptedRepo is a repository whose record is kept encrypted under the
 // ring it gives, its session file in stored form, as Ledger's filter stores
-// it; the tests seal what they write with sealedWith.
+// it, and Lee's access file beside it; the tests seal what they write with
+// sealedWith.
 func newEncryptedRepo(t *testing.T) (*repo, crypt.Ring) {
 	t.Helper()
 	r := newRepo(t, encryptedSettings)
+	r.write(".ledger/access/"+lee, lockedText(t))
 	ring := ringOf(t)
 	r.write(sessionPath, sealedWith(t, ring, session))
 	return r, ring
@@ -1689,6 +1691,7 @@ func TestACheckRefusesAPlainLineThoughTheRecordIsLockedOnThisMachine(t *testing.
 
 func TestACheckJudgesPlainLinesByTheIndexsOwnSettings(t *testing.T) {
 	r := newRepo(t, plainSettings)
+	r.write(".ledger/access/"+lee, lockedText(t))
 	r.commit()
 	r.stage(".ledger.toml", encryptedSettings)
 	r.write(".ledger.toml", plainSettings)

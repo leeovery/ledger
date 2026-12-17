@@ -2,10 +2,10 @@ package encryption
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // whom is the one of people that word names, by their name or their id, as
@@ -13,7 +13,7 @@ import (
 // a contact, who hold no access, a name two of the people share, and a
 // word naming none of them, who joins first.
 func whom(people record.People, word string) (record.Named[record.Person], error) {
-	if strings.EqualFold(word, string(record.Claude)) {
+	if record.IsClaude(word) {
 		return record.Named[record.Person]{}, &refusedError{why: "no access is given to Claude, who works in a person's session, with their key"}
 	}
 	switch found := people.Lookup(word); {
@@ -28,12 +28,13 @@ func whom(people record.People, word string) (record.Named[record.Person], error
 	}
 	return record.Named[record.Person]{}, &refusedError{
 		why: fmt.Sprintf("%s isn't one of the people, and access is given only to one of them", word),
-		fix: fmt.Sprintf("%s joins first, on their own machine, with ledger join --name %s, which asks for access; then grant it with ledger access add %s", word, word, word),
+		fix: fmt.Sprintf("%s joins first, on their own machine, with ledger join --name %[2]s, which asks for access; then grant it with ledger access add %[2]s",
+			word, shellword.Quote(word)),
 	}
 }
 
-// handle is what a command takes to name person, one of p's people: their
-// name, or their id where another shares it.
+// handle is the word a printed command takes to name person, one of p's
+// people, as record.People.Handle gives it.
 func handle(p project.Project, person record.Named[record.Person]) string {
 	return p.Rules().People.Handle(string(person.ID))
 }

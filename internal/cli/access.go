@@ -191,7 +191,7 @@ type AccessFileResult struct {
 func accessListResult(holders []encryption.Holder) AccessListResult {
 	out := make([]AccessFileResult, len(holders))
 	for i, h := range holders {
-		out[i] = AccessFileResult{Name: h.Name, PublicKey: h.Recipient, LocksRing: h.Locked}
+		out[i] = AccessFileResult{Name: h.Name, PublicKey: h.Recipient, LocksRing: !h.Request}
 	}
 	return AccessListResult{AccessFiles: out}
 }

@@ -26,7 +26,7 @@ func writeHistory(w io.Writer, h record.History, specs []string, people record.P
 	}
 	for _, f := range fields {
 		switch {
-		case inHeader(f.Name):
+		case inHeader(f.Name), saidBelow(f.Name, h):
 		case namesPeople(f.Name):
 			out.say("%s: %s", f.Name, out.names(f))
 		default:
@@ -102,9 +102,9 @@ func writeAgreement(out *lines, a *record.Agreement) {
 	if a == nil {
 		return
 	}
-	if len(a.OnDecision) > 0 {
-		named := make([]string, len(a.OnDecision))
-		for i, p := range a.OnDecision {
+	if len(a.AgreedWhenMade) > 0 {
+		named := make([]string, len(a.AgreedWhenMade))
+		for i, p := range a.AgreedWhenMade {
 			named[i] = out.name(string(p))
 		}
 		out.say("agreed by %s when made", record.AndList(named))
@@ -124,7 +124,7 @@ func writeAnswering(out *lines, a *record.Answering) {
 	if a == nil {
 		return
 	}
-	out.say("%s", forWhom(a.For, a.Ask, out.people))
+	out.say("%s", out.forWhom(a.For, a.Ask))
 	writeNotes(out, a.Notes)
 	if a.Open {
 		out.say("open")
@@ -188,6 +188,13 @@ func namesPeople(field string) bool {
 		return true
 	}
 	return false
+}
+
+// saidBelow reports whether the history's lines below the fields say the
+// field of h, so the fields don't: a question's for and ask, in the line
+// naming whom it is for, and whom they ask.
+func saidBelow(field string, h record.History) bool {
+	return h.Answering != nil && (field == "for" || field == "ask")
 }
 
 // inHeader reports whether the history's first line shows the field, so the

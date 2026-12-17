@@ -2,7 +2,10 @@
 // log, and the rules a replay of the log holds every entry to.
 package record
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // Dir is the record's folder, at the repository's root.
 const Dir = ".ledger"
@@ -33,6 +36,12 @@ const Format = 7
 
 // Claude is always one who decides and answers, beside the people.
 const Claude Person = "Claude"
+
+// IsClaude reports whether word names Claude, case and the space around it
+// aside: no one else goes by that name, a person or a contact.
+func IsClaude(word string) bool {
+	return strings.EqualFold(strings.TrimSpace(word), string(Claude))
+}
 
 // ClaudesCall marks a decision of Claude's that no one has agreed, right
 // after its id, wherever it is cited.

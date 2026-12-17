@@ -3,43 +3,125 @@ package check
 import (
 	"slices"
 	"testing"
+	"time"
+
+	"filippo.io/age"
+
+	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/crypt"
 )
 
-func TestAccessNamesPassesEachPersonsAccessFileAndRequestAndDotfiles(t *testing.T) {
-	p := newProject(t, plainSettings)
-	v := inCommit(p, files(".ledger/access/"+lee, "a\n", ".ledger/access/"+dalia+".request", "r\n", ".ledger/access/.DS_Store", "x\n"))
+// requestText is a request for access as join writes it: a public key alone.
+func requestText(t *testing.T) string {
+	t.Helper()
+	return "recipient: " + newRecipient(t) + "\n"
+}
 
-	if got := accessNames(v); len(got) != 0 {
-		t.Errorf("accessNames() = %+v, want none", got)
+func newRecipient(t *testing.T) string {
+	t.Helper()
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id.Recipient().String()
+}
+
+// lockedText is an access file locking a ring of its own for a new key.
+func lockedText(t *testing.T) string {
+	t.Helper()
+	k, err := crypt.NewKey(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := crypt.NewRing(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := access.Lock(ring, newRecipient(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(f.Encode())
+}
+
+func TestAccessFindingsPassEachPersonsAccessFileAndRequestAndDotfiles(t *testing.T) {
+	for _, settings := range []string{plainSettings, settingsWith("encrypt = true\n")} {
+		p := newProject(t, settings)
+		v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/"+dalia+".request", requestText(t), ".ledger/access/.DS_Store", "x\n"))
+
+		problems, reports, err := accessFindings(v)
+
+		if err != nil || len(problems) != 0 || len(reports) != 0 {
+			t.Errorf("accessFindings() with %q = %+v, %+v, %v; want none", settings, problems, reports, err)
+		}
 	}
 }
 
-func TestAccessNamesRefusesEachFileNamedAsNoOnesAccessFileOrRequest(t *testing.T) {
+func TestAccessFindingsRefuseEachFileThatIsntAnAccessFileOrARequest(t *testing.T) {
 	p := newProject(t, plainSettings)
 	v := inCommit(p, files(
 		".ledger/access/build", "a\n",
-		".ledger/access/"+lee, "a\n",
-		".ledger/access/"+lee+".request", "r\n",
+		".ledger/access/"+lee, lockedText(t),
+		".ledger/access/"+dalia+".request", lockedText(t),
+		".ledger/access/sub/"+lee, "a\n",
+		".ledger/access/sub/"+dalia, "a\n",
+		".ledger/access/.hidden/"+lee, "a\n",
 	))
 
-	got := accessNames(v)
+	problems, _, err := accessFindings(v)
 
 	want := []Finding{
 		{File: ".ledger/access/build", Text: "names no one: an access file is named by the id of one of the people, and a request by their id and .request; " +
 			"take it out with git rm .ledger/access/build; whoever it was for joins with ledger join, for someone with access to grant them"},
-		{File: ".ledger/access/" + lee + ".request", Text: "asks for access for Lee, who has it in .ledger/access/" + lee +
-			", and a person keeps an access file or a request, never both; take the request out with git rm .ledger/access/" + lee + ".request"},
+		{File: ".ledger/access/sub", Text: "is a folder, and .ledger/access holds only access files and requests; take it out with git rm -r .ledger/access/sub"},
+		{File: ".ledger/access/" + dalia + ".request", Text: "holds a ring, and a request holds only a public key, as nothing locks the ring for a request; " +
+			"take it out with git rm .ledger/access/" + dalia + ".request; whoever it is for asks again with ledger join, for someone with access to grant them"},
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("accessNames() = %+v,\nwant %+v", got, want)
+	if err != nil || !slices.Equal(problems, want) {
+		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)
 	}
 }
 
-func TestAccessNamesLeavesARecordBeforeFormat7ItsFilesNamedForKeys(t *testing.T) {
-	p := newProject(t, "format = 6\nowner = \"Lee\"\n")
-	v := inCommit(p, files(".ledger/access/laptop", "a\n"))
+func TestAccessFindingsReportARequestBesideItsPersonsAccessFileAndRefuseNothing(t *testing.T) {
+	p := newProject(t, settingsWith("encrypt = true\n"))
+	v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/"+lee+".request", requestText(t)))
 
-	if got := accessNames(v); len(got) != 0 {
-		t.Errorf("accessNames() of a format 6 record = %+v, want none", got)
+	problems, reports, err := accessFindings(v)
+
+	want := []Finding{{File: ".ledger/access/" + lee + ".request", Text: "asks for access for Lee, who has it in .ledger/access/" + lee +
+		", so it asks for nothing, and is passed over; take the request out with git rm .ledger/access/" + lee + ".request"}}
+	if err != nil || len(problems) != 0 || !slices.Equal(reports, want) {
+		t.Errorf("accessFindings() = problems %+v, reports %+v, %v; want none refused, and %+v reported", problems, reports, err, want)
+	}
+}
+
+func TestAccessFindingsRefuseAnEncryptedRecordWithNoAccessFileARequestNotCounting(t *testing.T) {
+	want := []Finding{{File: ".ledger/access", Text: "holds no access file, and the record is encrypted, so no key would open what is sealed from now on, a request opening nothing; " +
+		"bring back the access file of one of the people from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does"}}
+	for name, tree := range map[string][]string{
+		"no file":        {},
+		"a request only": {".ledger/access/" + dalia + ".request", requestText(t)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := inCommit(newProject(t, settingsWith("encrypt = true\n")), files(tree...))
+
+			problems, _, err := accessFindings(v)
+
+			if err != nil || !slices.Equal(problems, want) {
+				t.Errorf("accessFindings() = %+v, %v; want %+v", problems, err, want)
+			}
+		})
+	}
+	if problems, _, _ := accessFindings(inCommit(newProject(t, plainSettings), files())); len(problems) != 0 {
+		t.Errorf("accessFindings() of a plain record with no access file = %+v, want none", problems)
+	}
+}
+
+func TestAccessFindingsLeaveARecordBeforeFormat7ItsFilesNamedForKeys(t *testing.T) {
+	p := newProject(t, "format = 6\nowner = \"Lee\"\nencrypt = true\n")
+	v := inCommit(p, files(".ledger/access/laptop", "a\n", ".ledger/access/sub/x", "a\n"))
+
+	if problems, reports, err := accessFindings(v); len(problems) != 0 || len(reports) != 0 || err != nil {
+		t.Errorf("accessFindings() of a format 6 record = %+v, %+v, %v; want none", problems, reports, err)
 	}
 }

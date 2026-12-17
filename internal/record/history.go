@@ -42,14 +42,15 @@ type Updater struct {
 	Head ID
 }
 
-// Agreement is whether someone agreed a decision of Claude's, which waits
-// on the person whose session made it (D2gns6).
+// Agreement is who agreed a decision, when it was made or after; and, for
+// one of Claude's, whose session made it, on whom it waits while no one has
+// agreed it (D2gns6). A decision of a person's no one agreed has none.
 type Agreement struct {
-	With        Person   // whose session made it, in its with
-	Agreed      bool     // on the decision or in an agree entry
-	OnDecision  []Person // who the decision's own agreed names
-	Agrees      []Entry  // later agree entries naming it
-	ClaudesCall bool     // not agreed
+	With           Person   // whose session made it, in its with: Claude's alone
+	Agreed         bool     // on the decision or in an agree entry
+	AgreedWhenMade []Person // who the decision's own agreed names
+	Agrees         []Entry  // later agree entries naming it
+	ClaudesCall    bool     // Claude's, and not agreed
 }
 
 // Answering is who answers a question, whom they ask, and what has been
@@ -108,13 +109,13 @@ func (s *State) history(id ID) History {
 	if kind.changedBy(kind.MadeBy) {
 		h.Force = s.force(id)
 	}
-	if kind.changedBy(TypeAgree) && e.By == Claude {
+	if kind.changedBy(TypeAgree) && (e.By == Claude || s.agreed(e)) {
 		h.Agreement = &Agreement{
-			With:        e.With,
-			Agreed:      s.agreed(e),
-			OnDecision:  slices.Clone(e.Agreed),
-			Agrees:      s.entries(s.agreements[id]),
-			ClaudesCall: s.ClaudesCall(id),
+			With:           e.With,
+			Agreed:         s.agreed(e),
+			AgreedWhenMade: slices.Clone(e.Agreed),
+			Agrees:         s.entries(s.agreements[id]),
+			ClaudesCall:    s.ClaudesCall(id),
 		}
 	}
 	if kind.changedBy(TypeAnswer) {

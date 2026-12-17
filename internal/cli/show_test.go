@@ -213,3 +213,48 @@ func TestSearchFindsAnEntryByItsOldID(t *testing.T) {
 		t.Errorf("ledger search b22 which = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
 }
+
+func TestShowNamesWhoAgreedAPersonsDecision(t *testing.T) {
+	l := newLedger(t)
+	l.add(dec("by", q("Lee"), "title", q("Bill yearly")),
+		entry("agree", "by", q("Dalia"), "said", q(said), "ids", `["D1"]`),
+		dec("by", q("Lee"), "title", q("Bill in pounds"), "agreed", `["Dalia"]`))
+
+	_, agreeLater, _ := l.run(t.Context(), "", "show", "D1")
+	_, agreedWhenMade, _ := l.run(t.Context(), "", "show", "D2")
+	_, asJSON, _ := l.run(t.Context(), "", "show", "D2", "--json")
+
+	if want := "agreed, 2026-12-11, by Dalia\n"; !strings.Contains(agreeLater, want) || strings.Contains(agreeLater, "Claude's call") {
+		t.Errorf("ledger show D1:\n%s\nwant it to hold %q, and no Claude's call", agreeLater, want)
+	}
+	if want := "agreed by Dalia when made\n"; !strings.Contains(agreedWhenMade, want) {
+		t.Errorf("ledger show D2:\n%s\nwant it to hold %q", agreedWhenMade, want)
+	}
+	if want := `"agreement":{"agreed":true,"agreed_when_made":["` + dalia + `"],"agrees":[],"claudes_call":false}`; !strings.Contains(asJSON, want) {
+		t.Errorf("ledger show D2 --json = %s\nwant it to hold %s", asJSON, want)
+	}
+}
+
+func TestShowOfAQuestionNamesWhomItIsForAndWhomTheyAskOnce(t *testing.T) {
+	l := newLedger(t)
+	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("counsel")))
+
+	_, stdout, _ := l.run(t.Context(), "", "show", "Q1")
+
+	if !strings.Contains(stdout, "\nfor Lee, ask counsel\n") || strings.Contains(stdout, "\nfor: ") || strings.Contains(stdout, "\nask: ") {
+		t.Errorf("ledger show Q1:\n%s\nwant \"for Lee, ask counsel\" alone, with no for: or ask: field", stdout)
+	}
+}
+
+func TestEachReadNamesTheContactWhoseWordAnEntryRecords(t *testing.T) {
+	l := newLedger(t)
+	l.add(dec("by", q("Lee"), "title", q("Bill yearly"), "from", q("counsel")))
+
+	for _, args := range [][]string{{"area", "ipad"}, {"list"}, {"show", "D1"}} {
+		_, stdout, _ := l.run(t.Context(), "", args...)
+
+		if !strings.Contains(stdout, "from counsel") {
+			t.Errorf("ledger %s:\n%s\nwant it to name counsel, whose word D1 records", strings.Join(args, " "), stdout)
+		}
+	}
+}

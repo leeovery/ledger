@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/unlock"
 )
 
 // pair is Lee's repository, Ledger's hooks on, its people Lee and Sam, its
@@ -213,7 +215,7 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 		p.asSam(func() { code, stdout, stderr = p.ledger("", args...) })
 
 		want := "ledger: the record is locked on this machine: no key here opens an access file in .ledger/access\n" +
-			"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
+			"fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder\n"
 		if code != 1 || stdout != "" || stderr != want {
 			t.Errorf("ledger %s with Sam's key alone = %d, stdout %q, stderr %q; want 1 and %q", strings.Join(args, " "), code, stdout, stderr, want)
 		}
@@ -274,5 +276,86 @@ func TestTheHooksRefuseAFileInAccessNamedForNoOnePassingOverDotfiles(t *testing.
 		"take it out with git rm .ledger/access/desk; whoever it was for joins with ledger join, for someone with access to grant them"
 	if err == nil || !strings.Contains(out, want) {
 		t.Errorf("git commit of .ledger/access/desk = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)
+	}
+}
+
+// TestAMergeLeavingNoAccessFileIsRefused: on one branch Lee takes Sam's
+// access away, and on main Sam's alone is kept. Resolving the merge by
+// taking every deletion leaves only a request, which no key opens.
+func TestAMergeLeavingNoAccessFileIsRefused(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.giveSam()
+	p.git("switch", "-q", "-c", "a")
+	p.mustLedger("access", "remove", "Sam")
+	p.commit("Sam's access taken away")
+	p.git("switch", "-q", "main")
+	p.mustLedger("access", "remove", "Lee")
+	p.commit("Lee's access taken away")
+	if out, err := p.gitMay("merge", "-q", "--no-edit", "a"); err == nil {
+		t.Fatalf("git merge a = %q, want the crossing removals in conflict", out)
+	}
+	p.git("rm", "-q", ".ledger/access/"+lee, ".ledger/access/"+samID)
+	write(t, filepath.Join(p.root, ".ledger", "access", samID+".request"), "recipient: "+p.samKey+"\n")
+	p.git("add", ".ledger/access")
+
+	out, err := p.gitMay("commit", "-q", "--no-edit")
+
+	want := ".ledger/access: holds no access file, and the record is encrypted, so no key would open what is sealed from now on, a request opening nothing; " +
+		"bring back the access file of one of the people from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does"
+	if err == nil || !strings.Contains(out, want) {
+		t.Errorf("git commit of the merge leaving Sam's request alone = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)
+	}
+}
+
+func TestTheKeyringOpensWithAccessFilesAloneNeverARequestADotfileOrAFolder(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{samID + ".request", ".hidden", "sub/" + samID} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			clone := p.samsClone()
+			cached, err := unlock.CacheIn(filepath.Join(p.root, ".git")).Read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(p.root, ".ledger", "access", filepath.FromSlash(name)), string(lockFor(t, cached.Opening(), p.samKey)))
+			p.git("add", ".ledger/access")
+			p.git("commit", "-q", "--no-verify", "-m", "a ring for Sam's key, in no access file")
+			p.git("push", "-q", "--no-verify", "origin", "main")
+
+			var code int
+			var stderr string
+			p.asSam(func() {
+				p.gitAt(clone, "pull", "-q", "--ff-only")
+				p.cd(clone)
+				code, _, stderr = p.ledger("", "list")
+			})
+
+			if code != 0 || !strings.HasPrefix(stderr, "ledger: the record is locked on this machine") {
+				t.Errorf("ledger list in Sam's clone, a ring for Sam's key in .ledger/access/%s = %d, stderr %q; want it locked still", name, code, stderr)
+			}
+			if got := read(t, filepath.Join(clone, logFile)); !allStored(got) {
+				t.Errorf("Sam's log reads %q, want it sealed still", got)
+			}
+		})
+	}
+}
+
+func TestTheHooksRefuseARequestHoldingARing(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	cached, err := unlock.CacheIn(filepath.Join(p.root, ".git")).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(p.root, ".ledger", "access", samID+".request"), string(lockFor(t, cached.Opening(), p.samKey)))
+	p.git("add", ".ledger/access")
+
+	out, err := p.gitMay("commit", "-q", "-m", "a request holding a ring")
+
+	want := ".ledger/access/" + samID + ".request: holds a ring, and a request holds only a public key, as nothing locks the ring for a request"
+	if err == nil || !strings.Contains(out, want) {
+		t.Errorf("git commit of a request holding a ring = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)
 	}
 }

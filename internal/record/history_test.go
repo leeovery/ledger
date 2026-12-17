@@ -61,6 +61,38 @@ func TestHistoryHoldsOnlyWhatAppliesToTheKind(t *testing.T) {
 	}
 }
 
+func TestHistoryOfAPersonsDecisionNamesWhoAgreedIt(t *testing.T) {
+	w := newWorld(t)
+	w.must(
+		dec("by", "Lee", "agreed", ids("Dalia")),
+		dec("by", "Lee"),
+		change("agree", "by", string(dalia), "ids", ids("D2")),
+		dec("by", "Lee"),
+	)
+	s := w.state()
+
+	for _, tt := range []struct {
+		id       ID
+		whenMade []Person
+		agrees   int
+	}{
+		{"D1", []Person{dalia}, 0},
+		{"D2", nil, 1},
+	} {
+		h, err := s.History(tt.id)
+		if err != nil || h.Agreement == nil {
+			t.Fatalf("History(%s) = %+v, %v; want who agreed it", tt.id, h, err)
+		}
+		a := h.Agreement
+		if !a.Agreed || !slices.Equal(a.AgreedWhenMade, tt.whenMade) || len(a.Agrees) != tt.agrees || a.ClaudesCall || a.With != "" {
+			t.Errorf("History(%s).Agreement = %+v; want agreed, by %v when made and %d agree entries, and no Claude's call", tt.id, a, tt.whenMade, tt.agrees)
+		}
+	}
+	if h, err := s.History("D3"); err != nil || h.Agreement != nil {
+		t.Errorf("History(D3), a person's decision no one agreed = %+v, %v; want no agreement", h.Agreement, err)
+	}
+}
+
 func TestHistoryOfAQuestionAndAnExperiment(t *testing.T) {
 	w := newWorld(t)
 	w.must(

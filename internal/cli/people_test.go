@@ -144,9 +144,10 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 			want := "# Where the record stands\n" +
 				"onboard first: this machine's person isn't one of the project's people, as " + tt.why +
 				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit what it staged, and carry on\n"
-			waiting := "waiting on: no one, as this machine's person isn't one of the people; ledger join --name NAME joins them\n"
-			if !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, waiting) || strings.Contains(stdout, "Which key?") {
-				t.Errorf("ledger agent, %s:\n%s\nwant it opening %q, saying %q, and listing no one's questions", tt.name, stdout, want, waiting)
+			waiting := "waiting on: no one, as this machine's person isn't one of the people\n"
+			summary, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+			if !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, waiting) || strings.Contains(stdout, "Which key?") || strings.Count(summary, "ledger join") != 1 {
+				t.Errorf("ledger agent, %s:\n%s\nwant it opening %q, saying %q, naming ledger join once, and listing no one's questions", tt.name, stdout, want, waiting)
 			}
 		})
 	}
@@ -339,5 +340,27 @@ func TestEncryptOnRefusesAMachineWhosePersonIsntOneOfThePeople(t *testing.T) {
 	}
 	if s := read(t, l.root, ".ledger.toml"); s != settingsWith("") {
 		t.Errorf("ledger encrypt on that was refused wrote .ledger.toml as %q", s)
+	}
+}
+
+func TestTheOverviewOnAMachineNotJoinedSaysNothingWaitsAndHowToJoin(t *testing.T) {
+	l := newLedger(t)
+	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")))
+	l.git.Exit(personRead, 1)
+
+	_, stdout, _ := l.run(t.Context(), "", "overview")
+
+	if want := "\nwaiting on: no one, as this machine's person isn't one of the people; ledger join --name NAME joins them\n"; !strings.Contains(stdout, want) {
+		t.Errorf("ledger overview on a machine not joined:\n%s\nwant it to hold %q", stdout, want)
+	}
+}
+
+func TestContactAddsHelpNamesThePeopleFileItWrites(t *testing.T) {
+	l := newLedger(t)
+
+	_, stdout, _ := l.run(t.Context(), "", "contact", "add", "--help")
+
+	if !strings.Contains(stdout, "Add a contact to .ledger/people.toml") || !strings.Contains(stdout, "stages .ledger/people.toml") || strings.Contains(stdout, ".ledger.toml") {
+		t.Errorf("ledger contact add --help:\n%s\nwant it naming .ledger/people.toml, which it writes, and never .ledger.toml", stdout)
 	}
 }

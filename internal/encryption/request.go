@@ -54,24 +54,32 @@ func (a Access) Asking(p project.Project, held keys.Held, person record.Named[re
 	case !ok:
 		return RequestedNeeded, nil
 	case !holdsKey(held, mine.file.Recipient()):
-		return RequestedUnknown, keyElsewhere(person, mine)
+		return RequestedUnknown, &KeyElsewhereError{Person: person.Name, Path: mine.Path(), Request: mine.Request}
 	case mine.Request:
 		return RequestedAlready, nil
 	}
 	return RequestedHeld, nil
 }
 
-// keyElsewhere refuses asking for access for person, whose access file or
-// request, mine, is for a key on another machine: they bring that key here.
-func keyElsewhere(person record.Named[record.Person], mine entry) error {
-	why := fmt.Sprintf("%s has access already: %s locks the ring for a key on another machine, and no key here opens it", person.Name, mine.Path())
-	if mine.Request {
-		why = fmt.Sprintf("%s has asked for access already, from another machine: %s holds the public key of a key there, and no key here is it", person.Name, mine.Path())
+// KeyElsewhereError refuses asking for access for a person whose access
+// file or request is for a key on another machine: they bring that key
+// here, as each person keeps one key, never another made (D101).
+type KeyElsewhereError struct {
+	Person  string // their name
+	Path    string // their access file or request, from the repository's root
+	Request bool   // whether Path is their request
+}
+
+func (e *KeyElsewhereError) Error() string {
+	if e.Request {
+		return fmt.Sprintf("%s has asked for access already, from another machine: %s holds the public key of a key there, and no key here is it", e.Person, e.Path)
 	}
-	return &refusedError{
-		why: why,
-		fix: "bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it",
-	}
+	return fmt.Sprintf("%s has access already: %s locks the ring for a key on another machine, and no key here opens it", e.Person, e.Path)
+}
+
+// Fix is to bring that key here.
+func (*KeyElsewhereError) Fix() string {
+	return "bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it"
 }
 
 // holdsKey reports whether held holds the key whose public key is
@@ -124,7 +132,7 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 		return Changed{}, err
 	}
 	f := file{access.Path(person.ID), locked.Encode()}
-	ch := change{run: accessCommand("ledger access add"), fresh: &f, removed: asked.Path(), staging: []string{asked.Path(), f.path}}
+	ch := change{run: accessCommand("ledger access add"), fresh: &f, removed: []string{asked.Path()}, staging: []string{asked.Path(), f.path}}
 	if err := a.apply(ctx, p, ch); err != nil {
 		return Changed{}, err
 	}

@@ -22,10 +22,11 @@ import (
 // beside them the requests for access not yet granted.
 const Dir = record.Dir + "/access"
 
-// GetAccess is what a person does whose machine can't read a record: has
-// their key given access by someone who can, making one first where the
-// machine has none.
-const GetAccess = "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key"
+// GetAccess is what a person does whose machine can't read a record: joins,
+// which asks for access with their key, or one it makes, for someone who
+// can read it to grant; or brings here the key their access is for.
+const GetAccess = "ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; " +
+	"where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder"
 
 // ErrNotOpened is returned, wrapped, when no key given opens an access file.
 var ErrNotOpened = errors.New("no key here opens it")

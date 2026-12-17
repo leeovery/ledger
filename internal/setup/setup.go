@@ -290,7 +290,7 @@ func nameOf(ctx context.Context, repo git.Repo, given string) (string, error) {
 	if name == "" {
 		return "", &refusedError{why: "no name: --name isn't given, and git's user.name is unset", fix: fix}
 	}
-	if strings.EqualFold(name, string(record.Claude)) {
+	if record.IsClaude(name) {
 		return "", &refusedError{why: "a person can't be named Claude, the name Claude goes by", fix: fix}
 	}
 	return name, nil

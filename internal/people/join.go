@@ -220,12 +220,8 @@ func theirs(found []record.Named[record.Person]) string {
 		project.PersonSetting, ids(found))
 }
 
-// namedKey is the key here in.Key names, or nil where it names none. It
-// refuses a name no key here has.
+// namedKey is the key here in.Key names. It refuses a name no key here has.
 func namedKey(in Join) (*keys.Key, error) {
-	if in.Key == "" {
-		return nil, nil
-	}
 	for _, k := range in.Held.Keys {
 		if k.Name() == in.Key {
 			return &k, nil

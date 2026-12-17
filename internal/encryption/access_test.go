@@ -353,6 +353,74 @@ func lockFor(t *testing.T, ring crypt.Ring, recipient string) []byte {
 	return f.Encode()
 }
 
+// answered is a request of Sam's beside Sam's access file, as a request
+// and access given by key on two branches leave them once merged.
+func (e *encryptedWorld) answered(t *testing.T) (sam *age.HybridIdentity, request string) {
+	t.Helper()
+	sam = newIdentity(t)
+	e.lock(t, samID, sam.Recipient().String())
+	e.ask(t, sam.Recipient().String())
+	return sam, e.read(t, ".ledger/access/"+samID+".request")
+}
+
+func TestTheChangesOfAccessPassOverARequestBesideItsPersonsAccessFile(t *testing.T) {
+	for _, change := range []string{"list", "rotate", "add by key", "grant", "waiting"} {
+		t.Run(change, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			_, request := e.answered(t)
+			a, p := e.access(), e.project(t)
+
+			var err error
+			switch change {
+			case "list":
+				var got []encryption.Holder
+				got, err = a.List(p)
+				if slices.ContainsFunc(got, func(h encryption.Holder) bool { return h.Request }) {
+					t.Errorf("List() = %+v, want Sam's access file alone, the request passed over", got)
+				}
+			case "rotate":
+				_, err = a.Rotate(t.Context(), p, e.held())
+			case "add by key":
+				_, err = a.Add(t.Context(), p, e.held(), "Sam", newIdentity(t).Recipient().String())
+			case "grant":
+				_, err = a.Grant(t.Context(), p, e.held(), "Sam")
+			case "waiting":
+				var got []record.Person
+				got, err = a.Waiting(p)
+				if len(got) != 0 {
+					t.Errorf("Waiting() = %v, want no one: Sam has access", got)
+				}
+			}
+
+			if err != nil && !strings.HasPrefix(err.Error(), "Sam has access already") {
+				t.Errorf("%s with Sam's access file and request = %v; want the request passed over", change, err)
+			}
+			if got := e.read(t, ".ledger/access/"+samID+".request"); got != request {
+				t.Errorf("Sam's request after %s reads %q, want it as it was", change, got)
+			}
+		})
+	}
+}
+
+func TestRemoveTakesOutTheRequestBesideTheAccessFileItRemoves(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.answered(t)
+
+	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Sam")
+	if err != nil {
+		t.Fatalf("Remove(Sam) error = %v", err)
+	}
+
+	for _, name := range []string{samID, samID + ".request"} {
+		if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("access/%s after Remove(Sam): %v, want it gone, so Sam asks for nothing", name, err)
+		}
+	}
+	if waiting, err := e.access().Waiting(e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID {
+		t.Errorf("Remove(Sam) = %+v, then Waiting() = %v, %v; want Sam removed, and no one waiting", got, waiting, err)
+	}
+}
+
 func TestAddWritesNothingWhereAFileIsAtItsPathWhenItWrites(t *testing.T) {
 	e := newEncryptedWorld(t)
 	a := e.access()
@@ -587,11 +655,12 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 				"then run the command again",
 		},
 		{
-			name:    "rotating with a request beside its person's access file",
-			files:   map[string]string{samID: lockedFor(t, other), samID + ".request": request},
-			act:     rotate,
-			want:    ".ledger/access/" + samID + ".request asks for access for Sam, who has it in .ledger/access/" + samID + ", and a person keeps an access file or a request, never both",
-			wantFix: "take the request out with git rm .ledger/access/" + samID + ".request; then run the command again",
+			name:  "rotating with a request holding a ring",
+			files: map[string]string{samID + ".request": lockedFor(t, other)},
+			act:   rotate,
+			want:  ".ledger/access/" + samID + ".request holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
+			wantFix: "take it out with git rm .ledger/access/" + samID + ".request; whoever it is for asks again with ledger join, for someone with access to grant them; " +
+				"then run the command again",
 		},
 		{
 			name:    "rotating with a person's access file that isn't one",
@@ -805,7 +874,7 @@ func TestListNamesEachAccessFileAndRequestAndItsPublicKeyPassingOverDotfiles(t *
 	got, err := e.access().List(e.project(t))
 
 	want := []encryption.Holder{
-		{Name: leeID, Person: leeID, Recipient: e.lee.Recipient(), Locked: true},
+		{Name: leeID, Person: leeID, Recipient: e.lee.Recipient()},
 		{Name: samID + ".request", Person: samID, Recipient: sam, Request: true},
 	}
 	if err != nil || !slices.Equal(got, want) {

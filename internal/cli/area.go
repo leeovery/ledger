@@ -85,11 +85,11 @@ func writeArea(w io.Writer, v record.AreaView, specs project.Specs, people recor
 func writeBranches(out *lines, indent string, k record.Kind, tree []record.Branch, specs project.Specs) {
 	for _, b := range tree {
 		h := b.History
-		details := standing(h, out.people)
+		standing := out.standing(h)
 		if k.Stands != record.StandingStatus {
-			details = details[1:]
+			standing = standing[1:]
 		}
-		out.say("%s%s", indent, entryLine(h, details...))
+		out.say("%s%s", indent, entryLine(h, append(out.from(h), standing...)...))
 		writeCitingSpecs(out, indent+"  ", specs.Citing(h.Entry.ID))
 		writeBranches(out, indent+"  ", k, b.Parts, specs)
 	}

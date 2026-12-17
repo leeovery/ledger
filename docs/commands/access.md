@@ -81,13 +81,21 @@ Dana age1pq1… (a request for access, which only ledger access add NAME grants)
 
 `ledger access rotate` and `remove` leave each request as it is. So do `ledger encrypt off` and `ledger encrypt on`. To turn a request down, take it out with `git rm`.
 
+A request beside its person's access file asks for nothing. It can happen if access by key and a join cross on two branches. Every command passes over it, and `ledger check` reports it:
+
+```text
+report: .ledger/access/p57dyh.request: asks for access for Dana, who has it in .ledger/access/p57dyh, so it asks for nothing, and is passed over; take the request out with git rm .ledger/access/p57dyh.request
+```
+
+`ledger access remove` takes it out with the access file, so it never asks again.
+
 ## What it refuses
 
-Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request. Those that change access also refuse if the record is locked on this machine:
+Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Those that change access also refuse if the record is locked on this machine:
 
 ```text
 ledger: the record is locked on this machine: no key here opens an access file in .ledger/access
-fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key
+fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder
 ```
 
 Access goes only to one of the people. `ledger access add` refuses anyone else, who joins first:

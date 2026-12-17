@@ -272,7 +272,7 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 		switch {
 		case name == "":
 			problems = append(problems, fmt.Sprintf("%s: %s has no name", key, t.ID))
-		case strings.EqualFold(name, string(record.Claude)):
+		case record.IsClaude(name):
 			problems = append(problems, fmt.Sprintf("%s: %s is named Claude, the name Claude goes by", key, t.ID))
 		}
 		out = append(out, record.Named[T]{ID: id, Name: name})

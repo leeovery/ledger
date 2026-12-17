@@ -4,8 +4,9 @@ The summary at each session start opens with this, in a clone of an encrypted re
 
 ```text
 # Where the record stands
+onboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit what it staged, and carry on
 the record is locked on this machine, so what follows is only what it can read: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
-fix: join first: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; your keys are in /Users/dana/.config/ledger/keys
+fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in /Users/dana/.config/ledger/keys
 ```
 
 The `fix:` line follows where your access stands. Once you have joined and asked, it names your request:
@@ -19,7 +20,7 @@ Every command that writes, such as `ledger add`, refuses:
 ```console
 $ ledger add < entry.json
 ledger: the record is locked on this machine, so ledger add can't write it: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
-fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key
+fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder
 ```
 
 A command that reads, such as `ledger list`, prints what it can. One line on stderr comes first:

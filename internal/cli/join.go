@@ -12,6 +12,7 @@ import (
 	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 func newJoinCommand(deps Deps) *cobra.Command {
@@ -96,14 +97,14 @@ func writeJoined(w io.Writer, done people.Joined, folder keys.Folder, people rec
 	return out.err
 }
 
-// grantName is how the command granting who's request names them: as
-// people.Handle does where they were listed already; else by the name they
-// joined with, which joining never lets them share.
+// grantName is the word the command granting who's request names them by:
+// as people.Handle gives it where they were listed already; else the name
+// they joined with, which joining never lets them share, as one shell word.
 func grantName(who record.Named[record.Person], people record.People) string {
 	if people.Has(who.ID) {
 		return people.Handle(string(who.ID))
 	}
-	return who.Name
+	return shellword.Quote(who.Name)
 }
 
 func newContactCommand(deps Deps) *cobra.Command {
@@ -115,8 +116,8 @@ func newContactCommand(deps Deps) *cobra.Command {
 	cmd.AddCommand(&cobra.Command{
 		Use:   "add NAME",
 		Short: "Add a contact, named NAME, with a new id",
-		Long: "Add a contact to .ledger.toml: someone outside Ledger, such as counsel, an accountant, a supplier or a partner, " +
-			"whom a question asks, in ask, or whose word an entry records, in from. It gives them a new id, and stages .ledger.toml; " +
+		Long: "Add a contact to .ledger/people.toml: someone outside Ledger, such as counsel, an accountant, a supplier or a partner, " +
+			"whom a question asks, in ask, or whose word an entry records, in from. It gives them a new id, and stages .ledger/people.toml; " +
 			"it commits nothing. It refuses a name a contact goes by already.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

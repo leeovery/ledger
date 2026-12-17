@@ -120,8 +120,8 @@ type Checker struct {
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
 // when their removal is the one problem. Otherwise it finds every problem
-// there is, a file in .ledger/access named as no one's access file or
-// request among them, and reports a page past its limit, a heading, an
+// there is, what .ledger/access holds against it among them, and reports
+// a request asking for nothing there, a page past its limit, a heading, an
 // evidence path or a research report the log names that isn't there, what of
 // the record git ignores, and git hooks not turned on, or Ledger's Claude
 // Code setup incomplete. Where the index or the commit keeps the record
@@ -182,9 +182,13 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	accessProblems, accessReports, err := accessFindings(v)
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
-		Problems:  slices.Concat(v.plain, accessNames(v), found.problems),
-		Reports:   slices.Concat(found.reports, ignored, hooks),
+		Problems:  slices.Concat(v.plain, accessProblems, found.problems),
+		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
 		Format:    v.p.Settings.Format,
 		Encrypted: v.p.Settings.Encrypt,
 		Lock:      rd.lock,

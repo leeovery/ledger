@@ -44,7 +44,7 @@ func writeAffected(w io.Writer, list []record.Affected, people record.People) er
 		out.say("nothing is affected")
 	}
 	for _, a := range list {
-		out.say("%s", listedLine(a.History, out.people))
+		out.say("%s", out.listedLine(a.History))
 		lapsed := make([]string, len(a.Lapsed))
 		for i, l := range a.Lapsed {
 			lapsed[i] = string(l.ID) + ", " + lapse(l)

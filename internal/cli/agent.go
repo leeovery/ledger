@@ -118,6 +118,15 @@ func (k keyboard) name() string {
 	return k.people.Name(string(k.id))
 }
 
+// waitsOn is whom what waits waits on: the keyboard's person, or no one
+// where they aren't one of the people.
+func (k keyboard) waitsOn() record.Person {
+	if !k.known {
+		return ""
+	}
+	return k.id
+}
+
 // handle is what a command takes to name the keyboard's person: their
 // name, or their id where another shares it.
 func (k keyboard) handle() string {
@@ -282,11 +291,7 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), out.people.Handle(string(who)))
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
-	waitingOn := st.me.id
-	if !st.me.known {
-		waitingOn = ""
-	}
-	writeWaiting(out, st.state.Waiting(waitingOn), firstQuestionsListed)
+	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
 }

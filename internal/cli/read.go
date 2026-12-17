@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,27 +33,31 @@ func entryLine(h record.History, details ...string) string {
 }
 
 // listedLine is an entry as a list across areas shows it: with its area,
-// the contact whose word it records, where it has one, and where it stands,
-// naming each person by their current name in people.
-func listedLine(h record.History, people record.People) string {
-	parts := []string{string(h.Area)}
+// the contact whose word it records, where it has one, and where it stands.
+func (l *lines) listedLine(h record.History) string {
+	return entryLine(h, slices.Concat([]string{string(h.Area)}, l.from(h), l.standing(h))...)
+}
+
+// from words the contact whose word an entry records, by their current
+// name; nothing where it records no one's.
+func (l *lines) from(h record.History) []string {
 	if from := h.Entry.From; from != "" {
-		parts = append(parts, "from "+people.Name(string(from)))
+		return []string{"from " + l.name(string(from))}
 	}
-	return entryLine(h, append(parts, standing(h, people)...)...)
+	return nil
 }
 
 // standing words where an entry stands: withdrawn; in force, or what
-// replaced it; open and for whom, by their current name in people, answered,
-// or dropped; or its status.
-func standing(h record.History, people record.People) []string {
+// replaced it; open and for whom, by their current names, answered, or
+// dropped; or its status.
+func (l *lines) standing(h record.History) []string {
 	switch {
 	case h.Withdrawal != nil:
 		return []string{"withdrawn"}
 	case h.Force != nil:
 		return force(h.Force)
 	case h.Answering != nil:
-		return answering(h.Answering, people)
+		return l.answering(h.Answering)
 	case h.Trial != nil:
 		return []string{string(h.Trial.Status)}
 	}
@@ -74,10 +79,10 @@ func force(f *record.Force) []string {
 	return out
 }
 
-func answering(a *record.Answering, people record.People) []string {
+func (l *lines) answering(a *record.Answering) []string {
 	switch {
 	case a.Open:
-		return []string{"open", forWhom(a.For, a.Ask, people)}
+		return []string{"open", l.forWhom(a.For, a.Ask)}
 	case a.Answer.Dropped != "":
 		return []string{"dropped"}
 	}
@@ -85,11 +90,11 @@ func answering(a *record.Answering, people record.People) []string {
 }
 
 // forWhom words whom a question is for, and the contact they ask, if any, by
-// their current names in people: "for Lee", "for Lee, ask counsel".
-func forWhom(who record.Person, ask record.Contact, people record.People) string {
-	words := "for " + people.Name(string(who))
+// their current names: "for Lee", "for Lee, ask counsel".
+func (l *lines) forWhom(who record.Person, ask record.Contact) string {
+	words := "for " + l.name(string(who))
 	if ask != "" {
-		words += ", ask " + people.Name(string(ask))
+		words += ", ask " + l.name(string(ask))
 	}
 	return words
 }
@@ -158,6 +163,6 @@ func writeListed(out *lines, hs []record.History) {
 		out.say("no entries match")
 	}
 	for _, h := range hs {
-		out.say("%s", listedLine(h, out.people))
+		out.say("%s", out.listedLine(h))
 	}
 }

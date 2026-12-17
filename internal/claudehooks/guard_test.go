@@ -269,7 +269,7 @@ func TestGuardBlocksAnEditOfALogLockedOnThisMachineSayingHowToGetAccess(t *testi
 	want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and the record is locked on this machine: " +
 		".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens"
 	locked, ok := errors.AsType[*claudehooks.LockedError](err)
-	if !ok || err.Error() != want || locked.Fix() != "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key" {
+	if !ok || err.Error() != want || locked.Fix() != "ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder" {
 		t.Errorf("Refusal(an edit of a locked log) = %v; want a *LockedError, %q, saying how to get access", err, want)
 	}
 }

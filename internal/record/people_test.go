@@ -206,3 +206,23 @@ func errText(err error) string {
 	}
 	return err.Error()
 }
+
+func TestIsClaudeIsTheNameClaudeCaseAndSpaceAside(t *testing.T) {
+	for word, want := range map[string]bool{"Claude": true, "claude": true, " CLAUDE ": true, "Claudette": false, "": false, "Sam": false} {
+		if got := IsClaude(word); got != want {
+			t.Errorf("IsClaude(%q) = %v, want %v", word, got, want)
+		}
+	}
+}
+
+func TestHandleIsOneShellWordNamingThePersonOrContact(t *testing.T) {
+	people := NewPeople(
+		[]Named[Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p7dxw2", Name: "Dalia Ruiz"}, {ID: "p8nbdy", Name: "Lee"}},
+		[]Named[Contact]{{ID: "c7hw2d", Name: "the accountant"}},
+	)
+	for id, want := range map[string]string{"p7dxw2": "'Dalia Ruiz'", "c7hw2d": "'the accountant'", "p4tq8n": "p4tq8n"} {
+		if got := people.Handle(id); got != want {
+			t.Errorf("Handle(%s) = %s, want %s", id, got, want)
+		}
+	}
+}

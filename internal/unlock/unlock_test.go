@@ -310,6 +310,23 @@ func TestOpeningSkipsAccessFilesItCantOpen(t *testing.T) {
 	}
 }
 
+func TestOpeningOpensWithAccessFilesAloneNeverARequestADotfileOrAFileInAFolder(t *testing.T) {
+	for _, path := range []string{".ledger/access/p8nbdy.request", ".ledger/access/.hidden", ".ledger/access/sub/p8nbdy"} {
+		t.Run(path, func(t *testing.T) {
+			lee := newIdentity(t)
+			ring := ringMadeAt(t, made)
+			fake := withBranches(withCommit(gittest.New(), "HEAD", headTip, map[string]string{path: accessFile(t, ring, lee)}))
+			stored := sealed(t, ring, "a line\n")
+
+			got, err := finder(t, fake, lee).Keyring().Opening(t.Context(), "HEAD", stored)
+
+			if err != nil || len(got.Keys()) != 0 {
+				t.Errorf("Opening() with a ring locked for Lee's key in %s = %v, %v; want none opened, as it is no access file", path, keyIDs(got), err)
+			}
+		})
+	}
+}
+
 func TestOpeningCachesWhatItFindsAsKeysThatOnlyOpen(t *testing.T) {
 	lee := newIdentity(t)
 	ring := ringMadeAt(t, made)

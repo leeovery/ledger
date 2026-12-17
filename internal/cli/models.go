@@ -12,7 +12,7 @@ import (
 // The JSON results below are read by scripts: renaming a member is a breaking
 // change. An entry is shown as the record's line holds it, and so is every
 // person and contact, by id: a script keys on what doesn't change, and
-// .ledger.toml names each.
+// .ledger/people.toml names each.
 
 // AddResult is what ledger add --json shows: the entry as it was appended.
 type AddResult struct {
@@ -59,14 +59,14 @@ type ShowForce struct {
 	UpdatedBy  []string       `json:"updated_by"`
 }
 
-// ShowAgreement is whether someone agreed a decision of Claude's, and whose
-// session made it.
+// ShowAgreement is who agreed a decision, when made or after, and, for one
+// of Claude's, whose session made it and whether it is Claude's call.
 type ShowAgreement struct {
-	With        string           `json:"with,omitempty"`
-	Agreed      bool             `json:"agreed"`
-	OnDecision  []string         `json:"on_decision"` // who the decision's own agreed names
-	Agrees      []jsontext.Value `json:"agrees"`
-	ClaudesCall bool             `json:"claudes_call"`
+	With           string           `json:"with,omitempty"`
+	Agreed         bool             `json:"agreed"`
+	AgreedWhenMade []string         `json:"agreed_when_made"` // who the decision's own agreed names
+	Agrees         []jsontext.Value `json:"agrees"`
+	ClaudesCall    bool             `json:"claudes_call"`
 }
 
 // ShowAnswering is who answers a question, whom they ask, its notes, and
@@ -121,7 +121,7 @@ func showResult(h record.History) (ShowResult, error) {
 	}
 	if a := h.Agreement; a != nil {
 		r.Agreement = &ShowAgreement{
-			With: string(a.With), Agreed: a.Agreed, OnDecision: personIDs(a.OnDecision),
+			With: string(a.With), Agreed: a.Agreed, AgreedWhenMade: personIDs(a.AgreedWhenMade),
 			Agrees: enc.entries(a.Agrees), ClaudesCall: a.ClaudesCall,
 		}
 	}

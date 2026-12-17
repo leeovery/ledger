@@ -25,14 +25,11 @@ func newOverviewCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			me, known, err := p.Keyboard(cmd.Context(), deps.Git)
+			me, err := keyboardOf(cmd.Context(), deps, p)
 			if err != nil {
 				return err
 			}
-			if !known {
-				me = ""
-			}
-			o := state.Overview(me)
+			o := state.Overview(me.waitsOn())
 			if asJSON {
 				return writeJSON(deps.Out, overviewResult(o))
 			}
@@ -55,7 +52,7 @@ func writeOverview(w io.Writer, o record.Overview, people record.People) error {
 		out.say("%s: %s", a.Area, summaryCounts(a.Parts))
 	}
 	out.say("")
-	writeWaiting(out, o.Waiting, questionIDs)
+	writeWaiting(out, o.Waiting, questionIDs, "ledger join --name NAME joins them")
 	return out.err
 }
 
@@ -76,10 +73,15 @@ const firstWaiting = 10
 // writeWaiting shows what waits on the person at the keyboard: their open
 // questions, as questions words them, then the calls their sessions made and
 // what is affected, by id. Where the machine's person isn't one of the
-// people, it says nothing waits on anyone, and how they join.
-func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Waiting)) {
+// people, it says nothing waits on anyone, and then joining, how they join,
+// where it is given; "" where that is said already.
+func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Waiting), joining string) {
 	if w.On == "" {
-		out.say("waiting on: no one, as this machine's person isn't one of the people; ledger join --name NAME joins them")
+		noOne := "waiting on: no one, as this machine's person isn't one of the people"
+		if joining != "" {
+			noOne += "; " + joining
+		}
+		out.say("%s", noOne)
 		out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), "ledger affected"))
 		return
 	}

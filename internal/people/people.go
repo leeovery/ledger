@@ -35,7 +35,7 @@ func ensureName(name string) error {
 	switch {
 	case strings.TrimSpace(name) == "":
 		return &refusedError{why: "a name is needed, and none was given"}
-	case strings.EqualFold(strings.TrimSpace(name), string(record.Claude)):
+	case record.IsClaude(name):
 		return &refusedError{why: "no one but Claude goes by the name Claude", fix: "give another name"}
 	}
 	return nil

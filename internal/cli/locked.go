@@ -2,13 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 )
 
 // openReading is open for a command that reads the record: where the record
@@ -90,30 +91,30 @@ const (
 )
 
 // readMyAccess is where me's access file or request stands in p's record,
-// as the keys held here read it; a person keeps one or the other. What
-// can't be read is unread, leaving how access comes in general.
+// as asking for access finds it with the keys held here, so the summary
+// and join judge it alike. What can't be read is unread, leaving how
+// access comes in general.
 func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
-	holders, err := deps.Access.List(p)
-	if err != nil || !me.known {
+	if !me.known {
 		return myAccess{}
-	}
-	i := slices.IndexFunc(holders, func(h encryption.Holder) bool { return h.Person == me.id })
-	if i < 0 {
-		return myAccess{stands: accessNone}
 	}
 	held, err := readKeys(deps)
 	if err != nil {
 		return myAccess{}
 	}
-	mine := holders[i]
-	found := myAccess{file: access.Entry{Person: mine.Person, Request: mine.Request}.Path(), request: mine.Request}
-	switch {
-	case !slices.ContainsFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == mine.Recipient }):
-		found.stands = accessElsewhere
-	case mine.Request:
-		found.stands = accessAsking
+	asking, err := deps.Access.Asking(p, held, record.Named[record.Person]{ID: me.id, Name: me.name()})
+	if elsewhere, ok := errors.AsType[*encryption.KeyElsewhereError](err); ok {
+		return myAccess{stands: accessElsewhere, file: elsewhere.Path, request: elsewhere.Request}
 	}
-	return found
+	switch {
+	case err != nil:
+		return myAccess{}
+	case asking == encryption.RequestedNeeded:
+		return myAccess{stands: accessNone}
+	case asking == encryption.RequestedAlready:
+		return myAccess{stands: accessAsking, file: access.RequestPath(me.id), request: true}
+	}
+	return myAccess{}
 }
 
 // writeLocked says, in the summary, that the record is locked on this
@@ -127,7 +128,7 @@ func writeLocked(out *lines, lock project.Lock, folder keys.Folder, me keyboard,
 	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, lock.Where())
 	switch {
 	case !me.known:
-		out.say("fix: join first: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s", folder)
+		out.say("fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s", folder)
 	case mine.stands == accessNone:
 		out.say("fix: ledger join --name %s asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s", me.handle(), folder)
 	case mine.stands == accessAsking:
