@@ -182,7 +182,7 @@ func TestTheSummaryOfAnOlderRecordLockedHereSumsUpWhatItCanReadThenSaysItsMigrat
 	older := "\n.ledger.toml: the record is format 7, older than this Ledger, which writes format 8, and locked on this machine, which can't migrate it\n" +
 		"fix: " + migrationWaits + "\n\n# How to keep the record\n"
 	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, opening) || !strings.Contains(stdout, "in the record: 1 decision in force") ||
-		strings.Count(stdout, older) != 1 || strings.Contains(stdout, "ledger join --name") {
+		strings.Count(stdout, older) != 1 || strings.Contains(summaryOf(stdout), "ledger join --name") {
 		t.Errorf("ledger agent of an older record locked at D2 = %d, stderr %q:\n%s\nwant 0, nothing on stderr, opening %q, D1 counted, %q once, and no join to run",
 			code, stderr, stdout, opening, older)
 	}
@@ -195,7 +195,7 @@ func TestTheSummaryOfAnOlderRecordLockedHereOnboardsNoOne(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(stdout, "onboard first") || !strings.Contains(stdout, "fix: "+migrationWaits+"\n") {
+	if strings.Contains(summaryOf(stdout), "onboard first") || !strings.Contains(stdout, "fix: "+migrationWaits+"\n") {
 		t.Errorf("ledger agent of an older record locked here, on a machine with no person:\n%s\nwant no onboarding, as join waits on the migration, which it names", stdout)
 	}
 }
@@ -366,7 +366,7 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 
-			said, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+			said := summaryOf(stdout)
 			if want := strings.ReplaceAll(tt.want, "%s", string(l.keys)) + "\n"; !strings.Contains(said, want) || strings.Contains(said, "key new") {
 				t.Errorf("ledger agent, %s:\n%s\nwant it to hold %q, and never to make a key with ledger key new", tt.name, said, want)
 			}
@@ -410,7 +410,7 @@ func TestAnEncryptedRecordTheKeysOpenSaysNothingOfALock(t *testing.T) {
 	for _, args := range [][]string{{"list"}, {"agent"}} {
 		code, stdout, stderr := l.run(t.Context(), "", args...)
 		// The practice, after what is said, always names a locked record.
-		said, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+		said := summaryOf(stdout)
 		if code != 0 || stderr != "" || strings.Contains(said, "locked") {
 			t.Errorf("ledger %q of an encrypted record the keys open = %d, stdout %q, stderr %q; want 0, and no lock said before the practice", args, code, stdout, stderr)
 		}
@@ -423,7 +423,7 @@ func TestTheSummaryOfALockedRecordOnAMachineNotJoinedNamesJoinOnce(t *testing.T)
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	said, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+	said := summaryOf(stdout)
 	if n := strings.Count(said, "ledger join"); n != 1 {
 		t.Errorf("ledger agent on a machine not joined, the record locked:\n%s\nwant ledger join named once, got %d", said, n)
 	}

@@ -168,7 +168,7 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 				"onboard first: this machine's person isn't one of the project's people, as " + tt.why +
 				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit what it staged, and carry on\n"
 			waiting := "waiting on: no one, as this machine's person isn't one of the people\n"
-			summary, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+			summary := summaryOf(stdout)
 			if !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, waiting) || strings.Contains(stdout, "Which key?") || strings.Count(summary, "ledger join") != 1 {
 				t.Errorf("ledger agent, %s:\n%s\nwant it opening %q, saying %q, naming ledger join once, and listing no one's questions", tt.name, stdout, want, waiting)
 			}

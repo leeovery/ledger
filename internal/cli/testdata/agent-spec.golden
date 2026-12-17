@@ -2,7 +2,7 @@
 
 This is for a piece of work that needs a spec, as "When to write a spec" in `ledger agent` judges. Work built from its decisions alone needs none of it.
 
-A spec is the document a piece of work is built from: .ledger/specs/<name>.md, citing the decisions it draws on. Lee is the owner. Ledger stops at the signed-off spec: how it is cut into tasks and built is Lee's choice, outside Ledger.
+A spec is the document a piece of work is built from: .ledger/specs/<name>.md, citing the decisions it draws on. Ledger stops at the signed-off spec: how it is cut into tasks and built is the people's choice, outside Ledger.
 
 ## The audit first
 - Before you write a spec, or start its draft, send a fresh agent to read the decisions in force in each area the spec touches against the code. It reports only where they disagree.
@@ -37,7 +37,7 @@ Confirm each one in the code before you report it: open the file and read the li
 ## Sign-off
 - A spec is signed off by a decision whose "specs" names the spec by its name, as "billing" for specs/billing.md, and whose text gives the commit the spec was agreed at.
 - Commit the spec first, then sign it off at that commit. A draft written in the same sitting has no commit until you make one.
-- The sign-off is Lee's decision whenever Lee says to go ahead: having read the spec, or having said it needs no reading. Its text says which.
+- The person at the keyboard signs a spec off. The sign-off is Lee's decision whenever Lee says to go ahead: having read the spec, or having said it needs no reading. Its text says which.
 - It is your own call only when you go ahead with no word from Lee.
 - Its specs keeps the name after the spec moves into specs/built/: Ledger finds the spec there.
 - The summary `ledger agent` prints lists each live spec, the decision signing it off, and the open questions it cites.

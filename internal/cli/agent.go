@@ -72,7 +72,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		return writeSettingsElsewhere(ctx, out, deps, err)
 	case isNewer:
 		writeInstead(out, newer)
-		writePractice(out, atKeyboard, record.DefaultKinds())
+		writePractice(out, keyboard{}, record.DefaultKinds())
 		return out.err
 	case err != nil:
 		writeUnreadable(out, err)
@@ -85,7 +85,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	}
 	if err := p.Readable(lock); err != nil {
 		writeOlder(out, err)
-		writePractice(out, atKeyboard, record.DefaultKinds())
+		writePractice(out, keyboard{}, record.DefaultKinds())
 		return out.err
 	}
 	repo := p.Git(deps.Git)
@@ -110,13 +110,9 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
 	writeFormat(out, p, lock)
-	writePractice(out, me.name(), p.Rules().Kinds)
+	writePractice(out, me, p.Rules().Kinds)
 	return out.err
 }
-
-// atKeyboard is how the practice names the person at the keyboard where
-// the machine's person isn't one of the people.
-const atKeyboard = "the person at the keyboard"
 
 // keyboard is the machine's person: their id in git's config, "" for none,
 // and whether they're one of the people.
@@ -130,7 +126,7 @@ type keyboard struct {
 // them where they're none of the people.
 func (k keyboard) name() string {
 	if !k.known {
-		return atKeyboard
+		return agent.AtKeyboard
 	}
 	return k.people.Name(string(k.id))
 }
@@ -288,11 +284,16 @@ func writeUnreadable(out *lines, err error) {
 	}
 }
 
-// writePractice prints the practice, worded for the person at the keyboard
-// and the kinds of entry, after a blank line.
-func writePractice(out *lines, who string, kinds record.Kinds) {
+// writePractice prints the practice, spoken to me by name where they're one
+// of the people, else to someone to onboard, with the kinds of entry, after
+// a blank line.
+func writePractice(out *lines, me keyboard, kinds record.Kinds) {
+	var name string
+	if me.known {
+		name = me.name()
+	}
 	out.say("")
-	out.say("%s", strings.TrimSuffix(agent.Practice(who, kinds), "\n"))
+	out.say("%s", strings.TrimSuffix(agent.Practice(name, kinds), "\n"))
 }
 
 // writeStanding shows where the record stands for a session starting on
@@ -492,13 +493,9 @@ func newCloseCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			me, err := keyboardOf(cmd.Context(), deps, p)
-			if err != nil {
-				return err
-			}
-			c.Owner = me.name()
+			people := p.Rules().People
 			for _, s := range sessions {
-				c.Files = append(c.Files, project.SessionFile(s))
+				c.Files = append(c.Files, agent.File{Path: project.SessionFile(s), Person: people.Name(string(s.Person))})
 			}
 			out := &lines{w: deps.Out}
 			out.say("%s", strings.TrimSuffix(agent.Brief(c), "\n"))
@@ -529,7 +526,7 @@ func newSpecCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "spec",
 		Short: "Print how a spec is audited, written, signed off, built and scrapped",
-		Long: "Print the practice of specs, which Claude reads when the owner agrees to build or a spec is live: the audit " +
+		Long: "Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit " +
 			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a " +
 			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.",
 		Args: cobra.NoArgs,

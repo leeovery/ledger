@@ -291,7 +291,7 @@ func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpe
 	lee.git("commit", "-q", "-m", "Sam given access")
 	lee.git("push", "-q", "origin", "main")
 	_, after, _ := lee.ledger("", "agent")
-	if strings.Contains(after, "waiting for access") {
+	if strings.Contains(summaryOf(after), "waiting for access") {
 		t.Errorf("Lee's summary once Sam has access:\n%s\nwant no one waiting", after)
 	}
 
@@ -549,7 +549,7 @@ func TestAccessByKeyAndARequestOnTwoBranchesLeaveTheRequestPassedOver(t *testing
 	if lines := strings.Split(strings.TrimSuffix(listed, "\n"), "\n"); code != 0 || len(lines) != 2 || strings.Contains(listed, "request") {
 		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want Lee's access file and Sam's, the request passed over", code, listed, stderr)
 	}
-	if strings.Contains(summary, "waiting for access") {
+	if strings.Contains(summaryOf(summary), "waiting for access") {
 		t.Errorf("Lee's summary:\n%s\nwant no one waiting: Sam has access", summary)
 	}
 	want := "report: .ledger/access/" + id + ".request: asks for access for Sam, who has it in .ledger/access/" + id +

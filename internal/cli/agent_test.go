@@ -127,6 +127,13 @@ func TestAgentSaysWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 	checkGolden(t, "agent-claude-setup-missing", stdout)
 }
 
+// summaryOf is the summary ledger agent printed as stdout, the practice
+// after it cut away.
+func summaryOf(stdout string) string {
+	summary, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+	return summary
+}
+
 func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \"p8nbdy\", name = \"Sam\" },\n]\n")
@@ -134,8 +141,8 @@ func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "at the keyboard: Sam\n") || !strings.Contains(stdout, "Sam is the owner") {
-		t.Errorf("ledger agent at Sam's keyboard:\n%s\nwant Sam at the keyboard, the practice worded for Sam, and Lee nowhere", stdout)
+	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "at the keyboard: Sam\n") || !strings.Contains(stdout, "You're talking with Sam, the person at the keyboard: speak to Sam by name.") {
+		t.Errorf("ledger agent at Sam's keyboard:\n%s\nwant Sam at the keyboard, the practice spoken to Sam, and Lee nowhere", stdout)
 	}
 }
 
