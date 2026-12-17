@@ -237,7 +237,9 @@ func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 func TestMigrationToFormat7RefusesEveryAccessFileButTheOwnersAndWritesNothing(t *testing.T) {
 	const why = "the migration to format 7 failed: from format 7 each access file is named by its person's id, and Lee, the owner, " +
 		"is the one person the migration names, whose access file is the only one, or the one named for them; "
-	const then = "then run ledger migrate again, and commit it all together; once migrated, whoever each gave access joins with ledger join, for someone with access to grant them"
+	const then = "then run ledger migrate again, and commit it all together; once migrated, run ledger access rotate, " +
+		"as the key each file taken out was for still opens the project key in use, and so each line sealed until it changes; " +
+		"whoever should keep access joins with ledger join, which asks for it"
 	tests := []struct {
 		name    string
 		files   []string // the files in .ledger/access, by name

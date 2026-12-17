@@ -327,9 +327,14 @@ func (e *othersAccessError) Error() string {
 }
 
 // Fix is how to mend it by hand: take out each but the owner's, naming
-// theirs for them where it isn't, then migrate, and commit it together.
+// theirs for them where it isn't, then migrate, and commit it together;
+// then change the project key, as each file taken out held the one in use,
+// which would open every line sealed after; and whoever should keep access
+// asks for it again.
 func (e *othersAccessError) Fix() string {
-	then := "then run ledger migrate again, and commit it all together; once migrated, whoever each gave access joins with ledger join, for someone with access to grant them"
+	then := "then run ledger migrate again, and commit it all together; once migrated, run ledger access rotate, " +
+		"as the key each file taken out was for still opens the project key in use, and so each line sealed until it changes; " +
+		"whoever should keep access joins with ledger join, which asks for it"
 	if !e.found {
 		return fmt.Sprintf("where one is %s's, rename it to %s/%s with git mv, and take out each other with git rm; %s", e.owner, access.Dir, e.owner, then)
 	}
