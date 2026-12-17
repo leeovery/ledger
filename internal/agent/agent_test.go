@@ -335,3 +335,17 @@ func TestPracticeSendsAClashTheDefaultBranchHoldsPastTheHooks(t *testing.T) {
 		t.Errorf("Practice() never says %q", want)
 	}
 }
+
+func TestSetupAsksWhoIsSettingTheProjectUpAndNamesNoOwner(t *testing.T) {
+	for _, want := range []string{
+		"Ask who is setting the project up",
+		"Run ledger init --name NAME",
+	} {
+		if !strings.Contains(agent.Setup, want) {
+			t.Errorf("Setup never says %q", want)
+		}
+	}
+	if strings.Contains(agent.Setup, "owner is") || strings.Contains(agent.Setup, "--owner") {
+		t.Errorf("Setup still asks for an owner:\n%s", agent.Setup)
+	}
+}

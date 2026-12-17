@@ -24,7 +24,7 @@ set ledger.person = p4x3sg in the global git config: every project knows this ma
 next: commit .ledger/people.toml, and push
 ```
 
-Dana talks billing with Claude, and pushes. Once Sam pulls, the summary at Sam's next session names Dana's file to read:
+Dana talks refunds through with Claude, and pushes. Once Sam pulls, the summary at Sam's next session names Dana's file to read:
 
 ```text
 at the keyboard: Sam
