@@ -34,19 +34,13 @@ type Texts map[string][]byte
 // Change is what a migration makes of the files it was handed: the texts it
 // writes, each a file it was handed or one it adds; the files it removes,
 // each one it was handed; the files it moves, each by the path it was handed
-// it at, to a path it may write, its text and its mode going with it; a
-// line saying what it did; and what a branch made before it does, where it
-// says.
+// it at, to a path it may write, its text and its mode going with it; and a
+// line saying what it did.
 type Change struct {
 	Write  Texts
 	Remove []string
 	Move   map[string]string // each file's new path, by its old one
 	Did    string
-	// Branches is the step for a branch made before the migration, said
-	// after Did only where the migration is the last applied: every branch
-	// made before it was made before a later one too, whose own step for
-	// such a branch stands instead.
-	Branches string
 }
 
 // writesAndRemoves are the paths c writes and those it removes, each move a

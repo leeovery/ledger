@@ -321,11 +321,10 @@ func TestMigrateMovesAFormat5RecordToFormat6WritingTheUnionLinesAlone(t *testing
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
-	migrated := "format 6: wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, " +
-		"when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead\n" +
+	migrated := "format 6: wrote the union lines into .ledger/.gitattributes\n" +
 		"migrated the record from format 5 to format 6\n" +
 		"format 6 brings random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
-		"so a branch merges or rebases as the project does, with nothing renumbered\n" +
+		"with nothing renumbered\n" +
 		staged(".ledger/.gitattributes and .ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {

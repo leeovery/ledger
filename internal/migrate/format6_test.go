@@ -13,7 +13,7 @@ import (
 
 // brings6 is what format 6 brings, as migrate says it.
 const brings6 = "random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
-	"so a branch merges or rebases as the project does, with nothing renumbered"
+	"with nothing renumbered"
 
 func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
 	const filterLines = "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
@@ -37,8 +37,7 @@ func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
 
 			r, err := m.Migrate(t.Context(), p)
 
-			did := "wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, " +
-				"when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead"
+			did := "wrote the union lines into .ledger/.gitattributes"
 			want := migrate.Report{From: 5, To: 6, Applied: []migrate.Applied{{To: 6, Did: did, Brings: brings6}},
 				Changed: []string{attributes.File, settings.File}}
 			if err != nil || !reflect.DeepEqual(r, want) {
@@ -77,19 +76,5 @@ func TestMigrationToFormat6LeavesUnionLinesThereAsTheyAre(t *testing.T) {
 	}
 	if got := read(t, p.Root, attributes.File); got != there {
 		t.Errorf("the attributes read %q, want them as they were, %q", got, there)
-	}
-}
-
-func TestMigrationOnFromFormat6ToFormat7LeavesOutFormat6sStepForOlderBranches(t *testing.T) {
-	p := newProject(t, 7)
-	write(t, p.Root, settings.File, "format = 5\nowner = \"Lee\"\n")
-
-	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
-
-	// Format 7 refuses a branch that merges or rebases before it migrates,
-	// so format 6's step for such a branch, keeping both sides' lines or
-	// rebasing, no longer holds.
-	if err != nil || len(r.Applied) != 2 || r.Applied[0].Did != "wrote the union lines into .ledger/.gitattributes" {
-		t.Errorf("Migrate() of a format 5 record to format 7 = %+v, %v; want format 6's line to say only what it wrote", r, err)
 	}
 }
