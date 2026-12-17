@@ -21,7 +21,7 @@ new lines seal with a697ba8a here at once, and on other machines once it reaches
 
 Dana's line in `.ledger/people.toml` keeps its id and name, and gains the day she left, as `left = 2026-12-17`.
 
-On a record kept plain, it makes no project key, so the two lines naming the key are left out. If they hold no access file and no request, it prints the first line and the `next:` line alone. It stages what it changed, and commits nothing.
+On a record kept plain, it makes no project key, so the two lines naming the key are left out. There, if they hold no access file and no request, it prints the first line and the `next:` line alone. It stages what it changed, and commits nothing.
 
 ## Usage
 
@@ -53,7 +53,7 @@ Q4atvc question, 2026-12-17, by Dana (left), in billing
 The summary lists, a line for each person who has left, their open questions and the calls Claude made in their sessions:
 
 ```text
-Dana has left: open questions for them: Q4atvc; Claude's calls from their sessions, not agreed: D4es44; hand each on, as ledger agent people says
+Dana has left: open questions for them: Q3nfjz; Claude's calls from their sessions, not agreed: D6afqj; assign each question; agree, replace or withdraw each call, as ledger agent people says
 ```
 
 Hand each question on to someone else with an `assign` entry. A call from their sessions waits on no one now, as `ledger show` says. Any person may agree it, or replace or withdraw it.
@@ -88,15 +88,14 @@ On an encrypted record, it also refuses as `ledger access remove` does. That cov
 
 ## Coming back
 
-If Dana comes back, take `left` off her line by hand, then commit and push it. She then joins again with `ledger join`. Until then, the summary on her machine says what to do:
+Whether Dana comes back is for the people still on the project. One of them takes `left` off her line by hand, then commits and pushes it. She then joins again with `ledger join`. Until then, the summary on her machine says she has left, and gives no fix:
 
 ```text
 at the keyboard: Dana
-this machine's person, Dana, left the project on 2026-12-17, so nothing new is recorded in their name
-fix: if Dana is back on the project, take left = 2026-12-17 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dana
+Dana has left this project, so record nothing on this machine; whether Dana comes back is for the people still on it, one of whom takes left off their line
 ```
 
-On an encrypted record, the summary on her machine gives no fix for access, and `ledger add` says only that she has left.
+The summary on her machine lists nothing as waiting on her, and no session file for today. `ledger add` there refuses with the same line.
 
 ## Exit codes
 

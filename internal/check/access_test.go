@@ -88,7 +88,7 @@ func TestAccessFindingsRefuseTheAccessFileOrRequestOfAnIDThePeopleDontListNaming
 
 	problems, _, err := accessFindings(v)
 
-	const fix = "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave "
+	const fix = "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave "
 	want := []Finding{
 		{File: ".ledger/access/p8zzzz.request", Text: "is a request for access of p8zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " + fix + "p8zzzz"},
 		{File: ".ledger/access/p9zzzz", Text: "is an access file of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " + fix + "p9zzzz"},

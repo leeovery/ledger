@@ -80,7 +80,7 @@ func TestJudgeRefusesEveryLineNamingAPersonsIDThePeopleDontList(t *testing.T) {
 	got, err := judge(t.Context(), v)
 
 	const unlisted = " names p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
-		"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9zzzz"
+		"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz"
 	want := []Finding{
 		{File: logPath, Line: 1, Text: "by" + unlisted},
 		{File: logPath, Line: 2, Text: "for" + unlisted},
@@ -89,7 +89,7 @@ func TestJudgeRefusesEveryLineNamingAPersonsIDThePeopleDontList(t *testing.T) {
 		{File: logPath, Line: 5, Text: "said" + unlisted},
 		{File: logPath, Line: 6, Text: "cites" + unlisted},
 		{File: ".ledger/sessions/2026/12/01-p9zzzz.md", Text: "is the session file of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
-			"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9zzzz"},
+			"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
 		t.Errorf("judge() = %+v, %v;\nwant %+v: every line, held or not", got.problems, err, want)

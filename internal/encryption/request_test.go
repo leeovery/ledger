@@ -107,7 +107,7 @@ func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 			held := tt.arrange(t, e)
 			before := e.accessFiles(t)
 
-			got, err := e.access().Asking(e.project(t), held, sam)
+			got, err := e.access().Asking(t.Context(), e.project(t), held, sam)
 
 			if err != nil || got != tt.want {
 				t.Errorf("Asking(Sam) = %v, %v; want %v", got, err, tt.want)
@@ -148,7 +148,7 @@ func TestAskingRefusesAPersonWhoseAccessFileOrRequestIsForAKeyElsewhere(t *testi
 			e := newEncryptedWorld(t)
 			tt.arrange(t, e)
 
-			_, err := e.access().Asking(e.project(t), keys.Held{Keys: []keys.Key{e.newKey(t, "laptop")}}, sam)
+			_, err := e.access().Asking(t.Context(), e.project(t), keys.Held{Keys: []keys.Key{e.newKey(t, "laptop")}}, sam)
 
 			if err == nil || err.Error() != tt.want || fixOf(err) != fix {
 				t.Errorf("Asking(Sam) = %v, fix %q; want %q, fix %q", err, fixOf(err), tt.want, fix)
@@ -240,7 +240,7 @@ func TestWaitingNamesEachPersonWithARequestAndNoOneElse(t *testing.T) {
 	e.ask(t, newIdentity(t).Recipient().String())
 	e.lock(t, kimID, newIdentity(t).Recipient().String())
 
-	got, err := e.access().Waiting(e.project(t))
+	got, err := e.access().Waiting(t.Context(), e.project(t))
 
 	if want := []record.Person{samID}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("Waiting() = %v, %v; want %v: Sam asks, and Lee and Kim have access", got, err, want)

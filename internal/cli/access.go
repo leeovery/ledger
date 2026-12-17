@@ -81,6 +81,9 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 		Short: "Change the project key: a new one, locked for every access file",
 		Long: "Add a new project key to the ring, lock the ring again for every access file, and stage .ledger/access. " +
 			"Nothing is encrypted again: lines keep the key they were sealed with until they change. It commits nothing. " +
+			"In a merge, it reads each side's access files from git, conflicts and all, and locks both sides' rings and the new key " +
+			"for each of the people still on the project given access on a side, whom neither side took it from; " +
+			"a merge where both sides changed access is refused until it runs. " +
 			accessRefusals,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -126,10 +129,13 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 		return out.err
 	}
 	sayChanged(out, done)
-	if who := done.Removed; who != "" && !people.HasLeft(who) {
+	switch who := done.Removed; {
+	case done.Merged:
+		out.say("next: commit the merge, and push")
+	case who != "" && !people.HasLeft(who):
 		out.say("next: if %s is leaving the project, mark them as having left with ledger leave %s; then commit %s and %s/, and push",
 			out.name(string(who)), handle(people, string(who)), settings.PeopleFile, access.Dir)
-	} else {
+	default:
 		out.say("next: commit %s/, and push", access.Dir)
 	}
 	saySealing(out, done)
@@ -152,27 +158,42 @@ func writeGranted(out *lines, done encryption.Changed) {
 
 // sayChanged says what taking access away, or changing the project key,
 // did: the files it removed, where it removed any, the key it made, where
-// it made one, and whom it locked the ring again for, and that it staged
-// .ledger/access.
+// it made one, and whom it locked the ring again for, both sides' rings in
+// a merge, and that it staged .ledger/access.
 func sayChanged(out *lines, done encryption.Changed) {
 	sayRemoved(out, done)
-	if done.Key != "" {
+	for _, e := range done.Dropped {
+		out.say("removed %s, %s", e.Path(), ownFile(out.people, e))
+	}
+	switch {
+	case done.Merged:
+		out.say("made the project key %s, and locked it, with both sides' rings, for %s", done.Key, out.holders(done.Locked))
+	case done.Key != "":
 		out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
 	}
 	out.say("staged %s/", access.Dir)
 }
 
+// ownFile words e, an access file or a request, as its person's.
+func ownFile(people record.People, e access.Entry) string {
+	// A possessive takes the bare name: "Dana (left)'s" reads badly.
+	if e.Request {
+		return people.Label(string(e.Person)) + "'s request for access"
+	}
+	return people.Label(string(e.Person)) + "'s access file"
+}
+
 // sayRemoved says which of the Removed person's files done removed, if any.
 func sayRemoved(out *lines, done encryption.Changed) {
-	// A possessive takes the bare name: "Dana (left)'s" reads badly.
-	who, name := done.Removed, out.people.Label(string(done.Removed))
+	who := done.Removed
+	file, asked := access.Entry{Person: who}, access.Entry{Person: who, Request: true}
 	switch {
 	case done.Answered:
-		out.say("removed %s, %s's access file, and %s, the request beside it, answered", access.Path(who), name, access.RequestPath(who))
+		out.say("removed %s, %s, and %s, the request beside it, answered", file.Path(), ownFile(out.people, file), asked.Path())
 	case done.Declined:
-		out.say("removed %s, %s's request for access", access.RequestPath(who), name)
+		out.say("removed %s, %s", asked.Path(), ownFile(out.people, asked))
 	case who != "":
-		out.say("removed %s, %s's access file", access.Path(who), name)
+		out.say("removed %s, %s", file.Path(), ownFile(out.people, file))
 	}
 }
 
@@ -197,7 +218,7 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			holders, err := deps.Access.List(p)
+			holders, err := deps.Access.List(cmd.Context(), p)
 			if err != nil {
 				return err
 			}

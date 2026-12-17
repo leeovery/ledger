@@ -104,9 +104,9 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
+		st.me, st.asking, st.older = me, askingForAccess(ctx, deps, p, st.lock), p.Older()
 		if st.lock.Locked() {
-			st.mine = readMyAccess(deps, p, me)
+			st.mine = readMyAccess(ctx, deps, p, me)
 		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
@@ -180,11 +180,11 @@ func keyboardOf(ctx context.Context, deps Deps, p project.Project) (keyboard, er
 // its encrypted record, where the record opens on this machine, so the
 // person here can grant it; none otherwise. A file it can't read is left to
 // the commands that change access, which say why.
-func askingForAccess(deps Deps, p project.Project, lock project.Lock) []record.Person {
+func askingForAccess(ctx context.Context, deps Deps, p project.Project, lock project.Lock) []record.Person {
 	if !p.Settings.Encrypt || lock.Locked() {
 		return nil
 	}
-	asking, err := deps.Access.Waiting(p)
+	asking, err := deps.Access.Waiting(ctx, p)
 	if err != nil {
 		return nil
 	}
@@ -323,7 +323,8 @@ func writePractice(out *lines, me keyboard, kinds record.Kinds) {
 // access comes, naming the keys folder. A record locked here it sums up no
 // further than what to read first and the reports, as what it holds, and
 // so its counts, what waits, the specs' sign-offs and the pages' sizes,
-// can't be read.
+// can't be read. Where the machine's person has left, nothing waits on
+// them: what did is listed for the others to hand on (D3nyz2).
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
@@ -345,7 +346,9 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 		out.say("%s is waiting for access, to grant as ledger agent people says: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
-	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
+	if !st.me.left() {
+		writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
+	}
 	writeLeftWaiting(out, st.state)
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
@@ -363,15 +366,17 @@ func writeLeftWaiting(out *lines, state *record.State) {
 		}
 		w := state.Waiting(p.ID)
 		questions, calls := record.IDsOf(w.Questions), record.IDsOf(w.Calls)
-		var waiting []string
+		var waiting, handing []string
 		if len(questions) > 0 {
 			waiting = append(waiting, "open questions for them: "+firstIDs(questions, "ledger list --for "+handle(out.people, string(p.ID))))
+			handing = append(handing, "assign each question")
 		}
 		if len(calls) > 0 {
 			waiting = append(waiting, "Claude's calls from their sessions, not agreed: "+firstIDs(calls, "ledger list --unagreed"))
+			handing = append(handing, "agree, replace or withdraw each call")
 		}
 		if len(waiting) > 0 {
-			out.say("%s has left: %s; hand each on, as ledger agent people says", out.people.Label(string(p.ID)), strings.Join(waiting, "; "))
+			out.say("%s has left: %s; %s, as ledger agent people says", out.people.Label(string(p.ID)), strings.Join(waiting, "; "), strings.Join(handing, "; "))
 		}
 	}
 }
@@ -382,7 +387,7 @@ func writeLeftWaiting(out *lines, state *record.State) {
 func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	others := make([]string, len(r.Others))
 	for i, s := range r.Others {
-		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.nameIn(string(s.Person)))
+		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.people.NameIn(string(s.Person)))
 	}
 	switch {
 	case r.Own.IsZero() && len(others) == 0:
@@ -400,9 +405,9 @@ func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 // writeToday names today's session file of the person at the keyboard, as
 // st has them, its path built from the layout, and whether it is started,
 // unless the record is locked here, where it can be neither read nor
-// written; or, where the machine's person isn't one of the people, that it
-// waits on their joining, and, of a record at an older format, that joining
-// waits on its migration.
+// written, or they have left, and record nothing; or, where the machine's
+// person isn't one of the people, that it waits on their joining, and, of
+// a record at an older format, that joining waits on its migration.
 func writeToday(out *lines, st standingView, today record.Date) {
 	switch {
 	case !st.me.known && st.older:
@@ -411,7 +416,7 @@ func writeToday(out *lines, st standingView, today record.Date) {
 	case !st.me.known:
 		out.say("today's session file: none until this machine's person joins")
 		return
-	case st.lock.Locked():
+	case st.lock.Locked(), st.me.left():
 		return
 	}
 	s := record.Session{Day: today, Person: st.me.id}
@@ -423,16 +428,16 @@ func writeToday(out *lines, st standingView, today record.Date) {
 }
 
 // writeKeyboard names the person at the keyboard, and, where they have
-// left, that nothing new is recorded in their name, and how they come back
-// (D3nyz2); or, where the machine's person isn't one of the people, says so
-// first, and how Claude onboards them, offering the people listed (D3hvyr).
+// left, that nothing is recorded on this machine, with no fix: whether they
+// come back is for the people still on the project (D3nyz2); or, where the
+// machine's person isn't one of the people, says so first, and how Claude
+// onboards them, offering the people listed (D3hvyr).
 func writeKeyboard(out *lines, me keyboard) {
 	switch {
 	case me.known:
 		out.say("at the keyboard: %s", me.name())
 		if left := me.people.Joined(me.id); left != nil {
 			out.say("%s", messageOf(left))
-			out.say("fix: %s", fixOf(left))
 		}
 		return
 	case me.misread != nil:

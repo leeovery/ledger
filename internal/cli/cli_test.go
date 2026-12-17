@@ -100,6 +100,7 @@ func newLedger(t *testing.T) *ledger {
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
+		Exit("rev-parse --verify --quiet --end-of-options MERGE_HEAD^{commit}", 1).
 		Exit(folderIgnored, 1).
 		Exit(filesIgnored, 1).
 		Stdout(ignoredUnder, "").

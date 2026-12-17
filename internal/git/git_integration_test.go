@@ -959,6 +959,90 @@ func TestMergedBranchIsTheOneGitSaysForSure(t *testing.T) {
 	}
 }
 
+func TestMergedCommitIsMergeHeadOrTheCommitTheActionNames(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	runGit(t, repo, "push", "-q", "-u", "origin", "main")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(repo, "a.md"), "feature\n")
+	commitAll(t, repo, "feature")
+	runGit(t, repo, "push", "-q", "origin", "feature")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	runGit(t, repo, "tag", "v1", "feature")
+
+	tests := []struct {
+		action string
+		want   string // "" where git says no commit for sure
+	}{
+		{"merge feature", feature},
+		{"merge v1", feature},
+		{"merge " + feature, feature},
+		{"merge origin/feature", feature},
+		{"merge feature main", ""},
+		{"pull origin feature", feature},
+		{"pull", commitOf(t, r, "origin/main")},
+		{"rebase (pick)", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.action, func(t *testing.T) {
+			got, ok, err := r.MergedCommit(t.Context(), tt.action)
+			if err != nil || got != tt.want || ok != (tt.want != "") {
+				t.Errorf("MergedCommit(%q) = %q, %t, %v; want %q", tt.action, got, ok, err, tt.want)
+			}
+		})
+	}
+
+	writeFile(t, filepath.Join(repo, "a.md"), "main\n")
+	commitAll(t, repo, "main")
+	_, _ = (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"merge", "-q", "feature"}}) // conflicts, as it means to
+	if got, ok, err := r.MergedCommit(t.Context(), ""); err != nil || !ok || got != feature {
+		t.Errorf("MergedCommit() in a merge stopped in conflict = %q, %t, %v; want MERGE_HEAD, %s", got, ok, err, feature)
+	}
+}
+
+func TestTheSidesOfAMergeAreHeadAndTheCommitItJoinsOrAMergeCommitsTwoParents(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	base := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(repo, "b.md"), "feature\n")
+	commitAll(t, repo, "feature")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(repo, "a.md"), "main\n")
+	commitAll(t, repo, "main")
+	main := commitOf(t, r, "HEAD")
+
+	if _, merging, err := r.MergeSides(t.Context(), ""); err != nil || merging {
+		t.Errorf("MergeSides() with no merge under way = %t, %v; want none", merging, err)
+	}
+	if got, ok, err := r.MergeSides(t.Context(), "merge feature"); err != nil || !ok || got != (git.Sides{Ours: main, Theirs: feature, Base: base}) {
+		t.Errorf("MergeSides(merge feature) as pre-merge-commit runs = %+v, %t, %v; want HEAD, feature and their base", got, ok, err)
+	}
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "feature")
+	merged := commitOf(t, r, "HEAD")
+	if got, ok, err := r.ParentSides(t.Context(), merged); err != nil || !ok || got != (git.Sides{Ours: main, Theirs: feature, Base: base}) {
+		t.Errorf("ParentSides(the merge) = %+v, %t, %v; want its parents and their base", got, ok, err)
+	}
+	if _, ok, err := r.ParentSides(t.Context(), main); err != nil || ok {
+		t.Errorf("ParentSides(a commit of one parent) = %t, %v; want none", ok, err)
+	}
+
+	baseTree, ours, theirs, err := r.SideTrees(t.Context(), git.Sides{Ours: main, Theirs: feature}, []string{"."})
+	if err != nil || len(baseTree.Files()) != 0 || !slices.Equal(ours.Files(), []string{"a.md"}) || !slices.Equal(theirs.Files(), []string{"a.md", "b.md"}) {
+		t.Errorf("SideTrees() of sides sharing no base = %q, %q, %q, %v; want none for the base, and each side's files", baseTree.Files(), ours.Files(), theirs.Files(), err)
+	}
+}
+
 func TestRemoteFetchedIsWhetherTheRepositoryHoldsRefsOfIt(t *testing.T) {
 	repo := realRepo(t)
 	remote := realRepo(t)

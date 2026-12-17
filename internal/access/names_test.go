@@ -76,7 +76,7 @@ func TestEntriesRefusesTheAccessFileOrRequestOfAnIDThePeopleDontListSayingToPutT
 			want := access.Fault{
 				Path: tt.file.Path(),
 				Why:  "is " + tt.kind + " of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it",
-				Fix:  "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9zzzz",
+				Fix:  "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz",
 			}
 			if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{tt.file}) ||
 				len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {

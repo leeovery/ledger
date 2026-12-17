@@ -230,9 +230,10 @@ func TestAChangeOfAccessOnALockedMachineIsRefused(t *testing.T) {
 
 // TestAStaleRingIsRefusedRatherThanLockedForEveryone: on one branch Lee
 // rotates and writes a line under the new key; on main Lee gives Sam
-// access with the ring before it. Once they merge, Sam's file locks the
-// older ring, and Sam's rotation, which would lock it for Lee too and lose
-// the newer key, is refused.
+// access with the ring before it, then rebases it onto the rotation, which
+// no check catches, as branches whose access changed merge (D529g4). Sam's
+// file then locks the older ring, and Sam's rotation, which would lock it
+// for Lee too and lose the newer key, is refused.
 func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
@@ -244,7 +245,7 @@ func TestAStaleRingIsRefusedRatherThanLockedForEveryone(t *testing.T) {
 	p.git("switch", "-q", "main")
 	p.mustLedger("access", "add", "Sam", p.samKey)
 	p.commit("Sam given access")
-	p.git("merge", "-q", "--no-edit", "rotated")
+	p.git("rebase", "-q", "rotated")
 	p.git("push", "-q", "origin", "main")
 	clone := p.samsClone()
 

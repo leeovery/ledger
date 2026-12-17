@@ -42,7 +42,7 @@ Change it only when {person} says to. Each command stages .ledger/access/ and co
 - ` + "`ledger access rotate`" + ` adds a new project key, removing no one, as when a project key may have leaked.
 - Removing and rotating work forward. Nothing is sealed again: a key taken off still opens every line sealed before, until that line changes.
 - New lines seal with a new project key here at once, and on other machines once the commit reaches the default branch and they fetch it. So commit and push a change of access straight away.
-- Key changes on two branches at once conflict on the access files. Take both rings, then run ` + "`ledger access rotate`" + `. An access file one side deleted, as its person left, stays deleted: take it out with git rm, since nothing locks a ring for someone who has left.
+- When Ledger refuses a merge for access changed on both sides, run ` + "`ledger access rotate`" + `, then commit the merge. Branches with access changes merge, never rebase or cherry-pick, which isn't caught.
 - A request opens nothing until it is granted, even if encryption is turned off and on again. To turn one down, take it out with git rm.
 - ` + "`ledger access list`" + ` prints who holds access, and each request.
 

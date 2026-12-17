@@ -61,7 +61,7 @@ func TestALineTakenOutByHandIsRefusedUntilPutBackAndMarkedLeft(t *testing.T) {
 	f.git("add", peopleFile)
 
 	out, err := f.gitMay("commit", "-q", "-m", "Dalia taken out")
-	const fix = "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave " + dalia
+	const fix = "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave " + dalia
 	if err == nil || !strings.Contains(out, "by names "+dalia+", whom .ledger/people.toml doesn't list, and a person's line never leaves it") ||
 		!strings.Contains(out, daliasFile+": is the session file of "+dalia) || !strings.Contains(out, fix) {
 		t.Fatalf("git commit of Dalia's line taken out = %v, %q; want the hooks to refuse D1 and her session file, saying %q", err, out, fix)
@@ -111,7 +111,7 @@ func TestSamsLineTakenOutByHandRefusesTheirAccessFileUntilPutBackAndLeaveTakesIt
 	write(t, filepath.Join(p.root, filepath.FromSlash(peopleFile)), strings.Replace(leeAndSam, "  { id = \""+samID+"\", name = \"Sam\" },\n\n", "", 1))
 
 	code, stdout, stderr := p.ledger("", "check")
-	const fix = "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave " + samID
+	const fix = "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave " + samID
 	if code == 0 || !strings.Contains(stdout+stderr, ".ledger/access/"+samID+": is an access file of "+samID) || !strings.Contains(stdout+stderr, fix) {
 		t.Fatalf("ledger check with Sam's line taken out = %d, stdout %q, stderr %q; want Sam's access file refused, saying %q", code, stdout, stderr, fix)
 	}

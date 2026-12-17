@@ -144,11 +144,12 @@ type Checker struct {
 // holds a line from before format 7, held or not, that is the one problem
 // it finds, saying where the lines came from and how to undo them, as
 // beforeFormat7 says. Otherwise it finds every problem there is, what
-// .ledger/access holds against it among them, and reports a request asking
-// for nothing there, a page past its limit, a heading, an
-// evidence path or a research report the log names that isn't there, what of
-// the record git ignores, and git hooks not turned on, or Ledger's Claude
-// Code setup incomplete. Where the index or the commit keeps the record
+// .ledger/access holds against it among them, and a merge whose sides
+// both changed it with no rotate run in it, as crossing says, and reports a
+// request asking for nothing there, a page past its limit, a heading, an
+// evidence path or a research report the log names that isn't there, what
+// of the record git ignores, and git hooks not turned on, or Ledger's
+// Claude Code setup incomplete. Where the index or the commit keeps the record
 // encrypted, by its own settings, it refuses a file of it that git stored
 // with a line left plain (D104), read as git stores it; but a commit checked
 // by git's pre-push hook leaves them to StoredPlainSent, which reads every
@@ -226,8 +227,12 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	crossed, err := c.crossing(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
-		Problems:  slices.Concat(v.plain, accessProblems, found.problems),
+		Problems:  slices.Concat(v.plain, accessProblems, crossed, found.problems),
 		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
 		Format:    v.format,
 		Encrypted: v.p.Settings.Encrypt,

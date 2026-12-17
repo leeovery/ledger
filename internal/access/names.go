@@ -52,6 +52,15 @@ func nameOf(name string) (id string, request, ok bool) {
 	return id, request, true
 }
 
+// EntryNamed is what name, a file's in Dir, reads as by its shape: the
+// access file, or the request, of the person whose id it names; not ok
+// where it names no person's id, or is Ignored.
+func EntryNamed(name string) (Entry, bool) {
+	id, request, ok := nameOf(name)
+	person, err := record.ParsePersonID(id)
+	return Entry{Person: person, Request: request}, ok && err == nil
+}
+
 // Entry is a file in Dir, as its name reads: one person's access file, or
 // their request for access.
 type Entry struct {
@@ -152,20 +161,18 @@ func Entries(names []string, people record.People) Listing {
 	var read []Entry
 	granted := make(map[record.Person]bool)
 	for _, name := range names {
-		id, request, ok := nameOf(name)
-		_, shaped := record.ParsePersonID(id)
+		e, shaped := EntryNamed(name)
 		switch {
-		case !ok:
-		case !people.Has(record.Person(id)) && shaped == nil:
-			l.Unlisted = append(l.Unlisted, Entry{Person: record.Person(id), Request: request})
-		case !people.Has(record.Person(id)):
+		case Ignored(name):
+		case shaped && !people.Has(e.Person):
+			l.Unlisted = append(l.Unlisted, e)
+		case !shaped || !people.Has(e.Person):
 			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
-		case people.HasLeft(record.Person(id)):
-			e := Entry{Person: record.Person(id), Request: request}
+		case people.HasLeft(e.Person):
 			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people)})
 		default:
-			read = append(read, Entry{Person: record.Person(id), Request: request})
-			granted[record.Person(id)] = granted[record.Person(id)] || !request
+			read = append(read, e)
+			granted[e.Person] = granted[e.Person] || !e.Request
 		}
 	}
 	for _, e := range read {

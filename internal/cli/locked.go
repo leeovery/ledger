@@ -192,7 +192,7 @@ const (
 // as asking for access finds it with the keys held here, so the summary
 // and join judge it alike. What can't be read is unread, leaving how
 // access comes in general.
-func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
+func readMyAccess(ctx context.Context, deps Deps, p project.Project, me keyboard) myAccess {
 	if !me.known {
 		return myAccess{}
 	}
@@ -200,7 +200,7 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 	if err != nil {
 		return myAccess{}
 	}
-	asking, err := deps.Access.Asking(p, held, record.Named[record.Person]{ID: me.id, Name: me.name()})
+	asking, err := deps.Access.Asking(ctx, p, held, record.Named[record.Person]{ID: me.id, Name: me.name()})
 	if elsewhere, ok := errors.AsType[*encryption.KeyElsewhereError](err); ok {
 		return myAccess{stands: accessElsewhere, file: elsewhere.Path, request: elsewhere.Request}
 	}

@@ -58,16 +58,17 @@ When the summary says to onboard first, this machine's person isn't one of the p
 - Commit what it says, people.toml, and .ledger/access/ where it changed, then push.
 - It refuses the person at the keyboard, whom someone else marks; a contact; Claude; and someone who has left already.
 - Someone who has left holds no access file and no request. A grant from a branch cut before they left can bring one back when it merges: the check refuses it, and its fix is ` + "`ledger access remove NAME`" + `.
-- Never take a person's line out of people.toml: every entry naming them needs it. The check refuses an id the record uses that people.toml doesn't list. Its fix is to put the line back as it was, with "left" if they had left, or else to run ` + "`ledger leave NAME`" + `.
+- Never take a person's line out of people.toml: every entry naming them needs it. The check refuses an id the record uses that people.toml doesn't list. Its fix is to put the line back as it was, with "left" if they had left; then, if they hadn't, to run ` + "`ledger leave NAME`" + `.
 - Their entries stay valid, and a branch of theirs, made while they were on the project, merges as any other. No new entry names them in "by", "for" or "agreed".
 - The summary lists what waits on each person who has left, as "Dana has left: ...". Bring it to {person}. Each open question goes to whoever {person} says, with an assign entry. Each of Claude's calls from their sessions waits on no one now: any person may agree it, or replace or withdraw it, as "Who speaks" in ` + "`ledger agent`" + ` says.
 {"type":"assign","by":"{name}","said":"billing","ids":["Q9fz2c"],"for":"{name}"}
 - Someone who comes back joins again by their name. Join refuses them until "left" is taken off their line: take it off, commit and push, then join.
+- If the summary says {person} has left this project, it gives no fix. Record nothing on this machine: whether {person} comes back is for the people still on it, one of whom takes "left" off their line.
 
 ## Changing a name
 - A name is changed by hand in .ledger/people.toml: there is no command for it. Change it only when {person} asks. The id never changes, so the one line is all that moves, and every output shows the new name.
 - Choose a name no one else goes by: where two share a name, every command naming it refuses and asks for the id.
-- Keep the file's layout: each person and contact on one line, with a blank line after it, and both lists written even when empty. Git merges people.toml by union, keeping both sides' lines; the blank lines keep changes to neighbouring lines apart, so two renames on two branches merge cleanly.
+- Keep the file's layout: each person and contact on one line, with a blank line after it, and both lists written even when empty. Git merges people.toml by union, keeping both sides' lines; the blank lines keep changes to neighbouring lines apart, so renames of two people on two branches merge cleanly. Two people added on two branches sit together, with no blank line between, until Ledger next writes the file, as at the next join or contact; a rename of each of them in that time lists both twice.
 
 ` + "```" + `toml
 people = [

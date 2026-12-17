@@ -148,10 +148,9 @@ func (n Named[T]) HasLeft() bool { return n.Left != "" }
 // marks it (D3nyz2).
 const PeopleFile = Dir + "/people.toml"
 
-// LeftNote is the word Ledger prints beside the name of one of the people
-// who has left, as "Dana (left)", or, inside brackets of its own, "Dana,
-// left" (D3nyz2).
-const LeftNote = "left"
+// leftNote is the word Ledger prints beside the name of one of the people
+// who has left, as Name and NameIn print it (D3nyz2).
+const leftNote = "left"
 
 // People are a project's people, who use Ledger, and its contacts, outside
 // it, each an id with a name, as .ledger/people.toml lists them (D5pgvw).
@@ -285,12 +284,19 @@ func (p People) HasContact(id Contact) bool {
 }
 
 // Name is how Ledger prints the person or contact with id: their current
-// name, with LeftNote after it, in brackets, where they have left, as "Dana
-// (left)"; Claude for Claude; and id itself where no one listed has it, as
-// for a line taken out by hand, which the check refuses (D3nyz2).
-func (p People) Name(id string) string {
+// name, marked where they have left, as "Dana (left)"; Claude for Claude;
+// and id itself where no one listed has it, as for a line taken out by
+// hand, which the check refuses (D3nyz2).
+func (p People) Name(id string) string { return p.noted(id, " (", ")") }
+
+// NameIn is Name for a place inside brackets of its own, as "Dana, left".
+func (p People) NameIn(id string) string { return p.noted(id, ", ", "") }
+
+// noted is the current name of id, with leftNote after it, between before
+// and after, where they have left.
+func (p People) noted(id, before, after string) string {
 	if p.HasLeft(Person(id)) {
-		return p.Label(id) + " (" + LeftNote + ")"
+		return p.Label(id) + before + leftNote + after
 	}
 	return p.Label(id)
 }
@@ -446,14 +452,19 @@ func (e *LeftError) Error() string {
 	case e.Field != "":
 		return fmt.Sprintf("%s names %s, who left the project on %s: a new entry names only Claude and the people still on it", e.Field, who, day)
 	case e.Keyboard:
-		return fmt.Sprintf("this machine's person, %s, left the project on %s, so nothing new is recorded in their name", who, day)
+		return fmt.Sprintf("%s has left this project, so record nothing on this machine; whether %[1]s comes back is for the people still on it, one of whom takes left off their line", who)
 	}
 	return fmt.Sprintf("%s left the project on %s, and only the people still on it join or hold access", who, day)
 }
 
 // Fix is to come back to the project, then join again; or, for a new
-// entry, to name someone still on it.
+// entry, to name someone still on it. At the keyboard of one who has left
+// there is none: their coming back is for the people still on the project,
+// never their own word, which a fix would act on.
 func (e *LeftError) Fix() string {
+	if e.Keyboard {
+		return ""
+	}
 	back := fmt.Sprintf("if %s is back on the project, take left = %s off their line in %s, commit it and push; then they join again with ledger join --name %s",
 		e.Person.Name, e.Person.Left, PeopleFile, shellword.Quote(e.Handle))
 	if e.Field != "" {
@@ -488,8 +499,8 @@ func UnlistedWhy(id Person) string {
 
 // UnlistedFix is the fix of id, a person's id the record uses that
 // PeopleFile doesn't list: their line put back as it was, marked left where
-// they had left, or else marked by ledger leave.
+// they had left; then, where they hadn't, marked by ledger leave.
 func UnlistedFix(id Person) string {
-	return fmt.Sprintf("put their line back in %s as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave %s",
+	return fmt.Sprintf("put their line back in %s as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave %s",
 		PeopleFile, id)
 }

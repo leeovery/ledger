@@ -116,8 +116,9 @@ func TestPeopleMarksSomeoneLeavingAndNeverTakesTheirLineOut(t *testing.T) {
 		"Each open question goes to whoever Sam says, with an assign entry.",
 		"It takes their access file and their request too, on every record",
 		"its fix is `ledger access remove NAME`",
-		`Its fix is to put the line back as it was, with "left" if they had left, or else to run ` + "`ledger leave NAME`",
+		`Its fix is to put the line back as it was, with "left" if they had left; then, if they hadn't, to run ` + "`ledger leave NAME`",
 		"a branch of theirs, made while they were on the project, merges as any other",
+		"If the summary says Sam has left this project, it gives no fix. Record nothing on this machine: whether Sam comes back is for the people still on it",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("People() never says %q", want)
@@ -134,6 +135,8 @@ func TestPeopleChangesANameByHandKeepingTheLayout(t *testing.T) {
 		"Keep the line with the name they go by now",
 		`keep one line holding both: the name they go by now, and "left" with the earlier day`,
 		"Two leavings on different days get the same mend.",
+		"renames of two people on two branches merge cleanly",
+		"Two people added on two branches sit together, with no blank line between, until Ledger next writes the file",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("People() never says %q", want)
@@ -168,11 +171,26 @@ func TestEncryptionHoldsNoAccessForSomeoneWhoHasLeft(t *testing.T) {
 		"A person who has left reads nothing recorded after.",
 		"Someone who has left holds no access file and no request.",
 		"The fix is `ledger access remove NAME`",
-		"An access file one side deleted, as its person left, stays deleted",
 		"If the summary says this machine's person has left, it gives no fix for access",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Encryption() never says %q", want)
+		}
+	}
+}
+
+// Access changed on two branches is settled by a rotate in the merge,
+// which locks both rings itself (D529g4): nothing is left to take by hand.
+func TestEncryptionSettlesAccessChangedOnTwoBranchesWithARotateInTheMerge(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	if want := "When Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge. " +
+		"Branches with access changes merge, never rebase or cherry-pick, which isn't caught."; !strings.Contains(got, want) {
+		t.Errorf("Encryption() never says %q", want)
+	}
+	for _, gone := range []string{"Take both rings", "git rm, since nothing locks a ring"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("Encryption() says %q, which a rotate in the merge does itself", gone)
 		}
 	}
 }

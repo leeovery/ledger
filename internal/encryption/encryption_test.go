@@ -55,6 +55,8 @@ const (
 	// unmerged, and those of the record gone from disk.
 	listUnmerged = "ls-files --unmerged --full-name -z -- :/"
 	listDeleted  = "ls-files --deleted --full-name -z -- :(top,literal).ledger"
+	// mergeHead asks git for the commit a merge under way joins.
+	mergeHead = "rev-parse --verify --quiet --end-of-options MERGE_HEAD^{commit}"
 )
 
 // indexLocked is git refusing to stage, as another git command holds the
@@ -93,7 +95,8 @@ func newWorld(t *testing.T) *world {
 		Stdout(putBack, "").
 		Stdout(listUnmerged, "").
 		Stdout(listDeleted, "").
-		Exit(headCommit, 1)
+		Exit(headCommit, 1).
+		Exit(mergeHead, 1)
 	fake.Exit(`config --global --null --get-regexp ^(filter\.ledger\.process|filter\.ledger\.required|diff\.ledger\.textconv)$`, 1)
 	w := &world{root: root, keys: keys.Folder(filepath.Join(t.TempDir(), "keys")), git: fake}
 	w.setIndex(map[string]string{".ledger/now.md": "L1:0badc0de:AAAAAAAAAAAAAAAAAAAAAA\n", ".ledger/plain.md": "plain\n"})

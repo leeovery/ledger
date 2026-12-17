@@ -144,7 +144,7 @@ func TestTheSummaryListsWhatWaitsOnEachWhoHasLeftByID(t *testing.T) {
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
 
-	if want := "\nDalia has left: open questions for them: Q1; Claude's calls from their sessions, not agreed: D1; hand each on, as ledger agent people says\n"; !strings.Contains(summary, want) {
+	if want := "\nDalia has left: open questions for them: Q1; Claude's calls from their sessions, not agreed: D1; assign each question; agree, replace or withdraw each call, as ledger agent people says\n"; !strings.Contains(summary, want) {
 		t.Errorf("ledger agent, Dalia having left with Q1 and D1 waiting on her:\n%s\nwant it to hold %q", summary, want)
 	}
 	if want := ".ledger/sessions/2026/12/01-" + dalia + ".md (Dalia, left)"; !strings.Contains(summary, want) {
@@ -162,7 +162,7 @@ func TestTheSummaryListsCallsAloneOfOneWhoHasLeftWithNoQuestions(t *testing.T) {
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
 
-	if want := "\nDalia has left: Claude's calls from their sessions, not agreed: D1; hand each on, as ledger agent people says\n"; !strings.Contains(summary, want) {
+	if want := "\nDalia has left: Claude's calls from their sessions, not agreed: D1; agree, replace or withdraw each call, as ledger agent people says\n"; !strings.Contains(summary, want) {
 		t.Errorf("ledger agent, Dalia having left with D1 waiting on her:\n%s\nwant it to hold %q", summary, want)
 	}
 }
@@ -178,7 +178,12 @@ func TestTheSummarySaysNothingOfOneWhoHasLeftWithNothingWaiting(t *testing.T) {
 	}
 }
 
-func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftSaysSoAndHowTheyComeBack(t *testing.T) {
+// leftHere is what the summary and add say at the keyboard of Dalia, who
+// has left: no fix, as her coming back is for the people still on the
+// project, never her own word.
+const leftHere = "Dalia has left this project, so record nothing on this machine; whether Dalia comes back is for the people still on it, one of whom takes left off their line"
+
+func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftSaysSoWithNoFix(t *testing.T) {
 	l := newLedger(t)
 	l.markDaliaLeft()
 	l.git.Stdout(personRead, "global\t"+dalia+"\n")
@@ -186,16 +191,34 @@ func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftSaysSoAndHowTheyComeBack(t *testi
 	_, summary, _ := l.run(t.Context(), "", "agent")
 	code, _, added := l.run(t.Context(), dec(), "add")
 
-	const why = "this machine's person, Dalia, left the project on 2026-12-05, so nothing new is recorded in their name"
-	const fix = "if Dalia is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dalia"
-	if want := "# Where the record stands\nat the keyboard: Dalia\n" + why + "\nfix: " + fix + "\n"; !strings.HasPrefix(summary, want) {
-		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant it opening %q", summary, want)
+	if want := "# Where the record stands\nat the keyboard: Dalia\n" + leftHere + "\nread first:"; !strings.HasPrefix(summary, want) {
+		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant it opening %q, with no fix", summary, want)
 	}
 	if want := "speak to Dalia by name"; !strings.Contains(summary, want) || strings.Contains(summary, "Dalia (left) by name") {
 		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant the practice to %q, by the bare name", summary, want)
 	}
-	if want := "ledger: " + why + "\nfix: " + fix + "\n"; code != 1 || added != want {
+	if want := "ledger: " + leftHere + "\n"; code != 1 || added != want {
 		t.Errorf("ledger add at Dalia's keyboard, Dalia having left = %d, stderr %q; want 1 and %q", code, added, want)
+	}
+}
+
+// What waited on Dalia waits on no one at her keyboard: the summary lists
+// it for the others to hand on, and none of it as hers to do.
+func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftListsNothingWaitingOnThem(t *testing.T) {
+	l := newLedger(t)
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "for", q("Dalia")))
+	l.markDaliaLeft()
+	l.git.Stdout(personRead, "global\t"+dalia+"\n")
+
+	_, summary, _ := l.run(t.Context(), "", "agent")
+
+	for _, line := range []string{"today's session file:", "waiting on Dalia:", "open questions for Dalia:", "Claude's calls from their sessions, not agreed: none"} {
+		if strings.Contains(summary, line) {
+			t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant no %q", summary, line)
+		}
+	}
+	if want := "\nDalia has left: open questions for them: Q1; assign each question, as ledger agent people says\n"; !strings.Contains(summary, want) {
+		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant what waited on her listed for the others, %q", summary, want)
 	}
 }
 
@@ -241,14 +264,13 @@ func TestALockedRecordAtTheKeyboardOfOneWhoHasLeftSaysOnlyThatTheyHaveLeft(t *te
 	_, summary, _ := l.run(t.Context(), "", "agent")
 	code, _, added := l.run(t.Context(), dec(), "add")
 
-	const why = "this machine's person, Lee, left the project on 2026-12-05, so nothing new is recorded in their name"
-	const fix = "if Lee is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Lee"
-	want := "# Where the record stands\nat the keyboard: Lee\n" + why + "\nfix: " + fix + "\n" +
+	const why = "Lee has left this project, so record nothing on this machine; whether Lee comes back is for the people still on it, one of whom takes left off their line"
+	want := "# Where the record stands\nat the keyboard: Lee\n" + why + "\n" +
 		"the record is locked on this machine, so the summary leaves out what the record holds until it opens here: " + lockedAt(key) + "\nread first:"
 	if !strings.HasPrefix(summary, want) {
 		t.Errorf("ledger agent, locked, at the keyboard of Lee, who has left:\n%s\nwant it opening %q, with no fix asking for access", summary, want)
 	}
-	if want := "ledger: " + why + "\nfix: " + fix + "\n"; code != 1 || added != want {
+	if want := "ledger: " + why + "\n"; code != 1 || added != want {
 		t.Errorf("ledger add, locked, at Lee's keyboard, Lee having left = %d, stderr %q; want 1 and %q", code, added, want)
 	}
 }

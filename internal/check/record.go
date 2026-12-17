@@ -24,8 +24,9 @@ type judged struct {
 // entry's said and cites are in a place's form, naming a session file's
 // section or a heading in a frozen file, and the ids it names exist; from
 // format 7, every line names only the people the people file lists; each
-// line the subject adds names only the people still on the project and the
-// contacts the settings know now; no session file uses a heading twice;
+// line the subject adds names only the people and contacts the settings
+// know now, one who has left among them, as only add holds a new entry to
+// those still on the project; no session file uses a heading twice;
 // from format 7, each file under sessions/ is a session file, named for the
 // id of one of the people listed, no live spec is named as a built spec is,
 // and no two research reports have one number, as fileProblems says; and
@@ -71,9 +72,10 @@ type logJudged struct {
 // judgeLog judges the subject's log and what its entries name, holding
 // every line, from format 7, to the people the people file lists, as a
 // person's line never goes (D3nyz2), and each line the subject adds, as
-// ifAdded says, to the people still on the project, the contacts its rules
-// know now, and who speaks. It gives the record replayed, or nil where it doesn't
-// replay, and the research reports.
+// ifAdded says, to the people and contacts its rules know now, and who
+// speaks: a line naming one who has left passes, as a branch of theirs
+// merges after they leave. It gives the record replayed, or nil where it
+// doesn't replay, and the research reports.
 func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.State, record.Reports, logJudged, error) {
 	rules := v.p.Rules()
 	log, err := read(v.tree, project.LogPath)

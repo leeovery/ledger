@@ -18,7 +18,7 @@ import (
 // requester asks for access to an encrypted record: Asking finds whether a
 // request is needed, writing nothing, and Request writes one.
 type requester interface {
-	Asking(p project.Project, held keys.Held, person record.Named[record.Person]) (encryption.Requested, error)
+	Asking(ctx context.Context, p project.Project, held keys.Held, person record.Named[record.Person]) (encryption.Requested, error)
 	Request(ctx context.Context, p project.Project, person record.Person, recipient string) error
 }
 
@@ -98,7 +98,7 @@ func (j Joiner) Join(ctx context.Context, p project.Project, in Join) (Joined, e
 		return Joined{}, err
 	}
 	if p.Settings.Encrypt {
-		who.Access, err = j.Access.Asking(p, in.Held, who.Person)
+		who.Access, err = j.Access.Asking(ctx, p, in.Held, who.Person)
 		if elsewhere, ok := errors.AsType[*encryption.KeyElsewhereError](err); ok {
 			return Joined{}, j.away(ctx, p, &who, elsewhere)
 		}

@@ -381,14 +381,6 @@ func (l *lines) name(id string) string {
 	return l.people.Name(id)
 }
 
-// nameIn is name, for a place inside brackets of its own, as "Dana, left".
-func (l *lines) nameIn(id string) string {
-	if l.people.HasLeft(record.Person(id)) {
-		return l.people.Label(id) + ", " + record.LeftNote
-	}
-	return l.people.Label(id)
-}
-
 // names words a field naming people or contacts, a string or a list of
 // them, each by their current name, a list's joined by semicolons.
 func (l *lines) names(f record.Field) string {

@@ -33,16 +33,17 @@ const (
 // request is for a key on another machine, as a person keeps one key, which
 // is brought here, never another made (D101, D34w9t); a project whose
 // record isn't encrypted; and as reading .ledger/access does.
-func (a Access) Asking(p project.Project, held keys.Held, person record.Named[record.Person]) (Requested, error) {
+func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, person record.Named[record.Person]) (Requested, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return RequestedUnknown, err
 	}
-	if _, err := opened(p, held.Identities(), readAccess); err == nil {
+	repo := p.Git(a.Git)
+	if _, err := opened(ctx, repo, p, held.Identities(), readAccess); err == nil {
 		return RequestedHeld, nil
 	} else if !errors.Is(err, errLockedHere) {
 		return RequestedUnknown, err
 	}
-	entries, err := readAccess(p)
+	entries, err := readAccess(ctx, repo, p)
 	if err != nil {
 		return RequestedUnknown, err
 	}
@@ -142,8 +143,8 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 // Waiting are the people of p still on the project who have asked for
 // access, each by their request, in the order the files are named: one who
 // has left is granted nothing (D3nyz2). It refuses as List does.
-func (a Access) Waiting(p project.Project) ([]record.Person, error) {
-	holders, err := a.List(p)
+func (a Access) Waiting(ctx context.Context, p project.Project) ([]record.Person, error) {
+	holders, err := a.List(ctx, p)
 	if err != nil {
 		return nil, err
 	}

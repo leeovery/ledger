@@ -141,12 +141,12 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "left given as text",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\", left = \"2026-12-17\" },\n]\n",
-			want: ".ledger/people.toml: people: p4tq8n: left is 2026-12-17, and is the day they left, as a date, such as left = 2026-12-17",
+			want: ".ledger/people.toml: people: p4tq8n: left is \"2026-12-17\", and is the day they left, as a date, with no quotes, such as left = 2026-12-17",
 		},
 		{
 			name: "left given as a time of day",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\", left = 2026-12-17T10:00:00Z },\n]\n",
-			want: ".ledger/people.toml: people: p4tq8n: left is 2026-12-17 10:00:00 +0000 UTC, and is the day they left, as a date, such as left = 2026-12-17",
+			want: ".ledger/people.toml: people: p4tq8n: left is 2026-12-17 10:00:00 +0000 UTC, and is the day they left, as a date, with no quotes, such as left = 2026-12-17",
 		},
 		{
 			name: "a name shaped as an id",

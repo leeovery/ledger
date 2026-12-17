@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +102,8 @@ func personsNamed(people []personTOML) []namedTOML {
 }
 
 // leftOn reads left, as a person's line gives it, as the day they left: ""
-// where it gives none. It refuses anything but a TOML date.
+// where it gives none. It refuses anything but a TOML date, and words text
+// in its quotes, which a date never has.
 func leftOn(left any) (record.Date, error) {
 	if left == nil {
 		return "", nil
@@ -109,7 +111,11 @@ func leftOn(left any) (record.Date, error) {
 	if t, ok := left.(time.Time); ok && t.Location().String() == tomlDate {
 		return record.DateOf(t), nil
 	}
-	return "", fmt.Errorf("left is %v, and is the day they left, as a date, such as left = 2026-12-17", left)
+	given := fmt.Sprint(left)
+	if text, ok := left.(string); ok {
+		given = strconv.Quote(text)
+	}
+	return "", fmt.Errorf("left is %s, and is the day they left, as a date, with no quotes, such as left = 2026-12-17", given)
 }
 
 // EncodePeople is the text of PeopleFile listing w: each person, then each

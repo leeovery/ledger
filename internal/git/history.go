@@ -438,8 +438,14 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 	if merging {
 		return r.BranchAt(ctx, merged)
 	}
-	verb, rest, _ := strings.Cut(action, " ")
-	args := slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
+	return r.branchActing(ctx, action)
+}
+
+// branchActing is the branch action, GIT_REFLOG_ACTION as git sets it for
+// the hooks of a merge, names, as MergedBranch reads it before git has
+// written MERGE_HEAD.
+func (r Repo) branchActing(ctx context.Context, action string) (string, error) {
+	verb, args := readAction(action)
 	switch {
 	case verb == "merge" && len(args) == 1:
 		return r.branchNamed(ctx, args[0])
@@ -453,6 +459,35 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 		return ref, err
 	}
 	return "", nil
+}
+
+// MergedCommit is the commit a merge under way joins, and whether git says
+// which: MERGE_HEAD once git has written it; before then, as git's hooks of
+// a merge run, the commit action names, action being GIT_REFLOG_ACTION as
+// MergedBranch reads it: "merge X" names the commit X names, branch, tag or
+// id, and a pull the branch it pulls, as MergedBranch reads it. A merge of
+// several commits at once names none.
+func (r Repo) MergedCommit(ctx context.Context, action string) (string, bool, error) {
+	merged, merging, err := r.Commit(ctx, "MERGE_HEAD")
+	if err != nil || merging {
+		return merged, merging, err
+	}
+	if verb, args := readAction(action); verb == "merge" && len(args) == 1 {
+		return r.Commit(ctx, args[0])
+	}
+	ref, err := r.branchActing(ctx, action)
+	if err != nil || ref == "" {
+		return "", false, err
+	}
+	return r.Commit(ctx, ref)
+}
+
+// readAction reads action, GIT_REFLOG_ACTION as git sets it for the hooks
+// of a merge, as the command, such as "merge" or "pull", and its arguments,
+// its options aside.
+func readAction(action string) (verb string, args []string) {
+	verb, rest, _ := strings.Cut(action, " ")
+	return verb, slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
 }
 
 // BranchAt is the one local branch at commit, else the one remote

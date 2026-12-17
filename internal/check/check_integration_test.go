@@ -401,7 +401,7 @@ func TestTheIndexAndACommitAreJudgedByThePeopleTheyHold(t *testing.T) {
 	r.stage(logPath, dec("D1", "by", q(dalia)))
 	r.write(peopleFile, leeAndDalia)
 	unlisted := []Finding{{File: logPath, Line: 1, Text: "by names " + dalia + ", whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
-		"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave " + dalia}}
+		"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave " + dalia}}
 
 	if got := r.problems(WorkingTree()); len(got) != 0 {
 		t.Errorf("Check(working tree), its people file naming Dalia = %+v, want no problems", got)

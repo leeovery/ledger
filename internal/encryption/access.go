@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,6 +62,12 @@ type Changed struct {
 	// Granted is whether the one access file it locked was the person's
 	// request, renamed.
 	Granted bool
+	// Merged is whether it rotated in a merge under way, reading both
+	// sides' access from git (D529g4).
+	Merged bool
+	// Dropped are the access files and requests a rotate in a merge took
+	// out, as the merge keeps none of them.
+	Dropped []access.Entry
 }
 
 // Any reports whether c changed anything: a file removed, or a project
@@ -71,11 +78,11 @@ func (c Changed) Any() bool { return c.Key != "" || c.Removed != "" || len(c.Loc
 // those of the people who have left among them, so they show until taken
 // away. It refuses a project whose record isn't encrypted, and as reading
 // .ledger/access does, but for those of the people who have left.
-func (a Access) List(p project.Project) ([]Holder, error) {
+func (a Access) List(ctx context.Context, p project.Project) ([]Holder, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return nil, err
 	}
-	listed, err := listAccess(p)
+	listed, err := listAccess(ctx, p.Git(a.Git), p)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +188,7 @@ func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identi
 // removeDeparted is Remove of person, one of the people who has left. It
 // refuses where they hold neither an access file nor a request.
 func (a Access) removeDeparted(ctx context.Context, p project.Project, held []age.Identity, person record.Named[record.Person]) (Changed, error) {
-	listed, err := listAccess(p)
+	listed, err := listAccess(ctx, p.Git(a.Git), p)
 	if err != nil {
 		return Changed{}, err
 	}
@@ -227,8 +234,8 @@ func (a Access) takeAll(ctx context.Context, p project.Project, held []age.Ident
 // .ledger/access with read, and stages .ledger/access. It makes no key: no
 // ring locks anything until encryption is on again, which would otherwise
 // lock it for them.
-func (a Access) drop(ctx context.Context, p project.Project, person record.Person, read func(project.Project) ([]entry, error), name string) (Changed, error) {
-	entries, err := read(p)
+func (a Access) drop(ctx context.Context, p project.Project, person record.Person, read reader, name string) (Changed, error) {
+	entries, err := read(ctx, p.Git(a.Git), p)
 	if err != nil {
 		return Changed{}, err
 	}
@@ -292,9 +299,17 @@ func ensureAccess(cur current, person record.Named[record.Person]) error {
 }
 
 // Rotate adds a new project key to p's ring, as held opens it, and locks the
-// ring again for every access file, then stages .ledger/access (D102). It
-// refuses as opening the ring does.
+// ring again for every access file, then stages .ledger/access (D102). In a
+// merge under way, it reads both sides' access from git instead, as
+// rotateMerge says (D529g4). It refuses as opening the ring does.
 func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identity) (Changed, error) {
+	sides, merging, err := p.Git(a.Git).MergeSides(ctx, "")
+	if err != nil {
+		return Changed{}, err
+	}
+	if merging {
+		return a.rotateMerge(ctx, p, held, sides)
+	}
 	cur, err := a.open(ctx, p, held, readAccess)
 	if err != nil {
 		return Changed{}, err
@@ -308,42 +323,54 @@ func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identi
 // only a grant gives access (D34w9t). The ring only grows. Its failures
 // name the command run, as name.
 func (a Access) relock(ctx context.Context, p project.Project, cur current, without record.Person, name string) (Changed, error) {
-	key, err := crypt.NewKey(newestFrom(a.Now(), append(cur.ring.Keys(), cur.known...)))
+	var removed []string
+	var done Changed
+	if without != "" {
+		var err error
+		if removed, err = removing(p, cur, without); err != nil {
+			return Changed{}, err
+		}
+		done = takenFrom(without, removed)
+	}
+	ch, locked, err := a.relocked(cur.without(without), name)
 	if err != nil {
 		return Changed{}, err
+	}
+	ch.removed = removed
+	if err := a.apply(ctx, p, ch); err != nil {
+		return Changed{}, err
+	}
+	done.Key, done.Locked = locked.Key, locked.Locked
+	return done, nil
+}
+
+// relocked is the change that adds a new project key to cur's ring and
+// locks the ring for each of cur's access files, run as name, and what it
+// does: the key, and the people it locks the ring for.
+func (a Access) relocked(cur current, name string) (change, Changed, error) {
+	key, err := crypt.NewKey(newestFrom(a.Now(), append(cur.ring.Keys(), cur.known...)))
+	if err != nil {
+		return change{}, Changed{}, err
 	}
 	made, err := crypt.NewRing(key)
 	if err != nil {
-		return Changed{}, err
+		return change{}, Changed{}, err
 	}
 	ring, err := cur.ring.Merge(made)
 	if err != nil {
-		return Changed{}, err
+		return change{}, Changed{}, err
 	}
 	ch := change{run: accessCommand(name), made: made, staging: []string{access.Dir}}
-	var done Changed
-	if without != "" {
-		if ch.removed, err = removing(p, cur, without); err != nil {
-			return Changed{}, err
-		}
-		done = takenFrom(without, ch.removed)
-	}
-	done.Key = key.ID()
+	done := Changed{Key: key.ID()}
 	for _, e := range cur.accessFiles() {
-		if e.Person == without {
-			continue
-		}
 		locked, err := access.Lock(ring, e.file.Recipient())
 		if err != nil {
-			return Changed{}, err
+			return change{}, Changed{}, err
 		}
 		ch.files = append(ch.files, file{e.Path(), locked.Encode()})
 		done.Locked = append(done.Locked, e.Person)
 	}
-	if err := a.apply(ctx, p, ch); err != nil {
-		return Changed{}, err
-	}
-	return done, nil
+	return ch, done, nil
 }
 
 // takenFrom is what taking person's access away did, removing removed, the
@@ -463,6 +490,13 @@ func (c current) accessFiles() []entry {
 	return slices.DeleteFunc(slices.Clone(c.entries), func(e entry) bool { return e.Request })
 }
 
+// without is cur but person's access file and request; cur itself where
+// person is "".
+func (c current) without(person record.Person) current {
+	c.entries = slices.DeleteFunc(slices.Clone(c.entries), func(e entry) bool { return e.Person == person })
+	return c
+}
+
 // entry is one of a project's files in .ledger/access, a person's access
 // file or their request, and what it holds.
 type entry struct {
@@ -484,11 +518,19 @@ func find(entries []entry, want access.Entry) (entry, bool) {
 // the record at HEAD or in the index, as an access file written before a key
 // change merged in lacks it: locked again for everyone, that ring would
 // leave those lines sealed to all.
-func (a Access) open(ctx context.Context, p project.Project, held []age.Identity, read func(project.Project) ([]entry, error)) (current, error) {
-	cur, err := opened(p, held, read)
+func (a Access) open(ctx context.Context, p project.Project, held []age.Identity, read reader) (current, error) {
+	cur, err := opened(ctx, p.Git(a.Git), p, held, read)
 	if err != nil {
 		return current{}, err
 	}
+	return a.knowing(ctx, p, held, cur)
+}
+
+// knowing is cur with the other keys the machine knows. It refuses cur's
+// ring where it lacks a key that seals a line of the record at HEAD or in
+// the index, as open says.
+func (a Access) knowing(ctx context.Context, p project.Project, held []age.Identity, cur current) (current, error) {
+	var err error
 	if cur.known, err = known(ctx, p.Git(a.Git), unlock.CacheIn(p.GitDir()), held); err != nil {
 		return current{}, err
 	}
@@ -589,16 +631,29 @@ func unsealed(p string) bool { return !filter.Seals(p) }
 // request locks nothing. It refuses a project whose record isn't
 // encrypted, as read does, and a machine where the record is locked: no key
 // it holds opens an access file.
-func opened(p project.Project, held []age.Identity, read func(project.Project) ([]entry, error)) (current, error) {
+func opened(ctx context.Context, repo git.Repo, p project.Project, held []age.Identity, read reader) (current, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return current{}, err
 	}
-	entries, err := read(p)
+	entries, err := read(ctx, repo, p)
 	if err != nil {
 		return current{}, err
 	}
 	cur := current{entries: entries}
-	for _, e := range cur.accessFiles() {
+	if cur.ring, err = ringOf(cur.accessFiles(), held); err != nil {
+		return current{}, err
+	}
+	if len(cur.ring.Keys()) == 0 {
+		return current{}, errLockedHere
+	}
+	return cur, nil
+}
+
+// ringOf is the ring entries, access files, lock, merged across each that
+// a key of held opens: empty where none does.
+func ringOf(entries []entry, held []age.Identity) (crypt.Ring, error) {
+	var ring crypt.Ring
+	for _, e := range entries {
 		if !e.file.HasRing() || len(held) == 0 {
 			continue
 		}
@@ -607,16 +662,13 @@ func opened(p project.Project, held []age.Identity, read func(project.Project) (
 			continue
 		}
 		if err == nil {
-			cur.ring, err = cur.ring.Merge(opened)
+			ring, err = ring.Merge(opened)
 		}
 		if err != nil {
-			return current{}, fmt.Errorf("%s: %w", e.Path(), err)
+			return crypt.Ring{}, fmt.Errorf("%s: %w", e.Path(), err)
 		}
 	}
-	if len(cur.ring.Keys()) == 0 {
-		return current{}, errLockedHere
-	}
-	return cur, nil
+	return ring, nil
 }
 
 // errLockedHere refuses a change of access on a machine where the record
@@ -645,16 +697,19 @@ func ensureEncrypted(p project.Project) error {
 // request of someone who isn't one of the people, or who has left (D3nyz2),
 // a file that doesn't read as what its name says, and a request holding a
 // ring.
-func readAccess(p project.Project) ([]entry, error) {
-	return readAccessOf("")(p)
+func readAccess(ctx context.Context, repo git.Repo, p project.Project) ([]entry, error) {
+	return readAccessOf("")(ctx, repo, p)
 }
+
+// reader reads p's .ledger/access, as git, repo, holds its checkout.
+type reader func(ctx context.Context, repo git.Repo, p project.Project) ([]entry, error)
 
 // readAccessOf is readAccess, reading too the access file and request of
 // person, one of the people who has left, which taking them away takes; any
 // other's of someone who has left it refuses, as readAccess does.
-func readAccessOf(person record.Person) func(project.Project) ([]entry, error) {
-	return func(p project.Project) ([]entry, error) {
-		listed, err := listAccess(p)
+func readAccessOf(person record.Person) reader {
+	return func(ctx context.Context, repo git.Repo, p project.Project) ([]entry, error) {
+		listed, err := listAccess(ctx, repo, p)
 		if err != nil {
 			return nil, err
 		}
@@ -666,29 +721,67 @@ func readAccessOf(person record.Person) func(project.Project) ([]entry, error) {
 }
 
 // listAccess is what the names of the files in p's .ledger/access read as,
-// by p's people. It refuses a record of a format before the one naming
+// by p's people, git, repo, holding its checkout. It refuses as
+// accessNames does, and as ensureSettled does a file a merge under way
+// left in conflict.
+func listAccess(ctx context.Context, repo git.Repo, p project.Project) (access.Listing, error) {
+	if err := ensureSettled(ctx, repo); err != nil {
+		return access.Listing{}, err
+	}
+	names, err := accessNames(p)
+	if err != nil {
+		return access.Listing{}, err
+	}
+	return access.Entries(names, p.Rules().People), nil
+}
+
+// accessNames are the names of the files in p's .ledger/access, as they
+// are on disk. It refuses a record of a format before the one naming
 // access files by person (D34w9t).
-func listAccess(p project.Project) (access.Listing, error) {
+func accessNames(p project.Project) ([]string, error) {
 	if p.Settings.Format < settings.PeopleFormat {
-		return access.Listing{}, &refusedError{
+		return nil, &refusedError{
 			why: fmt.Sprintf("the record is format %d, whose access files are named for keys, and from format %d each is named by its person's id",
 				p.Settings.Format, settings.PeopleFormat),
 			fix: "run ledger migrate, which names them so, then run the command again",
 		}
 	}
-	dir := filepath.Join(p.Root, filepath.FromSlash(access.Dir))
-	files, err := os.ReadDir(dir)
+	files, err := os.ReadDir(filepath.Join(p.Root, filepath.FromSlash(access.Dir)))
 	if errors.Is(err, fs.ErrNotExist) {
-		return access.Listing{}, nil
+		return nil, nil
 	}
 	if err != nil {
-		return access.Listing{}, err
+		return nil, err
 	}
 	names := make([]string, len(files))
 	for i, f := range files {
 		names[i] = f.Name()
 	}
-	return access.Entries(names, p.Rules().People), nil
+	return names, nil
+}
+
+// ensureSettled refuses reading .ledger/access in a merge under way that
+// left a file there in conflict: it holds both sides' text, or one side's
+// where the other took it out, and ledger access rotate writes every access
+// file afresh from both sides, as git holds them (D529g4). A conflict
+// outside a merge, as a rebase or a cherry-pick stops on, it leaves to
+// reading each file, as branches whose access changed merge.
+func ensureSettled(ctx context.Context, repo git.Repo) error {
+	unmerged, err := repo.Unmerged(ctx)
+	if err != nil {
+		return err
+	}
+	conflicted := slices.DeleteFunc(unmerged, func(p string) bool { return path.Dir(p) != access.Dir })
+	if len(conflicted) == 0 {
+		return nil
+	}
+	if _, merging, err := repo.Commit(ctx, "MERGE_HEAD"); err != nil || !merging {
+		return err
+	}
+	return &refusedError{
+		why: fmt.Sprintf("the merge under way left %s in conflict, as both sides changed who holds access", strings.Join(conflicted, ", ")),
+		fix: "run ledger access rotate, which writes every access file afresh from both sides of the merge, then run the command again",
+	}
 }
 
 // readEntries is what each of entries, files in p's .ledger/access, holds.

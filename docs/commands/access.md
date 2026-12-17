@@ -71,7 +71,28 @@ Nothing is encrypted again. Each line keeps the project key it was sealed with u
 
 New lines seal with the new key on your machine at once. On other machines, they do so once the commit reaches the default branch, and they have fetched it.
 
-Key changes on two branches at once conflict on the access files. To settle it, take both rings, then change the key again with `ledger access rotate`. If one side deleted an access file because its person left, keep it deleted with `git rm`.
+## Access changed on two branches
+
+If both sides of a merge changed `.ledger/access/`, Ledger refuses the merge until a new project key is made in it. Here, Pat was given access on a branch while Dana left on `main`:
+
+```text
+both sides of this merge changed .ledger/access since they parted, and .ledger/access/p6n69r and .ledger/access/p8n6x5 are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge
+```
+
+Run `ledger access rotate`, then commit the merge:
+
+```text
+made the project key c69ffac1, and locked it, with both sides' rings, for Sam, Pat
+staged .ledger/access/
+next: commit the merge, and push
+new lines seal with c69ffac1 here at once, and on other machines once it reaches the default branch
+```
+
+- The rotate reads both sides from git, so it works even if git stopped on a conflict in the access files.
+- Both rings stay, so every line sealed on either side still opens.
+- Anyone who left, or whose access was taken, on either side, gets no file and no new key.
+
+Merge a branch that changes access: never rebase or cherry-pick it. Ledger doesn't catch a rebase, which can leave someone who has left holding the newest key.
 
 ## Someone leaving the project
 
@@ -91,7 +112,7 @@ A line is never taken out of `people.toml` by hand. If one is, every command her
 
 ```text
 ledger: .ledger/access/p57dyh is an access file of p57dyh, whom .ledger/people.toml doesn't list, and a person's line never leaves it
-fix: put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p57dyh; then run the command again
+fix: put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p57dyh; then run the command again
 ```
 
 ## Requests give no access
@@ -121,7 +142,12 @@ That covers only the request in your checkout. If Dana asked on another branch, 
 
 ## What it refuses
 
-Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Such a file may lock the ring for a key, so its fix takes the file out with `git rm`, then makes a new project key with `ledger access rotate`. Each refuses an access file or request named by an id `people.toml` doesn't list, as above. Those that change access also refuse if the record is locked on this machine:
+Every `ledger access` command refuses if the record isn't encrypted, apart from `ledger access remove` of someone who has left. Each also refuses:
+
+- a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Such a file may lock the ring for a key, so its fix takes the file out with `git rm`, then makes a new project key with `ledger access rotate`.
+- an access file or request named by an id `people.toml` doesn't list, as above.
+
+Those that change access also refuse if the record is locked on this machine:
 
 ```text
 ledger: the record is locked on this machine: no key here opens an access file in .ledger/access

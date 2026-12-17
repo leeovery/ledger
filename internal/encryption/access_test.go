@@ -283,7 +283,7 @@ func TestTheAccessFileOfAnIDThePeopleDontListRefusesEveryChangeOfAccessNamingLea
 
 			err := act(t.Context(), e.access(), e.project(t), e.held())
 
-			if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9zzzz"; !strings.Contains(fixOf(err), want) {
+			if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz"; !strings.Contains(fixOf(err), want) {
 				t.Errorf("%s with p9zzzz's access file here = %v, fix %q; want the fix naming %q", name, err, fixOf(err), want)
 			}
 		})
@@ -444,7 +444,7 @@ func TestTheChangesOfAccessPassOverARequestBesideItsPersonsAccessFile(t *testing
 			switch change {
 			case "list":
 				var got []encryption.Holder
-				got, err = a.List(p)
+				got, err = a.List(t.Context(), p)
 				if slices.ContainsFunc(got, func(h encryption.Holder) bool { return h.Request }) {
 					t.Errorf("List() = %+v, want Sam's access file alone, the request passed over", got)
 				}
@@ -456,7 +456,7 @@ func TestTheChangesOfAccessPassOverARequestBesideItsPersonsAccessFile(t *testing
 				_, err = a.Grant(t.Context(), p, e.held(), "Sam")
 			case "waiting":
 				var got []record.Person
-				got, err = a.Waiting(p)
+				got, err = a.Waiting(t.Context(), p)
 				if len(got) != 0 {
 					t.Errorf("Waiting() = %v, want no one: Sam has access", got)
 				}
@@ -486,7 +486,7 @@ func TestRemoveTakesOutTheRequestBesideTheAccessFileItRemoves(t *testing.T) {
 			t.Errorf("access/%s after Remove(Sam): %v, want it gone, so Sam asks for nothing", name, err)
 		}
 	}
-	if waiting, err := e.access().Waiting(e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID || !got.Answered {
+	if waiting, err := e.access().Waiting(t.Context(), e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID || !got.Answered {
 		t.Errorf("Remove(Sam) = %+v, then Waiting() = %v, %v; want Sam removed, the request with it, and no one waiting", got, waiting, err)
 	}
 }
@@ -940,7 +940,7 @@ func TestListNamesEachAccessFileAndRequestAndItsPublicKeyPassingOverDotfiles(t *
 	e.ask(t, sam)
 	writeFile(t, filepath.Join(e.root, ".ledger", "access", ".DS_Store"), "a file manager's\n")
 
-	got, err := e.access().List(e.project(t))
+	got, err := e.access().List(t.Context(), e.project(t))
 
 	want := []encryption.Holder{
 		{Name: leeID, Person: leeID, Recipient: e.lee.Recipient()},
@@ -955,7 +955,7 @@ func TestListRefusesARecordThatIsntEncrypted(t *testing.T) {
 	e := newEncryptedWorld(t)
 	writeFile(t, filepath.Join(e.root, ".ledger.toml"), settingsText)
 
-	got, err := e.access().List(e.project(t))
+	got, err := e.access().List(t.Context(), e.project(t))
 
 	if want := "the record isn't encrypted: .ledger.toml doesn't set encrypt = true"; err == nil || err.Error() != want {
 		t.Errorf("List() = %+v, %v; want %q", got, err, want)

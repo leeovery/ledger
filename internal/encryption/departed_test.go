@@ -170,11 +170,11 @@ func TestWaitingLeavesOutTheRequestOfOneWhoHasLeftWhichListShows(t *testing.T) {
 	e.kimLeft(t)
 	writeFile(t, filepath.Join(e.root, ".ledger", "access", kimID+".request"), "recipient: "+newIdentity(t).Recipient().String()+"\n")
 
-	waiting, err := e.access().Waiting(e.project(t))
+	waiting, err := e.access().Waiting(t.Context(), e.project(t))
 	if want := []record.Person{samID}; err != nil || !slices.Equal(waiting, want) {
 		t.Errorf("Waiting() = %v, %v; want %v: Kim has left", waiting, err, want)
 	}
-	listed, err := e.access().List(e.project(t))
+	listed, err := e.access().List(t.Context(), e.project(t))
 	if err != nil || len(listed) != 3 || listed[1].Person != kimID {
 		t.Errorf("List() = %+v, %v; want Lee's, Kim's and Sam's, Kim's shown until taken away", listed, err)
 	}

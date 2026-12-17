@@ -30,6 +30,16 @@ func TestNamePrintsOneWhoHasLeftWithTheMarkAndHandleTheirNameAlone(t *testing.T)
 	}
 }
 
+func TestNameInMarksOneWhoHasLeftInsideBracketsOfItsOwn(t *testing.T) {
+	p := withDana()
+
+	for id, want := range map[Person]string{dana: "Dana, left", lee: "Lee"} {
+		if got := p.NameIn(string(id)); got != want {
+			t.Errorf("NameIn(%s) = %q, want %q", id, got, want)
+		}
+	}
+}
+
 func TestHasLeftIsOnlyOneOfThePeopleMarkedAsHavingLeft(t *testing.T) {
 	p := withDana()
 	for id, want := range map[Person]bool{dana: true, lee: false, "p9gxne": false, Claude: false} {
@@ -39,18 +49,20 @@ func TestHasLeftIsOnlyOneOfThePeopleMarkedAsHavingLeft(t *testing.T) {
 	}
 }
 
-func TestJoinedRefusesAMachinesPersonWhoHasLeftSayingHowTheyComeBack(t *testing.T) {
+// Their coming back is for the people still on the project, so the
+// refusal at their keyboard gives no fix to act on.
+func TestJoinedRefusesAMachinesPersonWhoHasLeftWithNoFix(t *testing.T) {
 	err := withDana().Joined(dana)
 
 	left, ok := errors.AsType[*LeftError](err)
 	if !ok {
 		t.Fatalf("Joined(%s) = %v, want a *LeftError", dana, err)
 	}
-	if want := "this machine's person, Dana, left the project on 2026-12-05, so nothing new is recorded in their name"; left.Error() != want {
+	if want := "Dana has left this project, so record nothing on this machine; whether Dana comes back is for the people still on it, one of whom takes left off their line"; left.Error() != want {
 		t.Errorf("Joined(%s) = %q, want %q", dana, left.Error(), want)
 	}
-	if want := "if Dana is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dana"; left.Fix() != want {
-		t.Errorf("Joined(%s) fix = %q, want %q", dana, left.Fix(), want)
+	if left.Fix() != "" {
+		t.Errorf("Joined(%s) fix = %q, want none", dana, left.Fix())
 	}
 }
 
@@ -130,7 +142,7 @@ func TestEnsureListedRefusesAPersonsIDThePeopleDontList(t *testing.T) {
 func TestUnlistedErrorSaysToPutTheLineBackAsItWasOrElseLeave(t *testing.T) {
 	err := &UnlistedError{Field: "by", ID: "p9gxne"}
 
-	if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9gxne"; err.Fix() != want {
+	if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9gxne"; err.Fix() != want {
 		t.Errorf("Fix() = %q, want %q", err.Fix(), want)
 	}
 }
