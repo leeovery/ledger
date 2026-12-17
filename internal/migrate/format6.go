@@ -22,10 +22,10 @@ func toFormat6() Migration {
 	}
 }
 
-// olderBranches is the step after writing the union lines: git reads them
-// from the branch checked out, so a branch made before they were written
-// lacks them until it holds this commit.
-const olderBranches = "; next, a branch made before this conflicts once, in the log and the session files, when it merges the default branch, " +
+// olderBranches is the step after writing the union lines, for a branch
+// made before them: git reads them from the branch checked out, so such a
+// branch lacks them until it holds this commit.
+const olderBranches = "a branch made before this conflicts once, in the log and the session files, when it merges the default branch, " +
 	"because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead"
 
 // unionAt6 are the union lines format 6 brings: the log's and the session
@@ -38,5 +38,5 @@ func applyFormat6(in Texts) (Change, error) {
 	if _, there := in[attributes.File]; there && bytes.Equal(after, before) {
 		return Change{Did: "nothing to rewrite: " + attributes.File + " holds the union lines"}, nil
 	}
-	return Change{Write: Texts{attributes.File: after}, Did: "wrote the union lines into " + attributes.File + olderBranches}, nil
+	return Change{Write: Texts{attributes.File: after}, Did: "wrote the union lines into " + attributes.File, Branches: olderBranches}, nil
 }

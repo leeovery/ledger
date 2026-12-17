@@ -352,17 +352,22 @@ func anyReads(steps []Migration, part Part) bool {
 
 // apply runs each step in turn on before, handing each the texts of the
 // files it reads as the steps before it left them, and gives the files they
-// leave. before is left as it is.
+// leave, and what each did, the last's step for older branches with it, as
+// Change says. before is left as it is.
 func apply(before Texts, parts map[Part][]string, steps []Migration) (migrated, []Applied, error) {
 	files := migrated{texts: before.clone(), movedFrom: make(map[string]string)}
 	applied := make([]Applied, 0, len(steps))
-	for _, step := range steps {
+	for i, step := range steps {
 		c, err := step.run(step.handed(files.texts, parts))
 		if err != nil {
 			return migrated{}, nil, fmt.Errorf("the migration to format %d failed: %w", step.To, err)
 		}
 		files.take(c)
-		applied = append(applied, Applied{To: step.To, Did: c.Did, Brings: step.Brings})
+		did := c.Did
+		if c.Branches != "" && i == len(steps)-1 {
+			did += "; next, " + c.Branches
+		}
+		applied = append(applied, Applied{To: step.To, Did: did, Brings: step.Brings})
 	}
 	return files, applied, nil
 }

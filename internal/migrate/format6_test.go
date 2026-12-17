@@ -79,3 +79,17 @@ func TestMigrationToFormat6LeavesUnionLinesThereAsTheyAre(t *testing.T) {
 		t.Errorf("the attributes read %q, want them as they were, %q", got, there)
 	}
 }
+
+func TestMigrationOnFromFormat6ToFormat7LeavesOutFormat6sStepForOlderBranches(t *testing.T) {
+	p := newProject(t, 7)
+	write(t, p.Root, settings.File, "format = 5\nowner = \"Lee\"\n")
+
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	// Format 7 refuses a branch that merges or rebases before it migrates,
+	// so format 6's step for such a branch, keeping both sides' lines or
+	// rebasing, no longer holds.
+	if err != nil || len(r.Applied) != 2 || r.Applied[0].Did != "wrote the union lines into .ledger/.gitattributes" {
+		t.Errorf("Migrate() of a format 5 record to format 7 = %+v, %v; want format 6's line to say only what it wrote", r, err)
+	}
+}
