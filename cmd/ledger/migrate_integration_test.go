@@ -452,7 +452,7 @@ const (
 		"set the log's changes aside, putting it back as HEAD holds it and keeping every other change, " +
 		`with git stash push -m "ledger: lines from before format 7" -- .ledger/record.jsonl; ` +
 		"then add again with ledger add each entry meant to be kept, from what that stash holds, which git stash show -p shows"
-	thisBranchFrom = "which this branch holds, brought in from a branch that hadn't migrated by a rebase, a pull with rebase or a cherry-pick"
+	thisBranchFrom = "which this branch holds, brought in from a branch that hadn't migrated by a rebase, a pull with rebase, a cherry-pick, or a merge made without Ledger's hooks"
 	reflogReset    = "find in git reflog the entry that began bringing them in: the (start) of a rebase or a pull with rebase, " +
 		"or else the first cherry-pick, merge or commit that brought them; " +
 		"reset to the commit on the line just below that entry, keeping what isn't committed, with git reset --keep COMMIT"

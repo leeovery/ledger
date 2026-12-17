@@ -2043,6 +2043,53 @@ func TestALineNoLedgerWroteIsLeftByTheMigrationForTheCheckToRefuseByName(t *test
 	}
 }
 
+// mergedWithoutHooks is a format 6 record on main, branched as old, which
+// adds Lee's Q2; main then migrated, and branch, checked out, merged into
+// from, by git alone, as a merge with --no-verify makes it.
+func mergedWithoutHooks(t *testing.T, branch, from string) *repo {
+	t.Helper()
+	r := format6Repo(t, leesQuestion)
+	r.commit()
+	r.git("branch", "old")
+	r.git("checkout", "-q", "old")
+	r.write(logPath, leesQuestion+leesOther)
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.migrated()
+	r.commit()
+	r.git("checkout", "-q", branch)
+	r.git("merge", "-q", "--no-verify", "--no-edit", from)
+	return r
+}
+
+func TestAMergeOfAMigratedBranchMadeWithoutTheHooksIsUndoneByAResetAndMergedAgainOnceMigrated(t *testing.T) {
+	r := mergedWithoutHooks(t, "old", "main")
+
+	want := []Finding{hooklessMerge(6, "refs/heads/main").finding()}
+	for _, s := range []Subject{WorkingTree(), Index()} {
+		if got := r.problems(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("Check(%+v) once old, at format 6, merged main by git alone = %+v, want only %+v", s, got, want)
+		}
+	}
+
+	r.git("reset", "-q", "--keep", "HEAD^")
+	r.migrated()
+	r.commit()
+	r.git("merge", "-q", "--no-edit", "main")
+
+	if got := r.problems(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(HEAD) of old migrated, then merging main again = %+v, want none", got)
+	}
+}
+
+func TestAMergeOfABranchNotYetMigratedMadeWithoutTheHooksNamesTheBranchToMigrate(t *testing.T) {
+	r := mergedWithoutHooks(t, "main", "old")
+
+	if got, want := r.problems(WorkingTree()), []Finding{hooklessMerge(7, "refs/heads/old").finding()}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(working tree) once main, migrated, merged old by git alone = %+v, want only %+v", got, want)
+	}
+}
+
 // selfMigrated is a format 6 record on main, branched as feature before it
 // was migrated, and Claude answering Lee's Q1 on feature, at format 6; main
 // then migrated and pushed, and feature migrated itself, its migration

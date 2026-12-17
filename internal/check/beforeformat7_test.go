@@ -33,3 +33,26 @@ func TestAMergeOntoABranchNotYetMigratedNamesTheOtherBranchToMergeAgain(t *testi
 		}
 	}
 }
+
+func TestAMergeMadeWithoutTheHooksIsUndoneByAResetToBeforeIt(t *testing.T) {
+	const undo = "undo the merge, keeping what isn't committed, with git reset --keep HEAD^; then "
+	tests := []struct {
+		name, ref string
+		format    int // the format the branch merged into was at
+		want      string
+	}{
+		{"into a branch not yet migrated", "refs/heads/main", 6, "holds lines from before format 7, this branch's own, as it was at format 6, not yet migrated, " +
+			"when a merge made without Ledger's hooks joined main, which had: " + undo + "run ledger migrate here and commit, and merge main again"},
+		{"into it, git not saying which branch for sure", "", 6, "holds lines from before format 7, this branch's own, as it was at format 6, not yet migrated, " +
+			"when a merge made without Ledger's hooks joined the other branch, which had: " + undo + "run ledger migrate here and commit, and merge the other branch again"},
+		{"of a branch not yet migrated", "refs/heads/old", 7, "holds lines from before format 7, which came in from old, a branch that hadn't migrated, " +
+			"by a merge made without Ledger's hooks: " + undo + "run ledger migrate on old and commit, and merge it again"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := hooklessMerge(tt.format, tt.ref).finding(); got.File != ".ledger/record.jsonl" || got.Text != tt.want {
+				t.Errorf("hooklessMerge(%d, %q) = %+v, want the log, whole: %q", tt.format, tt.ref, got, tt.want)
+			}
+		})
+	}
+}
