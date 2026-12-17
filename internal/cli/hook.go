@@ -65,7 +65,8 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 		Short: "Check each commit a push sends, as git's pre-push hook gives them: what that hook runs",
 		Long: "Read git's pre-push lines on stdin, one for each ref the push sends, and check each commit pushed as ledger " +
 			"check --commit does, skipping refs deleted and tags of a tree or a blob, holding a tip of the default branch to " +
-			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused. Only tips are " +
+			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused, and refusing a tip at a " +
+			"format older than this Ledger writes, saying to run ledger migrate, unless the record is locked on this machine. Only tips are " +
 			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every " +
 			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
 			"plain line, as history keeps it, each by the files it changed, a merge by those it resolved: the first is " +
@@ -185,7 +186,7 @@ type hookCheck struct {
 	cmd     *cobra.Command
 	checker check.Checker
 	p       project.Project
-	locked  bool // whether it has said the record is locked on this machine, and older where it is
+	locked  bool // whether it has said the record is locked on this machine
 }
 
 func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
@@ -196,13 +197,14 @@ func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
 
 // check checks s, the index or a commit, prints what it found as ledger
 // check does, on stderr, which git shows for a push as for a commit, and
-// reports whether it refused: the check refuses the index while the record
-// is at an older format, a commit of code alone included. Where the record
-// is locked on this machine, it says so, once however many subjects the
-// hook checks, first saying the record is at an older format where it is:
-// the check passes an older record only where it is locked here. Where
-// there was nothing to check, as on a branch from before Ledger, it says
-// nothing.
+// reports whether it refused: the check refuses the index, and each commit
+// pushed, while the record is at an older format, a commit of code alone
+// included. Where the record is locked on this machine, it says so, once
+// however many subjects the hook checks, first saying, where the working
+// tree's record is at an older format, that its migration waits on someone
+// with access: the check passes an older record only where it is locked
+// here. Where there was nothing to check, as on a branch from before
+// Ledger, it says nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
 	result, err := h.judge(s)
 	return result.Refused(), err
@@ -217,7 +219,7 @@ func (h *hookCheck) judge(s check.Subject) (check.Result, error) {
 	}
 	if result.Lock.Locked() && !h.locked {
 		h.locked = true
-		sayNotice(h.cmd.ErrOrStderr(), project.OlderHookNotice(result.Format, h.p.Writes()))
+		sayNotice(h.cmd.ErrOrStderr(), olderLocked(h.p))
 		sayNotice(h.cmd.ErrOrStderr(), checkedLocked(result.Lock))
 	}
 	return result, writeCheck(h.cmd.ErrOrStderr(), result)

@@ -236,12 +236,14 @@ type Parented struct {
 	Parents []string
 }
 
-// Changing are the commits tip or any ref holds, and none of not holds,
-// that change the file at path, from the repository's root, newest first,
-// each with its parents. Every side of a merge is followed, and a merge is
-// among them where the file differs from one of its parents.
+// Changing are the commits tip or any ref but refs/stash holds, and none
+// of not holds, that change the file at path, from the repository's root,
+// newest first, each with its parents. Every side of a merge is followed,
+// and a merge is among them where the file differs from one of its parents.
+// A stash is left out: it holds what was set aside, never what was
+// committed.
 func (r Repo) Changing(ctx context.Context, tip string, not []string, path string) ([]Parented, error) {
-	args := []string{"log", "--full-history", "--format=%H %P", "--all", "--end-of-options", tip}
+	args := []string{"log", "--full-history", "--format=%H %P", "--exclude=refs/stash", "--all", "--end-of-options", tip}
 	for _, n := range not {
 		args = append(args, "^"+n)
 	}
@@ -345,24 +347,35 @@ type tip struct {
 	name, commit, held string
 }
 
-// tipsAt are the tips of the branches, local then remote, by their short
-// names, each with what it holds at path, asked of git in one run however
-// many there are. A remote's HEAD, which names another of its branches, is
+// Branches are the branches, local then remote, by their short names, each
+// at its tip. A remote's HEAD, which names another of its branches, is
 // skipped.
-func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
+func (r Repo) Branches(ctx context.Context) ([]Branch, error) {
 	out, err := r.git(ctx, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	var branches []Branch
+	for line := range strings.Lines(string(out)) {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			branches = append(branches, Branch{Name: shortName(fields[1]), Commit: fields[0]})
+		}
+	}
+	return branches, nil
+}
+
+// tipsAt are the tips of the branches, as Branches gives them, each with
+// what it holds at path, asked of git in one run however many there are.
+func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
+	branches, err := r.Branches(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var tips []tip
 	var asks strings.Builder
-	for line := range strings.Lines(string(out)) {
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			continue
-		}
-		tips = append(tips, tip{name: shortName(fields[1]), commit: fields[0]})
-		asks.WriteString(fields[0] + ":" + path + "\n")
+	for _, b := range branches {
+		tips = append(tips, tip{name: b.Name, commit: b.Commit})
+		asks.WriteString(b.Commit + ":" + path + "\n")
 	}
 	if len(tips) == 0 {
 		return nil, nil

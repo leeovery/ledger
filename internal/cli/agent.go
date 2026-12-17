@@ -54,10 +54,11 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // says why alone. Where the record's format is newer than this Ledger knows,
 // or older, it says so, and only that, in place of where the record stands,
 // then prints the practice; but a record locked on this machine, which
-// can't migrate it, is summed up as far as it opens, its older format said
-// after. Where git holds settings the working tree doesn't, it says so, and
-// what to do, alone. Its error is a folder not set up for Ledger, or a
-// failure to ask git or to write.
+// can't migrate it, is summed up as far as it opens, with no onboarding and
+// no way to access but its migration, which it says after. Where git holds
+// settings the working tree doesn't, it says so, and what to do, alone. Its
+// error is a folder not set up for Ledger, or a failure to ask git or to
+// write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	out := &lines{w: deps.Out}
 	p, err := deps.Open(ctx)
@@ -81,7 +82,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		return out.err
 	}
 	if err := p.Readable(lock); err != nil {
-		writeInstead(out, err)
+		writeOlder(out, err)
 		writePractice(out, atKeyboard, record.DefaultKinds())
 		return out.err
 	}
@@ -99,13 +100,13 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		st.me, st.asking = me, askingForAccess(deps, p, st.lock)
+		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Writable() != nil
 		if st.lock.Locked() {
 			st.mine = readMyAccess(deps, p, me)
 		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
-	writeFormat(out, p)
+	writeFormat(out, p, lock)
 	writePractice(out, me.name(), p.Rules().Kinds)
 	return out.err
 }
@@ -205,13 +206,23 @@ func writeInstead(out *lines, err error) {
 }
 
 // writeFormat says, where the record's format is older than the one this
-// Ledger writes, as only a record locked on this machine is summed up at,
-// that it can't be read or written until it's migrated, and how.
-func writeFormat(out *lines, p project.Project) {
-	if err := p.Writable(); err != nil {
+// Ledger writes, as only a record locked on this machine, as lock says, is
+// summed up at, that this machine can't migrate it, and how the record
+// moves on.
+func writeFormat(out *lines, p project.Project, lock project.Lock) {
+	if err := p.WritableHere(lock); err != nil {
 		out.say("%s", messageOf(err))
 		out.say("fix: %s", fixOf(err))
 	}
+}
+
+// writeOlder says, in place of the summary, that the record is at an older
+// format, which waits on its migration, and to run ledger agent again once
+// it is migrated, as the summary is no command to run again itself.
+func writeOlder(out *lines, err error) {
+	out.say("# Where the record stands")
+	out.say("%s", messageOf(err))
+	out.say("fix: %s, then run ledger agent again and reread the practice", project.MigrateNow)
 }
 
 // writeRebasing says, where a rebase is under way, to finish it before
@@ -231,6 +242,7 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 type standingView struct {
 	me        keyboard
 	mine      myAccess        // where me's access file stands, where the record is locked here
+	older     bool            // whether the record is at an older format, as only one locked here is summed up at
 	asking    []record.Person // the people asking for access, which this machine can grant
 	lock      project.Lock
 	state     *record.State
@@ -293,14 +305,17 @@ func writePractice(out *lines, who string, kinds record.Kinds) {
 
 // writeStanding shows where the record stands for a session starting on
 // today: first who is at the keyboard, or, where the machine's person isn't
-// one of the people, how to onboard them; then where it is locked on this
-// machine, if it is, and how access comes, naming the keys folder.
+// one of the people, how to onboard them, unless the record is older, which
+// no one joins; then where it is locked on this machine, if it is, and how
+// access comes, naming the keys folder.
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
-	writeKeyboard(out, st.me)
+	if st.me.known || !st.older {
+		writeKeyboard(out, st.me)
+	}
 	if st.lock.Locked() {
-		writeLocked(out, st.lock, folder, st.me, st.mine)
+		writeLocked(out, st, folder)
 	}
 	writeReadFirst(out, st.inFlight, st.sessions.ToRead(st.me.waitsOn()))
 	writeToday(out, st.me, st.sessions, today)

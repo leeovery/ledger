@@ -25,8 +25,10 @@ func newCheckCommand(deps Deps) *cobra.Command {
 		Long: "Check the record: the log replays, nothing committed is changed or removed, each id named exists, and the " +
 			"pages cite only what is in force or open. It checks the working tree; with --staged, what the next commit " +
 			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. The working tree " +
-			"or the index at a format older than this Ledger writes is refused, saying to run ledger migrate, unless the record is locked on this machine; " +
-			"a commit at an older format is read through the migrations, in memory, and never refused as older. Where that " +
+			"or the index at a format older than this Ledger writes is refused, saying to run ledger migrate, unless the record is locked on this machine, " +
+			"as is a commit git's pre-push hook checks; a commit at an older format checked with --commit, and each commit a check keeps, is read through " +
+			"the migrations, in memory, and never refused as older. A merge under way that brings back the lines of a branch that never migrated is refused " +
+			"once, saying to abort it, migrate that branch, and merge again. Where that " +
 			".ledger.toml keeps the record encrypted, it refuses a file under .ledger/ that git stored with a line left plain, " +
 			"as a machine without Ledger's filter stores it. Where the record is locked on this machine, it checks none of " +
 			"its content, and says so, naming the first line no key here opens. It prints " +
@@ -54,7 +56,7 @@ func newCheckCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			if result.Lock.Locked() {
-				sayNotice(deps.Err, project.OlderNotice(result.Format, p.Writes()))
+				sayNotice(deps.Err, olderLocked(p))
 				sayNotice(deps.Err, checkedLocked(result.Lock))
 			}
 			if asJSON {

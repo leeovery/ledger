@@ -436,12 +436,6 @@ func TestARecordAtTheFormatThisLedgerWritesIsReadable(t *testing.T) {
 // migrateFix is the fix a writer gives for a record at an older format.
 const migrateFix = "run ledger migrate now, do the steps it prints, and commit, then run this command again"
 
-func TestOlderNoticeSaysNothingOfAFormatNotRead(t *testing.T) {
-	if got := OlderNotice(0, 2); got != "" {
-		t.Errorf("OlderNotice(0, 2) = %q, want nothing", got)
-	}
-}
-
 func TestOlderHookNoticeSaysToMigrateWithNothingToRunAgain(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -461,25 +455,53 @@ func TestOlderHookNoticeSaysToMigrateWithNothingToRunAgain(t *testing.T) {
 	}
 }
 
-func TestOlderNoticeSaysToMigrateNowOnlyForAnOlderRecord(t *testing.T) {
+func TestOlderLockedNoticeSaysTheMigrationWaitsOnSomeoneWithAccess(t *testing.T) {
 	tests := []struct {
 		name   string
 		format int
 		want   string
 	}{
-		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2: run ledger migrate now, do the steps it prints, and commit, then run this command again"},
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, so " + MigrationWaits},
 		{"a record at this Ledger's format", 2, ""},
+		{"a format not read", 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
-			p, err := Open(t.Context(), repoAt(root), 2)
+			if got := OlderLockedNotice(tt.format, 2); got != tt.want {
+				t.Errorf("OlderLockedNotice(%d, 2) = %q, want %q", tt.format, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnOlderRecordLockedHereIsWritableOnlyOnceSomeoneWithAccessMigratesIt(t *testing.T) {
+	locked := Lock{File: LogPath, Line: 1, Key: "k7x2"}
+	tests := []struct {
+		name    string
+		format  int
+		lock    Lock
+		want    string
+		wantFix string
+	}{
+		{"older, locked here", 1, locked, ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, which can't migrate it", MigrationWaits},
+		{"older, open here", 1, Lock{}, olderFormat, migrateFix},
+		{"at this Ledger's format, locked here", 2, locked, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := Open(t.Context(), repoAt(newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))), 2)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if got := p.OlderNotice(); got != tt.want {
-				t.Errorf("OlderNotice() = %q, want %q", got, tt.want)
+			err = p.WritableHere(tt.lock)
+
+			var got string
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.want || fixOf(err) != tt.wantFix {
+				t.Errorf("WritableHere() = %v, fix %q; want %q, fix %q", err, fixOf(err), tt.want, tt.wantFix)
 			}
 		})
 	}

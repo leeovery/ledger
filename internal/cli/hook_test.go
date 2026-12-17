@@ -370,54 +370,49 @@ func pushingBoth(t *testing.T) (*ledger, string) {
 }
 
 func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
+	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
+	_, good, bad := pushed(t)
+	fails := func(local, commit, remote string) string {
+		return "pre-push: pushing " + local + " (" + commit + ") to " + remote + " fails ledger check\n"
+	}
 	tests := []struct {
 		name    string
 		args    []string
 		arrange func(t *testing.T) (l *ledger, stdin string)
+		want    string
 	}{
-		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing},
-		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing},
-		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing},
+		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing, olderChecked},
+		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing, olderChecked},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing, olderChecked},
+		{"pre-push of a commit that passes", prePush, passing, olderChecked + fails("refs/heads/main", good, "refs/heads/main")},
+		{"pre-push of a commit that doesn't", prePush, pushingBad, olderChecked + fails("refs/heads/old", bad, "refs/heads/feature")},
+		{"pre-push of two commits", prePush, pushingBoth, olderChecked + fails("refs/heads/main", good, "refs/heads/main") + olderChecked + fails("refs/heads/old", bad, "refs/heads/feature")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			l, _ := tt.arrange(t)
-			l.writes = 8
+			l, stdin := tt.arrange(t)
+			writingFormat8(l)
 
-			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
-			if code != 1 || stdout != "" || stderr != olderChecked {
-				t.Errorf("ledger %q of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 1, nothing, and %q alone",
-					tt.args, code, stdout, stderr, olderChecked)
+			if code != 1 || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger %q of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
+					tt.args, code, stdout, stderr, tt.want)
 			}
 		})
 	}
 }
 
-func TestGitHooksJudgeACommitAtAnOlderFormatAsItsMigrationReadsIt(t *testing.T) {
-	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
-	tests := []struct {
-		name    string
-		args    []string
-		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
-	}{
-		{"pre-push, passing", prePush, passing},
-		{"pre-push, refused", prePush, pushingBad},
-		{"pre-push of two commits", prePush, pushingBoth},
-		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger},
-		{"pre-push on a branch from before Ledger", prePush, beforeLedger},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			l, stdin := tt.arrange(t)
-			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
+func TestGitHooksOnABranchFromBeforeLedgerSayNothingOfTheFormat(t *testing.T) {
+	for _, args := range [][]string{{"hook", "pre-commit"}, {"hook", "pre-push", "origin", "https://example.com/shop.git"}} {
+		t.Run(args[1], func(t *testing.T) {
+			l, stdin := beforeLedger(t)
 			writingFormat8(l)
 
-			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
+			code, stdout, stderr := l.run(t.Context(), stdin, args...)
 
-			if code != wantCode || stdout != wantStdout || stderr != wantStderr {
-				t.Errorf("ledger %q of format 7 commits, by a Ledger writing format 8 = %d, stdout %q, stderr %q\nwant them judged as at format 8, saying nothing of their format: %d, %q and %q",
-					tt.args, code, stdout, stderr, wantCode, wantStdout, wantStderr)
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger %q on a branch from before Ledger, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 0 and nothing", args, code, stdout, stderr)
 			}
 		})
 	}

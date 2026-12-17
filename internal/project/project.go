@@ -426,9 +426,14 @@ func (e *NewerFormatError) Error() string {
 // Fix is what lets Ledger read the record.
 func (e *NewerFormatError) Fix() string { return "upgrade Ledger" }
 
-// migrateNow is what heals a record at an older format, said by every
+// MigrateNow is what heals a record at an older format, said by every
 // command that meets one, so a session heals at its next command.
-const migrateNow = "run ledger migrate now, do the steps it prints, and commit"
+const MigrateNow = "run ledger migrate now, do the steps it prints, and commit"
+
+// MigrationWaits is what heals a record at an older format on a machine
+// where it is locked: that machine can't open it, so can't migrate it, and
+// joining, which asks for access, waits on the migration too.
+const MigrationWaits = "its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
 
 // olderFormatError is a record at a format older than the one this Ledger
 // writes, which waits on its migration to be read or written (D6ujs8).
@@ -444,38 +449,44 @@ func (e *olderFormatError) Error() string {
 
 // Fix moves the record to the format this Ledger writes, then runs the
 // command again.
-func (e *olderFormatError) Fix() string { return migrateNow + ", then run this command again" }
+func (e *olderFormatError) Fix() string { return MigrateNow + ", then run this command again" }
 
-// OlderNotice is what a command that reads a record locked on this machine
-// says beside what it read, where the record's format, as its settings
-// stood when the project was opened, is older than the one this Ledger
-// writes; "" where it isn't. Only a record locked here is read at an older
-// format, as Readable says.
-func (p Project) OlderNotice() string {
-	return OlderNotice(p.Settings.Format, p.writes)
+// olderLockedError is a record at a format older than the one this Ledger
+// writes, locked on this machine, which can't migrate it.
+type olderLockedError struct {
+	format int // the record's, from the settings
+	writes int // this Ledger's
 }
 
-// OlderNotice is what a reader says of a record of format, to a Ledger that
-// writes the format writes, where it is older; "" where it isn't, or where
-// format is 0, as no settings were read: a record's format is 1 or more.
-func OlderNotice(format, writes int) string {
-	return olderNotice(format, writes, migrateNow+", then run this command again")
+func (e *olderLockedError) Error() string {
+	return fmt.Sprintf("%s: the record is format %d, older than this Ledger, which writes format %d, and locked on this machine, which can't migrate it",
+		settings.File, e.format, e.writes)
 }
 
-// OlderHookNotice is what a git hook, or a check, says of a record of
-// format, as OlderNotice does, but with nothing to run again: the commit or
-// push the hook checks goes on, or is refused, as the check says.
-func OlderHookNotice(format, writes int) string {
-	return olderNotice(format, writes, migrateNow)
-}
+// Fix is how the record moves on, and the machine then gets access.
+func (*olderLockedError) Fix() string { return MigrationWaits }
 
-// olderNotice says a record of format is older than the format writes,
-// then fix; "" where it isn't, or where format is 0.
-func olderNotice(format, writes int, fix string) string {
+// OlderLockedNotice is what a command says beside what it read, or the
+// check it passed, of a record of format, to a Ledger that writes the
+// format writes, where the record is older and locked on this machine, so
+// read as far as it opens; "" where it isn't older, or where format is 0,
+// as no settings were read: a record's format is 1 or more.
+func OlderLockedNotice(format, writes int) string {
 	if format == 0 || format >= writes {
 		return ""
 	}
-	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s", format, writes, fix)
+	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d, and locked on this machine, so %s", format, writes, MigrationWaits)
+}
+
+// OlderHookNotice is what a check finds of a record of format, to a Ledger
+// that writes the format writes, where it is older and waits on its
+// migration: with nothing to run again, as the commit or push the check
+// judges is refused; "" where it isn't older, or where format is 0.
+func OlderHookNotice(format, writes int) string {
+	if format == 0 || format >= writes {
+		return ""
+	}
+	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s", format, writes, MigrateNow)
 }
 
 // Writable is the problem with writing the record, as its settings stood when
@@ -493,6 +504,16 @@ func (p Project) Writable() error {
 func (p Project) Readable(lock Lock) error {
 	if lock.Locked() {
 		return nil
+	}
+	return p.Writable()
+}
+
+// WritableHere is Writable, on a machine where lock says whether the record
+// is locked: a locked record at an older format waits on someone with
+// access to migrate it, as this machine can't.
+func (p Project) WritableHere(lock Lock) error {
+	if lock.Locked() && p.Settings.Format < p.writes {
+		return &olderLockedError{format: p.Settings.Format, writes: p.writes}
 	}
 	return p.Writable()
 }

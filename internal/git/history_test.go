@@ -290,7 +290,7 @@ func TestChangingReadsEachCommitAndItsParents(t *testing.T) {
 		parent = "6666666666666666666666666666666666666666"
 		root   = "7777777777777777777777777777777777777777"
 	)
-	fake := gittest.New().Stdout("log --full-history --format=%H %P --all --end-of-options "+tip+" ^"+remoteTip+" ^"+localTip+" -- :(top,literal).ledger.toml",
+	fake := gittest.New().Stdout("log --full-history --format=%H %P --exclude=refs/stash --all --end-of-options "+tip+" ^"+remoteTip+" ^"+localTip+" -- :(top,literal).ledger.toml",
 		merge+" "+parent+" "+tip+"\n"+root+"\n")
 
 	got, err := git.Repo{Runner: fake}.Changing(t.Context(), tip, []string{remoteTip, localTip}, ".ledger.toml")

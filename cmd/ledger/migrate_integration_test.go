@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -248,18 +249,154 @@ func TestTheHooksRefuseACommitOfCodeAloneWhileTheRecordIsOlder(t *testing.T) {
 	}
 }
 
-func TestTheHooksPassACommitOnAnOlderRecordLockedHere(t *testing.T) {
+// migrationWaits is how a record at an older format moves on, on a machine
+// where it is locked, which can't migrate it.
+const migrationWaits = "its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+
+func TestOnAMachineWhereAnOlderRecordIsLockedItsMigrationWaitsOnSomeoneWithAccess(t *testing.T) {
 	t.Parallel()
 	f := encryptedFormat6(t)
 	sam, clone := samsMachine(t, f)
 	sam.mustLedger("key", "new", "sam")
+
+	summary, _, _ := strings.Cut(sam.mustLedger("agent"), "# How to keep the record")
+	if !strings.HasSuffix(summary, "\nfix: "+migrationWaits+"\n\n") || strings.Count(summary, "fix:") != 1 || strings.Contains(summary, "onboard") {
+		t.Errorf("ledger agent on Sam's machine, the format 6 record locked there:\n%s\nwant its migration to wait on someone with access, and nothing else to run", summary)
+	}
+	olderHere := "ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, which can't migrate it\n"
+	for _, args := range [][]string{{"migrate"}, {"join", "--name", "Sam"}, {"access", "list"}} {
+		code, stdout, stderr := sam.ledger("", args...)
+		if code != 1 || stdout != "" || !strings.HasSuffix(stderr, "\nfix: "+migrationWaits+"\n") || strings.Count(stderr, "fix:") != 1 {
+			t.Errorf("ledger %q on Sam's machine = %d, stdout %q, stderr %q; want 1, refused once, its fix that the migration waits", args, code, stdout, stderr)
+		}
+		if args[0] != "migrate" && !strings.HasPrefix(stderr, olderHere) {
+			t.Errorf("ledger %q on Sam's machine said %q, want it to open %q", args, stderr, olderHere)
+		}
+	}
 	write(t, filepath.Join(clone, "main.go"), "package main\n")
 	sam.gitAt(clone, "add", "main.go")
-
 	out, stderr, err := sam.gitMayAt(clone, "commit", "-q", "-m", "code")
+	said := "ledger: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, so " + migrationWaits + "\n" +
+		"ledger: the record is locked on this machine, so its content wasn't checked: "
+	if err != nil || out != "" || !strings.HasPrefix(stderr, said) {
+		t.Errorf("git commit of code on Sam's machine = %v, %q, %q; want it to pass, saying the migration waits, then that the record is locked", err, out, stderr)
+	}
+	sam.gitAt(clone, "reset", "-q", "--hard", "HEAD~1")
 
-	if err != nil || out != "" || !strings.HasPrefix(stderr, "ledger: "+olderHook+"\nledger: the record is locked on this machine, so its content wasn't checked: ") {
-		t.Errorf("git commit of code on a format 6 record locked here = %v, %q, %q; want it to pass, saying the record is older, then locked", err, out, stderr)
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	f.git("push", "-q", "origin", "main")
+	sam.gitAt(clone, "pull", "-q", "--ff-only")
+
+	if _, _, stderr := sam.ledger("", "check", "--commit", "HEAD~1"); strings.Contains(stderr, "format") || !strings.Contains(stderr, "so its content wasn't checked") {
+		t.Errorf("ledger check --commit of the format 6 commit, on Sam's machine once the record is migrated, said %q; want only that the record is locked here", stderr)
+	}
+	if code, stdout, stderr := sam.ledger("", "join", "--name", "Sam"); code != 0 || !strings.Contains(stdout, ".request") {
+		t.Errorf("ledger join --name Sam once the record is migrated = %d, stdout %q, stderr %q; want it to ask for access", code, stdout, stderr)
+	}
+}
+
+// branchAtFormat6 is a plain flow whose main is migrated, committed and
+// pushed, beside the branch old, made before main migrated, at format 6.
+func branchAtFormat6(t *testing.T) *flow {
+	t.Helper()
+	f := plainFormat6(t)
+	f.git("branch", "old")
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	f.git("push", "-q", "origin", "main")
+	return f
+}
+
+// lineWith is the line of text holding each of parts.
+func lineWith(t *testing.T, text string, parts ...string) string {
+	t.Helper()
+	for line := range strings.Lines(text) {
+		if !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(line, p) }) {
+			return line
+		}
+	}
+	t.Fatalf("no line of\n%s\nholds %q", text, parts)
+	return ""
+}
+
+func TestABareFormatBumpLetsNoLineFromBeforeTheFormatPass(t *testing.T) {
+	t.Parallel()
+	f := branchAtFormat6(t)
+	// Q2 and Claude's answer to it, each as the format 6 log holds Q1 and
+	// Claude's answer to that, and as the migration rewrites them.
+	asQ2 := func(line string) string { return strings.ReplaceAll(line, `"id":"Q1"`, `"id":"Q2"`) }
+	migrated := f.read(logFile)
+	q2, answer := asQ2(lineWith(t, migrated, `"id":"Q1"`, `"type":"question"`)), asQ2(lineWith(t, migrated, `"id":"Q1"`, `"type":"answer"`))
+	f.git("checkout", "-q", "old")
+	f.append(logFile, asQ2(lineWith(t, format6Lines, `"id":"Q1"`, `"type":"question"`))+asQ2(claudeAnswers6))
+	f.git("commit", "-qam", "Q2, answered by Claude, at format 6", "--no-verify")
+	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 6\n", "format = 7\n", 1))
+	f.git("commit", "-qam", "the format alone", "--no-verify")
+	f.git("checkout", "-q", "main")
+	f.append(logFile, q2+answer)
+	f.git("add", logFile)
+
+	out, err := f.gitMay("commit", "-q", "-m", "Claude answers Q2")
+
+	refused := "an answer by Claude to Q2, which is for Lee"
+	if err == nil || !strings.Contains(out, refused) {
+		t.Fatalf("git commit of Claude answering Lee's Q2, which a branch holds behind the format moved on alone = %v, %q; want the pre-commit check to refuse it, %q", err, out, refused)
+	}
+	f.git("commit", "-q", "--no-verify", "-m", "Claude answers Q2")
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err == nil || !strings.Contains(out, refused) {
+		t.Errorf("git push of Claude answering Lee's Q2 = %v, %q; want the pre-push check to refuse it, %q", err, out, refused)
+	}
+}
+
+func TestAPushOfACommitAtAnOlderFormatIsRefusedUntilItsBranchMigrates(t *testing.T) {
+	t.Parallel()
+	f := branchAtFormat6(t)
+	f.git("checkout", "-q", "old")
+	f.append(flat1Dec, "More talk.\n")
+	f.git("commit", "-qam", "more talk, at format 6", "--no-verify")
+	old := f.commitID("HEAD")
+
+	out, err := f.gitMay("push", "-q", "origin", "old")
+
+	if want := ".ledger.toml: " + olderHook + "\npre-push: pushing refs/heads/old (" + old + ") to refs/heads/old fails ledger check\n"; err == nil || !strings.HasPrefix(out, want) {
+		t.Fatalf("git push of a branch at format 6 = %v, %q; want the pre-push check to refuse it, saying only to migrate: %q", err, out, want)
+	}
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	if out, err := f.gitMay("push", "-q", "origin", "old"); err != nil || out != "" {
+		t.Errorf("git push of the branch once it migrated itself = %v, %q; want the pre-push check to pass, reading the commits behind it through the migrations", err, out)
+	}
+	if code, stdout, stderr := f.ledger("", "check", "--commit", old); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check --commit of the format 6 commit = %d, stdout %q, stderr %q; want it read through the migrations, passing, saying nothing", code, stdout, stderr)
+	}
+}
+
+func TestMergingABranchThatNeverMigratedIsRefusedOnceSayingToMigrateItFirst(t *testing.T) {
+	t.Parallel()
+	f := plainFormat6(t)
+	f.git("checkout", "-q", "-b", "old")
+	f.append(logFile, `{"type":"question","id":"Q2","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#refunds","area":"billing","text":"Refunds by card?"}`+"\n")
+	f.git("commit", "-qam", "Q2, at format 6", "--no-verify")
+	f.git("checkout", "-q", "main")
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+
+	out, err := f.gitMay("merge", "-q", "--no-edit", "old")
+
+	want := ".ledger/record.jsonl: holds lines from old, a branch at format 6, older than this Ledger, which writes format 7, as they stood before any migration: " +
+		"abort the merge with git merge --abort, run ledger migrate on old and commit, then merge again\n"
+	refusals := slices.DeleteFunc(strings.Split(out, "\n"), func(line string) bool { return !strings.HasPrefix(line, ".ledger") })
+	if err == nil || !strings.Contains(out, "\n"+want) || len(refusals) != 1 {
+		t.Fatalf("git merge of a branch that never migrated = %v, %q; want the pre-merge-commit check to refuse it once: %q", err, out, want)
+	}
+	f.git("merge", "--abort")
+	f.git("checkout", "-q", "old")
+	f.mustLedger("migrate")
+	f.commit("migrate to format 7")
+	f.git("checkout", "-q", "main")
+	if out, err := f.gitMay("merge", "-q", "--no-edit", "old"); err != nil {
+		t.Errorf("git merge of the branch once it migrated = %v, %q; want it merged, the pre-merge-commit check passing", err, out)
 	}
 }
 

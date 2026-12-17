@@ -27,8 +27,11 @@ func retitle(to int, old, new string) migrate.Migration {
 	}
 }
 
-// reread is migrate's last line, once it moved the record on.
-const reread = "once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on\n"
+// reread is migrate's last lines, once it moved the record on: that each
+// branch made before the migration's commit migrates itself before it
+// merges, then to reread the practice.
+const reread = "then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one\n" +
+	"once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on\n"
 
 // staged is migrate's line naming the files it wrote or removed, the
 // settings last, which it staged, to commit.
@@ -634,7 +637,7 @@ func TestTheSummaryOfAnOlderRecordSaysOnlyToMigrate(t *testing.T) {
 
 			want := "# Where the record stands\n" +
 				".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated\n" +
-				migrateFix + "\n# How to keep the record\n"
+				"fix: run ledger migrate now, do the steps it prints, and commit, then run ledger agent again and reread the practice\n\n# How to keep the record\n"
 			if code != 0 || !strings.HasPrefix(stdout, want) || stderr != "" {
 				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want 0, opening %q, then the practice, and nothing", args, code, stdout, stderr, want)
 			}

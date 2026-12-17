@@ -62,7 +62,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 // writeMigrate prints each migration applied, the format the record moved
 // to, what each format applied brings, what of the record git ignores, the
 // files it staged to commit, or to stage and commit where git couldn't
-// stage them, then to reread the practice; or that the record is at this
+// stage them, that each branch made before then migrates itself before it
+// merges, then to reread the practice; or that the record is at this
 // Ledger's format already.
 func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) error {
 	out := &lines{w: w}
@@ -85,6 +86,7 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) erro
 	} else {
 		out.say("staged %s; next: commit them", record.AndList(r.Changed))
 	}
+	out.say("then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one")
 	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
 	return out.err
 }

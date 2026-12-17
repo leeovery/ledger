@@ -15,15 +15,24 @@ import (
 // openReading is open for a command that reads the record: where the record
 // is at an older format, it refuses it, naming ledger migrate, unless it is
 // locked on this machine; where it is locked here, it says so on deps.Err,
-// a line naming where, after the older format, and goes on with what the
-// machine can read, the log read as far as its keys open it (D104, D6ujs8).
+// a line naming where, after a line saying its migration waits on someone
+// with access where it is older, and goes on with what the machine can
+// read, the log read as far as its keys open it (D104, D6ujs8).
 func openReading(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
-		p, opener, lock, err := readable(ctx, open, deps)
+		p, err := open(ctx)
+		if err != nil {
+			return project.Project{}, err
+		}
+		opener, lock, err := lockHere(ctx, deps, p)
+		if err == nil {
+			err = p.Readable(lock)
+		}
 		if err != nil {
 			return project.Project{}, err
 		}
 		if lock.Locked() {
+			sayNotice(deps.Err, project.OlderLockedNotice(p.Settings.Format, p.Writes()))
 			sayNotice(deps.Err, project.LockedHere+", so only what it can read is shown: "+lock.Where())
 		}
 		if opener != nil {
@@ -33,36 +42,27 @@ func openReading(open func(ctx context.Context) (project.Project, error), deps D
 	}
 }
 
-// openReadable is open for a command that reads only the record's plain
-// files, as access list reads the access files: it refuses a record at an
-// older format, unless it is locked on this machine, as openReading does,
-// and says nothing of the lock.
-func openReadable(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
+// openWritable is open for a command that writes the record, or reads what
+// only the format this Ledger writes names, as access list reads the access
+// files by their people: where the record is at an older format, it refuses
+// it, naming ledger migrate, as a writer of the log does, or, where the
+// record is locked on this machine, which can't migrate it, saying its
+// migration waits on someone with access.
+func openWritable(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
-		p, _, _, err := readable(ctx, open, deps)
-		return p, err
+		p, err := open(ctx)
+		if err != nil {
+			return project.Project{}, err
+		}
+		if p.Writable() == nil {
+			return p, nil
+		}
+		_, lock, err := lockHere(ctx, deps, p)
+		if err == nil {
+			err = p.WritableHere(lock)
+		}
+		return project.Project{}, err
 	}
-}
-
-// readable is the project open finds, the keys that open its record here,
-// and where it is locked on this machine, as lockHere finds them; refusing
-// a record at an older format, but one locked here, which can't be
-// migrated here and is read as far as it opens, saying on deps.Err, a line,
-// that it is older.
-func readable(ctx context.Context, open func(ctx context.Context) (project.Project, error), deps Deps) (project.Project, project.Opener, project.Lock, error) {
-	p, err := open(ctx)
-	if err != nil {
-		return project.Project{}, nil, project.Lock{}, err
-	}
-	opener, lock, err := lockHere(ctx, deps, p)
-	if err == nil {
-		err = p.Readable(lock)
-	}
-	if err != nil {
-		return project.Project{}, nil, project.Lock{}, err
-	}
-	sayNotice(deps.Err, p.OlderNotice())
-	return p, opener, lock, nil
 }
 
 // lockHere is where p's record is locked on this machine, and the keys that
@@ -94,14 +94,21 @@ func checkedLocked(lock project.Lock) string {
 type lockedError struct {
 	command string // the command refused, as ledger add names add
 	lock    project.Lock
+	older   bool // whether the record is at an older format than this Ledger writes
 }
 
 func (e *lockedError) Error() string {
 	return fmt.Sprintf("%s, so ledger %s can't write it: %s", project.LockedHere, e.command, e.lock.Where())
 }
 
-// Fix is how the machine gets a key that opens the record.
-func (*lockedError) Fix() string { return access.GetAccess }
+// Fix is how the machine gets a key that opens the record: for a record at
+// an older format, which join refuses, once someone with access migrates it.
+func (e *lockedError) Fix() string {
+	if e.older {
+		return project.MigrationWaits
+	}
+	return access.GetAccess
+}
 
 // ensureUnlocked refuses command, which writes p's record, where the record
 // is locked on this machine.
@@ -111,9 +118,18 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 		return err
 	}
 	if lock.Locked() {
-		return &lockedError{command: command, lock: lock}
+		return &lockedError{command: command, lock: lock, older: p.Settings.Format < p.Writes()}
 	}
 	return nil
+}
+
+// olderLocked is what a check says first of a record locked on this
+// machine, where the working tree's record is at an older format than p's
+// Ledger writes: that its migration waits on someone with access; "" where
+// the working tree's record isn't older, whatever the check read.
+func olderLocked(p project.Project) string {
+	format, _ := project.FormatIn(p.WorkingTree())
+	return project.OlderLockedNotice(format, p.Writes())
 }
 
 // myAccess is where the access file or request of the person at the
@@ -163,15 +179,19 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 }
 
 // writeLocked says, in the summary, that the record is locked on this
-// machine, and where, then how access comes for me, as mine stands, naming
-// the keys folder: a person not yet one of the people joins, and so asks;
-// one with neither an access file nor a request asks; one whose request
-// waits is granted; and one whose file is for a key on another machine
-// brings that key here, never making another (D101). Each command names me
-// as people.Handle does.
-func writeLocked(out *lines, lock project.Lock, folder keys.Folder, me keyboard, mine myAccess) {
-	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, lock.Where())
+// machine, and where, as st says, then how access comes for st's person at
+// the keyboard, as their access stands, naming the keys folder: a person
+// not yet one of the people joins, and so asks; one with neither an access
+// file nor a request asks; one whose request waits is granted; and one
+// whose file is for a key on another machine brings that key here, never
+// making another (D101). Each command names them as people.Handle does. A
+// record at an older format gets access only once it is migrated, which the
+// summary says after.
+func writeLocked(out *lines, st standingView, folder keys.Folder) {
+	me, mine := st.me, st.mine
+	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, st.lock.Where())
 	switch {
+	case st.older:
 	case !me.known:
 		out.say("fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s", folder)
 	case mine.stands == accessNone:

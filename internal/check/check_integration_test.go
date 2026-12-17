@@ -2071,3 +2071,32 @@ func TestABranchThatMigratedItselfMergesAsOneAndPushes(t *testing.T) {
 		}
 	}
 }
+
+func TestAMergeBringingBackABranchThatNeverMigratedIsRefusedOnceNamingIt(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.commit()
+	r.git("branch", "old")
+	r.git("checkout", "-q", "old")
+	r.write(logPath, leesQuestion+leesOther)
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.migrated()
+	r.commit()
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(".ledger/product.md", "- A point (D9).\n")
+	r.commit()
+	r.git("checkout", "-q", "main")
+
+	r.gitMay("merge", "-q", "--no-commit", "--no-ff", "feature")
+	if got := r.problems(Index()); len(got) != 1 || !strings.HasPrefix(got[0].Text, "cites D9") {
+		t.Errorf("Check(index) of a merge of a migrated branch with a page citing D9 = %+v, want D9 alone refused, an older branch beside it passed over", got)
+	}
+	r.git("merge", "--abort")
+
+	r.gitMay("merge", "-q", "--no-commit", "old")
+	want := []Finding{{File: logPath, Text: "holds lines from old, a branch at format 6, older than this Ledger, which writes format 7, as they stood before any migration: " +
+		"abort the merge with git merge --abort, run ledger migrate on old and commit, then merge again"}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of a merge of a branch that never migrated = %+v, want only %+v", got, want)
+	}
+}

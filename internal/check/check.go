@@ -113,7 +113,9 @@ type Checker struct {
 	// project is located. A record kept plain never asks it.
 	Keys project.Opener
 	// ByHook is the check run by one of git's hooks: a commit it checks
-	// leaves its plain lines to pre-push's scan of every commit it sends.
+	// leaves its plain lines to pre-push's scan of every commit it sends,
+	// and waits on its migration, where it is at an older format, as the
+	// index does.
 	ByHook bool
 	// Migrations are the migrations this Ledger ships, migrate.Migrations():
 	// a commit at an older format is read through them, in memory, as the
@@ -125,15 +127,18 @@ type Checker struct {
 // the index or a commit, p need only be located. An index in conflict is the
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
-// when their removal is the one problem. The working tree or the index at a
-// format older than the one p's Ledger writes waits on its migration, which
-// is the one problem it finds, alone, unless the record is locked on this
-// machine, which can't migrate it (D6ujs8). A commit, and each commit a
-// subject keeps, at an older format is read through c.Migrations, in
-// memory, and never refused as older: each line a commit before the format
-// the subject is at holds counts as held, as a commit it keeps holds it, a
-// commit at an older format holding all its own. Otherwise it finds every
-// problem there is, what .ledger/access holds against it among them, and reports
+// when their removal is the one problem. The working tree, the index, or a
+// commit a git hook checks, at a format older than the one p's Ledger
+// writes waits on its migration, which is the one problem it finds, alone,
+// unless the record is locked on this machine, which can't migrate it
+// (D6ujs8). A commit checked by hand, and each commit a subject keeps, at
+// an older format is read through c.Migrations, in memory, and never
+// refused as older: each line a commit before the format the subject is at
+// holds counts as held, as a commit it keeps holds it, a commit at an older
+// format holding all its own. Where a merge under way brings back the lines
+// of a branch that never migrated, that is the one problem it finds, as
+// unmigratedMerge says. Otherwise it finds every problem there is, what
+// .ledger/access holds against it among them, and reports
 // a request asking for nothing there, a page past its limit, a heading, an
 // evidence path or a research report the log names that isn't there, what of
 // the record git ignores, and git hooks not turned on, or Ledger's Claude
@@ -174,7 +179,8 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		}
 		rd.noteLock(disk)
 	}
-	if ok && !s.isCommit() && v.format < v.p.Writes() && !rd.lock.Locked() {
+	older := ok && v.format < v.p.Writes() && !rd.lock.Locked()
+	if older && (!s.isCommit() || c.ByHook) {
 		return waitsOnMigration(v), nil
 	}
 	held, err := lineageOf(ctx, rd, v.p, s, v.tip)
@@ -189,6 +195,15 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if !rd.lock.Locked() {
 		if found, err = judgeContent(ctx, v, held); err != nil {
 			return Result{}, err
+		}
+	}
+	if len(found.problems) > 0 && !s.isCommit() {
+		unmigrated, ok, err := unmigratedMerge(ctx, rd, v, s, held)
+		if err != nil {
+			return Result{}, err
+		}
+		if ok {
+			return Result{Problems: []Finding{unmigrated}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 		}
 	}
 	ignored, err := ignoredReport(ctx, repo)
@@ -212,9 +227,10 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	}, nil
 }
 
-// waitsOnMigration is the check of v, the working tree or the index, whose
-// record is at a format older than the one its Ledger writes, on a machine
-// that can open it: it waits on ledger migrate, which is all it says.
+// waitsOnMigration is the check of v, the working tree, the index or a
+// commit a hook checks, whose record is at a format older than the one its
+// Ledger writes, on a machine that can open it: it waits on ledger migrate,
+// which is all it says.
 func waitsOnMigration(v subjectView) Result {
 	return Result{
 		Problems:  []Finding{{File: settings.File, Text: project.OlderHookNotice(v.format, v.p.Writes())}},

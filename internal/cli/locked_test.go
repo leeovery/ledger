@@ -101,12 +101,16 @@ func TestAReaderOfALockedRecordSaysSoOnceAndGoesOnWithWhatItCanRead(t *testing.T
 	}
 }
 
+// migrationWaits is how a record at an older format moves on, where it is
+// locked on this machine, which can't migrate it.
+const migrationWaits = "its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+
 // olderLocked is what a command that reads the record says first of one at
 // format 7, to a Ledger that writes format 8, where it is locked here, so
 // can't be migrated here and is read as far as it opens.
-const olderLocked = "ledger: the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
+const olderLocked = "ledger: the record is format 7, older than this Ledger, which writes format 8, and locked on this machine, so " + migrationWaits + "\n"
 
-func TestAReaderOfAnOlderRecordLockedHereSaysSoAndGoesOnWithWhatItCanRead(t *testing.T) {
+func TestAReaderOfAnOlderRecordLockedHereSaysItsMigrationWaitsAndGoesOnWithWhatItCanRead(t *testing.T) {
 	tests := [][]string{
 		{"list"},
 		{"list", "--json"},
@@ -114,7 +118,6 @@ func TestAReaderOfAnOlderRecordLockedHereSaysSoAndGoesOnWithWhatItCanRead(t *tes
 		{"overview"},
 		{"search", "first"},
 		{"check"},
-		{"access", "list"},
 	}
 	for _, args := range tests {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
@@ -132,15 +135,68 @@ func TestAReaderOfAnOlderRecordLockedHereSaysSoAndGoesOnWithWhatItCanRead(t *tes
 	}
 }
 
-func TestTheSummaryOfAnOlderRecordLockedHereSumsUpWhatItCanReadThenSaysToMigrate(t *testing.T) {
+func TestEachWayOnFromAnOlderRecordLockedHereRefusesOnceSayingItsMigrationWaits(t *testing.T) {
+	olderHere := "ledger: .ledger.toml: the record is format 7, older than this Ledger, which writes format 8, and locked on this machine, which can't migrate it\n"
+	tests := []struct {
+		args  []string
+		stdin string
+		want  func(key crypt.KeyID) string
+	}{
+		{[]string{"migrate"}, "", func(key crypt.KeyID) string {
+			return "ledger: the record is locked on this machine, so ledger migrate can't write it: " + lockedAt(key) + "\n"
+		}},
+		{[]string{"add"}, dec("title", q("third")), func(key crypt.KeyID) string {
+			return "ledger: the record is locked on this machine, so ledger add can't write it: " + lockedAt(key) + "\n"
+		}},
+		{[]string{"join", "--name", "Sam"}, "", func(crypt.KeyID) string { return olderHere }},
+		{[]string{"contact", "add", "Counsel"}, "", func(crypt.KeyID) string { return olderHere }},
+		{[]string{"access", "list"}, "", func(crypt.KeyID) string { return olderHere }},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			l, key := lockedLedger(t)
+			l.writes = 8
+			before := snapshot(t, l.root)
+
+			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.args...)
+
+			want := tt.want(key) + "fix: " + migrationWaits + "\n"
+			if code != 1 || stdout != "" || stderr != want {
+				t.Errorf("ledger %q of an older record locked here = %d, stdout %q, stderr %q; want 1, nothing and %q", tt.args, code, stdout, stderr, want)
+			}
+			if after := snapshot(t, l.root); !maps.Equal(after, before) {
+				t.Errorf("ledger %q of an older record locked here changed the files", tt.args)
+			}
+		})
+	}
+}
+
+func TestTheSummaryOfAnOlderRecordLockedHereSumsUpWhatItCanReadThenSaysItsMigrationWaits(t *testing.T) {
 	l, key := lockedLedger(t)
 	l.writes = 8
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
-	older := ".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated\n"
-	if code != 0 || stderr != "" || !strings.Contains(stdout, lockedAt(key)) || !strings.Contains(stdout, "in the record: 1 decision in force") || strings.Count(stdout, older) != 1 {
-		t.Errorf("ledger agent of an older record locked at D2 = %d, stderr %q:\n%s\nwant 0, nothing on stderr, the lock named, D1 counted, and %q once", code, stderr, stdout, older)
+	opening := "# Where the record stands\nat the keyboard: Lee\n" +
+		"the record is locked on this machine, so what follows is only what it can read: " + lockedAt(key) + "\nread first:"
+	older := "\n.ledger.toml: the record is format 7, older than this Ledger, which writes format 8, and locked on this machine, which can't migrate it\n" +
+		"fix: " + migrationWaits + "\n\n# How to keep the record\n"
+	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, opening) || !strings.Contains(stdout, "in the record: 1 decision in force") ||
+		strings.Count(stdout, older) != 1 || strings.Contains(stdout, "ledger join --name") {
+		t.Errorf("ledger agent of an older record locked at D2 = %d, stderr %q:\n%s\nwant 0, nothing on stderr, opening %q, D1 counted, %q once, and no join to run",
+			code, stderr, stdout, opening, older)
+	}
+}
+
+func TestTheSummaryOfAnOlderRecordLockedHereOnboardsNoOne(t *testing.T) {
+	l, _ := lockedLedger(t)
+	l.writes = 8
+	l.git.Exit(personRead, 1)
+
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	if strings.Contains(stdout, "onboard first") || !strings.Contains(stdout, "fix: "+migrationWaits+"\n") {
+		t.Errorf("ledger agent of an older record locked here, on a machine with no person:\n%s\nwant no onboarding, as join waits on the migration, which it names", stdout)
 	}
 }
 
