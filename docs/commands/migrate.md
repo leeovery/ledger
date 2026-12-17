@@ -21,16 +21,17 @@ then each person joins at their first session after this, as the summary says, t
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
-The output comes in eight parts:
+The output comes in nine parts:
 
 1. a line for each migration it applies, with any next steps;
 2. the formats it moved between;
 3. what each format applied brings, in a line or two for Claude;
 4. a `report:` line for each file of the record that git ignores, if any;
-5. the files it staged, which you then commit;
-6. a line saying each branch made before this commit migrates itself before it merges;
-7. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
-8. one line telling Claude to run `ledger agent` again, and reread the practice.
+5. if the check on GitHub is on, a line saying it rewrote `.github/workflows/ledger.yml` to install this Ledger;
+6. the files it staged, which you then commit;
+7. a line saying each branch made before this commit migrates itself before it merges;
+8. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
+9. one line telling Claude to run `ledger agent` again, and reread the practice.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
@@ -44,7 +45,7 @@ ledger migrate [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
+| `--json` | Prints the formats, each migration applied, the reports and the workflow rewritten, as JSON |
 | `--help` | Prints the help |
 
 ## The move to format 8
@@ -134,7 +135,7 @@ A migration writes all or nothing:
 - it then writes every file it changed and removes every file it removed together, `.ledger.toml` last;
 - if any step fails, it writes nothing, and names the migration and why.
 
-It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`. A `reports` list holds each report, if there are any.
+It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`. A `reports` list holds each report, if there are any. A `workflow` field names `.github/workflows/ledger.yml`, if it rewrote the workflow.
 
 A record at a newer format than this Ledger knows is refused. Upgrade Ledger instead.
 

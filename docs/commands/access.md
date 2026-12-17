@@ -93,11 +93,13 @@ new lines seal with ea3798f7 here at once, and on other machines once it reaches
 - Anyone who left, or whose access was taken, on either side, gets no file and no new key.
 - A request gives no access, so it counts on neither side. Two people joining on two branches at once merge as usual.
 
-Merge a branch that changes access with `git merge`, on a machine with Ledger's hooks, one branch at a time. A push of a merge made past the hooks is refused, with how to undo it. Ledger doesn't catch these, which most often lock out someone given access, and more rarely leave someone who has left holding the newest key:
+Merge a branch that changes access with `git merge`, on a machine with Ledger's hooks, one branch at a time. A push of a merge made past the hooks is refused, with how to undo it. A merge made with the merge button on GitHub is caught too, if the check on GitHub is on and required, with branches up to date. [Pull requests: checked on GitHub as on your machine](../pull-requests.md) sets it up.
+
+Ledger doesn't catch these, which most often lock out someone given access, and more rarely leave someone who has left holding the newest key:
 
 - a rebase or a cherry-pick;
-- a squash merge;
-- a merge made on a host, such as a pull request's merge button.
+- a squash merge of a branch that wasn't up to date;
+- a merge made on a host with no check required.
 
 ## Pull access changes with a merge
 
