@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-17
+
+Several people can now work on one design record as equals, each in their own Claude sessions.
+
+💥 Breaking
+- The owner is gone: `ledger init --owner` becomes `--name`, and `owner` and `people` no longer belong in `.ledger.toml` — run `ledger migrate` to move to format 7.
+- Every command that reads or writes a record at an older format now refuses until migrated, and the git hooks refuse every commit — run `ledger migrate`, which also stages what it changes.
+- Session files move to `.ledger/sessions/<year>/<month>/<day>-<person id>.md`, one per person per day, and `said` now names just a heading — `ledger migrate` moves existing files.
+- Specs are named in a new `specs` field instead of by path in `evidence`, and access files are named by person id instead of key name — `ledger migrate` converts the owner's, and any other access file must be taken out by hand first.
+- `ledger access add NAME KEY` now accepts only a person who has joined, and `ledger list --for` and `show --json` name people by id, with `waiting.owner` becoming `waiting.person` in `overview --json`.
+- Branches made before format 7 must run `ledger migrate` before merging, and pushes or merges bringing in their old lines are refused with an undo.
+
+✨ Added
+- `ledger join --name NAME` joins a person to a project, onboarding at their first session and asking for access to an encrypted record.
+- People are listed with ids and names in `.ledger/people.toml`, merged by union, so a rename changes one line everywhere.
+- `ledger contact add NAME` adds contacts outside Ledger, asked with `ask` and recorded with `from`, and `ledger list --ask` lists what waits on them.
+- `ledger leave NAME` marks someone as having left, keeping their name on their entries as "(left)", taking their access and making a new project key.
+- `ledger access add NAME` grants a person's request for access, and `ledger access list` shows requests.
+- `ledger access rotate` settles a merge where both sides changed access, and checks refuse such a merge until it has run.
+- `ledger agent people` and `ledger agent encryption` hold rarely needed guidance, read only when a session needs it.
+- The session summary names who is at the keyboard, lists what waits on them, their latest session file and others' since, and who is waiting for access.
+- Checks refuse stray files under sessions, shared research report numbers, duplicate people ids and misnamed access files.
+
+🔧 Changed
+- Claude's calls wait on the person whose session made them, and any person may agree, replace or withdraw anyone's decision, with Claude saying whose it was first.
+- `ledger show` prints people by current name and paths from the repository root, and `--json` gains `paths`.
+- `ledger migrate` stages what it writes, and a locked record at an older format waits for someone with access to migrate it.
+
+🐛 Fixed
+- A merge no longer lets someone who left, or whose access was removed, keep the newest project key unnoticed.
+
 ## [0.7.0] - 2026-12-16
 
 Design branches now merge or rebase like any other branch, with no renumbering step.
