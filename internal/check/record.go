@@ -93,8 +93,8 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	listed := !beforePeople(v.format)
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
-		if err := rules.EnsureListed(l.Entry); listed && err != nil {
-			j.problems = append(j.problems, logProblems(&record.LineError{Num: l.Num, Err: err})...)
+		if unlisted, ok := errors.AsType[*record.UnlistedError](rules.EnsureListed(l.Entry)); listed && ok {
+			j.problems = append(j.problems, Finding{File: project.LogPath, Line: l.Num, Text: unlisted.Error() + "; " + unlisted.Fix()})
 			continue
 		}
 		var refused []error

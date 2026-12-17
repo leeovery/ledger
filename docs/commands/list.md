@@ -28,7 +28,7 @@ ledger list [KIND] [flags]
 |---|---|
 | `--area NAME` | Keeps entries in that area |
 | `--open` | Keeps what's in force or open: decisions and findings in force, open questions, and experiments planned or running |
-| `--for NAME` | Keeps questions that person, or Claude, answers, by name or id. An id may be of someone taken out of the people |
+| `--for NAME` | Keeps questions that person, or Claude, answers, by name or id, someone who has left among them |
 | `--ask NAME` | Keeps questions whose person asks that contact, by name or id |
 | `--status S` | Keeps experiments at that status: `planned`, `running`, `done` or `dropped` |
 | `--unagreed` | Keeps Claude's calls in force that no one has agreed |

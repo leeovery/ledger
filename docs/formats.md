@@ -58,6 +58,8 @@ The move from format 6 to format 7 rewrites the record to name people by id:
 
 Someone the migration made a contact, such as Dana, joins later under a name of their own, such as `Dana Reed`. A person and a contact never share a name. The contact keeps the words recorded before. There is no owner from format 7: the people are equals, as [Several people: one record, each with sessions of their own](people.md) shows. Each machine joins at its first session after the migration. [`ledger migrate`: bring the record to this format](commands/migrate.md) lists each step.
 
+From format 7, a person's line never leaves `people.toml`. Someone who leaves keeps it, with `left` and the day they left, as [`ledger leave`: mark someone as having left the project](commands/leave.md) shows.
+
 ## Branches made before format 7
 
 Each branch made before the migration runs `ledger migrate` itself, and commits, before it merges or is pushed. Every machine rewrites the log the same way, so the branch then merges with the default branch as one. If the default branch hasn't migrated yet, migrate it before you merge a migrated branch into it.

@@ -49,18 +49,24 @@ Q2auf3 2026-12-16, billing, open, for Sam, ask counsel: Must a refund show VAT?
 
 An entry recording what counsel said names them in `from`, and `ledger show` prints it as `by Sam, from counsel`.
 
+## Leaving: their name stays on what they made
+
+When someone stops working on the design, `ledger leave Dana` marks their line in `.ledger/people.toml` with the day they left. Ledger then prints them as `Dana (left)`, so every entry they made still names them. No new entry names them, and the summary lists what waits on them, for someone to hand on.
+
+On an encrypted record, `ledger leave` takes their access in the same step, with a new project key. A line is never taken out by hand: `ledger check` refuses every id the record uses that `people.toml` doesn't list. To rename someone, change their name in `people.toml`.
+
 ## Good to know
 
 - `.ledger/people.toml` lists each person and contact on a line of their own. Git merges it by union, so two joins on one day both stay, and so do a rename and a join.
 - Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file. A rename of each of them on two more branches in that time lists both twice.
 - One person renamed two ways on two branches is listed twice. Every command refuses that until you keep the line with the name they go by now.
-- To take someone out, delete their line on the default branch, while nothing waits to merge. A change beside their line on another branch can bring them back.
-- In an encrypted record, `ledger join` asks for access. To take someone out, run `ledger access remove NAME` before you delete their line, so their key opens nothing recorded after.
+- In an encrypted record, `ledger join` asks for access.
 
 ## Reference
 
 - [`ledger join`: join a project as the person at the keyboard](commands/join.md)
 - [`ledger contact`: add someone outside Ledger](commands/contact.md)
+- [`ledger leave`: mark someone as having left the project](commands/leave.md)
 - [Settings: what `.ledger.toml` holds](settings.md): the people in `people.toml`.
 - [Glossary](glossary.md): person, contact and the person at the keyboard.
 

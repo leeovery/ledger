@@ -84,7 +84,8 @@ func TestJudgeRefusesEveryLineNamingAPersonsIDThePeopleDontList(t *testing.T) {
 
 	got, err := judge(t.Context(), v)
 
-	const unlisted = " names p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it"
+	const unlisted = " names p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
+		"put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave p9zzzz"
 	want := []Finding{
 		{File: logPath, Line: 1, Text: "by" + unlisted},
 		{File: logPath, Line: 2, Text: "for" + unlisted},
