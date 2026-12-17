@@ -214,7 +214,7 @@ func TestGrantRefusesAndWritesNothing(t *testing.T) {
 			who:     "Pat",
 			arrange: func(*testing.T, *encryptedWorld) {},
 			want:    "Pat isn't one of the people, and access is given only to one of them",
-			wantFix: "Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat",
+			wantFix: "Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME",
 		},
 	}
 	for _, tt := range tests {

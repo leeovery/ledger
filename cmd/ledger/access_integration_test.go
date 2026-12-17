@@ -24,7 +24,7 @@ type pair struct {
 // pair.
 const (
 	samID     = "p8nbdy"
-	leeAndSam = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + samID + "\", name = \"Sam\" },\n]\n"
+	leeAndSam = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n\n  { id = \"" + samID + "\", name = \"Sam\" },\n\n]\n"
 )
 
 func newPair(t *testing.T) *pair {
@@ -145,6 +145,30 @@ func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testi
 	}
 }
 
+func TestSamTakenOutOfThePeopleFirstHasTheirAccessTakenAwayByID(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.giveSam()
+	clone := p.samsClone()
+	write(t, filepath.Join(p.root, filepath.FromSlash(peopleFile)), strings.Replace(leeAndSam, "  { id = \""+samID+"\", name = \"Sam\" },\n\n", "", 1))
+
+	code, stdout, stderr := p.ledger("", "check")
+	if want := "take their access away with ledger access remove " + samID; code == 0 || !strings.Contains(stdout+stderr, want) {
+		t.Fatalf("ledger check with Sam taken out of the people = %d, stdout %q, stderr %q; want it refused, naming %q", code, stdout, stderr, want)
+	}
+	key := newestKey(t, p.mustLedger("access", "remove", samID))
+	p.git("add", peopleFile)
+	p.commit("Sam taken out")
+	p.decide("second", "the-ipad-key", "")
+	p.commit("D2")
+	p.git("push", "-q", "origin", "main")
+	p.asSam(func() { p.gitAt(clone, "pull", "-q", "--ff-only") })
+
+	if last := lastLine(read(t, filepath.Join(clone, logFile))); !strings.HasPrefix(last, "L1:"+key+":") {
+		t.Errorf("Sam's clone reads the line Lee added after taking Sam's access away as %q, want it sealed with %s", last, key)
+	}
+}
+
 func TestAccessListNamesEachFileAndItsPublicKey(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
@@ -196,7 +220,7 @@ func TestAccessByKeyIsRefusedForSomeoneNotOneOfThePeople(t *testing.T) {
 	code, stdout, stderr := p.ledger("", "access", "add", "Pat", p.samKey)
 
 	want := "ledger: Pat isn't one of the people, and access is given only to one of them\n" +
-		"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n"
+		"fix: Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger access add Pat KEY = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}

@@ -178,12 +178,12 @@ func TestTheSummaryOfAnOlderRecordLockedHereSumsUpWhatItCanReadThenSaysItsMigrat
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
 	opening := "# Where the record stands\nat the keyboard: Lee\n" +
-		"the record is locked on this machine, so what follows is only what it can read: " + lockedAt(key) + "\nread first:"
+		"the record is locked on this machine, so the summary leaves out what the record holds until it opens here: " + lockedAt(key) + "\nread first:"
 	older := "\n.ledger.toml: the record is format 7, older than this Ledger, which writes format 8, and locked on this machine, which can't migrate it\n" +
 		"fix: " + migrationWaits + "\n\n# How to keep the record\n"
-	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, opening) || !strings.Contains(stdout, "in the record: 1 decision in force") ||
+	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, opening) || strings.Contains(stdout, "in the record:") ||
 		strings.Count(stdout, older) != 1 || strings.Contains(summaryOf(stdout), "ledger join --name") {
-		t.Errorf("ledger agent of an older record locked at D2 = %d, stderr %q:\n%s\nwant 0, nothing on stderr, opening %q, D1 counted, %q once, and no join to run",
+		t.Errorf("ledger agent of an older record locked at D2 = %d, stderr %q:\n%s\nwant 0, nothing on stderr, opening %q, nothing counted, %q once, and no join to run",
 			code, stderr, stdout, opening, older)
 	}
 }
@@ -275,12 +275,17 @@ func TestTheSummarySaysTheRecordIsLockedAndHowAccessComesNamingTheKeysFolder(t *
 
 			want := "# Where the record stands\n" +
 				"at the keyboard: Lee\n" +
-				"the record is locked on this machine, so what follows is only what it can read: " + lockedAt(key) + "\n" +
+				"the record is locked on this machine, so the summary leaves out what the record holds until it opens here: " + lockedAt(key) + "\n" +
 				"fix: ledger join --name Lee asks for access, with your key or one it makes, for someone with access to grant; your keys are in " + string(l.keys) + "\n" +
 				"read first:"
-			if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "in the record: 1 decision in force") || stderr != "" {
-				t.Errorf("ledger %q of a record locked at D2 = %d, stdout %q, stderr %q; want 0, opening %q, D1 counted, and nothing on stderr",
+			if code != 0 || !strings.HasPrefix(stdout, want) || stderr != "" {
+				t.Errorf("ledger %q of a record locked at D2 = %d, stdout %q, stderr %q; want 0, opening %q, and nothing on stderr",
 					args, code, stdout, stderr, want)
+			}
+			for _, unread := range []string{"today's session file:", "in the record:", "open questions for", "Claude's calls", "live specs:"} {
+				if strings.Contains(summaryOf(stdout), unread) {
+					t.Errorf("ledger %q of a record locked at D2 says %q:\n%s\nwant nothing it can't read", args, unread, summaryOf(stdout))
+				}
 			}
 		})
 	}

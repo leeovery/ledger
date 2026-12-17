@@ -115,11 +115,13 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 }
 
 // keyboard is the machine's person: their id in git's config, "" for none,
-// and whether they're one of the people.
+// and whether they're one of the people; or, where git's config holds a
+// ledger.person that isn't a person's id, the refusal of it, and no id.
 type keyboard struct {
-	id     record.Person
-	known  bool
-	people record.People
+	id      record.Person
+	known   bool
+	people  record.People
+	misread error
 }
 
 // name is the keyboard's person's current name, or how the practice names
@@ -150,14 +152,19 @@ func (k keyboard) waitsOn() record.Person {
 }
 
 // handle is what a command takes to name the keyboard's person: their
-// name, or their id where another shares it.
+// name, or their id where another shares it, as one shell word.
 func (k keyboard) handle() string {
-	return k.people.Handle(string(k.id))
+	return handle(k.people, string(k.id))
 }
 
-// keyboardOf is p's person at the machine's keyboard.
+// keyboardOf is p's person at the machine's keyboard. A ledger.person in
+// git's config that isn't a person's id it holds as misread, to say in
+// place of the person.
 func keyboardOf(ctx context.Context, deps Deps, p project.Project) (keyboard, error) {
 	id, known, err := p.Keyboard(ctx, deps.Git)
+	if _, misread := errors.AsType[*project.PersonSettingError](err); misread {
+		return keyboard{people: p.Rules().People, misread: err}, nil
+	}
 	return keyboard{id: id, known: known, people: p.Rules().People}, err
 }
 
@@ -305,7 +312,10 @@ func writePractice(out *lines, me keyboard, kinds record.Kinds) {
 // today: first who is at the keyboard, or, where the machine's person isn't
 // one of the people, how to onboard them, unless the record is older, which
 // no one joins; then where it is locked on this machine, if it is, and how
-// access comes, naming the keys folder.
+// access comes, naming the keys folder. A record locked here it sums up no
+// further than what to read first and the reports, as what it holds, and
+// so its counts, what waits, the specs' sign-offs and the pages' sizes,
+// can't be read.
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
@@ -320,8 +330,11 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	for _, report := range st.reports {
 		out.say("%s", report)
 	}
+	if st.lock.Locked() {
+		return
+	}
 	for _, who := range st.asking {
-		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), out.people.Handle(string(who)))
+		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
@@ -351,10 +364,11 @@ func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 }
 
 // writeToday names today's session file of the person at the keyboard, as
-// st has them, its path built from the layout, and whether it is started;
-// or, where the machine's person isn't one of the people, that it waits on
-// their joining, and, of a record at an older format, that joining waits
-// on its migration.
+// st has them, its path built from the layout, and whether it is started,
+// unless the record is locked here, where it can be neither read nor
+// written; or, where the machine's person isn't one of the people, that it
+// waits on their joining, and, of a record at an older format, that joining
+// waits on its migration.
 func writeToday(out *lines, st standingView, today record.Date) {
 	switch {
 	case !st.me.known && st.older:
@@ -362,6 +376,8 @@ func writeToday(out *lines, st standingView, today record.Date) {
 		return
 	case !st.me.known:
 		out.say("today's session file: none until this machine's person joins")
+		return
+	case st.lock.Locked():
 		return
 	}
 	s := record.Session{Day: today, Person: st.me.id}
@@ -376,8 +392,13 @@ func writeToday(out *lines, st standingView, today record.Date) {
 // person isn't one of the people, says so first, and how Claude onboards
 // them, offering the people listed (D3hvyr).
 func writeKeyboard(out *lines, me keyboard) {
-	if me.known {
+	switch {
+	case me.known:
 		out.say("at the keyboard: %s", me.name())
+		return
+	case me.misread != nil:
+		out.say("onboard first: %s", messageOf(me.misread))
+		out.say("fix: %s", fixOf(me.misread))
 		return
 	}
 	why := "git's config names no ledger.person"

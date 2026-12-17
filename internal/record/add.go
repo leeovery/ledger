@@ -100,7 +100,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 // Keyboard's where it leaves them out; and dated today. It refuses while
 // the Keyboard isn't one of the people, and a name that matches no one.
 func (a Adder) named(e Entry) (Entry, error) {
-	if err := a.ensureKeyboard(); err != nil {
+	if err := a.Rules.People.Joined(a.Keyboard); err != nil {
 		return Entry{}, err
 	}
 	e, err := a.Rules.Resolve(e)
@@ -119,15 +119,6 @@ func (a Adder) named(e Entry) (Entry, error) {
 		e.Cites[i] = c.filled(e.Date, a.Keyboard)
 	}
 	return e, nil
-}
-
-// ensureKeyboard refuses to add while the machine's person isn't one of the
-// people: every entry names whose session made it (D3hvyr).
-func (a Adder) ensureKeyboard() error {
-	if a.Rules.People.Has(a.Keyboard) {
-		return nil
-	}
-	return &UnjoinedError{Keyboard: a.Keyboard}
 }
 
 // UnjoinedError is a machine whose person isn't one of the project's people:

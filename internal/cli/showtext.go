@@ -11,6 +11,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // writeHistory shows an entry and its history as compact text: a line naming
@@ -364,6 +365,12 @@ type lines struct {
 	err    error
 	people record.People
 	at     where // where what an entry names lies, for show
+}
+
+// handle is the word a printed command takes to name the person or contact
+// with id, as people.Handle gives it, as one shell word.
+func handle(people record.People, id string) string {
+	return shellword.Quote(people.Handle(id))
 }
 
 // name is the current name of the person or contact with id.

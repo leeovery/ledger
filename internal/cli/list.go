@@ -83,7 +83,7 @@ func listFilter(rules record.Rules, flags listFlags, args []string) (record.Filt
 		f.Status = status
 	}
 	if flags.who != "" {
-		who, err := rules.People.Person("--for", flags.who)
+		who, err := rules.People.Anyone("--for", flags.who)
 		if err != nil {
 			return record.Filter{}, err
 		}

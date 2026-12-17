@@ -44,12 +44,12 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			if err := p.Writable(); err != nil {
 				return err
 			}
-			who, known, err := p.Keyboard(cmd.Context(), deps.Git)
+			who, _, err := p.Keyboard(cmd.Context(), deps.Git)
 			if err != nil {
 				return err
 			}
-			if !known {
-				return &record.UnjoinedError{Keyboard: who}
+			if err := p.Rules().People.Joined(who); err != nil {
+				return err
 			}
 			held, err := readKeys(deps)
 			if err != nil {

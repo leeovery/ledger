@@ -80,8 +80,13 @@ type Listing struct {
 	// Entries are the people's access files, and their requests not yet
 	// granted.
 	Entries []Entry
-	// Misnamed are the files named as no one's access file or request,
-	// which are refused.
+	// Unlisted are the access files named by the id of someone who isn't
+	// one of the people, as taking them out of the people leaves theirs:
+	// their key opens the record until ledger access remove takes the file
+	// out and makes a new project key.
+	Unlisted []Entry
+	// Misnamed are the other files named as no one's access file or
+	// request.
 	Misnamed []Fault
 	// Answered are the requests beside their person's access file, which
 	// are passed over: the person has access, so the request asks for
@@ -89,19 +94,33 @@ type Listing struct {
 	Answered []Fault
 }
 
+// Refused are the faults of the files l refuses: each unlisted access
+// file, then each misnamed file.
+func (l Listing) Refused() []Fault {
+	out := make([]Fault, 0, len(l.Unlisted)+len(l.Misnamed))
+	for _, e := range l.Unlisted {
+		out = append(out, unlisted(e))
+	}
+	return append(out, l.Misnamed...)
+}
+
 // Entries reads names, those of the files in Dir, as the people's access
-// files and requests, in the order given, passing over those Ignored. A
-// name that is neither one of people's ids nor one with ".request" after
-// it is misnamed. A request beside its person's access file is answered,
-// and left out of the entries.
+// files and requests, in the order given, passing over those Ignored. An
+// access file named by a person's id that isn't one of people's is
+// unlisted, and any other name that is neither one of people's ids nor one
+// with ".request" after it is misnamed. A request beside its person's
+// access file is answered, and left out of the entries.
 func Entries(names []string, people record.People) Listing {
 	var l Listing
 	var read []Entry
 	granted := make(map[record.Person]bool)
 	for _, name := range names {
 		id, request, ok := nameOf(name)
+		_, shaped := record.ParsePersonID(id)
 		switch {
 		case !ok:
+		case !people.Has(record.Person(id)) && !request && shaped == nil:
+			l.Unlisted = append(l.Unlisted, Entry{Person: record.Person(id)})
 		case !people.Has(record.Person(id)):
 			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
 		default:
@@ -152,6 +171,15 @@ func namesNoOne(path string) Fault {
 		Path: path,
 		Why:  "names no one: an access file is named by the id of one of the people, and a request by their id and " + requestSuffix,
 		Fix:  "take it out with git rm " + path + "; whoever it was for joins with ledger join, for someone with access to grant them",
+	}
+}
+
+// unlisted is e, the access file of someone who isn't one of the people.
+func unlisted(e Entry) Fault {
+	return Fault{
+		Path: e.Path(),
+		Why:  fmt.Sprintf("is the access file of %s, who isn't one of the people, and their key opens the record while it is here", e.Person),
+		Fix:  fmt.Sprintf("take their access away with ledger access remove %s, which takes the file out and makes a new project key, so their key opens nothing recorded after", e.Person),
 	}
 }
 

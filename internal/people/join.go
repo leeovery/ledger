@@ -2,6 +2,7 @@ package people
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -67,34 +68,38 @@ type Joined struct {
 //     id;
 //   - with a machine's person p knows, it changes nothing of the people.
 //
-// It sets ledger.person in the global git config where it holds none, and
-// never changes one set. Where p's record is encrypted and no key here
-// opens it, it asks for access, in every case: where the person has
-// neither an access file nor a request, it writes their request with the
-// key in.Key names, or the only one here, or one it makes; where theirs is
-// for a key here, it writes nothing; and where it is for a key on another
-// machine, it refuses (D101, D34w9t). It judges all of this before it
-// writes anything, so a refusal leaves nothing changed. It stages what it
-// writes, and commits nothing (D123). It refuses a record of another format
-// than the one this Ledger writes, and in.Key where no request is made, or
-// where it names no key here.
+// It sets ledger.person in the global git config where it holds none, even
+// where the repository's git config names the person, and never changes one
+// set. Where p's record is encrypted and no key here opens it, it asks for
+// access, in every case: where the person has neither an access file nor a
+// request, it writes their request with the key in.Key names, or the only
+// one here, or one it makes; where theirs is for a key here, it writes
+// nothing; and where it is for a key on another machine, it refuses, once it
+// has set ledger.person, so that once the key is here they carry on (D101,
+// D34w9t). It judges all else before it writes anything, so any other
+// refusal leaves nothing changed. It stages what it writes, and commits
+// nothing (D123). It refuses a record of another format than the one this
+// Ledger writes, a ledger.person that isn't a person's id, as
+// project.MachinePerson does, and in.Key where no request is made, or where
+// it names no key here.
 func (j Joiner) Join(ctx context.Context, p project.Project, in Join) (Joined, error) {
 	if err := p.Writable(); err != nil {
 		return Joined{}, err
 	}
-	if err := ensureName(in.Name); err != nil {
-		return Joined{}, err
-	}
-	machine, _, err := p.Git(j.Git).Setting(ctx, project.PersonSetting)
+	machine, err := project.MachinePerson(ctx, p.Git(j.Git))
 	if err != nil {
 		return Joined{}, err
 	}
-	who, err := j.whoJoins(p, strings.TrimSpace(in.Name), record.Person(machine))
+	who, err := whoJoins(p.Rules().People, strings.TrimSpace(in.Name), machine, j.NewPerson)
 	if err != nil {
 		return Joined{}, err
 	}
 	if p.Settings.Encrypt {
-		if who.Access, err = j.Access.Asking(p, in.Held, who.Person); err != nil {
+		who.Access, err = j.Access.Asking(p, in.Held, who.Person)
+		if elsewhere, ok := errors.AsType[*encryption.KeyElsewhereError](err); ok {
+			return Joined{}, j.away(ctx, p, &who, elsewhere)
+		}
+		if err != nil {
 			return Joined{}, err
 		}
 	}
@@ -102,7 +107,35 @@ func (j Joiner) Join(ctx context.Context, p project.Project, in Join) (Joined, e
 	if err != nil {
 		return Joined{}, err
 	}
-	return who, j.write(ctx, p, &who, asking)
+	if err := j.write(ctx, p, &who, asking); err != nil {
+		return Joined{}, err
+	}
+	return who, nil
+}
+
+// away refuses who joining, whose key is on another machine, as elsewhere
+// says, once it has set the machine's person to theirs where the global git
+// config names none, so that once the key is here, they carry on (D101).
+func (j Joiner) away(ctx context.Context, p project.Project, who *Joined, elsewhere *encryption.KeyElsewhereError) error {
+	if err := j.seat(ctx, p, who); err != nil {
+		return err
+	}
+	return &awayError{KeyElsewhereError: elsewhere, person: who.Person}
+}
+
+// awayError is joining refused, as the person's key is on another machine,
+// with the machine's person theirs, so once the key is here, they carry on.
+type awayError struct {
+	*encryption.KeyElsewhereError
+	person record.Named[record.Person]
+}
+
+func (e *awayError) Unwrap() error { return e.KeyElsewhereError }
+
+// Fix is to bring the key here, and then carry on.
+func (e *awayError) Fix() string {
+	return fmt.Sprintf("%s; this machine knows you as %s, by %s = %s in git's config, so once the key is here, carry on: the record opens",
+		e.KeyElsewhereError.Fix(), e.person.Name, project.PersonSetting, e.person.ID)
 }
 
 // askingWith is the key to ask for access with, as asking for it found for
@@ -137,21 +170,18 @@ func noRequest(who Joined) string {
 }
 
 // write makes what who joining asks, in order: the person added to the
-// people file, the machine's person seated where it has none yet, a key
-// made where asking has none, and the request for access, where one is
-// needed.
+// people file, the machine's person seated where the global git config
+// names none, a key made where asking has none, and the request for access,
+// where one is needed. Its error says what it had done by then.
 func (j Joiner) write(ctx context.Context, p project.Project, who *Joined, asking *keys.Key) error {
 	if who.Listed {
 		err := editPeople(ctx, p, j.Git, func(text []byte) ([]byte, error) { return settings.AddPerson(text, who.Person) })
 		if err != nil {
-			return err
+			return fmt.Errorf("add %s to the people in %s: %w", who.Person.Name, settings.PeopleFile, err)
 		}
 	}
-	if !who.Known {
-		var err error
-		if who.Seated, err = project.Seat(ctx, p.Git(j.Git), who.Person.ID); err != nil {
-			return err
-		}
+	if err := j.seat(ctx, p, who); err != nil {
+		return err
 	}
 	if who.Access != encryption.RequestedNeeded {
 		return nil
@@ -159,26 +189,52 @@ func (j Joiner) write(ctx context.Context, p project.Project, who *Joined, askin
 	if asking == nil {
 		made, err := j.Keys.New(keyName(who.Person))
 		if err != nil {
-			return err
+			return fmt.Errorf("%s, but can't make a key to ask for access with: %w", done(*who), err)
 		}
 		who.Made, asking = &made, &made
 	}
 	if err := j.Access.Request(ctx, p, who.Person.ID, asking.Recipient()); err != nil {
-		return err
+		return fmt.Errorf("%s, but can't ask for access: %w", done(*who), err)
 	}
 	who.Access = encryption.RequestedMade
 	return nil
 }
 
-// whoJoins is who the machine's person is in p: their id, machine, where
-// git's config sets one, "" where it doesn't, and whether they are listed
+// seat sets the machine's person to who's in the global git config, where
+// it names none, noting in who whether it did. Its error says what was done
+// by then.
+func (j Joiner) seat(ctx context.Context, p project.Project, who *Joined) error {
+	seated, err := project.Seat(ctx, p.Git(j.Git), who.Person.ID)
+	if err != nil {
+		return fmt.Errorf("%s, but can't set %s in the global git config: %w", done(*who), project.PersonSetting, err)
+	}
+	who.Seated = seated
+	return nil
+}
+
+// done words what joining as who has done before it seats them: their line
+// added to the people file, where it is new, or nothing.
+func done(who Joined) string {
+	if who.Listed {
+		return fmt.Sprintf("added %s to the people in %s, and staged it", who.Person.Name, settings.PeopleFile)
+	}
+	return fmt.Sprintf("%s is one of the people already", who.Person.Name)
+}
+
+// whoJoins is who the machine's person joins people as, named name: their
+// id, machine, where git's config names one, "" where it names none, so
+// newPerson draws one where they are new; and whether they are listed
 // already, or are to be.
-func (j Joiner) whoJoins(p project.Project, name string, machine record.Person) (Joined, error) {
-	people := p.Rules().People
+func whoJoins(people record.People, name string, machine record.Person, newPerson func() record.Person) (Joined, error) {
 	if machine != "" && people.Has(machine) {
 		return Joined{Person: record.Named[record.Person]{ID: machine, Name: people.Name(string(machine))}, Known: true}, nil
 	}
 	found := people.Lookup(name)
+	if len(found) == 0 {
+		if err := ensureNewPerson(people, name); err != nil {
+			return Joined{}, err
+		}
+	}
 	switch {
 	case machine != "" && len(found) > 0:
 		return Joined{}, &refusedError{
@@ -192,20 +248,22 @@ func (j Joiner) whoJoins(p project.Project, name string, machine record.Person) 
 		}
 	case len(found) == 1:
 		return Joined{Person: found[0]}, nil
-	}
-	if err := ensureNoContact(people, name); err != nil {
-		return Joined{}, err
-	}
-	if machine == "" {
-		return Joined{Person: record.Named[record.Person]{ID: j.NewPerson(), Name: name}, Listed: true}, nil
-	}
-	if _, err := record.ParsePersonID(string(machine)); err != nil {
-		return Joined{}, &refusedError{
-			why: fmt.Sprintf("git's config holds %s = %s, which isn't a person's id", project.PersonSetting, machine),
-			fix: fmt.Sprintf("take it out with git config --unset %s, where it is set, then join again", project.PersonSetting),
-		}
+	case machine == "":
+		return Joined{Person: record.Named[record.Person]{ID: newPerson(), Name: name}, Listed: true}, nil
 	}
 	return Joined{Person: record.Named[record.Person]{ID: machine, Name: name}, Listed: true}, nil
+}
+
+// ensureNewPerson refuses name for a new person of people, as ensureNew
+// does, and a person's id the project doesn't know, saying so.
+func ensureNewPerson(people record.People, name string) error {
+	if shaped, ok := errors.AsType[*record.IDShapedError](record.CheckName(name)); ok && !shaped.Contact {
+		return &refusedError{
+			why: fmt.Sprintf("%s is a person's id, and no one of the project's people has it", name),
+			fix: "join with the name you go by, or with your id as " + settings.PeopleFile + " lists it",
+		}
+	}
+	return ensureNew(name, people.CheckPersonName, "join under a name of your own, such as your full name")
 }
 
 // theirs is the fix for a machine whose person isn't the person joining,

@@ -14,7 +14,8 @@ import (
 // people, alone for their access file, or with ".request" for their
 // request (D34w9t): a commit before it, read through the migrations, keeps
 // its access files as it named them. Dotfiles are passed over. It refuses a
-// file named as no one's access file or request, a folder, a file that
+// file named as no one's access file or request, the access file of
+// someone who isn't one of the people, a folder, a file that
 // isn't what its name says, a request holding a ring, and an encrypted
 // record with no access file, which no key would open, a request opening
 // nothing. A request beside its person's access file asks for nothing, and
@@ -26,7 +27,7 @@ func accessFindings(v subjectView) (problems, reports []Finding, err error) {
 	}
 	names, folders := accessNames(v.tree.Files())
 	listed := access.Entries(names, v.p.Rules().People)
-	problems = append(faultsFound(listed.Misnamed), folders...)
+	problems = append(faultsFound(listed.Refused()), folders...)
 	locks := false
 	for _, e := range listed.Entries {
 		locks = locks || !e.Request

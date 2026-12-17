@@ -71,8 +71,10 @@ func ParsePeople(text []byte) (Who, error) {
 }
 
 // EncodePeople is the text of PeopleFile listing w: each person, then each
-// contact, one a line, so a union merge of two people added on one day
-// keeps both lines whole.
+// contact, one a line with a blank line after it, the last included. Git's
+// union merge then keeps both lines of two people added on one day whole,
+// and merges a rename beside another change, on two branches, listing each
+// id once: the blank lines keep each entry's change a hunk of its own.
 func EncodePeople(w Who) []byte {
 	var b bytes.Buffer
 	writeList(&b, "people", lines(w.People))
@@ -81,11 +83,12 @@ func EncodePeople(w Who) []byte {
 	return b.Bytes()
 }
 
-// writeList writes the list key, each of items a line of its own.
+// writeList writes the list key, each of items a line of its own with a
+// blank line after it.
 func writeList(w io.Writer, key string, items []string) {
 	_, _ = fmt.Fprintf(w, "%s = [\n", key)
 	for _, item := range items {
-		_, _ = fmt.Fprintf(w, "%s\n", item)
+		_, _ = fmt.Fprintf(w, "%s\n\n", item)
 	}
 	_, _ = fmt.Fprint(w, "]\n")
 }
@@ -144,9 +147,10 @@ func listStart(key string) *regexp.Regexp {
 // listEnd is the line closing a list, as EncodePeople writes it.
 var listEnd = regexp.MustCompile(`^[ \t]*\][ \t]*(#.*)?$`)
 
-// addLine is text with item added before the line closing the list key, or
-// with the list added at its end where text has none, and read back to
-// check it parses. It refuses a list in a shape it can't add a line to.
+// addLine is text with item, and a blank line after it, added before the
+// line closing the list key, or with the list added at its end where text
+// has none, and read back to check it parses. It refuses a list in a shape
+// it can't add a line to.
 func addLine(text []byte, key, item string) ([]byte, error) {
 	held := record.LineTexts(text)
 	start := slices.IndexFunc(held, listStart(key).MatchString)
@@ -174,7 +178,7 @@ func addLine(text []byte, key, item string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %s = [ has no ] on a line of its own after it, so nothing can be added to it", PeopleFile, key)
 	}
 	at := start + 1 + end
-	out := slices.Concat(held[:at], []string{item}, held[at:])
+	out := slices.Concat(held[:at], []string{item, ""}, held[at:])
 	return checked([]byte(strings.Join(out, "\n") + "\n"))
 }
 
@@ -203,8 +207,9 @@ func who(w settingsTOML) []string {
 	return problems
 }
 
-// named reads each of list as an id, which parse reads, and a name, and
-// names every problem with them.
+// named reads each of list as an id, which parse reads, and a name, as
+// record.CheckName judges it, and names every problem with them. An entry
+// whose name is a problem is read with none.
 func named[T ~string](key string, list []namedTOML, parse func(string) (T, error)) ([]record.Named[T], []string) {
 	var problems []string
 	var out []record.Named[T]
@@ -214,11 +219,9 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 			problems = append(problems, fmt.Sprintf("%s: %v", key, err))
 		}
 		name := strings.TrimSpace(t.Name)
-		switch {
-		case name == "":
-			problems = append(problems, fmt.Sprintf("%s: %s has no name", key, t.ID))
-		case record.IsClaude(name):
-			problems = append(problems, fmt.Sprintf("%s: %s is named Claude, the name Claude goes by", key, t.ID))
+		if err := record.CheckName(name); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %s: %v", key, t.ID, err))
+			name = ""
 		}
 		out = append(out, record.Named[T]{ID: id, Name: name})
 	}
@@ -226,9 +229,9 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 }
 
 // twice are the problems of one person or contact listed twice, as a
-// union merge of two changes to one line leaves them: an id on two lines,
-// and a name both a person's and a contact's. Each names the lines, to keep
-// one. An entry whose id or name is a problem of its own is passed over, so
+// union merge of one entry changed on both sides leaves them: an id on two
+// lines, and a name both a person's and a contact's. Each names the lines,
+// to keep one. An entry whose id or name is a problem of its own is passed over, so
 // only that problem is named.
 func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact]) []string {
 	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts)), unread)
@@ -244,14 +247,16 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 			}
 		}
 		if len(names) > 1 {
-			problems = append(problems, listedTwice(n.ID, names))
+			problems = append(problems, listedTwice(n.ID, names, "keep the line with the name they go by now"))
 		}
 	}
-	for _, p := range persons {
-		for _, c := range contacts {
-			if !unread(asString(p)) && !unread(asString(c)) && strings.EqualFold(p.Name, c.Name) {
-				problems = append(problems, listedTwice(p.Name, []string{string(p.ID), string(c.ID)}))
-			}
+	people := record.NewPeople(slices.DeleteFunc(slices.Clone(persons), func(p record.Named[record.Person]) bool { return unread(asString(p)) }), nil)
+	for _, c := range contacts {
+		if unread(asString(c)) {
+			continue
+		}
+		if shared, ok := errors.AsType[*record.SharedNameError](people.CheckContactName(c.Name)); ok {
+			problems = append(problems, listedTwice(shared.Name, append(shared.IDs, string(c.ID)), "keep one line"))
 		}
 	}
 	return problems
@@ -262,13 +267,13 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 func unread(n record.Named[string]) bool { return n.ID == "" || n.Name == "" }
 
 // listedTwice is the problem of what, an id or a name, listed on the lines
-// of each of as, and its mend.
-func listedTwice(what string, as []string) string {
+// of each of as, and mend, its mend.
+func listedTwice(what string, as []string, mend string) string {
 	times := "twice"
 	if len(as) > 2 {
 		times = fmt.Sprintf("%d times", len(as))
 	}
-	return fmt.Sprintf("%s is listed %s, as %s: keep one line", what, times, record.AndList(as))
+	return fmt.Sprintf("%s is listed %s, as %s: %s", what, times, record.AndList(as), mend)
 }
 
 // asStrings are list's people or contacts, their ids as strings.

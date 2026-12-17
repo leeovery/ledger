@@ -114,7 +114,7 @@ func TestAccessAddRefusesClaudeAContactAndSomeoneNotOneOfThePeopleAndWritesNothi
 		{
 			"someone not yet one of the people, with a key", []string{"Pat", "age1pq1x"},
 			"ledger: Pat isn't one of the people, and access is given only to one of them\n" +
-				"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n",
+				"fix: Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME\n",
 		},
 	}
 	for _, tt := range tests {

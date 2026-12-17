@@ -340,7 +340,7 @@ func TestInitWritesEachFilesText(t *testing.T) {
 	}{
 		{".ledger.toml", "format = 7\n"},
 		{".ledger/record.jsonl", ""},
-		{".ledger/people.toml", "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"},
+		{".ledger/people.toml", "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n\n]\n\ncontacts = [\n]\n"},
 		{".ledger/.gitattributes", "record.jsonl merge=union\nsessions/** merge=union\npeople.toml merge=union\n"},
 		{".ledger/product.md", "# Product\n"},
 		{".ledger/now.md", "# Now\n"},
@@ -733,9 +733,26 @@ func TestInitRefusesALedgerPersonThatIsntAnID(t *testing.T) {
 
 	_, err := r.init(t, "")
 
-	want := "git's config holds ledger.person = Lee, which isn't a person's id"
-	if err == nil || err.Error() != want || fixOf(err) != "take it out with git config --unset ledger.person, where it is set, then ledger init" {
-		t.Errorf("Init() error = %v, fix %q; want %q", err, fixOf(err), want)
+	want := "git's config holds ledger.person = Lee, which isn't a person's id, such as p4tq8n"
+	fix := "take it out with git config --unset ledger.person, in the repository's git config or the global one, wherever it is set, then run the command again"
+	if err == nil || err.Error() != want || fixOf(err) != fix {
+		t.Errorf("Init() error = %v, fix %q; want %q, fix %q", err, fixOf(err), want, fix)
+	}
+	r.setsNoConfig(t)
+}
+
+func TestInitRefusesANameShapedAsAnID(t *testing.T) {
+	for _, name := range []string{"p4tq8n", "c7hw2d"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+
+			_, err := r.init(t, name)
+
+			if want := name + " is shaped as "; err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("Init(%s) error = %v, want it refused, starting %q", name, err, want)
+			}
+			r.setsNoConfig(t)
+		})
 	}
 }
 
@@ -1323,7 +1340,7 @@ func TestInitRefusesAndWritesNothing(t *testing.T) {
 		{
 			name:    "Claude's name",
 			git:     func(fake *gittest.Runner) { fake.Stdout(userName, "Claude Code\n") },
-			want:    "a person can't be named Claude, the name Claude goes by",
+			want:    "no one but Claude goes by the name Claude",
 			wantFix: "ledger init --name NAME, NAME being the name of whoever is setting the project up",
 		},
 		{

@@ -2,6 +2,7 @@ package record
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -215,14 +216,105 @@ func TestIsClaudeIsTheNameClaudeCaseAndSpaceAside(t *testing.T) {
 	}
 }
 
-func TestHandleIsOneShellWordNamingThePersonOrContact(t *testing.T) {
+func TestHandleNamesThePersonOrContactByNameOrByIDWhereTheNameIsShared(t *testing.T) {
 	people := NewPeople(
 		[]Named[Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p7dxw2", Name: "Dalia Ruiz"}, {ID: "p8nbdy", Name: "Lee"}},
 		[]Named[Contact]{{ID: "c7hw2d", Name: "the accountant"}},
 	)
-	for id, want := range map[string]string{"p7dxw2": "'Dalia Ruiz'", "c7hw2d": "'the accountant'", "p4tq8n": "p4tq8n"} {
+	for id, want := range map[string]string{"p7dxw2": "Dalia Ruiz", "c7hw2d": "the accountant", "p4tq8n": "p4tq8n"} {
 		if got := people.Handle(id); got != want {
 			t.Errorf("Handle(%s) = %s, want %s", id, got, want)
 		}
+	}
+}
+
+func TestCheckNameRefusesANameNoOneCanGoBy(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{" ", "no name is given"},
+		{"claude", "no one but Claude goes by the name Claude"},
+		{"p4tq8n", "p4tq8n is shaped as a person's id, and no one goes by an id as their name"},
+		{" c7hw2d ", "c7hw2d is shaped as a contact's id, and no one goes by an id as their name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if err := CheckName(tt.name); err == nil || err.Error() != tt.want {
+				t.Errorf("CheckName(%q) = %v, want %q", tt.name, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckNameTakesANameSomeoneCanGoBy(t *testing.T) {
+	for _, name := range []string{"Lee", "Jo Ann", "p4tq8", "p4tq8nn", "c1abcd"} {
+		if err := CheckName(name); err != nil {
+			t.Errorf("CheckName(%q) = %v, want nil", name, err)
+		}
+	}
+}
+
+func TestCheckPersonNameAndCheckContactNameRefuseANameTheOtherKindGoesBy(t *testing.T) {
+	people := NewPeople(
+		[]Named[Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p7dxw2", Name: "Dalia"}},
+		[]Named[Contact]{{ID: "c7hw2d", Name: "counsel"}},
+	)
+	tests := []struct {
+		name      string
+		word      string
+		asContact bool
+		want      string
+	}{
+		{"a contact's name for a person", "Counsel", false, "counsel is a contact's name, as c7hw2d, and a person and a contact never share one"},
+		{"a person's name for a contact", "dalia", true, "Dalia is the name of one of the people, as p7dxw2, and a person and a contact never share one"},
+		{"a person's name for a person", "Dalia", false, ""},
+		{"a contact's name for a contact", "counsel", true, ""},
+		{"no one's", "Sam", true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			check := people.CheckPersonName
+			if tt.asContact {
+				check = people.CheckContactName
+			}
+			if got := errText(check(tt.word)); got != tt.want {
+				t.Errorf("checking %q, as a contact %v = %q, want %q", tt.word, tt.asContact, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestJoinedRefusesAMachinesPersonWhoIsntOneOfThePeople(t *testing.T) {
+	people := NewPeople([]Named[Person]{{ID: "p4tq8n", Name: "Lee"}}, nil)
+	for _, keyboard := range []Person{"", "p8nbdy"} {
+		if _, ok := errors.AsType[*UnjoinedError](people.Joined(keyboard)); !ok {
+			t.Errorf("Joined(%q) = %v, want an *UnjoinedError", keyboard, people.Joined(keyboard))
+		}
+	}
+	if err := people.Joined("p4tq8n"); err != nil {
+		t.Errorf("Joined(p4tq8n) = %v, want nil", err)
+	}
+}
+
+func TestAnyoneReadsAnyPersonsIDTheNameOfOneOfThePeopleOrClaude(t *testing.T) {
+	people := NewPeople([]Named[Person]{{ID: "p4tq8n", Name: "Lee"}}, nil)
+	for word, want := range map[string]Person{"lee": "p4tq8n", "p8nbdy": "p8nbdy", "claude": Claude} {
+		if got, err := people.Anyone("--for", word); err != nil || got != want {
+			t.Errorf("Anyone(%q) = %q, %v; want %q", word, got, err, want)
+		}
+	}
+	if _, err := people.Anyone("--for", "Sam"); !errors.As(err, new(*UnknownNameError)) {
+		t.Errorf("Anyone(Sam) = %v, want an *UnknownNameError", err)
+	}
+}
+
+func TestWithListsSomeoneNewLastAndLeavesOneListedAsTheyAre(t *testing.T) {
+	people := NewPeople([]Named[Person]{{ID: "p4tq8n", Name: "Lee"}}, nil)
+
+	got := people.With(Named[Person]{ID: "p8nbdy", Name: "Sam"}).With(Named[Person]{ID: "p4tq8n", Name: "Leo"})
+
+	if want := []Named[Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p8nbdy", Name: "Sam"}}; !slices.Equal(got.Persons(), want) || len(people.Persons()) != 1 {
+		t.Errorf("With() = %v, and the people it was made from %v; want %v, the first left as it was", got.Persons(), people.Persons(), want)
 	}
 }

@@ -82,6 +82,19 @@ func TestAccessFindingsRefuseEachFileThatIsntAnAccessFileOrARequest(t *testing.T
 	}
 }
 
+func TestAccessFindingsRefuseTheAccessFileOfSomeoneTakenOutNamingAccessRemove(t *testing.T) {
+	p := newProject(t, settingsWith("encrypt = true\n"))
+	v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/p9zzzz", lockedText(t)))
+
+	problems, _, err := accessFindings(v)
+
+	want := []Finding{{File: ".ledger/access/p9zzzz", Text: "is the access file of p9zzzz, who isn't one of the people, and their key opens the record while it is here; " +
+		"take their access away with ledger access remove p9zzzz, which takes the file out and makes a new project key, so their key opens nothing recorded after"}}
+	if err != nil || !slices.Equal(problems, want) {
+		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)
+	}
+}
+
 func TestAccessFindingsRefuseAnAccessFileOrARequestThatDoesntParse(t *testing.T) {
 	p := newProject(t, settingsWith("encrypt = true\n"))
 	v := inCommit(p, files(".ledger/access/"+lee, "a note\n", ".ledger/access/"+dalia+".request", "recipient: age1xyz\n"))

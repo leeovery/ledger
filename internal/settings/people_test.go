@@ -8,8 +8,18 @@ import (
 )
 
 // listed is the text of the people file listing Lee and Dalia, and counsel
-// among the contacts, as EncodePeople writes it.
+// among the contacts, as EncodePeople writes it: a blank line after each.
 const listed = "people = [\n" +
+	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+	"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
+	"]\n\n" +
+	"contacts = [\n" +
+	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n"
+
+// listedTight is listed as the people file was first written, with no
+// blank line after each entry.
+const listedTight = "people = [\n" +
 	"  { id = \"p4tq8n\", name = \"Lee\" },\n" +
 	"  { id = \"p7dxw2\", name = \"Dalia\" },\n" +
 	"]\n\n" +
@@ -23,9 +33,19 @@ var listedWho = Who{
 	Contacts: []record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
 }
 
-func TestEncodePeopleWritesEachPersonAndContactOneALine(t *testing.T) {
+func TestEncodePeopleWritesEachPersonAndContactOneALineWithABlankLineAfter(t *testing.T) {
 	if got := string(EncodePeople(listedWho)); got != listed {
 		t.Errorf("EncodePeople() = %q, want %q", got, listed)
+	}
+}
+
+func TestParsePeopleReadsTheFileWithAndWithoutBlankLines(t *testing.T) {
+	for _, text := range []string{listed, listedTight} {
+		got, err := ParsePeople([]byte(text))
+
+		if err != nil || !reflect.DeepEqual(got, listedWho) {
+			t.Errorf("ParsePeople(%q) = %+v, %v; want %+v", text, got, err, listedWho)
+		}
 	}
 }
 
@@ -64,12 +84,12 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a contact with no name",
 			text: "contacts = [\n  { id = \"c7hw2d\", name = \" \" },\n]\n",
-			want: ".ledger/people.toml: contacts: c7hw2d has no name",
+			want: ".ledger/people.toml: contacts: c7hw2d: no name is given",
 		},
 		{
 			name: "a person named Claude",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"claude\" },\n]\n",
-			want: ".ledger/people.toml: people: p4tq8n is named Claude, the name Claude goes by",
+			want: ".ledger/people.toml: people: p4tq8n: no one but Claude goes by the name Claude",
 		},
 		{
 			name: "a key it doesn't know",
@@ -79,12 +99,12 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "an id listed twice",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n  { id = \"p4tq8n\", name = \"Sam\" },\n]\n",
-			want: ".ledger/people.toml: p4tq8n is listed twice, as Lee and Sam: keep one line",
+			want: ".ledger/people.toml: p4tq8n is listed twice, as Lee and Sam: keep the line with the name they go by now",
 		},
 		{
 			name: "an id listed three times",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n  { id = \"p4tq8n\", name = \"Leo\" },\n  { id = \"p4tq8n\", name = \"Lew\" },\n]\n",
-			want: ".ledger/people.toml: p4tq8n is listed 3 times, as Lee, Leo and Lew: keep one line",
+			want: ".ledger/people.toml: p4tq8n is listed 3 times, as Lee, Leo and Lew: keep the line with the name they go by now",
 		},
 		{
 			name: "a person and a contact of one name",
@@ -100,7 +120,12 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a person and a contact with no name",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"\" },\n]\n",
-			want: ".ledger/people.toml: people: p4tq8n has no name\n.ledger/people.toml: contacts: c7hw2d has no name",
+			want: ".ledger/people.toml: people: p4tq8n: no name is given\n.ledger/people.toml: contacts: c7hw2d: no name is given",
+		},
+		{
+			name: "a name shaped as an id",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"p7dxw2\" },\n]\n",
+			want: ".ledger/people.toml: people: p4tq8n: p7dxw2 is shaped as a person's id, and no one goes by an id as their name",
 		},
 	}
 	for _, tt := range tests {
@@ -115,18 +140,42 @@ func TestParsePeopleRefuses(t *testing.T) {
 }
 
 func TestAddPersonAddsALineLastAmongThePeopleKeepingEveryOther(t *testing.T) {
-	got, err := AddPerson([]byte(listed), record.Named[record.Person]{ID: "p8nbdy", Name: "Sam"})
+	tests := []struct {
+		name, text, want string
+	}{
+		{
+			"a blank line after each",
+			listed,
+			"people = [\n" +
+				"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+				"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
+				"  { id = \"p8nbdy\", name = \"Sam\" },\n\n" +
+				"]\n\n" +
+				"contacts = [\n" +
+				"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+				"]\n",
+		},
+		{
+			"no blank lines, as first written",
+			listedTight,
+			"people = [\n" +
+				"  { id = \"p4tq8n\", name = \"Lee\" },\n" +
+				"  { id = \"p7dxw2\", name = \"Dalia\" },\n" +
+				"  { id = \"p8nbdy\", name = \"Sam\" },\n\n" +
+				"]\n\n" +
+				"contacts = [\n" +
+				"  { id = \"c7hw2d\", name = \"counsel\" },\n" +
+				"]\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := AddPerson([]byte(tt.text), record.Named[record.Person]{ID: "p8nbdy", Name: "Sam"})
 
-	want := "people = [\n" +
-		"  { id = \"p4tq8n\", name = \"Lee\" },\n" +
-		"  { id = \"p7dxw2\", name = \"Dalia\" },\n" +
-		"  { id = \"p8nbdy\", name = \"Sam\" },\n" +
-		"]\n\n" +
-		"contacts = [\n" +
-		"  { id = \"c7hw2d\", name = \"counsel\" },\n" +
-		"]\n"
-	if err != nil || string(got) != want {
-		t.Errorf("AddPerson() = %q, %v; want %q", got, err, want)
+			if err != nil || string(got) != tt.want {
+				t.Errorf("AddPerson() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -134,11 +183,11 @@ func TestAddContactAddsTheListWhereThereIsNone(t *testing.T) {
 	tests := []struct {
 		name, text, want string
 	}{
-		{"no file", "", "contacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n]\n"},
+		{"no file", "", "contacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n"},
 		{
 			"people alone, with no line break at the end",
 			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]",
-			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n]\n",
+			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n",
 		},
 	}
 	for _, tt := range tests {
@@ -159,7 +208,7 @@ func TestAddContactRefuses(t *testing.T) {
 		{
 			"an id listed already",
 			listed,
-			".ledger/people.toml: c7hw2d is listed twice, as counsel and accountant: keep one line",
+			".ledger/people.toml: c7hw2d is listed twice, as counsel and accountant: keep the line with the name they go by now",
 		},
 		{
 			"contacts listed on one line",

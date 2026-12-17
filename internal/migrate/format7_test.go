@@ -88,9 +88,9 @@ const settings6 = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\", \"counsel\"
 // settings7 are settings6 migrated, and people7 the people file it writes.
 const (
 	settings7 = "format = 7\nfrozen = [\".ledger/history/\"]\n"
-	people7   = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n\n" +
-		"contacts = [\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n  { id = \"" + counsel + "\", name = \"counsel\" },\n" +
-		"  { id = \"" + sam + "\", name = \"Sam\" },\n]\n"
+	people7   = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n\n]\n\n" +
+		"contacts = [\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n\n  { id = \"" + counsel + "\", name = \"counsel\" },\n\n" +
+		"  { id = \"" + sam + "\", name = \"Sam\" },\n\n]\n"
 )
 
 // The record's attributes before the migration, a line of the project's own

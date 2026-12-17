@@ -216,7 +216,7 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 // summary says after.
 func writeLocked(out *lines, st standingView, folder keys.Folder) {
 	me, mine := st.me, st.mine
-	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, st.lock.Where())
+	out.say("%s, so the summary leaves out what the record holds until it opens here: %s", project.LockedHere, st.lock.Where())
 	switch {
 	case st.older:
 	case !me.known:

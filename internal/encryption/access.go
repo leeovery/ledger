@@ -89,7 +89,7 @@ func (a Access) Add(ctx context.Context, p project.Project, held []age.Identity,
 	if err != nil {
 		return Changed{}, err
 	}
-	cur, err := a.open(ctx, p, held)
+	cur, err := a.open(ctx, p, held, readAccess)
 	if err != nil {
 		return Changed{}, err
 	}
@@ -123,7 +123,9 @@ func ensureNoAccess(cur current, person record.Named[record.Person]) error {
 	return nil
 }
 
-// Remove takes away the access of the one of p's people who names: it
+// Remove takes away the access of the one of p's people who names, or of
+// someone taken out of them, by the id their access file is named by, the
+// one change of access an access file of someone taken out lets through: it
 // removes their access file, and their request beside it, answered, where
 // there is one; adds a new project key to p's ring, as held opens it; and
 // locks the ring again for each access file left, then stages
@@ -132,11 +134,15 @@ func ensureNoAccess(cur current, person record.Named[record.Person]) error {
 // them does, as opening the ring does, one with no access file, a request
 // giving no access, and the last access file, which would lock everyone out.
 func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identity, who string) (Changed, error) {
-	person, err := whom(p.Rules().People, who)
+	person, err := whomOrTakenOut(p.Rules().People, who)
 	if err != nil {
 		return Changed{}, err
 	}
-	cur, err := a.open(ctx, p, held)
+	read := readAccess
+	if !p.Rules().People.Has(person.ID) {
+		read = readAccessUnlisted
+	}
+	cur, err := a.open(ctx, p, held, read)
 	if err != nil {
 		return Changed{}, err
 	}
@@ -187,7 +193,7 @@ func ensureAccess(cur current, person record.Named[record.Person]) error {
 // ring again for every access file, then stages .ledger/access (D102). It
 // refuses as opening the ring does.
 func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identity) (Changed, error) {
-	cur, err := a.open(ctx, p, held)
+	cur, err := a.open(ctx, p, held, readAccess)
 	if err != nil {
 		return Changed{}, err
 	}
@@ -360,13 +366,13 @@ func find(entries []entry, want access.Entry) (entry, bool) {
 	return entries[i], true
 }
 
-// open is p's access as opened reads it, with the other keys the machine
-// knows. It refuses too a ring lacking a key that seals a line of the record
-// at HEAD or in the index, as an access file written before a key change
-// merged in lacks it: locked again for everyone, that ring would leave those
-// lines sealed to all.
-func (a Access) open(ctx context.Context, p project.Project, held []age.Identity) (current, error) {
-	cur, err := opened(p, held)
+// open is p's access as opened reads it, by read, with the other keys the
+// machine knows. It refuses too a ring lacking a key that seals a line of
+// the record at HEAD or in the index, as an access file written before a key
+// change merged in lacks it: locked again for everyone, that ring would
+// leave those lines sealed to all.
+func (a Access) open(ctx context.Context, p project.Project, held []age.Identity, read func(project.Project) ([]entry, error)) (current, error) {
+	cur, err := opened(p, held, read)
 	if err != nil {
 		return current{}, err
 	}
@@ -465,16 +471,16 @@ func lacking(ctx context.Context, repo git.Repo, ring crypt.Ring) ([]crypt.KeyID
 // unsealed reports whether the filter leaves the file at p as it is.
 func unsealed(p string) bool { return !filter.Seals(p) }
 
-// opened is p's access as it stands, its ring opened with held, the
-// machine's keys, from the access files alone: a request locks nothing. It
-// refuses a project whose record isn't encrypted, as reading .ledger/access
-// does, and a machine where the record is locked: no key it holds opens an
-// access file.
-func opened(p project.Project, held []age.Identity) (current, error) {
+// opened is p's access as it stands, as read reads .ledger/access, its ring
+// opened with held, the machine's keys, from the access files alone: a
+// request locks nothing. It refuses a project whose record isn't
+// encrypted, as read does, and a machine where the record is locked: no key
+// it holds opens an access file.
+func opened(p project.Project, held []age.Identity, read func(project.Project) ([]entry, error)) (current, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return current{}, err
 	}
-	entries, err := readAccess(p)
+	entries, err := read(p)
 	if err != nil {
 		return current{}, err
 	}
@@ -495,12 +501,16 @@ func opened(p project.Project, held []age.Identity) (current, error) {
 		}
 	}
 	if len(cur.ring.Keys()) == 0 {
-		return current{}, &refusedError{
-			why: fmt.Sprintf("the record is locked on this machine: no key here opens an access file in %s", access.Dir),
-			fix: access.GetAccess,
-		}
+		return current{}, errLockedHere
 	}
 	return cur, nil
+}
+
+// errLockedHere refuses a change of access on a machine where the record
+// is locked: no key here opens an access file.
+var errLockedHere error = &refusedError{
+	why: fmt.Sprintf("the record is locked on this machine: no key here opens an access file in %s", access.Dir),
+	fix: access.GetAccess,
 }
 
 // ensureEncrypted refuses a project whose record isn't encrypted.
@@ -518,11 +528,40 @@ func ensureEncrypted(p project.Project) error {
 // them, in the order of their names, passing over dotfiles and each request
 // answered, beside its person's access file. It refuses a record of a
 // format before the one naming access files by person (D34w9t), a file
-// there named as no one's access file or request, one that doesn't read as
-// one, and a request holding a ring.
+// there named as no one's access file or request, the access file of
+// someone who isn't one of the people, a file that doesn't read as what its
+// name says, and a request holding a ring.
 func readAccess(p project.Project) ([]entry, error) {
+	listed, err := listAccess(p)
+	if err != nil {
+		return nil, err
+	}
+	if refused := listed.Refused(); len(refused) > 0 {
+		return nil, faulty(refused[0])
+	}
+	return readEntries(p, listed.Entries)
+}
+
+// readAccessUnlisted is readAccess, keeping after the people's access files
+// and requests each access file of someone who isn't one of the people, as
+// someone taken out of them leaves theirs, for taking its access away.
+func readAccessUnlisted(p project.Project) ([]entry, error) {
+	listed, err := listAccess(p)
+	if err != nil {
+		return nil, err
+	}
+	if len(listed.Misnamed) > 0 {
+		return nil, faulty(listed.Misnamed[0])
+	}
+	return readEntries(p, slices.Concat(listed.Entries, listed.Unlisted))
+}
+
+// listAccess is what the names of the files in p's .ledger/access read as,
+// by p's people. It refuses a record of a format before the one naming
+// access files by person (D34w9t).
+func listAccess(p project.Project) (access.Listing, error) {
 	if p.Settings.Format < settings.PeopleFormat {
-		return nil, &refusedError{
+		return access.Listing{}, &refusedError{
 			why: fmt.Sprintf("the record is format %d, whose access files are named for keys, and from format %d each is named by its person's id",
 				p.Settings.Format, settings.PeopleFormat),
 			fix: "run ledger migrate, which names them so, then run the command again",
@@ -531,21 +570,24 @@ func readAccess(p project.Project) ([]entry, error) {
 	dir := filepath.Join(p.Root, filepath.FromSlash(access.Dir))
 	files, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return access.Listing{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return access.Listing{}, err
 	}
 	names := make([]string, len(files))
 	for i, f := range files {
 		names[i] = f.Name()
 	}
-	listed := access.Entries(names, p.Rules().People)
-	if len(listed.Misnamed) > 0 {
-		return nil, faulty(listed.Misnamed[0])
-	}
-	out := make([]entry, len(listed.Entries))
-	for i, e := range listed.Entries {
+	return access.Entries(names, p.Rules().People), nil
+}
+
+// readEntries is what each of entries, files in p's .ledger/access, holds.
+// It refuses a file that doesn't read as what its name says, and a request
+// holding a ring.
+func readEntries(p project.Project, entries []access.Entry) ([]entry, error) {
+	out := make([]entry, len(entries))
+	for i, e := range entries {
 		data, err := os.ReadFile(filepath.Join(p.Root, filepath.FromSlash(e.Path())))
 		if err != nil {
 			return nil, err

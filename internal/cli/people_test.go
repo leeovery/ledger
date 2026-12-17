@@ -39,9 +39,18 @@ func TestJoinSaysWhatItDidAndWhatIsLeftToCommit(t *testing.T) {
 		},
 		{
 			name:    "on a machine whose person is one of the people",
-			arrange: func(*ledger) {},
+			arrange: func(l *ledger) { l.git.Stdout(globalPersonRead, lee+"\n") },
 			joins:   "Lee",
 			want:    "this machine's person is Lee, " + lee + ", one of the people already\nnothing to change\n",
+		},
+		{
+			name: "on a machine whose repository's git config alone names one of the people",
+			arrange: func(l *ledger) {
+				l.git.Exit(globalPersonRead, 1).Stdout("config --global --replace-all ledger.person "+lee, "")
+			},
+			joins: "Lee",
+			want: "this machine's person is Lee, " + lee + ", one of the people already\n" +
+				"set ledger.person = " + lee + " in the global git config: every project knows this machine's person by it\n",
 		},
 		{
 			name:    "one of the people, by their id",
@@ -182,7 +191,7 @@ func TestContactAddAddsAContactAQuestionMayAsk(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "contact", "add", "the accountant")
 
-	want := "added the accountant to the contacts in .ledger/people.toml, as " + firstContact + ", and staged it\nnext: commit .ledger/people.toml\n"
+	want := "added the accountant to the contacts in .ledger/people.toml, as " + firstContact + ", and staged it\nnext: commit .ledger/people.toml, and push\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Fatalf("ledger contact add = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
@@ -408,5 +417,37 @@ func TestJoinWithNoNameIsAUsageError(t *testing.T) {
 				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 2, nothing and %q", tt.args, code, stdout, stderr, want)
 			}
 		})
+	}
+}
+
+func TestListForTakesTheIDOfSomeoneTakenOutOfThePeople(t *testing.T) {
+	l := newLedger(t)
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "for", q("Dalia")))
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, "  { id = \""+dalia+"\", name = \"Dalia\" },\n", "", 1))
+
+	code, stdout, stderr := l.run(t.Context(), "", "list", "--for", dalia)
+
+	if code != 0 || !strings.Contains(stdout, "Which key?") || stderr != "" {
+		t.Errorf("ledger list --for %s, Dalia taken out = %d, stdout %q, stderr %q; want 0 and Dalia's question listed", dalia, code, stdout, stderr)
+	}
+}
+
+func TestTheSummaryJoinAndAddSayTheSameOfALedgerPersonThatIsntAnID(t *testing.T) {
+	const why = "git's config holds ledger.person = lee, which isn't a person's id, such as p4tq8n"
+	const fix = "take it out with git config --unset ledger.person, in the repository's git config or the global one, wherever it is set, then run the command again"
+	l := newLedger(t)
+	l.git.Stdout(personRead, "lee\n")
+
+	_, summary, _ := l.run(t.Context(), "", "agent")
+	_, _, joined := l.run(t.Context(), "", "join", "--name", "Lee")
+	_, _, added := l.run(t.Context(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")), "add")
+
+	if want := "# Where the record stands\nonboard first: " + why + "\nfix: " + fix + "\n"; !strings.HasPrefix(summary, want) {
+		t.Errorf("ledger agent with ledger.person = lee:\n%s\nwant it opening %q", summary, want)
+	}
+	for command, stderr := range map[string]string{"join": joined, "add": added} {
+		if want := "ledger: " + why + "\nfix: " + fix + "\n"; stderr != want {
+			t.Errorf("ledger %s with ledger.person = lee: stderr %q, want %q", command, stderr, want)
+		}
 	}
 }

@@ -52,10 +52,10 @@ type world struct {
 // theirPeople are a world's people and contacts, as its people file lists
 // them.
 const theirPeople = "people = [\n" +
-	"  { id = \"" + lee + "\", name = \"Lee\" },\n" +
-	"  { id = \"" + dalia + "\", name = \"Dalia\" },\n" +
+	"  { id = \"" + lee + "\", name = \"Lee\" },\n\n" +
+	"  { id = \"" + dalia + "\", name = \"Dalia\" },\n\n" +
 	"]\n\ncontacts = [\n" +
-	"  { id = \"" + counsel + "\", name = \"counsel\" },\n" +
+	"  { id = \"" + counsel + "\", name = \"counsel\" },\n\n" +
 	"]\n"
 
 func newWorld(t *testing.T, beside string) *world {
@@ -150,7 +150,7 @@ func write(t *testing.T, path, text string) {
 // listed is a world's people file with a person added at the end of the
 // people.
 func listed(id, name string) string {
-	return strings.Replace(theirPeople, "]\n\ncontacts", "  { id = \""+id+"\", name = \""+name+"\" },\n]\n\ncontacts", 1)
+	return strings.Replace(theirPeople, "]\n\ncontacts", "  { id = \""+id+"\", name = \""+name+"\" },\n\n]\n\ncontacts", 1)
 }
 
 func TestJoinFindsThePersonAtTheKeyboard(t *testing.T) {
@@ -219,6 +219,33 @@ func TestJoinFindsThePersonAtTheKeyboard(t *testing.T) {
 	}
 }
 
+func TestJoinSetsTheGlobalPersonWhereOnlyTheRepositorysConfigNamesThem(t *testing.T) {
+	w := newWorld(t, "")
+	w.git.Stdout(personRead, dalia+"\n").Stdout(seat(dalia), "")
+
+	got, err := w.joiner(&asking{}).Join(t.Context(), w.project(t), people.Join{Name: "Dalia"})
+
+	want := people.Joined{Person: record.Named[record.Person]{ID: dalia, Name: "Dalia"}, Known: true, Seated: true}
+	if err != nil || got != want || !slices.Contains(w.ran(), seat(dalia)) {
+		t.Errorf("Join(Dalia) = %+v, %v, ran %q; want %+v, ledger.person set in the global git config", got, err, w.ran(), want)
+	}
+}
+
+func TestJoinAsSomeoneWhoseKeyIsElsewhereSetsTheMachinesPersonThenRefuses(t *testing.T) {
+	w := newWorld(t, encrypted)
+	w.git.Stdout(seat(dalia), "")
+	elsewhere := &encryption.KeyElsewhereError{Person: "Dalia", Path: ".ledger/access/" + dalia}
+
+	_, err := w.joiner(&asking{refusal: elsewhere}).Join(t.Context(), w.project(t), people.Join{Name: "Dalia"})
+
+	if !errors.Is(err, elsewhere) || !strings.HasSuffix(fixOf(err), "; this machine knows you as Dalia, by ledger.person = "+dalia+" in git's config, so once the key is here, carry on: the record opens") {
+		t.Errorf("Join(Dalia) error = %v, fix %q; want the key elsewhere, and to carry on once it is here", err, fixOf(err))
+	}
+	if !slices.Contains(w.ran(), seat(dalia)) || w.people(t) != theirPeople || slices.Contains(w.ran(), stagePeople) {
+		t.Errorf("Join(Dalia) ran %q, people %q; want ledger.person set in the global git config, and nothing else written", w.ran(), w.people(t))
+	}
+}
+
 func TestJoinRefusesAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -238,17 +265,29 @@ func TestJoinRefusesAndWritesNothing(t *testing.T) {
 			name:    "a machine's person that isn't a person's id",
 			machine: "Lee",
 			joins:   "Sam",
-			want:    "git's config holds ledger.person = Lee, which isn't a person's id",
-			fix:     "take it out with git config --unset ledger.person, where it is set, then join again",
+			want:    "git's config holds ledger.person = Lee, which isn't a person's id, such as p4tq8n",
+			fix:     "take it out with git config --unset ledger.person, in the repository's git config or the global one, wherever it is set, then run the command again",
 		},
 		{
 			name:  "a contact's name",
 			joins: "Counsel",
-			want:  "counsel is a contact's name, " + counsel + "'s, and a person and a contact never share one",
+			want:  "counsel is a contact's name, as " + counsel + ", and a person and a contact never share one",
 			fix:   "join under a name of your own, such as your full name",
 		},
-		{name: "no name", joins: " ", want: "a name is needed, and none was given"},
-		{name: "Claude's name", joins: "claude", want: "no one but Claude goes by the name Claude", fix: "give another name"},
+		{name: "no name", joins: " ", want: "no name is given", fix: "join under a name of your own, such as your full name"},
+		{name: "Claude's name", joins: "claude", want: "no one but Claude goes by the name Claude", fix: "join under a name of your own, such as your full name"},
+		{
+			name:  "a person's id the project doesn't know",
+			joins: "p8nbdy",
+			want:  "p8nbdy is a person's id, and no one of the project's people has it",
+			fix:   "join with the name you go by, or with your id as .ledger/people.toml lists it",
+		},
+		{
+			name:  "a name shaped as a contact's id",
+			joins: counsel,
+			want:  counsel + " is shaped as a contact's id, and no one goes by an id as their name",
+			fix:   "join under a name of your own, such as your full name",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -517,7 +556,7 @@ func TestAddContactAddsALineAtTheEndAndStagesThePeopleFile(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("AddContact() = %+v, %v; want %+v", got, err, want)
 	}
-	if s, want := w.people(t), strings.Replace(theirPeople, "counsel\" },\n", "counsel\" },\n  { id = \""+newCounts+"\", name = \"the accountant\" },\n", 1); s != want {
+	if s, want := w.people(t), strings.Replace(theirPeople, "counsel\" },\n\n", "counsel\" },\n\n  { id = \""+newCounts+"\", name = \"the accountant\" },\n\n", 1); s != want {
 		t.Errorf(".ledger/people.toml reads %q, want %q", s, want)
 	}
 	if !slices.Contains(w.ran(), stagePeople) {
@@ -531,8 +570,10 @@ func TestAddContactRefusesAndWritesNothing(t *testing.T) {
 		want string
 	}{
 		{"Counsel", "counsel is a contact already, as " + counsel},
-		{"dalia", "Dalia is one of the people, as " + dalia + ", and a person and a contact never share a name"},
-		{"", "a name is needed, and none was given"},
+		{"dalia", "Dalia is the name of one of the people, as " + dalia + ", and a person and a contact never share one"},
+		{dalia, dalia + " is shaped as a person's id, and no one goes by an id as their name"},
+		{counsel, counsel + " is shaped as a contact's id, and no one goes by an id as their name"},
+		{"", "no name is given"},
 		{"Claude", "no one but Claude goes by the name Claude"},
 	}
 	for _, tt := range tests {

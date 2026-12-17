@@ -252,7 +252,7 @@ func TestAddRefuses(t *testing.T) {
 			name:  "Claude agreeing its own call",
 			given: []obj{dec("by", "Claude")},
 			entry: change("agree", "by", "Claude", "ids", ids("D1")),
-			want:  "new entry: agreeing D1, which is Claude's own decision",
+			want:  "new entry: agreeing D1, Claude's own call: Claude agrees nothing, as a person agrees Claude's calls",
 		},
 		{
 			name:  "a person agreeing their own decision",
