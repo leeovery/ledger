@@ -103,9 +103,10 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join
 }
 
 // whoJoins is who joins the record r moved onto format 7 from before it, as
-// this machine stands: the migration names people by id, and joins no
-// machine (D3hvyr), so each person joins at their first session after it,
-// but this machine's where the people already hold it. It is "" where r
+// this machine stands, as the summary reads its person: the migration names
+// people by id, and joins no machine (D3hvyr), so each person joins at
+// their first session after it, but this machine's where the people already
+// hold it. It is "" where r
 // moved the record neither onto format 7 nor past it.
 func whoJoins(ctx context.Context, deps Deps, r migrate.Report) (string, error) {
 	if !project.Older(r.From, settings.PeopleFormat) || project.Older(r.To, settings.PeopleFormat) {
@@ -123,6 +124,8 @@ func whoJoins(ctx context.Context, deps Deps, r migrate.Report) (string, error) 
 	switch {
 	case me.known:
 		return fmt.Sprintf("then each other person joins at their first session after this, as the summary says; this machine's person is %s, one of the people already", me.name()), nil
+	case me.misread != nil:
+		return fmt.Sprintf("then %s, this machine's among them, as %s: the summary says how to mend it", each, messageOf(me.misread)), nil
 	case me.id == "":
 		return "then " + each + ", this machine's among them, as git's config names no ledger.person", nil
 	}
