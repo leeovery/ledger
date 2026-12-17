@@ -3,3 +3,5 @@
 access/** -filter -diff
 record.jsonl merge=union
 sessions/** merge=union
+people.toml merge=union
+people.toml -filter -diff
