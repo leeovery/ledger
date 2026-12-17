@@ -144,9 +144,9 @@ type Named[T ~string] struct {
 // marks it (D3nyz2).
 const PeopleFile = Dir + "/people.toml"
 
-// LeftMark follows the name of one of the people who has left, wherever
+// leftMark follows the name of one of the people who has left, wherever
 // Ledger prints them by name (D3nyz2).
-const LeftMark = "(left)"
+const leftMark = "(left)"
 
 // People are a project's people, who use Ledger, and its contacts, outside
 // it, each an id with a name, as .ledger/people.toml lists them (D5pgvw).
@@ -175,9 +175,11 @@ func (p People) Persons() []Named[Person] { return slices.Clone(p.persons) }
 // Contacts are the contacts, in the order listed.
 func (p People) Contacts() []Named[Contact] { return slices.Clone(p.contacts) }
 
-// Has reports whether id is one of the people.
+// Has reports whether id is one of the people, those who have left among
+// them.
 func (p People) Has(id Person) bool {
-	return slices.ContainsFunc(p.persons, func(n Named[Person]) bool { return n.ID == id })
+	_, ok := p.person(id)
+	return ok
 }
 
 // HasLeft reports whether id is one of the people who has left the project
@@ -258,12 +260,12 @@ func (p People) HasContact(id Contact) bool {
 }
 
 // Name is how Ledger prints the person or contact with id: their current
-// name, with LeftMark after it where they have left, as "Dana (left)";
+// name, with leftMark after it where they have left, as "Dana (left)";
 // Claude for Claude; and id itself where no one listed has it, as for a
 // line taken out by hand, which the check refuses (D3nyz2).
 func (p People) Name(id string) string {
 	if n, ok := p.person(Person(id)); ok && n.Left != "" {
-		return n.Name + " " + LeftMark
+		return n.Name + " " + leftMark
 	}
 	return p.label(id)
 }
