@@ -79,9 +79,9 @@ func writeGitHubOn(w io.Writer, done github.Enabled, version string) error {
 		out.say("left %s and the %s secret of %s as they are; to give it a new key, run ledger github off, then ledger github on",
 			done.Kept.Name, github.SecretName, done.Repo)
 	}
-	committing := sayCommit(out, done.Staged)
+	then := sayCommit(out, done.Staged)
 	out.say("%sif it isn't required yet, make the check required: on GitHub, in the settings of %s, under Rules, add a branch ruleset for %s "+
-		"that requires the status check %s to pass, with branches up to date before merging", then(committing), done.Repo, done.Branch, github.CheckName)
+		"that requires the status check %s to pass, with branches up to date before merging", then, done.Repo, done.Branch, github.CheckName)
 	return out.err
 }
 
@@ -93,21 +93,14 @@ func sayOtherRepo(out *lines, repo, origin string) {
 	}
 }
 
-// sayCommit says to commit what is staged, and push, reporting whether
-// anything is.
-func sayCommit(out *lines, staged []string) bool {
-	if len(staged) > 0 {
-		out.say("next: commit %s, and push", record.AndList(staged))
+// sayCommit says to commit what is staged, and push, where anything is,
+// and gives how a line after it begins: "then, " after that line, else "".
+func sayCommit(out *lines, staged []string) string {
+	if len(staged) == 0 {
+		return ""
 	}
-	return len(staged) > 0
-}
-
-// then begins a line that follows a next line: "then, " where there is one.
-func then(after bool) string {
-	if after {
-		return "then, "
-	}
-	return ""
+	out.say("next: commit %s, and push", record.AndList(staged))
+	return "then, "
 }
 
 func newGitHubOffCommand(deps Deps) *cobra.Command {
@@ -164,7 +157,7 @@ func writeGitHubOff(w io.Writer, done github.Disabled, people record.People) err
 	if done.Deleted {
 		out.say("deleted the %s secret of %s", github.SecretName, done.Repo)
 	}
-	committing := sayCommit(out, done.Staged)
+	then := sayCommit(out, done.Staged)
 	saySealing(out, done.Removed.Access)
 	where, ruleset := "the repository's settings", "the default branch's ruleset"
 	if done.Repo != "" {
@@ -174,6 +167,6 @@ func writeGitHubOff(w io.Writer, done github.Disabled, people record.People) err
 		ruleset = "the ruleset for " + done.Branch
 	}
 	out.say("%sif it is required, take the check out: on GitHub, in %s, under Rules, take the status check %s out of %s, "+
-		"or every pull request after waits on a check that never reports", then(committing), where, github.CheckName, ruleset)
+		"or every pull request after waits on a check that never reports", then, where, github.CheckName, ruleset)
 	return out.err
 }

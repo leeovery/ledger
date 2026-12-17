@@ -82,7 +82,10 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disab
 		return Disabled{}, &refusedError{why: fmt.Sprintf("the check on GitHub is off already: there's no %s, and no service %s", WorkflowPath, ServiceName)}
 	}
 	repo := p.Git(d.Git)
-	done, err := d.where(ctx, repo, in, serves)
+	done, err := d.where(ctx, repo, in)
+	if _, refused := errors.AsType[*refusedError](err); refused && !serves {
+		done, err = Disabled{}, nil // taking the workflow out alone needs no repository on GitHub
+	}
 	if err != nil {
 		return Disabled{}, err
 	}
@@ -127,16 +130,11 @@ func (d Disabler) deleteSecret(ctx context.Context, repo string) error {
 }
 
 // where is the repository on GitHub, and its default branch, that off
-// names. Where it removes the service, it needs the repository, to delete
-// the secret, and refuses as on does where it isn't known; else, taking
-// the workflow out alone, it needs neither, and names them only where they
-// are known. The branch only words the line on the required check, so
-// where it can't be read, as offline, that line names none.
-func (d Disabler) where(ctx context.Context, repo git.Repo, in Off, serves bool) (Disabled, error) {
+// names, refusing as on does where the repository isn't known. The branch
+// only words the line on the required check, so where it can't be read,
+// as offline, that line names none.
+func (d Disabler) where(ctx context.Context, repo git.Repo, in Off) (Disabled, error) {
 	name, origin, err := onGitHub(ctx, repo, in.Repo)
-	if _, refused := errors.AsType[*refusedError](err); refused && !serves {
-		return Disabled{}, nil
-	}
 	if err != nil {
 		return Disabled{}, err
 	}

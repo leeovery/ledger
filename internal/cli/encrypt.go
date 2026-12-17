@@ -9,6 +9,7 @@ import (
 	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/github"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
@@ -61,11 +62,10 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			keyless, err := github.Keyless(p)
-			if err != nil {
+			if err := writeEncryptOn(deps.Out, done, p.Rules().People); err != nil {
 				return err
 			}
-			return writeEncryptOn(deps.Out, done, p.Rules().People, keyless)
+			return sayKeyless(deps.Out, p)
 		},
 	}
 	cmd.Flags().StringVar(&key, "key", "", "the key in your keys folder to lock the project key for; the only one there if not given")
@@ -74,9 +74,8 @@ func newEncryptOnCommand(deps Deps) *cobra.Command {
 
 // writeEncryptOn says what turning encryption on did, and that the commit
 // is left to make, naming an access file of one of the people by their
-// current name in people; then, where the check on GitHub is keyless, to
-// give it a key.
-func writeEncryptOn(w io.Writer, done encryption.Enabled, people record.People, keyless bool) error {
+// current name in people.
+func writeEncryptOn(w io.Writer, done encryption.Enabled, people record.People) error {
 	out := &lines{w: w, people: people}
 	out.say("made the project key %s, locked for your key %s", done.Key, done.For)
 	if len(done.Kept) > 0 {
@@ -88,9 +87,18 @@ func writeEncryptOn(w io.Writer, done encryption.Enabled, people record.People, 
 	}
 	out.say("staged what git tracks of %s/ again, encrypted, and %s", record.Dir, settings.File)
 	out.say("next: commit %s and %s/, which git stores encrypted, and keeps plain on disk", settings.File, record.Dir)
-	if keyless {
-		out.say("then run ledger github on again, to give the check on GitHub a key of its own: set up while the record was plain, it reads no entries until it has one")
+	return out.err
+}
+
+// sayKeyless says to run ledger github on again where p's check on GitHub,
+// set up while the record was plain, has no key.
+func sayKeyless(w io.Writer, p project.Project) error {
+	keyless, err := github.Keyless(p)
+	if err != nil || !keyless {
+		return err
 	}
+	out := &lines{w: w}
+	out.say("then run ledger github on again, to give the check on GitHub a key of its own: set up while the record was plain, it reads no entries until it has one")
 	return out.err
 }
 
