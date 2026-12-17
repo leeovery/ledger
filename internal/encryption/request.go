@@ -74,17 +74,21 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 // ensurePersonsKey refuses held, whose keys open cur, where every access
 // file of cur a key of held is for is a service's: such a key is the
 // service's, as LEDGER_KEY gives it to a service, and never a person's
-// (D7nsx4).
+// (D7nsx4). Its fix names where each such key is, to take it away.
 func ensurePersonsKey(cur current, held keys.Held, people record.People) error {
-	var services []string
+	var services, moves []string
 	for _, e := range cur.accessFiles() {
-		if !holdsKey(held, e.file.Recipient()) {
+		k, ok := keyFor(held, e.file.Recipient())
+		if !ok {
 			continue
 		}
 		if _, person := e.Holder.Person(); person {
 			return nil
 		}
 		services = append(services, people.Label(string(e.Holder)))
+		if move := moveOut(k); !slices.Contains(moves, move) {
+			moves = append(moves, move)
+		}
 	}
 	if len(services) == 0 {
 		return nil
@@ -95,8 +99,18 @@ func ensurePersonsKey(cur current, held keys.Held, people record.People) error {
 	}
 	return &refusedError{
 		why: fmt.Sprintf("the keys here open no person's access file, only %s, and a service's key is never a person's", whose),
-		fix: "join with a key of your own: where LEDGER_KEY holds the service's key, unset it; then run ledger join again, which asks for access with your key, or one it makes",
+		fix: "join with a key of your own: " + record.AndList(moves) + "; then run ledger join again, which asks for access with your key, or one it makes",
 	}
+}
+
+// moveOut is how to take k, a service's key, from this machine's keys:
+// LEDGER_KEY unset, where it gives k, or else k's file moved out of the
+// keys folder.
+func moveOut(k keys.Key) string {
+	if k.Name() == "" {
+		return "unset LEDGER_KEY, which holds the service's key"
+	}
+	return fmt.Sprintf("move the service's key, the file %s, out of your keys folder", k.Name())
 }
 
 // askedInMerge is what Asking finds of person in a merge that left access
@@ -154,7 +168,16 @@ func (*KeyElsewhereError) Fix() string {
 // holdsKey reports whether held holds the key whose public key is
 // recipient.
 func holdsKey(held keys.Held, recipient string) bool {
-	return slices.ContainsFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == recipient })
+	_, ok := keyFor(held, recipient)
+	return ok
+}
+
+// keyFor is the key of held whose public key is recipient, if one is.
+func keyFor(held keys.Held, recipient string) (keys.Key, bool) {
+	if i := slices.IndexFunc(held.Keys, func(k keys.Key) bool { return k.Recipient() == recipient }); i >= 0 {
+		return held.Keys[i], true
+	}
+	return keys.Key{}, false
 }
 
 // Request asks for access to p's record for person: it writes their
@@ -221,7 +244,7 @@ func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed := access.Entries(names, p.Rules().People)
+	listed := access.Entries(names, p.Rules().People, p.Settings)
 	listed.Departed = nil
 	if refused := listed.Refused(); len(refused) > 0 {
 		return nil, faulty(refused[0])
@@ -230,11 +253,11 @@ func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	if _, err := readEntries(p, requests); err != nil {
 		return nil, err
 	}
-	out := make([]record.Person, 0, len(requests))
-	for _, e := range requests {
-		if person, ok := e.Holder.Person(); ok {
-			out = append(out, person)
-		}
+	out := make([]record.Person, len(requests))
+	for i, e := range requests {
+		// A request is named by a person's id alone, as access.EntryNamed
+		// reads it.
+		out[i], _ = e.Holder.Person()
 	}
 	return out, nil
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 	"github.com/leeovery/ledger/internal/shellword"
 )
 
@@ -112,6 +113,9 @@ type Listing struct {
 	// are passed over: the person has access, so the request asks for
 	// nothing.
 	Answered []Fault
+	// kept is how the record is kept, which the mend of each file refused
+	// follows.
+	kept settings.Settings
 }
 
 // Departure is an access file or request of one of the people who has
@@ -127,7 +131,7 @@ type Departure struct {
 func (l Listing) Refused() []Fault {
 	out := make([]Fault, 0, len(l.Unlisted)+len(l.Departed)+len(l.Misnamed))
 	for _, e := range l.Unlisted {
-		out = append(out, unlisted(e))
+		out = append(out, unlisted(e, l.kept))
 	}
 	for _, d := range l.Departed {
 		out = append(out, d.Fault)
@@ -160,12 +164,12 @@ func (l Listing) DepartedOf(holder record.Holder) []Entry {
 // given, passing over those Ignored. An access file or request named by an
 // id that people don't list, a person's or a service's, is unlisted; one of
 // someone who has left, or of a service removed, is departed; and any other
-// name that is neither one
-// of people's ids, nor a person's with ".request" after it, is misnamed. A
-// request beside its person's access file is answered, and left out of the
-// entries.
-func Entries(names []string, people record.People) Listing {
-	var l Listing
+// name that is neither one of people's ids, nor a person's with ".request"
+// after it, is misnamed. A request beside its person's access file is
+// answered, and left out of the entries. The mend of each file refused
+// follows kept, the record's settings: whether it is encrypted.
+func Entries(names []string, people record.People, kept settings.Settings) Listing {
+	l := Listing{kept: kept}
 	var read []Entry
 	granted := make(map[record.Holder]bool)
 	for _, name := range names {
@@ -175,9 +179,9 @@ func Entries(names []string, people record.People) Listing {
 		case shaped && !people.Holds(e.Holder):
 			l.Unlisted = append(l.Unlisted, e)
 		case !shaped:
-			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
+			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name, kept))
 		case people.Gone(e.Holder):
-			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people)})
+			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people, kept)})
 		default:
 			read = append(read, e)
 			granted[e.Holder] = granted[e.Holder] || !e.Request
@@ -196,8 +200,9 @@ func Entries(names []string, people record.People) Listing {
 // Read is data, what the file e names holds, as a File; or, where the file
 // is unfit, the fault that refuses it: data that isn't the access file or
 // request e names, or a request holding a ring, where a request holds only a
-// public key, and nothing locks the ring for it (D34w9t).
-func Read(e Entry, data []byte) (File, Fault, bool) {
+// public key, and nothing locks the ring for it (D34w9t). The mend follows
+// kept, the record's settings, as Entries' does.
+func Read(e Entry, data []byte, kept settings.Settings) (File, Fault, bool) {
 	f, err := Parse(data)
 	switch {
 	case err != nil:
@@ -206,7 +211,7 @@ func Read(e Entry, data []byte) (File, Fault, bool) {
 		return File{}, Fault{
 			Path: e.Path(),
 			Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-			Fix:  takeOut(e.Path()) + "; whoever it is for asks again with ledger join, for someone with access to grant them",
+			Fix:  takeOut(e.Path(), kept) + "; whoever it is for asks again with ledger join, for someone with access to grant them",
 		}, false
 	}
 	return f, Fault{}, true
@@ -220,34 +225,41 @@ func (e Entry) kind() string {
 	return "an access file"
 }
 
-// namesNoOne is the file at path named by no holder's id.
-func namesNoOne(path string) Fault {
+// namesNoOne is the file at path named by no holder's id, on a record kept
+// as kept says.
+func namesNoOne(path string, kept settings.Settings) Fault {
 	return Fault{
 		Path: path,
 		Why:  "names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and " + requestSuffix,
-		Fix:  takeOut(path) + "; whoever it was for joins with ledger join, for someone with access to grant them",
+		Fix:  takeOut(path, kept) + "; whoever it was for joins with ledger join, for someone with access to grant them",
 	}
 }
 
 // takeOut is the mend of path, a file that may hold a ring and is no one's
-// access file: rotate refuses while it is there, and once it is gone, a new
-// project key leaves any key it locked the ring for opening nothing after.
-func takeOut(path string) string {
+// access file, on a record kept as kept says. On an encrypted record,
+// rotate refuses while it is there, and once it is gone, a new project key
+// leaves any key it locked the ring for opening nothing after; on a plain
+// one, no ring locks anything, so taking it out is all.
+func takeOut(path string, kept settings.Settings) string {
+	if !kept.Encrypt {
+		return "take it out with git rm " + path
+	}
 	return "take it out with git rm " + path + ", then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after"
 }
 
 // unlisted is e, the access file or request of an id the people don't
-// list: a person's, whose line never goes (D3nyz2), or a service's, whose
-// line goes when it is removed, so its access file is taken out after it
-// (D7nsx4).
-func unlisted(e Entry) Fault {
+// list: a person's or a service's, whose line never goes, as leaving and
+// removing mark it (D3nyz2, D3kx4v), so it was taken out by hand. A
+// service is named in no entry, so its file is taken out, and its line
+// left out (D7nsx4).
+func unlisted(e Entry, kept settings.Settings) Fault {
 	if person, err := record.ParsePersonID(string(e.Holder)); err == nil {
 		return Fault{Path: e.Path(), Why: fmt.Sprintf("is %s of %s", e.kind(), record.UnlistedWhy(person)), Fix: record.UnlistedFix(person)}
 	}
 	return Fault{
 		Path: e.Path(),
 		Why:  fmt.Sprintf("is the access file of %s, a service's id %s doesn't list", e.Holder, record.PeopleFile),
-		Fix:  takeOut(e.Path()),
+		Fix:  takeOut(e.Path(), kept),
 	}
 }
 
@@ -256,14 +268,14 @@ func unlisted(e Entry) Fault {
 // it, which only those still on the project have (D3nyz2, D3kx4v). A
 // service removed is never named by ledger access remove, so its access
 // file is taken out by hand, then a rotate run, as for one named by no one.
-func departed(e Entry, people record.People) Fault {
+func departed(e Entry, people record.People, kept settings.Settings) Fault {
 	person, ok := e.Holder.Person()
 	if !ok {
 		service, _ := people.ServiceOf(string(e.Holder))
 		return Fault{
 			Path: e.Path(),
 			Why:  fmt.Sprintf("is an access file: %s was removed from the project on %s, and a service removed holds no access", service.Name, service.Left),
-			Fix:  takeOut(e.Path()),
+			Fix:  takeOut(e.Path(), kept),
 		}
 	}
 	return Fault{

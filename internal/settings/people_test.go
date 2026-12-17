@@ -147,7 +147,7 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a contact marked as having left",
 			text: "contacts = [\n  { id = \"c7hw2d\", name = \"counsel\", left = 2026-12-17 },\n]\n",
-			want: `.ledger/people.toml: unknown key "contacts.left"`,
+			want: `.ledger/people.toml: unknown key "contacts.left": a contact never leaves, nor is removed`,
 		},
 		{
 			name: "left given as text",
@@ -207,12 +207,12 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a person marked removed",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\", removed = 2026-12-17 },\n]\n",
-			want: `.ledger/people.toml: unknown key "people.removed"`,
+			want: `.ledger/people.toml: unknown key "people.removed": only a service is removed, and one of the people leaves, marked left`,
 		},
 		{
 			name: "a contact marked removed",
 			text: "contacts = [\n  { id = \"c7hw2d\", name = \"counsel\", removed = 2026-12-17 },\n]\n",
-			want: `.ledger/people.toml: unknown key "contacts.removed"`,
+			want: `.ledger/people.toml: unknown key "contacts.removed": a contact never leaves, nor is removed`,
 		},
 		{
 			name: "a service named as one of the people",
@@ -232,7 +232,7 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a service marked as having left",
 			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\", left = 2026-12-17 },\n]\n",
-			want: `.ledger/people.toml: unknown key "services.left"`,
+			want: `.ledger/people.toml: unknown key "services.left": only the people leave, and a service is removed, marked removed`,
 		},
 	}
 	for _, tt := range tests {

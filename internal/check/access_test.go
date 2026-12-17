@@ -72,10 +72,10 @@ func TestAccessFindingsRefuseEachFileThatIsntAnAccessFileOrARequest(t *testing.T
 
 	want := []Finding{
 		{File: ".ledger/access/build", Text: "names no one: an access file is named by the id of one of the people or a service, and a request by a person's id and .request; " +
-			"take it out with git rm .ledger/access/build, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them"},
+			"take it out with git rm .ledger/access/build; whoever it was for joins with ledger join, for someone with access to grant them"},
 		{File: ".ledger/access/sub", Text: "is a folder, and .ledger/access holds only access files and requests; take it out with git rm -r .ledger/access/sub"},
 		{File: ".ledger/access/" + dalia + ".request", Text: "holds a ring, and a request holds only a public key, as nothing locks the ring for a request; " +
-			"take it out with git rm .ledger/access/" + dalia + ".request, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it is for asks again with ledger join, for someone with access to grant them"},
+			"take it out with git rm .ledger/access/" + dalia + ".request; whoever it is for asks again with ledger join, for someone with access to grant them"},
 	}
 	if err != nil || !slices.Equal(problems, want) {
 		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)

@@ -102,7 +102,7 @@ func TestHeldReadsEachFileOfThePeopleStillOnTheProject(t *testing.T) {
 		"desk":           "a note\n",
 	}
 
-	got, faults := files.Held(merging)
+	got, faults := files.Held(merging, sealed)
 
 	if len(faults) != 0 || len(got) != 2 || got[access.Entry{Holder: "p4tq8n"}].Recipient() != lee || got[access.Entry{Holder: "p6gc8z", Request: true}].Recipient() != kim {
 		t.Errorf("Held() = %v, refusing %+v; want Lee's access file and Kim's request alone, Dana having left and desk no one's", got, faults)
@@ -120,7 +120,7 @@ func TestHeldPassesOverTheAccessFileOfAServiceRemoved(t *testing.T) {
 		"s4abcd": string(lock(t, newRing(t), newIdentity(t).Recipient().String()).Encode()),
 	}
 
-	got, faults := files.Held(removed)
+	got, faults := files.Held(removed, sealed)
 
 	if len(faults) != 0 || len(got) != 1 || got[access.Entry{Holder: "p4tq8n"}].Recipient() != lee {
 		t.Errorf("Held() = %v, refusing %+v; want Lee's access file alone, GitHub checks removed", got, faults)
@@ -130,7 +130,7 @@ func TestHeldPassesOverTheAccessFileOfAServiceRemoved(t *testing.T) {
 func TestHeldRefusesAFileOfAnIDThePeopleDontListAndOneThatIsntWhatItsNameSays(t *testing.T) {
 	files := access.Files{"p9zzzz": "recipient: x\n", "p8nbdy": "a note\n"}
 
-	_, faults := files.Held(merging)
+	_, faults := files.Held(merging, sealed)
 
 	paths := make([]string, len(faults))
 	for i, f := range faults {
@@ -233,6 +233,29 @@ func TestMergedRefusesAKeyEachSideChangedToAnother(t *testing.T) {
 	}
 	if !slices.Equal(faults, []access.Fault{want}) {
 		t.Errorf("Merged() of Sam's key changed on each side = %+v, want %+v", faults, want)
+	}
+}
+
+// A file neither side held where they parted, added on each for another
+// key, as a service brought back on each side is, has no state to go back
+// to: one side's is kept (D3kx4v).
+func TestMergedRefusesAKeyEachSideAddedForAnother(t *testing.T) {
+	keys := make(map[string]string)
+	for _, name := range []string{"lee", "audit's first", "audit's second"} {
+		keys[name] = newIdentity(t).Recipient().String()
+	}
+	audit := merging.WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "Nightly audit"}})
+
+	_, faults := access.Merged(keyed{"p4tq8n": "lee"}.held(t, keys), keyed{"p4tq8n": "lee", "s4abcd": "audit's first"}.held(t, keys),
+		keyed{"p4tq8n": "lee", "s4abcd": "audit's second"}.held(t, keys), audit)
+
+	want := access.Fault{
+		Path: ".ledger/access/s4abcd",
+		Why:  "is an access file for one public key on one side of the merge and another on the other, each added since they parted, and Nightly audit (service) keeps one key",
+		Fix:  "undo the merge with git merge --abort; on the branch whose key Nightly audit doesn't keep, put .ledger/access/s4abcd as the other branch holds it, and commit it; then merge again",
+	}
+	if !slices.Equal(faults, []access.Fault{want}) {
+		t.Errorf("Merged() of Nightly audit's key added on each side = %+v, want %+v", faults, want)
 	}
 }
 

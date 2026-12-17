@@ -335,7 +335,9 @@ func TestAServicesKeyNeitherJoinsNorCountsAsThePeoplesLastAccess(t *testing.T) {
 		defer p.cd(p.root)
 		code, stdout, stderr = p.ledger("", "join", "--name", "Pat")
 	})
-	if want := "ledger: the keys here open no person's access file, only that of the service Nightly audit, and a service's key is never a person's\n"; code != 1 || stdout != "" || !strings.HasPrefix(stderr, want) {
+	want := "ledger: the keys here open no person's access file, only that of the service Nightly audit, and a service's key is never a person's\n" +
+		"fix: join with a key of your own: unset LEDGER_KEY, which holds the service's key; then run ledger join again, which asks for access with your key, or one it makes\n"
+	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger join, LEDGER_KEY a service's key = %d, stdout %q, stderr %q; want 1, nothing, and %q", code, stdout, stderr, want)
 	}
 	if people := read(t, filepath.Join(clone, filepath.FromSlash(peopleFile))); strings.Contains(people, "Pat") {
@@ -343,5 +345,69 @@ func TestAServicesKeyNeitherJoinsNorCountsAsThePeoplesLastAccess(t *testing.T) {
 	}
 	if code, _, stderr := p.ledger("", "access", "remove", "Lee"); code != 1 || !strings.HasPrefix(stderr, "ledger: taking away the access file of Lee would leave none of the people's") {
 		t.Errorf("ledger access remove Lee, Nightly audit holding access = %d, stderr %q; want it refused, as a service's access never counts", code, stderr)
+	}
+}
+
+// noPersonKept is the refusal of a rotate in a merge that keeps the
+// access of services alone, as each side took a person's away.
+const noPersonKept = "ledger: the merge keeps none of the people's access files, as each side took away access the other kept, " +
+	"and writing the services' alone would lock every person out of the record: " +
+	"a service still holding access is no help, as its key may live only where no one can read it back, such as a repository's secret\n" +
+	"fix: undo the merge with git merge --abort; give one of the people access again on one side, with ledger access add NAME KEY, and commit it; then merge again\n"
+
+// The lockout merge: Lee, Sam and a service hold access. On a branch Lee
+// takes Sam's away, while on main Sam takes Lee's, so the merge keeps the
+// service's alone. Each person's machine, holding only its own key, is
+// refused with a fix a person can follow, never told to leave the merge to
+// a key that opens both sides, which only the service's does (D9ns72).
+func TestAMergeKeepingOnlyAServicesAccessRefusesEachPersonWithAFixTheyCanFollow(t *testing.T) {
+	t.Parallel()
+	for name, takeSams := range map[string][]string{
+		"access remove crossing access remove": {"access", "remove", "Sam"},
+		"leave crossing access remove":         {"leave", "Sam"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			p.giveSam()
+			p.mustLedger("service", "add", "Nightly audit", p.newService().public)
+			p.commit("Nightly audit given access")
+			p.git("push", "-q", "origin", "main")
+			sams := p.samsClone()
+			p.gitAt(sams, "config", "ledger.person", samID)
+			p.git("checkout", "-q", "-b", "without-sam")
+			p.mustLedger(takeSams...)
+			p.commit("Sam's access taken")
+			p.git("push", "-q", "origin", "without-sam")
+			p.asSam(func() {
+				p.cd(sams)
+				defer p.cd(p.root)
+				p.mustLedger("access", "remove", "Lee")
+				p.gitAt(sams, "commit", "-q", "-m", "Lee's access taken")
+				p.gitAt(sams, "push", "-q", "origin", "main")
+			})
+
+			p.git("checkout", "-q", "main")
+			p.git("pull", "-q", "--ff-only", "origin", "main")
+			if out, err := p.gitMay("merge", "-q", "--no-edit", "without-sam"); err == nil {
+				t.Fatalf("git merge on Lee's machine of two sides each taking access = %q, want it stopped", out)
+			}
+			code, stdout, stderr := p.ledger("", "access", "rotate")
+			if code != 1 || stdout != "" || stderr != noPersonKept {
+				t.Errorf("ledger access rotate in the merge on Lee's machine = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, noPersonKept)
+			}
+			p.asSam(func() {
+				p.gitAt(sams, "fetch", "-q", "origin")
+				if out, _, err := p.gitMayAt(sams, "merge", "-q", "--no-edit", "origin/without-sam"); err == nil {
+					t.Fatalf("git merge on Sam's machine of two sides each taking access = %q, want it stopped", out)
+				}
+				p.cd(sams)
+				defer p.cd(p.root)
+				code, stdout, stderr = p.ledger("", "access", "rotate")
+			})
+			if code != 1 || stdout != "" || stderr != noPersonKept {
+				t.Errorf("ledger access rotate in the merge on Sam's machine = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, noPersonKept)
+			}
+		})
 	}
 }

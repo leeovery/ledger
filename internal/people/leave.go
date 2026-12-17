@@ -119,12 +119,15 @@ func whoLeaves(people record.People, name string, keyboard record.Person) (recor
 
 // unknownLeaver refuses name, which names none of people: a contact, who
 // never leaves, as only people do, a service, which is removed instead
-// (D7nsx4), or no one.
+// (D7nsx4), or was already (D3kx4v), or no one.
 func unknownLeaver(people record.People, name string) error {
 	if _, err := people.Contact("NAME", name); err == nil {
 		return &refusedError{why: fmt.Sprintf("%s is a contact, outside Ledger, and only the people leave: a contact's line stays as it is", name)}
 	}
-	if service, ok := people.ServiceOf(name); ok {
+	switch service, ok := people.ServiceOf(name); {
+	case ok && service.HasLeft():
+		return &refusedError{why: fmt.Sprintf("%s is a service, removed on %s, and only the people leave", service.Name, service.Left)}
+	case ok:
 		return &refusedError{
 			why: fmt.Sprintf("%s is a service, and only the people leave", service.Name),
 			fix: "take it out with ledger service remove " + shellword.Quote(service.Name) + ", which takes its access too",

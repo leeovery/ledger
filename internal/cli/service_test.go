@@ -201,9 +201,10 @@ func TestTheSummaryNeverOffersAServiceWhenOnboarding(t *testing.T) {
 	}
 }
 
-// A removed service's access file, as a merge may bring back, is left out
-// of the list, as the check refuses it (D3kx4v).
-func TestAccessListLeavesOutARemovedServicesAccessFile(t *testing.T) {
+// A removed service's access file, as a merge may bring back, shows in the
+// list, marked, until taken out, as the check refuses it, as a departed
+// person's does (D3kx4v).
+func TestAccessListMarksARemovedServicesAccessFile(t *testing.T) {
 	l := encryptedAndSetUp(t)
 	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), checksRemoved)
 	key := publicKey(t)
@@ -216,7 +217,7 @@ func TestAccessListLeavesOutARemovedServicesAccessFile(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
 
-	if want := "Lee " + key + "\n"; code != 0 || stdout != want || stderr != "" {
+	if want := "Lee " + key + "\nGitHub checks (service, removed) " + key + "\n"; code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger access list, GitHub checks removed = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
 }

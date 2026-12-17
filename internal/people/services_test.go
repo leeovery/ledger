@@ -306,6 +306,18 @@ func TestLeaveRefusesAServiceSayingToRemoveIt(t *testing.T) {
 	}
 }
 
+func TestLeaveRefusesAServiceRemovedSayingSo(t *testing.T) {
+	w := newWorld(t, encrypted)
+	write(t, filepath.Join(w.root, ".ledger", "people.toml"), checksRemoved("2026-12-01"))
+	w.machine(lee)
+
+	_, err := w.leaver(&revoking{}).Leave(t.Context(), w.project(t), people.Leave{Name: "GitHub checks"})
+
+	if want := "GitHub checks is a service, removed on 2026-12-01, and only the people leave"; err == nil || err.Error() != want || fixOf(err) != "" {
+		t.Errorf("Leave(GitHub checks), removed = %v, fix %q; want %q, and no fix", err, fixOf(err), want)
+	}
+}
+
 // A service's id in ledger.person is refused as any setting that isn't a
 // person's id is, so a service is never the person at the keyboard.
 func TestAMachinesPersonHoldingAServicesIDIsRefused(t *testing.T) {
