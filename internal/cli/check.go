@@ -20,7 +20,7 @@ func newCheckCommand(deps Deps) *cobra.Command {
 		asJSON bool
 	)
 	cmd := &cobra.Command{
-		Use:   "check [--staged | --commit REV]",
+		Use:   "check [--staged | --commit REV [--since BASE]]",
 		Short: "Check the record, its session files and its pages",
 		Long: "Check the record: the log replays, nothing committed is changed or removed, each id named exists, and the " +
 			"pages cite only what is in force or open. It checks the working tree; with --staged, what the next commit " +
@@ -32,15 +32,19 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			"as a merge, a squash, a rebase, a cherry-pick or a stash of a branch that never migrated brings them, saying how to undo what brought them " +
 			"and bring them in again once migrated; every other command that reads the log, and ledger add, refuses them the same way. Where that " +
 			".ledger.toml keeps the record encrypted, it refuses a file under .ledger/ that git stored with a line left plain, " +
-			"as a machine without Ledger's filter stores it. Where the record is locked on this machine, it checks none of " +
-			"its content, and says so, naming the first line no key here opens. It prints " +
+			"as a machine without Ledger's filter stores it. With --since, it checks too every commit REV holds that BASE doesn't, as pre-push checks the commits it sends: " +
+			"on an encrypted record, it refuses the first that stored a line plain, and the first merge among them, REV aside, whose sides both changed the access files with no rotate run in it; " +
+			"a BASE of zeros, as GitHub gives for a branch pushed new, checks REV alone. Where the record is locked on this machine, as on a check run with no key, it reads no entries, " +
+			"and says so, naming the first line no key here opens, and judges only what stays plain: the people file, the access files and requests, the names of the record's files, " +
+			"plain lines, and access changed on both sides of a merge. Where GITHUB_ACTIONS is true, it reports no git hooks off, as GitHub runs none. It prints " +
 			"each problem and exits 1 if there is one, and reports without failing a page past its limit, a heading, " +
 			"the evidence path of an entry in force or a research report the log names that isn't there, which ledger add " +
 			"refuses as a line is written, a research report a page cites that isn't there, a pages entry in .ledger.toml " +
-			"that matches no file, the log, a Markdown file of the record, .ledger.toml or the .ledger/ folder that git ignores, once for each rule, and git hooks not turned on. A replaced entry's evidence is history, so its files may go.",
+			"that matches no file, the log, a Markdown file of the record, .ledger.toml or the .ledger/ folder that git ignores, once for each rule, and git hooks not turned on, but on GitHub Actions. A replaced entry's evidence is history, so its files may go.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags.commitGiven = cmd.Flags().Changed("commit")
+			flags.sinceGiven = cmd.Flags().Changed("since")
 			subject, err := flags.subject()
 			if err != nil {
 				return usageError{err}
@@ -77,6 +81,7 @@ func newCheckCommand(deps Deps) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&flags.staged, "staged", false, "check what the next commit holds")
 	cmd.Flags().StringVar(&flags.commit, "commit", "", "check what the commit REV holds")
+	cmd.Flags().StringVar(&flags.since, "since", "", "with --commit, check too every commit it holds that the commit BASE doesn't, as pre-push checks what it sends")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the problems and reports as JSON")
 	return cmd
 }
@@ -94,6 +99,8 @@ type checkFlags struct {
 	staged      bool
 	commit      string
 	commitGiven bool
+	since       string
+	sinceGiven  bool
 }
 
 // subject is what the flags ask the check to judge.
@@ -103,6 +110,12 @@ func (f checkFlags) subject() (check.Subject, error) {
 		return check.Subject{}, errors.New("check takes --staged or --commit, not both")
 	case f.commitGiven && f.commit == "":
 		return check.Subject{}, errors.New("--commit takes a revision, such as HEAD")
+	case f.sinceGiven && !f.commitGiven:
+		return check.Subject{}, errors.New("--since takes --commit too, naming the commit it checks since")
+	case f.sinceGiven && f.since == "":
+		return check.Subject{}, errors.New("--since takes a revision, such as main")
+	case f.sinceGiven:
+		return check.Since(f.commit, f.since), nil
 	case f.commitGiven:
 		return check.Commit(f.commit), nil
 	case f.staged:

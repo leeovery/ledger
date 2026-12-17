@@ -38,13 +38,24 @@ func (c Checker) crossing(ctx context.Context, repo git.Repo, v subjectView, s S
 		return nil, err
 	}
 	fix := fault.fix
-	if s.isCommit() {
+	switch {
+	case s.isCommit() && c.Hosted:
+		fix = mendHosted
+	case s.isCommit():
 		if fix, err = undoChecked(ctx, repo, v.tip, fault); err != nil {
 			return nil, err
 		}
 	}
 	return []Finding{{Text: fault.why + "; " + fix}}, nil
 }
+
+// mendHosted is how to mend a merge a host refuses, as GitHub's check of a
+// pull request, at the merge GitHub makes of it, or of a push to the
+// default branch: no one can undo the merge it checks, so the pull
+// request's branch takes the default branch in on a machine with the
+// hooks, rotated, or the default branch is rotated where the merge landed.
+const mendHosted = "on a machine with Ledger's hooks, merge the default branch into the pull request's branch, run ledger access rotate in the merge, commit it, " +
+	"and push the branch; where the merge is on the default branch already, run ledger access rotate there, commit it, and push"
 
 // settingsIn are the format and encrypt settings text, a .ledger.toml,
 // gives, each read alone, judging no other: all a merge's access is judged

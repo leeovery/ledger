@@ -27,17 +27,23 @@ const (
 const marker = "# Written by ledger github on."
 
 // workflow is the workflow's text: the default branch, quoted, then the
-// version of Ledger it installs, its tag, fill it.
+// version of Ledger it installs, its tag, fill it. A pull request is
+// checked at the commit merging it would make, with every commit it brings
+// since its base; a push, with every commit since the one it replaced.
 const workflow = marker + ` It checks the design record on each pull
 # request, at the commit merging it would make, and on each push to the
-# default branch. ledger migrate moves LEDGER_VERSION on with the record's
-# format, and ledger github off takes this file out.
+# default branch, with every commit each brings. ledger migrate moves
+# LEDGER_VERSION on with the record's format, and ledger github off takes
+# this file out.
 name: Ledger
 
 on:
   pull_request:
   push:
     branches: [%s]
+
+permissions:
+  contents: read
 
 env:
   LEDGER_VERSION: %s
@@ -49,12 +55,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+          cache: false
       - run: go install "github.com/leeovery/ledger/cmd/ledger@$LEDGER_VERSION"
-      - run: ledger check --commit HEAD
+      - run: ledger check --commit HEAD --since "$BASE"
         env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           LEDGER_KEY: ${{ secrets.` + SecretName + ` }}
 `
 

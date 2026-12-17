@@ -9,15 +9,20 @@ import (
 )
 
 // hooksReport reports, in githooks' words, what keeps Ledger's git hooks
-// from checking the record, then, in claudesetup's, what is missing of
-// Ledger's Claude Code setup in the working tree: why, and what to do.
-func hooksReport(ctx context.Context, repo git.Repo) ([]Finding, error) {
-	status, err := githooks.Read(ctx, repo)
-	if err != nil {
-		return nil, err
+// from checking the record, but on a host, which runs none; then, in
+// claudesetup's, what is missing of Ledger's Claude Code setup in the
+// working tree: why, and what to do.
+func (c Checker) hooksReport(ctx context.Context, repo git.Repo) ([]Finding, error) {
+	var reports []string
+	if !c.Hosted {
+		status, err := githooks.Read(ctx, repo)
+		if err != nil {
+			return nil, err
+		}
+		reports = status.Reports()
 	}
 	var findings []Finding
-	for _, text := range append(status.Reports(), claudesetup.Read(repo.Dir).Reports()...) {
+	for _, text := range append(reports, claudesetup.Read(repo.Dir).Reports()...) {
 		findings = append(findings, Finding{Text: text})
 	}
 	return findings, nil

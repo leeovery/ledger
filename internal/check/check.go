@@ -60,6 +60,7 @@ type Subject struct {
 	merge bool   // a merge git made, its pre-merge-commit hook run before MERGE_HEAD
 	rev   string // a commit, as the caller named it
 	push  *Push  // the push a commit goes in, where the pre-push hook checks it
+	since string // a commit before rev, as the caller named it, whose commits since it rev brings
 }
 
 // Push is a push, as git's pre-push hook gives it: the remote, by name or
@@ -99,6 +100,13 @@ func Merge() Subject { return Subject{index: true, merge: true} }
 // Commit is what the commit rev names holds.
 func Commit(rev string) Subject { return Subject{rev: rev} }
 
+// Since is what the commit rev names holds, and every commit it holds that
+// base doesn't, as a pull request or a push brings them to a host, which
+// runs no hooks: each judged as pre-push judges the commits it sends. A
+// base of zeros, as GitHub gives for a branch pushed new, brings nothing
+// to judge beside rev.
+func Since(rev, base string) Subject { return Subject{rev: rev, since: base} }
+
 // Pushed is what the commit rev names holds, pushed as p.
 func Pushed(rev string, p Push) Subject { return Subject{rev: rev, push: &p} }
 
@@ -127,6 +135,10 @@ type Checker struct {
 	// set none. A check of a merge names, from it, the branch the merge
 	// joins, where lines from before format 7 are found.
 	ReflogAction string
+	// Hosted is a check run on a host, such as GitHub Actions, which runs no
+	// git hooks: it reports none off, and says to mend a merge it refuses
+	// on a machine with them.
+	Hosted bool
 	// Migrations are the migrations this Ledger ships, migrate.Migrations():
 	// a commit at an older format is read through them, in memory, as the
 	// format the project's Ledger writes.
@@ -226,7 +238,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	hooks, err := hooksReport(ctx, repo)
+	hooks, err := c.hooksReport(ctx, repo)
 	if err != nil {
 		return Result{}, err
 	}
@@ -238,8 +250,15 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	b, err := c.brought(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(b.plain) > 0 {
+		v.plain = nil // the commit that stored the line is named, with how to rewrite it
+	}
 	return Result{
-		Problems:  slices.Concat(v.plain, accessProblems, crossed, found.problems),
+		Problems:  slices.Concat(v.plain, b.plain, accessProblems, crossed, b.crossed, found.problems),
 		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
 		Format:    v.format,
 		Encrypted: v.p.Settings.Encrypt,

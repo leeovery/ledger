@@ -35,7 +35,8 @@ func main() {
 
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
-// interrupted. From the environment, Ledger reads the PATH, where it finds
+// interrupted. From the environment, Ledger reads GITHUB_ACTIONS, which
+// GitHub Actions sets to true where a check runs on it; the PATH, where it finds
 // the ledger git's hooks and filter call, and gh, which keeps the secret of
 // the check on GitHub; LEDGER_KEY, a key given beside the keys folder; and
 // XDG_CONFIG_HOME, or else HOME, for where the keys folder is. The git and
@@ -64,7 +65,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Out:            stdout,
 		Err:            stderr,
 		ReadFile:       os.ReadFile,
-		Checker:        check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION")},
+		Checker:        check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION"), Hosted: os.Getenv("GITHUB_ACTIONS") == "true"},
 		Initialiser:    setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
 		Guard:          claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:            git.Exec{},

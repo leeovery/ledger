@@ -232,3 +232,17 @@ func TestMigrateByADevelopmentBuildLeavesTheWorkflowSayingWhy(t *testing.T) {
 		t.Errorf("ledger migrate by a development build left the workflow %q, want it as it was", got)
 	}
 }
+
+func TestCheckSinceIsAUsageErrorWithoutCommit(t *testing.T) {
+	for _, args := range [][]string{{"check", "--since", "main"}, {"check", "--commit", "HEAD", "--since", ""}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			l := newLedger(t)
+
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != 2 || stdout != "" || !strings.HasPrefix(stderr, "ledger: --since takes") {
+				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 2, the usage refused", args, code, stdout, stderr)
+			}
+		})
+	}
+}
