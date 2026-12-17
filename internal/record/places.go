@@ -117,6 +117,8 @@ func (s Section) formError(field string) error {
 		return fmt.Errorf("%s names a section of Claude's session file, but Claude keeps none: a session file is a person's", field)
 	case !s.complete():
 		return fmt.Errorf("%s must name its section's day, person and heading, as %s", field, wholeSection)
+	case !personPattern.MatchString(string(s.Person)):
+		return fmt.Errorf("%s's person must be a person's id, such as p4tq8n, not %q", field, s.Person)
 	}
 	return nil
 }

@@ -176,6 +176,26 @@ func (p People) Person(field, word string) (Person, error) {
 	return one(field, word, found)
 }
 
+// SectionPerson reads word, given in field as the person of a session
+// file's section, as their id: an id as it is, whether or not they are one
+// of the people now, as a session file stays its person's once they leave
+// (D90); or the name of one of the people now. Claude it reads as Claude,
+// whose section Places refuses, as Claude keeps no session file.
+func (p People) SectionPerson(field, word string) (Person, error) {
+	if IsClaude(word) {
+		return Claude, nil
+	}
+	if id, err := ParsePersonID(word); err == nil {
+		return id, nil
+	}
+	found := matching(p.persons, word)
+	if len(found) == 0 {
+		return "", fmt.Errorf("%s names %s, who isn't one of the people now: a section names its person by the id their session file is named for, such as p4tq8n, or by the name of one of the people now",
+			field, word)
+	}
+	return one(field, word, found)
+}
+
 // Contact reads word, a name or an id, as one of the contacts, by their id.
 // field names what gave it, in the refusal. It refuses a word that names no
 // contact, or one of the people, and a name two contacts share.

@@ -369,8 +369,8 @@ func writePastLimit(out *lines, past []check.PastLimit) {
 }
 
 // writeLiveSpecs counts the live specs, then lists every one, a line each:
-// its path from .ledger/, the decision signing it off, and the open
-// questions it cites.
+// its path from the repository's root, the decision signing it off, and
+// the open questions it cites.
 func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
 	if len(specs) == 0 {
 		out.say("live specs: none")
@@ -378,7 +378,7 @@ func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
 	}
 	out.say("live specs: %d, all below", len(specs))
 	for _, s := range specs {
-		out.say("- %s: %s", s.Path, specStanding(s, state))
+		out.say("- %s: %s", fromRoot(s.Path), specStanding(s, state))
 	}
 }
 

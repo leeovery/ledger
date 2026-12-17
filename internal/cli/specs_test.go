@@ -29,8 +29,8 @@ func TestAgentListsEachLiveSpecWithItsSignOffAndTheOpenQuestionsItCites(t *testi
 		t.Fatalf("ledger agent = %d, stderr %q", code, stderr)
 	}
 	want := "affected: D2, D3\nlive specs: 2, all below\n" +
-		"- specs/billing.md: not signed off; cites open Q2\n" +
-		"- specs/ipad.md: signed off by D7; cites open Q2\n\n"
+		"- .ledger/specs/billing.md: not signed off; cites open Q2\n" +
+		"- .ledger/specs/ipad.md: signed off by D7; cites open Q2\n\n"
 	if !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with specs:\n%s\nwant it to hold %q", stdout, want)
 	}
@@ -43,7 +43,7 @@ func TestAgentListsEveryLiveSpec(t *testing.T) {
 	for i := range 12 {
 		name := fmt.Sprintf("spec-%02d.md", i+1)
 		write(t, filepath.Join(l.root, ".ledger", "specs", name), "# Spec\n")
-		want.WriteString("- specs/" + name + ": not signed off\n")
+		want.WriteString("- .ledger/specs/" + name + ": not signed off\n")
 	}
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")

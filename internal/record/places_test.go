@@ -91,9 +91,9 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 			want: `said's heading must be a heading's slug: lower-cased, its punctuation dropped and its spaces turned to hyphens, as billing, not "1-dec-2026/the-ipad-key"`,
 		},
 		{
-			name: "a person by name, whose session file there is none of",
+			name: "a person by name, as a line of the log never names one",
 			said: section("2026-12-01", "Lee", "the-ipad-key"),
-			want: "said sessions/2026/12/01-Lee.md#the-ipad-key, but sessions/2026/12/01-Lee.md does not exist",
+			want: `said's person must be a person's id, such as p4tq8n, not "Lee"`,
 		},
 		{
 			name: "Claude's session file",
@@ -392,12 +392,14 @@ func TestAddFillsInTheSectionASaidLeavesOut(t *testing.T) {
 		{"another person's file, by their name", dalia, obj{"day": "2026-12-01", "person": "Lee", "heading": "the-ipad-key"},
 			`{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
 		{"the whole section", dalia, saidJSON, `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
+		{"the file of someone no longer among the people, by their id", lee, obj{"day": "2026-12-11", "person": "p9gxne", "heading": "billing"},
+			`{"day":"2026-12-11","person":"p9gxne","heading":"billing"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.keyboard = tt.keyboard
-			for _, who := range []Person{lee, dalia} {
+			for _, who := range []Person{lee, dalia, "p9gxne"} {
 				w.files.text[Session{Day: "2026-12-11", Person: who}.Path()] = "# 11 Dec 2026\n\n## Billing\n"
 			}
 

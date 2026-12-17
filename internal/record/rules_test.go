@@ -82,9 +82,22 @@ func TestAddRefuses(t *testing.T) {
 			want:  `new entry: said's day must be a day, such as 2026-12-11, not "1 Dec"`,
 		},
 		{
-			name:  "said naming someone who isn't one of the people",
+			name:  "said naming by name someone who isn't one of the people",
 			entry: dec("said", obj{"day": "2026-12-01", "person": "Sam", "heading": "the-ipad-key"}),
-			want:  "new entry: said names Sam, who isn't one of the people, nor Claude",
+			want: "new entry: said names Sam, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "said naming a contact's id",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "c7hw2d", "heading": "the-ipad-key"}),
+			want: "new entry: said names c7hw2d, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "cites naming a contact by name",
+			entry: dec("cites", []any{obj{"day": "2026-12-01", "person": "counsel", "heading": "the-ipad-key"}}),
+			want: "new entry: cites names counsel, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
 		},
 		{
 			name:  "said naming Claude's session file",

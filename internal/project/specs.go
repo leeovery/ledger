@@ -146,13 +146,13 @@ func (ss Specs) Live() Specs {
 	return slices.DeleteFunc(slices.Clone(ss), func(s Spec) bool { return s.Built })
 }
 
-// Citing are the paths, from .ledger/, of the specs that cite id, in order;
-// an empty list, not nil, where none does.
+// Citing are the paths, from the repository's root, of the specs that cite
+// id, in order; an empty list, not nil, where none does.
 func (ss Specs) Citing(id record.ID) []string {
 	paths := []string{}
 	for _, s := range ss {
 		if slices.Contains(s.Cites, id) {
-			paths = append(paths, s.Path)
+			paths = append(paths, path.Join(Dir, s.Path))
 		}
 	}
 	return paths

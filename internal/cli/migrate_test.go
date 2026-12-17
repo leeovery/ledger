@@ -224,10 +224,7 @@ func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
 	l.writes = 3
 	l.stages([]string{".ledger.toml"})
 	l.git.Stdout(personRead, "Lee\n")
-	// Before format 7 people are named by name, so said names Lee's
-	// session file by his.
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "01-Lee.md"), session)
-	keep := entry("keep", "by", q("Lee"), "said", said, "id", q("D3"), "relies_on", `["D4"]`)
+	keep := entry("keep", "by", q("Lee"), "said", saidLine, "id", q("D3"), "relies_on", `["D4"]`)
 	log := read(t, l.root, ".ledger/record.jsonl")
 
 	code, _, stderr := l.run(t.Context(), keep, "add")
@@ -264,10 +261,7 @@ func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
 	l.writes = 4
 	l.stages([]string{".ledger.toml"})
 	l.git.Stdout(personRead, "Lee\n")
-	// Before format 7 people are named by name, so said names Lee's
-	// session file by his.
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "01-Lee.md"), session)
-	withdraw := entry("withdraw", "by", q("Lee"), "said", said, "id", q("D1"), "why", q("Recorded before it was settled."))
+	withdraw := entry("withdraw", "by", q("Lee"), "said", saidLine, "id", q("D1"), "why", q("Recorded before it was settled."))
 	log := read(t, l.root, ".ledger/record.jsonl")
 
 	code, _, stderr := l.run(t.Context(), withdraw, "add")

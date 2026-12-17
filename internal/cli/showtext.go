@@ -17,8 +17,8 @@ import (
 // it and the area it is in now, a line for each of its fields, a line naming
 // a question's parts where it has any, a blank line, then a line for each
 // thing that has happened to it, each said as what happened, its date, and
-// by whom, and last the specs citing it, by their paths from .ledger/, where
-// any do. Each person and contact is named by their current name in people,
+// by whom, and last the specs citing it, by their paths from the
+// repository's root, where any do. Each person and contact is named by their current name in people,
 // and where it was said, each place it cites and each spec it names, as at
 // says each lies now (D2raru).
 func writeHistory(w io.Writer, h record.History, specs []string, people record.People, at where) error {
@@ -71,8 +71,8 @@ func writeHistory(w io.Writer, h record.History, specs []string, people record.P
 	return out.err
 }
 
-// writeCitingSpecs names the specs citing an entry, by their paths from
-// .ledger/, after indent; nothing where none does.
+// writeCitingSpecs names the specs citing an entry, by their paths from the
+// repository's root, after indent; nothing where none does.
 func writeCitingSpecs(out *lines, indent string, specs []string) {
 	if len(specs) > 0 {
 		out.say("%scited by specs: %s", indent, strings.Join(specs, ", "))

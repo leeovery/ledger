@@ -44,6 +44,8 @@ func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
 		dec("D2", "by", q("Claude"), "with", q(lee), "said", natashas),
 		dec("D3", "by", q("Natasha")),
 		question("Q2", "for", q("Natasha")),
+		// A section names a session file, which stays its person's once they
+		// leave (D90), so it is no name of one of the people now.
 		dec("D4", "said", natashas),
 		dec("D5", "cites", "["+natashas+"]"),
 	})
@@ -55,8 +57,6 @@ func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
 	want := []Finding{
 		{File: logPath, Line: 4, Text: "by names Natasha, who isn't one of the people, nor Claude"},
 		{File: logPath, Line: 5, Text: "for names Natasha, who isn't one of the people, nor Claude"},
-		{File: logPath, Line: 6, Text: "said names p2ntsh, who isn't one of the people"},
-		{File: logPath, Line: 7, Text: "cites names p2ntsh, who isn't one of the people"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
 		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
@@ -296,6 +296,8 @@ func TestJudgeRefusesAFileUnderSessionsOutsideTheLayout(t *testing.T) {
 		".ledger/sessions/2026/12/02-lee.md", "# 2 Dec\n",
 		".ledger/sessions/.DS_Store", "x",
 		".ledger/sessions/2026/12/.02-p4tq8n.md.swp", "x",
+		".ledger/sessions/2026/12/03-c7hw2d.md", "# A contact's\n",
+		".ledger/sessions/2026/12/03-p1abcd.md", "# No id's shape\n",
 	)
 
 	got := problems(t, tree)
@@ -305,34 +307,12 @@ func TestJudgeRefusesAFileUnderSessionsOutsideTheLayout(t *testing.T) {
 	want := []Finding{
 		{File: ".ledger/sessions/2026-12-02.md", Text: why},
 		{File: ".ledger/sessions/2026/12/02-lee.md", Text: why},
+		{File: ".ledger/sessions/2026/12/03-c7hw2d.md", Text: why},
+		{File: ".ledger/sessions/2026/12/03-p1abcd.md", Text: why},
 		{File: ".ledger/sessions/2026/12/notes.txt", Text: why},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
-	}
-}
-
-func TestJudgeKeepsASessionFileTheLineageHoldsOfSomeoneSinceTakenOut(t *testing.T) {
-	daliasFile := ".ledger/sessions/2026/12/02-p9zzzz.md"
-	tests := []struct {
-		name string
-		l    lineage
-	}{
-		{"HEAD holding it", holding(head(files(daliasFile, "# 2 Dec\n")))},
-		{"the default branch holding it", holding(onMain(files(daliasFile, "# 2 Dec\n")))},
-		{"a commit the default branch holds", lineage{onDefault: true}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			v := inCommit(newProject(t, plainSettings), ledgerTree(nil, daliasFile, "# 2 Dec\n"))
-			v.lineage = tt.l
-
-			got, err := judge(t.Context(), v)
-
-			if err != nil || len(got.problems) != 0 {
-				t.Errorf("judge() of a session file of someone no longer listed, %s, = %+v, %v; want no problems", tt.name, got.problems, err)
-			}
-		})
 	}
 }
 
@@ -353,14 +333,10 @@ func TestJudgeRefusesALiveSpecNamedAsABuiltSpecIs(t *testing.T) {
 	}
 }
 
-func TestJudgeRefusesASessionFileNamingNoPersonOfTheProject(t *testing.T) {
+func TestJudgeComparesNoSessionFilesPersonWithThePeopleNow(t *testing.T) {
 	tree := ledgerTree(nil, ".ledger/sessions/2026/12/02-p9zzzz.md", "# 2 Dec\n")
 
-	got := problems(t, tree)
-
-	want := []Finding{{File: ".ledger/sessions/2026/12/02-p9zzzz.md",
-		Text: "is the session file of p9zzzz, who isn't one of the project's people: a session file is named for its person's id, as .ledger/people.toml lists them"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("judge() =\n%+v\nwant\n%+v", got, want)
+	if got := problems(t, tree); len(got) != 0 {
+		t.Errorf("judge() of the session file of someone no longer listed = %+v, want no problems: it stays theirs (D90)", got)
 	}
 }

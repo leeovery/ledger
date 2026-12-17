@@ -62,11 +62,11 @@ func NewRules(people People) Rules {
 	return Rules{Kinds: DefaultKinds(), People: people}
 }
 
-// Resolve is e with each name in by, for, agreed, ask and from, and the
-// person of each section its said and cites name, read as the id of whom it
-// names, as People reads it: Claude writes names, and the record holds ids
-// (D5pgvw). It refuses a name that matches no one, Claude in agreed, and a
-// contact where a person goes, or the reverse.
+// Resolve is e with each name in by, for, agreed, ask and from read as the
+// id of whom it names, as People reads it, and the person of each section
+// its said and cites name as SectionPerson reads it: Claude writes names, and
+// the record holds ids (D5pgvw). It refuses a name that matches no one,
+// Claude in agreed, and a contact where a person goes, or the reverse.
 func (r Rules) Resolve(e Entry) (Entry, error) {
 	e = e.clone()
 	var err error
@@ -104,7 +104,7 @@ func (r Rules) place(field string, p Place) (Place, error) {
 	if p.Frozen != "" || p.Section.Person == "" {
 		return p, nil
 	}
-	who, err := r.People.Person(field, string(p.Section.Person))
+	who, err := r.People.SectionPerson(field, string(p.Section.Person))
 	p.Section.Person = who
 	return p, err
 }
@@ -132,11 +132,12 @@ func (r Rules) agreer(who Person) (Person, error) {
 	return p, err
 }
 
-// EnsurePeople refuses an entry that names, by id, someone who isn't one of
-// the people now, in by, for, agreed and with, Claude aside in by and for;
-// or who isn't one of the contacts now, in ask and from. Only a new entry is
-// held to it: one already in the record keeps whoever it names, though they
-// have since left (D90).
+// EnsurePeople refuses e where it names, by id, someone who isn't one of the
+// people now, in by, for, agreed or with, Claude aside in by and for; or
+// someone who isn't one of the contacts now, in ask or from. A said or cites
+// is no such name: the session file it names stays its person's once they
+// leave. Its callers hold only a new entry to it: one already in the record
+// keeps whoever it names, though they have since left (D90).
 func (r Rules) EnsurePeople(e Entry) error {
 	for _, n := range e.persons() {
 		if n.who != "" && (!n.claude || n.who != Claude) && !r.People.Has(n.who) {

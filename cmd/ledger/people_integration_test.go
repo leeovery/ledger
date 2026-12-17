@@ -147,30 +147,101 @@ func TestTwoPeopleWritingTheirOwnSessionFilesOnOneDayMergeAndRebaseWithNoConflic
 	}
 }
 
-func TestASessionFileOfSomeoneTakenOutOfThePeopleStaysValidAndANewOneIsRefused(t *testing.T) {
-	t.Parallel()
+// withDalia is a flow listing Lee and Dalia, holding D1, committed and
+// pushed.
+func withDalia(t *testing.T) *flow {
+	t.Helper()
 	f := newFlow(t)
 	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndDalia)
-	daliasFile := ".ledger/sessions/2026/12/01-" + dalia + ".md"
-	write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 1 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
 	f.decide("first", "the-ipad-key", "")
-	f.commit("Dalia's talk")
+	f.commit("D1, Dalia listed")
 	f.git("push", "-q", "origin", "main")
-	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
-	f.decide("second", "the-ipad-key", "")
+	return f
+}
+
+// daliaLeaves takes Dalia out of the people on main, and commits and pushes
+// it.
+func (f *flow) daliaLeaves() {
+	f.t.Helper()
+	f.git("checkout", "-q", "main")
+	write(f.t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
+	f.commit("Dalia leaves")
+	f.git("push", "-q", "origin", "main")
+}
+
+// daliasFile is Dalia's session file of 2 Dec, from the repository's root.
+const daliasFile = ".ledger/sessions/2026/12/02-" + dalia + ".md"
+
+func TestABranchMadeBeforeSomeoneLeftComesTogetherWithMainAndPushes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		together [][]string // the commands that bring side onto main, from side
+	}{
+		{"merged", [][]string{{"checkout", "-q", "main"}, {"merge", "-q", "--no-ff", "-m", "merge side", "side"}}},
+		{"rebased", [][]string{{"rebase", "-q", "main"}, {"checkout", "-q", "main"}, {"merge", "-q", "--ff-only", "side"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := withDalia(t)
+			f.git("checkout", "-q", "-b", "side")
+			write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
+			f.commit("Dalia's talk on side")
+			f.daliaLeaves()
+			f.git("checkout", "-q", "side")
+
+			for _, args := range tt.together {
+				if out, err := f.gitMay(args...); err != nil {
+					t.Fatalf("git %s, Dalia's session file on side and Dalia gone from main = %v, %q; want it through, the hooks passing",
+						strings.Join(args, " "), err, out)
+				}
+			}
+
+			for _, args := range [][]string{{"check"}, {"check", "--commit", "HEAD"}} {
+				if code, stdout, stderr := f.ledger("", args...); code != 0 || stdout != "" || stderr != "" {
+					t.Errorf("ledger %s on main = %d, stdout %q, stderr %q; want 0 and nothing", strings.Join(args, " "), code, stdout, stderr)
+				}
+			}
+			if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+				t.Errorf("git push of main holding Dalia's session file = %v, %q; want the pre-push check to pass", err, out)
+			}
+		})
+	}
+}
+
+func TestASessionFileOfSomeoneWhoLeftCommitsAsAnyOtherDoes(t *testing.T) {
+	t.Parallel()
+	f := withDalia(t)
+	f.daliaLeaves()
+	write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n")
 	f.git("add", "-A")
 
-	if out, err := f.gitMay("commit", "-q", "-m", "Dalia leaves"); err != nil {
-		t.Fatalf("git commit once Dalia leaves the people = %v, %q; want her committed session file kept, and the commit through", err, out)
+	if out, err := f.gitMay("commit", "-q", "-m", "Dalia's file"); err != nil {
+		t.Errorf("git commit of a session file of Dalia's, who has left = %v, %q; want it through: nothing compares its id with the people", err, out)
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
-		t.Fatalf("git push once Dalia leaves the people = %v, %q; want it through", err, out)
+		t.Errorf("git push of it = %v, %q; want the pre-push check to pass", err, out)
 	}
-	write(t, filepath.Join(f.root, ".ledger", "sessions", "2026", "12", "02-"+dalia+".md"), "# 2 Dec 2026\n")
+}
+
+func TestASaidAndACitesIntoTheFileOfSomeoneWhoLeftAreAccepted(t *testing.T) {
+	t.Parallel()
+	f := withDalia(t)
+	write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
+	f.commit("Dalia's talk")
+	f.daliaLeaves()
+	daliasKeys := `{"day":"2026-12-02","person":"` + dalia + `","heading":"keys"}`
+
+	said := f.add(`{"type":"decision","by":"Lee","said":` + daliasKeys + `,"area":"a","title":"said","text":"x"}`)
+	cites := f.add(`{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"cites":[` + daliasKeys + `],"area":"a","title":"cites","text":"x"}`)
 	f.git("add", "-A")
-	out, err := f.gitMay("commit", "-q", "-m", "a new file of Dalia's")
-	if want := "is the session file of " + dalia + ", who isn't one of the project's people"; err == nil || !strings.Contains(out, want) {
-		t.Errorf("git commit of a new session file of Dalia's, who has left = %v, %q; want it refused, saying %q", err, out, want)
+
+	if out, err := f.gitMay("commit", "-q", "-m", said+" and "+cites); err != nil {
+		t.Errorf("git commit of %s and %s, naming a section of Dalia's file = %v, %q; want it through", said, cites, err, out)
+	}
+	if _, shown, _ := f.ledger("", "show", cites); !strings.Contains(shown, "\ncites: "+daliasFile+"#keys\n") {
+		t.Errorf("ledger show %s:\n%s\nwant it to cite %s#keys", cites, shown, daliasFile)
 	}
 }
 

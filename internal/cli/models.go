@@ -35,8 +35,8 @@ type ShowResult struct {
 	Withdrawal jsontext.Value   `json:"withdrawal,omitzero"` // the withdraw entry that took it out, if one did
 	ReliedOnBy []ShowReliant    `json:"relied_on_by"`
 	// Specs are the specs, live or built, citing the entry, by their paths
-	// from .ledger/: show and area fill it, empty where none does; the
-	// other reads leave it out.
+	// from the repository's root: show and area fill it, empty where none
+	// does; the other reads leave it out.
 	Specs []string `json:"specs,omitzero"`
 	// Parts are the questions part of a question, in the order made: show
 	// and area fill it on a question, empty where it has none; other kinds
