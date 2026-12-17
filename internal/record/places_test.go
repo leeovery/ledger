@@ -53,6 +53,8 @@ func TestASaidOrCitesNamesAHeadingThatIsThere(t *testing.T) {
 }
 
 func TestASaidOrCitesIsRefused(t *testing.T) {
+	// A line of the log holds a section whole, never a heading alone.
+	const notAPlace = "said must be a session file's section, as " + wholeSection + "; or a frozen file's <path>#<slug>/<slug>, not "
 	tests := []struct {
 		name string
 		said Place
@@ -128,17 +130,17 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a path that climbs out of .ledger",
 			said: frozen("history/../sessions/2026-12-01.md#the-ipad-key"),
-			want: `said must be ` + placeShape + `, not "history/../sessions/2026-12-01.md#the-ipad-key"`,
+			want: notAPlace + `"history/../sessions/2026-12-01.md#the-ipad-key"`,
 		},
 		{
 			name: "a path that isn't plain",
 			said: frozen("history/space-homing/../space-homing/log.md#decision"),
-			want: `said must be ` + placeShape + `, not "history/space-homing/../space-homing/log.md#decision"`,
+			want: notAPlace + `"history/space-homing/../space-homing/log.md#decision"`,
 		},
 		{
 			name: "a zeroth match",
 			said: frozen(frozenLog + "decision~0"),
-			want: `said must be ` + placeShape + `, not "history/space-homing/log.md#decision~0"`,
+			want: notAPlace + `"history/space-homing/log.md#decision~0"`,
 		},
 		{
 			name: "a frozen file that doesn't exist",

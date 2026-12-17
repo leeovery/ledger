@@ -467,10 +467,11 @@ func (m peopleMove) did(n counts, moved map[string]string, left []string) string
 		fmt.Fprintf(&did, "; moved %s into %s/<year>/<month>/<day>-%s.md, as %s's", countOf(len(m.sessions), "session file"), project.SessionsDir, m.owner.ID, m.owner.Name)
 	}
 	if len(left) > 0 {
-		fmt.Fprintf(&did, "; left each file under sessions/ that is no session file where it is: %s; only session files may lie there, so move each out with git mv",
-			record.AndList(left))
+		fmt.Fprintf(&did, "; left each file under sessions/ that is no session file where it is: %s; only session files may lie there, "+
+			"so move each out of sessions/, with git mv where git tracks it", record.AndList(left))
 	}
-	fmt.Fprintf(&did, "; rewrote %s of the log to name the people by id, and the sections of session files and the specs by name", countOf(n.rewritten, "line"))
+	fmt.Fprintf(&did, "; rewrote %s of the log to name the people by id, the sections of session files and the specs by name, "+
+		"and the session files evidence names by the paths they moved to", countOf(n.rewritten, "line"))
 	if n.gone > 0 {
 		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", countOf(n.gone, "line"))
 	}

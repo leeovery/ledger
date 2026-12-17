@@ -116,7 +116,7 @@ func writeShownJSON(w io.Writer, found shown, specs project.Specs, at where) err
 		}
 		r.Specs = specs.Citing(h.Entry.ID)
 		r.Parts = partIDs(h)
-		r.Paths = at.paths(h.Entry)
+		r.Paths = at.paths(h)
 		results[i] = r
 	}
 	if found.OldID == "" {

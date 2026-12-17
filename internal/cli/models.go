@@ -42,19 +42,25 @@ type ShowResult struct {
 	// and area fill it on a question, empty where it has none; other kinds
 	// and the other reads leave it out.
 	Parts []string `json:"parts,omitzero"`
-	// Paths are where the entry's said, cites and specs lie now, beside the
-	// names its line holds: show fills it; the other reads leave it out.
+	// Paths are where the entry's said, cites, specs and evidence lie now,
+	// beside what its line holds, and an experiment's progress entries':
+	// show fills it; the other reads leave it out.
 	Paths *ShowPaths `json:"paths,omitzero"`
 }
 
-// ShowPaths are where an entry's said, each of its cites and each of its
-// specs lie now, each by its path from the repository's root: a session
-// file's built from the layout, and a spec's, or a cites into one, live or
-// built, as it lies. Said is "" for an entry with none, as a retag.
+// ShowPaths are where an entry's said, each of its cites, specs and
+// evidence lie now, each by its path from the repository's root: a session
+// file's built from the layout, a spec's, or a cites into one, live or
+// built, as it lies, and evidence naming no path in the repository, as a
+// web address, as it is. Said is "" for an entry with none, as a retag.
+// Progress are an experiment's progress entries' own, one for each in
+// trial.progress, in its order; other kinds leave it out.
 type ShowPaths struct {
-	Said  string   `json:"said,omitempty"`
-	Cites []string `json:"cites"`
-	Specs []string `json:"specs"`
+	Said     string      `json:"said,omitempty"`
+	Cites    []string    `json:"cites"`
+	Specs    []string    `json:"specs"`
+	Evidence []string    `json:"evidence"`
+	Progress []ShowPaths `json:"progress,omitzero"`
 }
 
 // ShowOldIDResult is what ledger show --json shows for an id no entry has

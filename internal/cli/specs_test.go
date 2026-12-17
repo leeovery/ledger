@@ -77,33 +77,53 @@ func TestReadsNameTheSpecsCitingAnEntry(t *testing.T) {
 	}
 }
 
-func TestShowGivesWhereEachPlaceAndSpecAnEntryNamesLiesNow(t *testing.T) {
+func TestShowGivesWhereEachPathAnEntryNamesLiesNow(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, ".ledger", "specs", "ipad.md"), "# iPad\n")
 	write(t, filepath.Join(l.root, ".ledger", "specs", "built", "first.md"), "# First\n")
-	l.add(dec("specs", `["ipad","first"]`, "cites", `["specs/first.md#first"]`))
-
-	_, text, _ := l.run(t.Context(), "", "show", "D1")
-	_, asJSON, _ := l.run(t.Context(), "", "show", "D1", "--json")
-
-	for _, want := range []string{
-		"\nsaid: .ledger/sessions/2026/12/01-" + lee + ".md#the-ipad-key\n",
-		"\nspecs: .ledger/specs/ipad.md; .ledger/specs/built/first.md\n",
-		"\ncites: .ledger/specs/built/first.md#first\n",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("ledger show D1:\n%s\nwant it to hold %q", text, want)
+	sessionFile := "sessions/2026/12/01-" + lee + ".md"
+	l.add(
+		dec("specs", `["ipad","first"]`, "cites", `["specs/first.md#first"]`, "evidence", `["`+sessionFile+`","https://example.com/run/7"]`),
+		entry("experiment", "by", q("Claude"), "said", said, "area", q("ipad"), "title", q("Media keys"),
+			"question", q("Do media keys reach Fumi hidden?"), "method", q("Log each press."), "status", q("planned")),
+		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "why", q("Built."), "specs", `["first"]`, "evidence", `["`+sessionFile+`"]`),
+	)
+	shown := map[string]string{}
+	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}, {"show", "E1"}, {"show", "E1", "--json"}} {
+		code, stdout, stderr := l.run(t.Context(), "", args...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("ledger %s = %d, stderr %q", strings.Join(args, " "), code, stderr)
 		}
+		shown[strings.Join(args[1:], " ")] = stdout
 	}
-	for _, want := range []string{
-		`"said":` + saidLine + `,`,
-		`"specs":["ipad","first"],`,
-		`"cites":["specs/first.md#first"]`,
-		`"paths":{"said":".ledger/sessions/2026/12/01-` + lee + `.md#the-ipad-key","cites":[".ledger/specs/built/first.md#first"],` +
-			`"specs":[".ledger/specs/ipad.md",".ledger/specs/built/first.md"]}`,
+	sessionPath, firstPath := `.ledger/`+sessionFile, ".ledger/specs/built/first.md"
+
+	for shows, wants := range map[string][]string{
+		"D1": {
+			"\nsaid: .ledger/sessions/2026/12/01-" + lee + ".md#the-ipad-key\n",
+			"\nspecs: .ledger/specs/ipad.md; " + firstPath + "\n",
+			"\ncites: " + firstPath + "#first\n",
+			"\nevidence: " + sessionPath + "; https://example.com/run/7\n",
+		},
+		"D1 --json": {
+			`"said":` + saidLine + `,`,
+			`"specs":["ipad","first"],`,
+			`"cites":["specs/first.md#first"]`,
+			`"evidence":["` + sessionFile + `","https://example.com/run/7"]`,
+			`"paths":{"said":".ledger/sessions/2026/12/01-` + lee + `.md#the-ipad-key","cites":["` + firstPath + `#first"],` +
+				`"specs":[".ledger/specs/ipad.md","` + firstPath + `"],"evidence":["` + sessionPath + `","https://example.com/run/7"]}`,
+		},
+		"E1": {
+			"\n  evidence: " + sessionPath + "\n  specs: " + firstPath + "\n",
+		},
+		"E1 --json": {
+			`"progress":[{"said":".ledger/sessions/2026/12/01-` + lee + `.md#the-ipad-key","cites":[],"specs":["` + firstPath + `"],"evidence":["` + sessionPath + `"]}]`,
+		},
 	} {
-		if !strings.Contains(asJSON, want) {
-			t.Errorf("ledger show D1 --json:\n%s\nwant it to hold %s", asJSON, want)
+		for _, want := range wants {
+			if !strings.Contains(shown[shows], want) {
+				t.Errorf("ledger show %s:\n%s\nwant it to hold %s", shows, shown[shows], want)
+			}
 		}
 	}
 }

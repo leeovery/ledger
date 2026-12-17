@@ -66,6 +66,9 @@ func TestAnEncryptedFormat6RecordMigratesThroughTheFilterAndReadsOnAnotherMachin
 			t.Errorf("git stores %s as %q once migrated, want every line sealed", p, blob)
 		}
 	}
+	if blob, people := f.git("cat-file", "blob", "HEAD:"+peopleFile), f.read(peopleFile); blob != people || !strings.Contains(blob, `name = "Lee"`) {
+		t.Errorf("git stores %s as %q once migrated, want it plain, as on disk: %q", peopleFile, blob, people)
+	}
 	log := f.read(logFile)
 	for _, want := range []string{
 		`"said":{"day":"2026-11-30","person":"p938es","heading":"billing"}`,
@@ -96,6 +99,32 @@ func TestAnEncryptedFormat6RecordMigratesThroughTheFilterAndReadsOnAnotherMachin
 	}
 	if _, shown, _ := other.ledger("", "show", "D2"); !strings.Contains(shown, "\nsaid: "+moved1Dec+"#refunds\n") {
 		t.Errorf("ledger show D2 on the other machine:\n%s\nwant it said in %s#refunds", shown, moved1Dec)
+	}
+}
+
+func TestTheMigrationLeavesWhatGitIgnoresUnderSessionsAlone(t *testing.T) {
+	t.Parallel()
+	f := encryptedFormat6(t)
+	ignoredNotes, ignoredDay := ".ledger/sessions/scratch.md", ".ledger/sessions/2026-12-02.md"
+	write(t, filepath.Join(f.root, ".git", "info", "exclude"), "/"+ignoredNotes+"\n/"+ignoredDay+"\n")
+	write(t, filepath.Join(f.root, filepath.FromSlash(ignoredNotes)), "# Scratch\n")
+	write(t, filepath.Join(f.root, filepath.FromSlash(ignoredDay)), "# 2 Dec 2026\n")
+
+	code, stdout, stderr := f.ledger("", "migrate")
+
+	// The first line says what the migration did; a report line below it
+	// says git ignores a file in .ledger/, as ledger check does.
+	did, _, _ := strings.Cut(stdout, "\n")
+	if code != 0 || stderr != "" || !strings.Contains(did, "moved 2 session files") || strings.Contains(did, "left each file") {
+		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, saying it moved the 2 session files git tracks, and left none it ignores", code, stdout, stderr)
+	}
+	for _, p := range []string{ignoredNotes, ignoredDay} {
+		if _, err := os.Stat(filepath.Join(f.root, filepath.FromSlash(p))); err != nil {
+			t.Errorf("%s, which git ignores, once migrated: %v; want it where it was", p, err)
+		}
+	}
+	if staged := f.git("diff", "--cached", "--name-only"); strings.Contains(staged, "scratch") || strings.Contains(staged, "02-") {
+		t.Errorf("git stages\n%s\nwant nothing git ignores", staged)
 	}
 }
 

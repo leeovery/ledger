@@ -148,8 +148,9 @@ func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 		", counsel " + counsel + " and Sam " + sam + "; renamed .ledger/access/LEE to .ledger/access/" + lee +
 		"; moved 2 session files into .ledger/sessions/<year>/<month>/<day>-" + lee + ".md, as Lee's" +
 		"; left each file under sessions/ that is no session file where it is: .ledger/sessions/2026-13-01.md and .ledger/sessions/notes.md; " +
-		"only session files may lie there, so move each out with git mv" +
-		"; rewrote 12 lines of the log to name the people by id, and the sections of session files and the specs by name, and took out 1 line agreeing only decisions now their agreer's own" +
+		"only session files may lie there, so move each out of sessions/, with git mv where git tracks it" +
+		"; rewrote 12 lines of the log to name the people by id, the sections of session files and the specs by name, " +
+		"and the session files evidence names by the paths they moved to, and took out 1 line agreeing only decisions now their agreer's own" +
 		"; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
 	changed := []string{
 		attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec,
