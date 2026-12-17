@@ -133,8 +133,8 @@ func TestAKeylessCloneSaysTheRecordIsLockedReadsOnAndRefusesToAdd(t *testing.T) 
 	wantSummary := "# Where the record stands\n" +
 		"at the keyboard: Lee\n" +
 		"the record is locked on this machine, so what follows is only what it can read: " + where + "\n" +
-		"fix: ask someone who can read the record to give your key access; your keys are in " + folder +
-		", where ledger key new makes one, and ledger key list prints its public key\n"
+		"fix: .ledger/access/" + lee + ", your access file, is for a key on another machine: bring that key into your keys folder, " + folder +
+		"; ledger key list on that machine names it\n"
 	if !strings.HasPrefix(summary, wantSummary) {
 		t.Errorf("ledger agent in the keyless clone = %q; want it opening %q", summary, wantSummary)
 	}

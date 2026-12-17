@@ -143,7 +143,7 @@ func TestAccessListNamesEachFileAndItsPublicKey(t *testing.T) {
 
 	code, stdout, stderr := p.ledger("", "access", "list")
 
-	want := "desk " + p.samKey + " (its public key alone, locking no ring: ledger access rotate locks the ring for it)\n" +
+	want := "desk " + p.samKey + " (its public key alone, locking no ring: a request for access, which only ledger access add NAME grants)\n" +
 		"Lee " + leesKey + "\nsam " + p.samKey + "\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger access list = %d, stdout %q, stderr %q; want %q", code, stdout, stderr, want)

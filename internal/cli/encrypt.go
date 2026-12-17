@@ -89,7 +89,7 @@ func newEncryptOffCommand(deps Deps) *cobra.Command {
 		Use:   "off",
 		Short: "Turn encryption off: the record is kept plain in git again",
 		Long: "Turn encryption off for the record: take the filter's lines out of .ledger/.gitattributes, leaving every other, cut each access file in .ledger/access to " +
-			"its public key, set encrypt = false in .ledger.toml, and stage .ledger/ again, plain, and .ledger.toml. It commits " +
+			"its public key, take out each that only asks for access, as only a grant gives it, set encrypt = false in .ledger.toml, and stage .ledger/ again, plain, and .ledger.toml. It commits " +
 			"nothing. The record's history keeps its ciphertext. ledger encrypt on locks a new project key for each public key " +
 			"kept. It refuses where encryption is off already, where a file in .ledger/ still holds lines a checkout left " +
 			"sealed, as where the record is locked on this machine, so ciphertext is never stored as plain text, where a " +
@@ -118,6 +118,9 @@ func writeEncryptOff(w io.Writer, done encryption.Disabled, people record.People
 	out.say("took Ledger's filter out of %s, so git stores %s/ as it is on disk", attributes.File, record.Dir)
 	if len(done.Cut) > 0 {
 		out.say("cut each access file to its public key, kept for when encryption is turned on again: %s", out.holders(done.Cut))
+	}
+	if len(done.Dropped) > 0 {
+		out.say("took out each request for access not granted, as turning encryption on again locks the record only for those with access: %s", out.holders(done.Dropped))
 	}
 	out.say("set encrypt = false in %s", settings.File)
 	out.say("staged %s/ again, plain, and %s", record.Dir, settings.File)

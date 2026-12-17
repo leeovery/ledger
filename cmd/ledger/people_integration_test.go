@@ -201,3 +201,146 @@ func TestJoiningAsSomeoneWhoseKeyIsElsewhereIsRefusedAndWritesNothing(t *testing
 		t.Errorf("ledger.person after the refusal = %q, want none set", out)
 	}
 }
+
+// pushJoin commits and pushes, from clone on m, what joining staged.
+func pushJoin(m *machine, clone string) {
+	m.t.Helper()
+	m.gitAt(clone, "commit", "-q", "-m", "joins")
+	m.gitAt(clone, "push", "-q", "origin", "main")
+}
+
+func TestASecondMachineOfSomeoneWhoHasAskedIsToldToBringTheirKey(t *testing.T) {
+	t.Parallel()
+	f := encryptedAndPushed(t)
+	first, firstClone := samsMachine(t, f)
+	id := joinAs(t, first, "Kim")
+	pushJoin(first, firstClone)
+	second, clone := samsMachine(t, f)
+
+	code, stdout, stderr := second.ledger("", "join", "--name", "Kim")
+
+	want := "\nledger: Kim has asked for access already, from another machine: .ledger/access/" + id + " holds the public key of a key there, and no key here is it\n" +
+		"fix: bring that key to this machine, into your keys folder, as each person keeps one key and one access file; ledger key list on the other machine names it\n"
+	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) {
+		t.Errorf("ledger join --name Kim on a second machine = %d, stdout %q, stderr %q; want 1, nothing, and stderr ending %q", code, stdout, stderr, want)
+	}
+	if status := second.gitAt(clone, "status", "--porcelain"); status != "" {
+		t.Errorf("git status after the refusal = %q, want nothing changed", status)
+	}
+}
+
+func TestTurningEncryptionOffThenOnGrantsNoRequest(t *testing.T) {
+	t.Parallel()
+	f := encryptedAndPushed(t)
+	sam, clone := samsMachine(t, f)
+	id := join(t, sam)
+	pushJoin(sam, clone)
+	f.git("pull", "-q", "--ff-only", "origin", "main")
+
+	off := f.turnEncryptionOff()
+	f.commit("encryption off")
+	f.mustLedger("encrypt", "on")
+	f.commit("encryption on")
+
+	if want := "took out each request for access not granted, as turning encryption on again locks the record only for those with access: Sam\n"; !strings.Contains(off, want) {
+		t.Errorf("ledger encrypt off = %q, want it to hold %q", off, want)
+	}
+	if got := f.git("ls-files", ".ledger/access"); got != ".ledger/access/"+lee+"\n" {
+		t.Errorf("git tracks %q under .ledger/access once encryption is on again, want Lee's file alone, and no access for Sam's request %s", got, id)
+	}
+}
+
+func TestAccessGivenByKeyBeforeJoiningIsNamedByTheirIDOnceTheyJoin(t *testing.T) {
+	t.Parallel()
+	f := encryptedAndPushed(t)
+	pat, clone := samsMachine(t, f)
+	made := strings.Split(pat.mustLedger("key", "new", "pat"), "\n")
+	f.mustLedger("access", "add", "Pat", made[2])
+	f.commit("Pat given access")
+	f.git("push", "-q", "origin", "main")
+	pat.gitAt(clone, "pull", "-q", "--ff-only")
+
+	stdout := pat.mustLedger("join", "--name", "Pat")
+	found := regexp.MustCompile(`, as (p\w{5}), and staged it\n`).FindStringSubmatch(stdout)
+	if found == nil {
+		t.Fatalf("ledger join --name Pat = %q, want Pat added with a new id", stdout)
+	}
+	id := found[1]
+
+	if want := "renamed .ledger/access/Pat to .ledger/access/" + id + ", as a person's access file is named by their id, and staged it\n"; !strings.Contains(stdout, want) || strings.Contains(stdout, "asked for access") {
+		t.Errorf("ledger join --name Pat = %q, want it to hold %q, and to ask for nothing", stdout, want)
+	}
+	if staged := pat.gitAt(clone, "diff", "--cached", "--name-status", "-M"); !strings.Contains(staged, "R100\t.ledger/access/Pat\t.ledger/access/"+id+"\n") {
+		t.Errorf("staged after joining = %q, want access/Pat renamed to access/%s", staged, id)
+	}
+	pushJoin(pat, clone)
+	f.git("pull", "-q", "--ff-only", "origin", "main")
+	if out := f.mustLedger("access", "remove", "Pat"); !strings.HasPrefix(out, "removed .ledger/access/"+id+"\n") {
+		t.Errorf("ledger access remove Pat = %q, want Pat's file, named by their id, removed", out)
+	}
+}
+
+func TestAPeopleFileUnionMergedToListOnePersonTwiceIsRefusedUntilMended(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		theirs func(t *testing.T, m *machine, clone string)
+		want   string
+	}{
+		{
+			name: "a rename against a join",
+			theirs: func(t *testing.T, m *machine, _ string) {
+				t.Helper()
+				joinAs(t, m, "Sam")
+			},
+			want: lee + " is listed twice, as Leo and Lee: keep one line",
+		},
+		{
+			name: "one person renamed two ways",
+			theirs: func(t *testing.T, m *machine, clone string) {
+				t.Helper()
+				rename(t, m, clone, "Lew")
+			},
+			want: lee + " is listed twice, as Leo and Lew: keep one line",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFlow(t)
+			f.decide("first", "the-ipad-key", "")
+			f.commit("D1")
+			f.git("push", "-q", "origin", "main")
+			other, clone := samsMachine(t, f)
+			tt.theirs(t, other, clone)
+			other.gitAt(clone, "add", "-A")
+			pushJoin(other, clone)
+			rename(t, f.machine, f.root, "Leo")
+			f.commit("Lee is Leo")
+
+			_, _, _ = f.gitMayAt(f.root, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+
+			code, stdout, stderr := f.ledger("", "check")
+			if code == 0 || !strings.Contains(stdout+stderr, tt.want) {
+				t.Fatalf("ledger check once merged = %d, stdout %q, stderr %q; want it refused, saying %q", code, stdout, stderr, tt.want)
+			}
+			people := f.read(peopleFile)
+			mended := regexp.MustCompile(`(?m)^  \{ id = "`+lee+`", name = "(Lee|Lew)" \},\n`).ReplaceAllString(people, "")
+			write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), mended)
+			f.git("add", "-A")
+			if out, err := f.gitMay("commit", "-q", "--no-edit"); err != nil {
+				t.Errorf("git commit of the people file mended = %v, %q; want it through", err, out)
+			}
+			if code, stdout, stderr := f.ledger("", "check"); code != 0 {
+				t.Errorf("ledger check once mended = %d, stdout %q, stderr %q; want it to pass", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// rename renames Lee to name in the people file of clone, on m, as a
+// person does by hand.
+func rename(t *testing.T, m *machine, clone, name string) {
+	t.Helper()
+	path := filepath.Join(clone, filepath.FromSlash(peopleFile))
+	write(t, path, strings.Replace(read(t, path), `name = "Lee"`, `name = "`+name+`"`, 1))
+}

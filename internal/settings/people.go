@@ -280,25 +280,54 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 	return out, problems
 }
 
-// twice are the problems of an id listed twice, among the people and the
-// contacts together.
+// twice are the problems of one person or contact listed twice, as a
+// union merge of two changes to one line leaves them: an id on two lines,
+// and a name both a person's and a contact's. Each names the lines, to keep
+// one.
 func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact]) []string {
-	ids := make([]string, 0, len(persons)+len(contacts))
-	for _, p := range persons {
-		ids = append(ids, string(p.ID))
-	}
-	for _, c := range contacts {
-		ids = append(ids, string(c.ID))
-	}
-	seen := make(map[string]bool)
+	all := slices.Concat(asStrings(persons), asStrings(contacts))
 	var problems []string
-	for _, id := range ids {
-		if id != "" && seen[id] {
-			problems = append(problems, fmt.Sprintf("the id %s is listed twice", id))
+	for i, n := range all {
+		if slices.ContainsFunc(all[:i], func(m record.Named[string]) bool { return m.ID == n.ID }) {
+			continue
 		}
-		seen[id] = true
+		var names []string
+		for _, m := range all[i:] {
+			if m.ID == n.ID {
+				names = append(names, m.Name)
+			}
+		}
+		if len(names) > 1 {
+			problems = append(problems, listedTwice(n.ID, names))
+		}
+	}
+	for _, p := range persons {
+		for _, c := range contacts {
+			if strings.EqualFold(p.Name, c.Name) {
+				problems = append(problems, listedTwice(p.Name, []string{string(p.ID), string(c.ID)}))
+			}
+		}
 	}
 	return problems
+}
+
+// listedTwice is the problem of what, an id or a name, listed on the lines
+// of each of as, and its mend.
+func listedTwice(what string, as []string) string {
+	times := "twice"
+	if len(as) > 2 {
+		times = fmt.Sprintf("%d times", len(as))
+	}
+	return fmt.Sprintf("%s is listed %s, as %s: keep one line", what, times, record.AndList(as))
+}
+
+// asStrings are list's people or contacts, their ids as strings.
+func asStrings[T ~string](list []record.Named[T]) []record.Named[string] {
+	out := make([]record.Named[string], len(list))
+	for i, n := range list {
+		out[i] = record.Named[string]{ID: string(n.ID), Name: n.Name}
+	}
+	return out
 }
 
 // encoder writes TOML to w as a person writes .ledger.toml by hand: each

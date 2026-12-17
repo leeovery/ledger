@@ -79,7 +79,17 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "an id listed twice",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n  { id = \"p4tq8n\", name = \"Sam\" },\n]\n",
-			want: ".ledger/people.toml: the id p4tq8n is listed twice",
+			want: ".ledger/people.toml: p4tq8n is listed twice, as Lee and Sam: keep one line",
+		},
+		{
+			name: "an id listed three times",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n  { id = \"p4tq8n\", name = \"Leo\" },\n  { id = \"p4tq8n\", name = \"Lew\" },\n]\n",
+			want: ".ledger/people.toml: p4tq8n is listed 3 times, as Lee, Leo and Lew: keep one line",
+		},
+		{
+			name: "a person and a contact of one name",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Dalia\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"dalia\" },\n]\n",
+			want: ".ledger/people.toml: Dalia is listed twice, as p4tq8n and c7hw2d: keep one line",
 		},
 	}
 	for _, tt := range tests {
@@ -138,7 +148,7 @@ func TestAddContactRefuses(t *testing.T) {
 		{
 			"an id listed already",
 			listed,
-			".ledger/people.toml: the id c7hw2d is listed twice",
+			".ledger/people.toml: c7hw2d is listed twice, as counsel and accountant: keep one line",
 		},
 		{
 			"contacts listed on one line",

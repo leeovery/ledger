@@ -83,15 +83,29 @@ func peopleAttributes(text []byte) []byte {
 	return out
 }
 
-// ownersAccess moves the access file named for the former owner, matched
-// without case, to their id, where no file has that name already.
+// ownersAccess moves the former owner's access file to their id, as a
+// person's access file is named by their id, where no file has that name
+// already: the only access file, else the one named for them, matched
+// without case. It reads nothing of the machine it runs on, such as its
+// keys, so it moves the same file everywhere; an owner's file it leaves,
+// named for a key, join renames once the owner joins holding that key.
 func (m peopleMove) ownersAccess(in Texts) map[string]string {
 	to := path.Join(access.Dir, string(m.owner.ID))
 	if _, there := in[to]; there {
 		return nil
 	}
-	for _, f := range slices.Sorted(maps.Keys(in)) {
-		if path.Dir(f) == access.Dir && strings.EqualFold(path.Base(f), m.owner.Name) {
+	files := slices.Sorted(func(yield func(string) bool) {
+		for f := range maps.Keys(in) {
+			if path.Dir(f) == access.Dir && !yield(f) {
+				return
+			}
+		}
+	})
+	if len(files) == 1 {
+		return map[string]string{files[0]: to}
+	}
+	for _, f := range files {
+		if strings.EqualFold(path.Base(f), m.owner.Name) {
 			return map[string]string{f: to}
 		}
 	}
@@ -164,9 +178,10 @@ func (m peopleMove) person(name record.Person) record.Person {
 }
 
 // counts are how many lines of the log the migration rewrote, and took
-// out.
+// out, and the agreements it dropped, each a contact's, worded.
 type counts struct {
 	rewritten, gone int
+	dropped         []string
 }
 
 // log is the log's text with each line naming the people rewritten, and how
@@ -187,7 +202,8 @@ func (m peopleMove) log(text []byte) ([]byte, counts, error) {
 		if err != nil {
 			return nil, counts{}, fmt.Errorf("%s:%d: %w", record.LogPath, i+1, err)
 		}
-		after, keep := m.entry(e, byOf)
+		after, keep, dropped := m.entry(e, byOf)
+		n.dropped = append(n.dropped, dropped...)
 		if e.Type == record.TypeDecision {
 			byOf[after.ID] = after.By
 		}
@@ -224,10 +240,12 @@ func (m peopleMove) line(raw string, e, after record.Entry) (string, error) {
 	return string(now), nil
 }
 
-// entry is e naming its people by id, and whether it stays: an agree whose
-// every decision became its own author's goes. byOf holds the author of
-// each decision before it, by id, as rewritten.
-func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (record.Entry, bool) {
+// entry is e naming its people by id, whether it stays, and the agreements
+// it dropped, each worded: an agree whose every decision became its own
+// author's goes, and so does each agreement e records of a contact, as only
+// a person agrees. byOf holds the author of each decision before it, by
+// id, as rewritten.
+func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (record.Entry, bool, []string) {
 	if c := m.contact(string(e.By)); c != "" {
 		e.By, e.From = m.owner.ID, c
 	}
@@ -243,17 +261,21 @@ func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (rec
 		e.With = m.owner.ID
 	}
 	var agreed []record.Person
+	var dropped []string
 	for _, a := range e.Agreed {
-		if who := m.person(a); who != e.By && m.contact(string(a)) == "" {
+		switch who := m.person(a); {
+		case m.contact(string(a)) != "":
+			dropped = append(dropped, fmt.Sprintf("%s on %s", a, e.ID))
+		case who != e.By:
 			agreed = append(agreed, who)
 		}
 	}
 	e.Agreed = agreed
 	if e.Type != record.TypeAgree {
-		return e, true
+		return e, true, dropped
 	}
 	e.IDs = slices.DeleteFunc(e.IDs, func(id record.ID) bool { return byOf[id] == e.By })
-	return e, len(e.IDs) > 0
+	return e, len(e.IDs) > 0, dropped
 }
 
 // did says what the migration did, of the log's lines counted, and of the
@@ -274,6 +296,9 @@ func (m peopleMove) did(n counts, moved map[string]string) string {
 	fmt.Fprintf(&did, "; rewrote %s of the log to name them by id", lineCount(n.rewritten))
 	if n.gone > 0 {
 		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", lineCount(n.gone))
+	}
+	if len(n.dropped) > 0 {
+		fmt.Fprintf(&did, "; dropped each contact's agreement, as only a person agrees: %s", record.AndList(n.dropped))
 	}
 	return did.String() + "; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
 }

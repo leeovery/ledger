@@ -87,6 +87,9 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeRebasing(ctx, out, repo)
 	} else {
 		st.me, st.asking = me, askingForAccess(deps, p, st.lock)
+		if st.lock.Locked() {
+			st.mine = readMyAccess(deps, p, me)
+		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
 	writeFormat(out, p)
@@ -186,6 +189,7 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 // the default branch, a line each.
 type standingView struct {
 	me        keyboard
+	mine      myAccess        // where me's access file stands, where the record is locked here
 	asking    []record.Person // the people asking for access, which this machine can grant
 	lock      project.Lock
 	state     *record.State
@@ -253,7 +257,7 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	out.say("# Where the record stands")
 	writeKeyboard(out, st.me)
 	if st.lock.Locked() {
-		writeLocked(out, st.lock, folder)
+		writeLocked(out, st.lock, folder, st.me, st.mine)
 	}
 	if len(st.days) == 0 {
 		out.say("read first: %s; there's no session file yet", st.inFlight)

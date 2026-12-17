@@ -545,3 +545,10 @@ func fixOf(err error) string {
 	}
 	return ""
 }
+
+func remove(t *testing.T, root, name string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+		t.Fatal(err)
+	}
+}

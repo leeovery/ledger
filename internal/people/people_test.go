@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"filippo.io/age"
-
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
@@ -115,20 +113,32 @@ func (w *world) ran() []string {
 }
 
 // asking is a fake of asking for access: Asking finds found, or refuses
-// with refusal, and Request notes who asked, with which key.
+// with refusal, and Request notes who asked, with which key. NamedFor finds
+// named, and Rename notes what it renamed, to whose id.
 type asking struct {
 	found   encryption.Requested
 	refusal error
 	person  record.Person
 	key     string
+	named   string
+	renamed [2]string
 }
 
-func (a *asking) Asking(project.Project, []age.Identity, record.Named[record.Person]) (encryption.Requested, error) {
+func (a *asking) Asking(project.Project, keys.Held, record.Named[record.Person]) (encryption.Requested, error) {
 	return a.found, a.refusal
 }
 
 func (a *asking) Request(_ context.Context, _ project.Project, person record.Person, recipient string) error {
 	a.person, a.key = person, recipient
+	return nil
+}
+
+func (a *asking) NamedFor(project.Project, keys.Held, record.Named[record.Person]) (string, error) {
+	return a.named, nil
+}
+
+func (a *asking) Rename(_ context.Context, _ project.Project, from string, person record.Person) error {
+	a.renamed = [2]string{from, string(person)}
 	return nil
 }
 
@@ -422,6 +432,27 @@ func TestJoinRefusingToAskForAccessWritesNothing(t *testing.T) {
 			want:   "the keys folder holds no key named desktop",
 		},
 		{
+			name:   "a key named where a key here opens the record",
+			keys:   []string{"laptop"},
+			given:  "laptop",
+			access: &asking{found: encryption.RequestedHeld},
+			want:   "--key names the key to ask for access with, and join asks for none: a key here opens the record",
+		},
+		{
+			name:   "a key named where the person asks already",
+			keys:   []string{"laptop"},
+			given:  "laptop",
+			access: &asking{found: encryption.RequestedAlready},
+			want:   "--key names the key to ask for access with, and join asks for none: .ledger/access/" + newPerson + " asks for it already",
+		},
+		{
+			name:   "a key named where the person's file is to be renamed",
+			keys:   []string{"laptop"},
+			given:  "laptop",
+			access: &asking{named: "Sam"},
+			want:   "--key names the key to ask for access with, and join asks for none: .ledger/access/Sam, given before you joined, holds your key",
+		},
+		{
 			name:   "the person's access file locks the ring for a key elsewhere",
 			access: &asking{refusal: errors.New("Sam has access already")},
 			want:   "Sam has access already",
@@ -442,6 +473,31 @@ func TestJoinRefusingToAskForAccessWritesNothing(t *testing.T) {
 			}
 			w.wroteNothing(t)
 		})
+	}
+}
+
+func TestJoinRefusesAKeyNamedOfARecordKeptPlain(t *testing.T) {
+	w := newWorld(t, "")
+	held := w.heldKeys(t, "laptop")
+
+	_, err := w.joiner(needed()).Join(t.Context(), w.project(t), people.Join{Name: "Sam", Held: held, Key: "laptop"})
+
+	if want := "--key names the key to ask for access with, and join asks for none: the record isn't encrypted"; err == nil || err.Error() != want {
+		t.Errorf("Join(Sam --key laptop) of a plain record error = %v, want %q", err, want)
+	}
+	w.wroteNothing(t)
+}
+
+func TestJoinRenamesAnAccessFileGivenBeforeTheyJoinedAndAsksNothing(t *testing.T) {
+	for _, beside := range []string{"", encrypted} {
+		w := newWorld(t, beside)
+		access := &asking{found: encryption.RequestedNeeded, named: "Sam"}
+
+		got, err := w.joiner(access).Join(t.Context(), w.project(t), people.Join{Name: "Sam", Held: w.heldKeys(t, "laptop")})
+
+		if err != nil || got.Renamed != "Sam" || access.renamed != [2]string{"Sam", newPerson} || access.person != "" || got.Access != encryption.RequestedUnknown {
+			t.Errorf("Join(Sam), settings %q = %+v, %v, renamed %q, asked for %q; want access/Sam renamed to %s, nothing asked", beside, got, err, access.renamed, access.person, newPerson)
+		}
 	}
 }
 

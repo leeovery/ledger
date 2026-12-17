@@ -72,6 +72,24 @@ func TestDisableTakesTheFiltersLinesOutCutsEachAccessFileAndTurnsTheSettingOff(t
 	}
 }
 
+func TestDisableTakesOutEachRequestForAccessNotGranted(t *testing.T) {
+	e := newOnWorld(t)
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", "p8nbdy"), "recipient: "+newIdentity(t).Recipient().String()+"\n")
+	e.git.Stdout("add -- :(top,literal).ledger/access/p8nbdy", "")
+
+	got, err := e.disabler().Disable(t.Context(), e.project(t), keysOpening{ring: e.ring})
+	if err != nil {
+		t.Fatalf("Disable() error = %v", err)
+	}
+
+	if !slices.Equal(got.Cut, []string{"lee"}) || !slices.Equal(got.Dropped, []string{"p8nbdy"}) {
+		t.Errorf("Disable() cut %q and dropped %q, want lee cut and the request p8nbdy dropped", got.Cut, got.Dropped)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "p8nbdy")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("access/p8nbdy after Disable(): %v, want it gone", err)
+	}
+}
+
 func TestDisableChecksOutAgainWhatAKeyHereOpensFirst(t *testing.T) {
 	e := newOnWorld(t)
 	e.leaveSealed(t, nowPath)

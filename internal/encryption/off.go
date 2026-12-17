@@ -33,6 +33,10 @@ type Disabled struct {
 	// Cut are the access files it cut to their public keys, by name, kept
 	// so that turning encryption on again locks the new ring for each.
 	Cut []string
+	// Dropped are the access files it took out, by name, each a request
+	// for access not granted, so that turning encryption on again gives no
+	// access a grant never gave.
+	Dropped []string
 }
 
 // Disable turns encryption off for p's record (D103). It refuses a record
@@ -44,7 +48,8 @@ type Disabled struct {
 // never stored as plain text, and one another command is reopening. Then it
 // takes the filter's lines out of the record's attributes, leaving every
 // other, as the union lines (D121), and stages them, cuts each access file
-// to its public key, stages .ledger/ again, which git now stores as it is
+// locking the ring to its public key, takes out each that only asks for
+// access, as only a grant gives it, stages .ledger/ again, which git now stores as it is
 // on disk, plain, and last sets encrypt to false in the settings and stages
 // them. Where any step of those fails, it puts back what it wrote, and the
 // index under .ledger/ and the settings, even where it was interrupted, so
@@ -65,7 +70,7 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, keys Keyring) 
 		failed.undo = w.undo(context.WithoutCancel(ctx))
 		return Disabled{CheckedOut: pl.checkedOut}, failed
 	}
-	return Disabled{CheckedOut: pl.checkedOut, Cut: pl.cut}, nil
+	return Disabled{CheckedOut: pl.checkedOut, Cut: pl.cut, Dropped: pl.dropped}, nil
 }
 
 // encryptOff is ledger encrypt off, as its failures word it.
@@ -95,6 +100,18 @@ func turnOff(ctx context.Context, w *writing, pl offPlan) *stoppedError {
 			return &stoppedError{run: encryptOff, what: "write " + f.path, err: err, fix: encryptOff.retryFix()}
 		}
 	}
+	dropped := make([]string, len(pl.dropped))
+	for i, name := range pl.dropped {
+		dropped[i] = accessPath(name)
+		if err := w.remove(dropped[i]); err != nil {
+			return &stoppedError{run: encryptOff, what: "remove " + dropped[i], err: err, fix: encryptOff.retryFix()}
+		}
+	}
+	// Renormalizing stats each file git tracks, so the requests taken out
+	// are staged first.
+	if err := w.repo.Stage(ctx, dropped); err != nil {
+		return &stoppedError{run: encryptOff, what: "stage " + strings.Join(dropped, ", "), err: err, fix: encryptOff.stagingFix()}
+	}
 	if err := w.repo.Renormalize(ctx, []string{record.Dir}); err != nil {
 		return &stoppedError{run: encryptOff, what: "stage " + record.Dir + "/ plain", err: err, fix: encryptOff.stagingFix()}
 	}
@@ -111,8 +128,9 @@ func turnOff(ctx context.Context, w *writing, pl offPlan) *stoppedError {
 type offPlan struct {
 	checkedOut []string // the files it checked out again first
 	attributes file     // the record's attributes, the filter's lines taken out
-	access     []file   // each access file, cut to its public key
+	access     []file   // each access file locking the ring, cut to its public key
 	cut        []string // their names
+	dropped    []string // the names of those only asking for access, to take out
 	settings   file     // encrypt turned off
 }
 
@@ -158,6 +176,10 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 	}
 	pl := offPlan{checkedOut: reopened.CheckedOut, attributes: attrs, settings: file{settings.File, turnedOff}}
 	for _, f := range files {
+		if !f.file.HasRing() {
+			pl.dropped = append(pl.dropped, f.name)
+			continue
+		}
 		pl.access = append(pl.access, file{accessPath(f.name), f.file.Cut().Encode()})
 		pl.cut = append(pl.cut, f.name)
 	}

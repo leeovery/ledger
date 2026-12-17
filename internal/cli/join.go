@@ -10,6 +10,7 @@ import (
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/people"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
@@ -23,10 +24,11 @@ func newJoinCommand(deps Deps) *cobra.Command {
 			"With one the project doesn't know, it refuses where NAME is one of the people, by another id, saying how to take theirs, " +
 			"and otherwise adds a person of that id. With one the project knows, it says so. " +
 			"It sets ledger.person in the global git config where it holds none, and never changes one set. " +
-			"Where the record is encrypted and no key here opens it, it asks for access, in each case: it writes .ledger/access/ID holding only the public key " +
+			"Where an access file named NAME, given before you joined with ledger access add NAME KEY, is for a key here, it renames it to .ledger/access/ID, as a person's access file is named by their id. " +
+			"Else, where the record is encrypted and no key here opens it, it asks for access, in each case: it writes .ledger/access/ID holding only the public key " +
 			"of the key --key names in your keys folder, or the only one there, or one it makes, printing its public half, and someone with access grants it with ledger access add NAME. " +
-			"Where your access file locks the record already, for a key on another machine, it refuses: bring that key here. " +
-			"It refuses NAME where a contact goes by it, and a record of another format than this Ledger writes. " +
+			"Where your access file is for a key on another machine, locking the record or asking for access, it refuses: bring that key here. " +
+			"It refuses NAME where a contact goes by it, --key where it names no key here or where join asks for no access, and a record of another format than this Ledger writes. " +
 			"It judges all of this before writing anything, stages what it writes, and commits nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -34,12 +36,11 @@ func newJoinCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := people.Join{Name: name, Key: key}
-			if p.Settings.Encrypt {
-				if in.Held, err = readKeys(deps); err != nil {
-					return err
-				}
+			held, err := readKeys(deps)
+			if err != nil {
+				return err
 			}
+			in := people.Join{Name: name, Key: key, Held: held}
 			done, err := deps.Joiner.Join(cmd.Context(), p, in)
 			if err != nil {
 				return err
@@ -74,6 +75,10 @@ func writeJoined(w io.Writer, done people.Joined, folder keys.Folder) error {
 		sayKeyMade(out, filepath.Join(string(folder), done.Made.Name()), *done.Made)
 	}
 	request := access.Dir + "/" + string(who.ID)
+	if done.Renamed != "" {
+		out.say("renamed %s/%s to %s, as a person's access file is named by their id, and staged it", access.Dir, done.Renamed, request)
+		staged = append(staged, access.Dir+"/")
+	}
 	switch done.Access {
 	case encryption.RequestedMade:
 		out.say("asked for access: wrote %s, holding only your public key, and staged it", request)
@@ -84,7 +89,7 @@ func writeJoined(w io.Writer, done people.Joined, folder keys.Folder) error {
 	}
 	if len(staged) > 0 {
 		out.say("next: commit %s, and push", joinPaths(staged))
-	} else if done.Known && done.Access != encryption.RequestedAlready {
+	} else if done.Known && done.Access != encryption.RequestedAlready && done.Renamed == "" {
 		out.say("nothing to change")
 	}
 	if done.Access == encryption.RequestedMade || done.Access == encryption.RequestedAlready {
@@ -95,10 +100,7 @@ func writeJoined(w io.Writer, done people.Joined, folder keys.Folder) error {
 
 // joinPaths words paths as a list.
 func joinPaths(paths []string) string {
-	if len(paths) == 1 {
-		return paths[0]
-	}
-	return paths[0] + " and " + paths[1]
+	return record.AndList(paths)
 }
 
 func newContactCommand(deps Deps) *cobra.Command {

@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"filippo.io/age"
-
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/keys"
@@ -16,10 +15,14 @@ import (
 )
 
 // requester asks for access to an encrypted record: Asking finds whether a
-// request is needed, writing nothing, and Request writes one.
+// request is needed, writing nothing, and Request writes one. NamedFor finds
+// an access file given the person before they joined, named for them, and
+// Rename names it by their id.
 type requester interface {
-	Asking(p project.Project, held []age.Identity, person record.Named[record.Person]) (encryption.Requested, error)
+	Asking(p project.Project, held keys.Held, person record.Named[record.Person]) (encryption.Requested, error)
 	Request(ctx context.Context, p project.Project, person record.Person, recipient string) error
+	NamedFor(p project.Project, held keys.Held, person record.Named[record.Person]) (string, error)
+	Rename(ctx context.Context, p project.Project, from string, person record.Person) error
 }
 
 // Joiner joins the machine's person to a project (D873ft, D2pdsm, D3hvyr).
@@ -57,6 +60,9 @@ type Joined struct {
 	Access encryption.Requested
 	// Made is the key made to ask with, where the machine held none.
 	Made *keys.Key
+	// Renamed is the name of the access file, given before they joined and
+	// named for them, it renamed to their id; "" for none.
+	Renamed string
 }
 
 // Join joins the machine's person to p, named in.Name, as their machine's
@@ -69,19 +75,26 @@ type Joined struct {
 //   - with a machine's person p knows, it changes nothing of the people.
 //
 // It sets ledger.person in the global git config where it holds none, and
-// never changes one set. Where p's record is encrypted and no key here
-// opens it, it asks for access, in every case, with the key in.Key names,
-// or the only one here, or one it makes: unless the person's access file
-// asks already, and refusing where it locks the ring, for a key on another
-// machine (D101). It judges all of this before it writes anything, so a
-// refusal leaves nothing changed. It stages what it writes, and commits
-// nothing (D123). It refuses a record of another format than the one this
-// Ledger writes.
+// never changes one set. Where an access file named for the person, given
+// before they joined, holds a key here, it renames it to their id, as a
+// person's access file is named by their id. Else, where p's record is
+// encrypted and no key here opens it, it asks for access, in every case,
+// with the key in.Key names, or the only one here, or one it makes: unless
+// the person's access file asks already, with a key here, and refusing
+// where it is for a key on another machine (D101). It judges all of this
+// before it writes anything, so a refusal leaves nothing changed. It stages
+// what it writes, and commits nothing (D123). It refuses a record of
+// another format than the one this Ledger writes, and in.Key where it names
+// no key here, or where no request is made.
 func (j Joiner) Join(ctx context.Context, p project.Project, in Join) (Joined, error) {
 	if err := p.Writable(); err != nil {
 		return Joined{}, err
 	}
 	if err := ensureName(in.Name); err != nil {
+		return Joined{}, err
+	}
+	named, err := namedKey(in)
+	if err != nil {
 		return Joined{}, err
 	}
 	machine, _, err := p.Git(j.Git).Setting(ctx, project.PersonSetting)
@@ -92,26 +105,52 @@ func (j Joiner) Join(ctx context.Context, p project.Project, in Join) (Joined, e
 	if err != nil {
 		return Joined{}, err
 	}
-	asking, err := j.asking(p, in, &who)
+	if who.Renamed, err = j.Access.NamedFor(p, in.Held, who.Person); err != nil {
+		return Joined{}, err
+	}
+	asking, err := j.asking(p, in.Held, named, &who)
 	if err != nil {
 		return Joined{}, err
+	}
+	if named != nil && who.Access != encryption.RequestedNeeded {
+		return Joined{}, &refusedError{
+			why: fmt.Sprintf("--key names the key to ask for access with, and join asks for none: %s", noRequest(p, who)),
+			fix: "join again without --key",
+		}
 	}
 	return who, j.write(ctx, p, &who, asking)
 }
 
 // asking is how the person who asks for access to p's encrypted record, as
-// Asking finds it, noting what it found in who: with the key in.Key names,
-// or the only key here, or one to make, where nil. It asks nothing of a
-// record kept plain.
-func (j Joiner) asking(p project.Project, in Join, who *Joined) (*keys.Key, error) {
-	if !p.Settings.Encrypt {
+// Asking finds it, noting what it found in who: with the key named, or the
+// only key held, or one to make, where nil. It asks nothing of a record
+// kept plain, nor where the person's access file is one to rename, given
+// before they joined. It refuses several keys held, none named.
+func (j Joiner) asking(p project.Project, held keys.Held, named *keys.Key, who *Joined) (*keys.Key, error) {
+	if !p.Settings.Encrypt || who.Renamed != "" {
 		return nil, nil
 	}
 	var err error
-	if who.Access, err = j.Access.Asking(p, in.Held.Identities(), who.Person); err != nil || who.Access != encryption.RequestedNeeded {
+	if who.Access, err = j.Access.Asking(p, held, who.Person); err != nil || who.Access != encryption.RequestedNeeded {
 		return nil, err
 	}
-	return keyToAskWith(in)
+	if named != nil {
+		return named, nil
+	}
+	return onlyKey(held)
+}
+
+// noRequest words why joining as who asks for no access to p's record.
+func noRequest(p project.Project, who Joined) string {
+	switch {
+	case who.Renamed != "":
+		return fmt.Sprintf("%s, given before you joined, holds your key", access.Dir+"/"+who.Renamed)
+	case !p.Settings.Encrypt:
+		return "the record isn't encrypted"
+	case who.Access == encryption.RequestedAlready:
+		return fmt.Sprintf("%s/%s asks for it already", access.Dir, who.Person.ID)
+	}
+	return "a key here opens the record"
 }
 
 // write makes what who joining asks, in order: the person added to the
@@ -129,6 +168,9 @@ func (j Joiner) write(ctx context.Context, p project.Project, who *Joined, askin
 		if who.Seated, err = project.Seat(ctx, p.Git(j.Git), who.Person.ID); err != nil {
 			return err
 		}
+	}
+	if who.Renamed != "" {
+		return j.Access.Rename(ctx, p, who.Renamed, who.Person.ID)
 	}
 	if who.Access != encryption.RequestedNeeded {
 		return nil
@@ -197,21 +239,28 @@ func theirs(found []record.Named[record.Person]) string {
 		project.PersonSetting, ids(found))
 }
 
-// keyToAskWith is the key here to ask for access with: the one in.Key
-// names, or the only one; nil where there are none, so one is to be made.
-// It refuses a name no key here has, and several keys with none named.
-func keyToAskWith(in Join) (*keys.Key, error) {
-	switch {
-	case in.Key != "":
-		for _, k := range in.Held.Keys {
-			if k.Name() == in.Key {
-				return &k, nil
-			}
+// namedKey is the key here in.Key names, or nil where it names none. It
+// refuses a name no key here has.
+func namedKey(in Join) (*keys.Key, error) {
+	if in.Key == "" {
+		return nil, nil
+	}
+	for _, k := range in.Held.Keys {
+		if k.Name() == in.Key {
+			return &k, nil
 		}
-		return nil, &refusedError{why: fmt.Sprintf("the keys folder holds no key named %s", in.Key), fix: "ledger key list names the keys here"}
-	case len(in.Held.Keys) == 1:
-		return &in.Held.Keys[0], nil
-	case len(in.Held.Keys) > 1:
+	}
+	return nil, &refusedError{why: fmt.Sprintf("the keys folder holds no key named %s", in.Key), fix: "ledger key list names the keys here"}
+}
+
+// onlyKey is the only key held, to ask for access with; nil where there
+// are none, so one is to be made. It refuses several, as which to ask with
+// is the person's to name.
+func onlyKey(held keys.Held) (*keys.Key, error) {
+	switch {
+	case len(held.Keys) == 1:
+		return &held.Keys[0], nil
+	case len(held.Keys) > 1:
 		return nil, &refusedError{
 			why: "this machine holds several keys, so join can't tell which to ask for access with",
 			fix: "name one: ledger join --name NAME --key KEY, as ledger key list names them",

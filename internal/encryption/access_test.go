@@ -246,18 +246,29 @@ func TestRemoveTakesTheFileAwayAndLocksANewRingForEveryoneLeft(t *testing.T) {
 	}
 }
 
-func TestAChangeOfAccessLocksTheRingForAFileKeepingOnlyItsPublicKey(t *testing.T) {
-	e := newEncryptedWorld(t)
-	sam := newIdentity(t)
-	writeFile(t, filepath.Join(e.root, ".ledger", "access", "sam"), "recipient: "+sam.Recipient().String()+"\n")
+func TestAChangeOfAccessLeavesARequestForAccessUngranted(t *testing.T) {
+	for _, change := range []string{"rotate", "remove"} {
+		t.Run(change, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.lock(t, "desk", newIdentity(t).Recipient().String())
+			request := "recipient: " + newIdentity(t).Recipient().String() + "\n"
+			writeFile(t, filepath.Join(e.root, ".ledger", "access", "sam"), request)
 
-	got, err := e.access().Rotate(t.Context(), e.project(t), e.held())
-	if err != nil {
-		t.Fatalf("Rotate() error = %v", err)
-	}
+			var got encryption.Changed
+			var err error
+			if change == "rotate" {
+				got, err = e.access().Rotate(t.Context(), e.project(t), e.held())
+			} else {
+				got, err = e.access().Remove(t.Context(), e.project(t), e.held(), "desk")
+			}
+			if err != nil {
+				t.Fatalf("%s error = %v", change, err)
+			}
 
-	if ring := e.opens(t, "sam", sam); !slices.Equal(keyIDs(ring), append(keyIDs(e.ring), got.Key)) {
-		t.Errorf("sam's key opens %v after Rotate(), want the new ring", keyIDs(ring))
+			if after := e.read(t, ".ledger/access/sam"); after != request || slices.Contains(got.Locked, "sam") {
+				t.Errorf("access/sam after %s reads %q, locked %q; want the request as it was, as only a grant gives access", change, after, got.Locked)
+			}
+		})
 	}
 }
 

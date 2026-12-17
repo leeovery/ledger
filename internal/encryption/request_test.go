@@ -1,6 +1,7 @@
 package encryption_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,8 +9,19 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/record"
 )
+
+func fixOf(err error) string {
+	if f, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](err); ok {
+		return f.Fix()
+	}
+	return ""
+}
 
 // The people of the encrypted worlds these tests ask for access in, by id.
 const (
@@ -55,39 +67,37 @@ func TestRequestWritesThePersonsAccessFileHoldingOnlyTheirPublicKeyAndStagesIt(t
 func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		name    string
-		arrange func(t *testing.T, e *encryptedWorld)
+		arrange func(t *testing.T, e *encryptedWorld) keys.Held // the keys the machine holds
 		want    encryption.Requested
 	}{
 		{
 			name:    "a key here opens the record",
-			arrange: func(*testing.T, *encryptedWorld) {},
+			arrange: func(_ *testing.T, e *encryptedWorld) keys.Held { return keys.Held{Keys: []keys.Key{e.lee}} },
 			want:    encryption.RequestedHeld,
 		},
 		{
-			name: "the person has asked already",
-			arrange: func(t *testing.T, e *encryptedWorld) {
+			name: "the person has asked already, with a key here",
+			arrange: func(t *testing.T, e *encryptedWorld) keys.Held {
 				t.Helper()
-				e.keys = nil
-				writeFile(t, filepath.Join(e.root, ".ledger", "access", samID), "recipient: "+newIdentity(t).Recipient().String()+"\n")
+				k := e.newKey(t, "laptop")
+				writeFile(t, filepath.Join(e.root, ".ledger", "access", samID), "recipient: "+k.Recipient()+"\n")
+				return keys.Held{Keys: []keys.Key{k}}
 			},
 			want: encryption.RequestedAlready,
 		},
 		{
-			name: "the person has no access file",
-			arrange: func(t *testing.T, e *encryptedWorld) {
-				t.Helper()
-				e.keys = nil
-			},
-			want: encryption.RequestedNeeded,
+			name:    "the person has no access file",
+			arrange: func(*testing.T, *encryptedWorld) keys.Held { return keys.Held{} },
+			want:    encryption.RequestedNeeded,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newPeopleWorld(t)
-			tt.arrange(t, e)
+			held := tt.arrange(t, e)
 			before := e.accessFiles(t)
 
-			got, err := e.access().Asking(e.project(t), e.held(), sam)
+			got, err := e.access().Asking(e.project(t), held, sam)
 
 			if err != nil || got != tt.want {
 				t.Errorf("Asking(Sam) = %v, %v; want %v", got, err, tt.want)
@@ -99,16 +109,114 @@ func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestAskingRefusesAPersonWhoseAccessFileLocksTheRingForAKeyElsewhere(t *testing.T) {
+func TestAskingRefusesAPersonWhoseAccessFileIsForAKeyElsewhere(t *testing.T) {
+	const fix = "bring that key to this machine, into your keys folder, as each person keeps one key and one access file; ledger key list on the other machine names it"
+	tests := []struct {
+		name    string
+		arrange func(t *testing.T, e *encryptedWorld)
+		want    string
+	}{
+		{
+			name: "locking the ring",
+			arrange: func(t *testing.T, e *encryptedWorld) {
+				t.Helper()
+				e.lock(t, samID, newIdentity(t).Recipient().String())
+			},
+			want: "Sam has access already: .ledger/access/" + samID + " locks the ring for a key on another machine, and no key here opens it",
+		},
+		{
+			name: "asking for access",
+			arrange: func(t *testing.T, e *encryptedWorld) {
+				t.Helper()
+				writeFile(t, filepath.Join(e.root, ".ledger", "access", samID), "recipient: "+newIdentity(t).Recipient().String()+"\n")
+			},
+			want: "Sam has asked for access already, from another machine: .ledger/access/" + samID + " holds the public key of a key there, and no key here is it",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newPeopleWorld(t)
+			tt.arrange(t, e)
+
+			_, err := e.access().Asking(e.project(t), keys.Held{Keys: []keys.Key{e.newKey(t, "laptop")}}, sam)
+
+			if err == nil || err.Error() != tt.want || fixOf(err) != fix {
+				t.Errorf("Asking(Sam) = %v, fix %q; want %q, fix %q", err, fixOf(err), tt.want, fix)
+			}
+		})
+	}
+}
+
+func TestNamedForFindsAFileNamedForThePersonHoldingAKeyHere(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]bool // the access files there, by name: whether a key here is theirs
+		want  string
+	}{
+		{"named for them, for a key here", map[string]bool{"sam": true}, "sam"},
+		{"named for them, for a key elsewhere", map[string]bool{"sam": false}, ""},
+		{"named by their id already", map[string]bool{"sam": true, samID: true}, ""},
+		{"none named for them", map[string]bool{"desk": true}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newPeopleWorld(t)
+			k := e.newKey(t, "laptop")
+			for name, here := range tt.files {
+				recipient := newIdentity(t).Recipient().String()
+				if here {
+					recipient = k.Recipient()
+				}
+				writeFile(t, filepath.Join(e.root, ".ledger", "access", name), "recipient: "+recipient+"\n")
+			}
+
+			got, err := e.access().NamedFor(e.project(t), keys.Held{Keys: []keys.Key{k}}, sam)
+
+			if err != nil || got != tt.want {
+				t.Errorf("NamedFor(Sam) = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenameNamesTheFileByThePersonsIDAndStagesBoth(t *testing.T) {
 	e := newPeopleWorld(t)
-	e.lock(t, samID, newIdentity(t).Recipient().String())
-	e.keys = nil
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", "Sam"), "recipient: age1pq1x\n")
+	e.git.Stdout("add -- :(top,literal).ledger/access/Sam :(top,literal).ledger/access/"+samID, "")
 
-	_, err := e.access().Asking(e.project(t), e.held(), sam)
+	if err := e.access().Rename(t.Context(), e.project(t), "Sam", samID); err != nil {
+		t.Fatalf("Rename() error = %v", err)
+	}
 
-	want := "Sam has access already: .ledger/access/" + samID + " locks the ring for a key on another machine, and no key here opens it"
-	if err == nil || err.Error() != want {
-		t.Errorf("Asking(Sam), Sam's file locking the ring = %v, want %q", err, want)
+	if got := e.read(t, ".ledger/access/"+samID); got != "recipient: age1pq1x\n" {
+		t.Errorf("access/%s reads %q, want what access/Sam held", samID, got)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "Sam")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("access/Sam after Rename(): %v, want it gone", err)
+	}
+}
+
+func TestFileOfIsThePersonsFileByIDThenByName(t *testing.T) {
+	tests := []struct {
+		name  string
+		files []string
+		want  string
+	}{
+		{"by id", []string{"Sam", samID}, samID},
+		{"by name, given before they joined", []string{"sam"}, "sam"},
+		{"neither", []string{"desk"}, samID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newPeopleWorld(t)
+			for _, f := range tt.files {
+				writeFile(t, filepath.Join(e.root, ".ledger", "access", f), "recipient: "+newIdentity(t).Recipient().String()+"\n")
+			}
+
+			if got, err := e.access().FileOf(e.project(t), sam); err != nil || got != tt.want {
+				t.Errorf("FileOf(Sam) = %q, %v; want %q", got, err, tt.want)
+			}
+		})
 	}
 }
 

@@ -136,8 +136,9 @@ func (a Access) Rotate(ctx context.Context, p project.Project, held []age.Identi
 }
 
 // relock adds a new project key to cur's ring and locks the ring for each
-// of cur's access files but the one named without, which it removes, where
-// it names one. The ring only grows.
+// of cur's access files that locks it already, but the one named without,
+// which it removes, where it names one. A file that only asks for access it
+// leaves as it is, as only a grant gives access. The ring only grows.
 func (a Access) relock(ctx context.Context, p project.Project, cur current, without string) (Changed, error) {
 	key, err := crypt.NewKey(newestFrom(a.Now(), append(cur.ring.Keys(), cur.known...)))
 	if err != nil {
@@ -157,7 +158,7 @@ func (a Access) relock(ctx context.Context, p project.Project, cur current, with
 	}
 	done := Changed{Key: key.ID(), Removed: without}
 	for _, f := range cur.files {
-		if f.name == without {
+		if f.name == without || !f.file.HasRing() {
 			continue
 		}
 		locked, err := access.Lock(ring, f.file.Recipient())

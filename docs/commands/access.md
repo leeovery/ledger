@@ -78,7 +78,7 @@ ledger: sam's is the only access file, and taking it away would lock everyone ou
 fix: give another key access first, with ledger access add NAME KEY
 ```
 
-`ledger access list` marks an access file that holds a public key and no ring. `ledger access rotate` encrypts the ring for it.
+`ledger access list` marks an access file that holds a public key and no ring. That file is a request for access, and only `ledger access add NAME` grants it.
 
 ## Exit codes
 

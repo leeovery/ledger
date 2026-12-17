@@ -65,16 +65,22 @@ func newAccessRemoveCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove NAME",
 		Short: "Take a key's access away: a new project key, locked for everyone left",
-		Long: "Take the access .ledger/access/NAME gives away: remove it, add a new project key to the ring, lock the ring " +
+		Long: "Take the access .ledger/access/NAME gives away, a person's file found by their id, then by their name: remove it, add a new project key to the ring, lock the ring " +
 			"again for every access file left, and stage .ledger/access. Nothing is encrypted again: lines keep the key they " +
 			"were sealed with until they change, so NAME's key still opens what it opened before. It commits nothing. " +
 			accessRefusals + " It refuses the last access file, which would lock everyone out.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
-				name, err := holder(p.Rules().People, args[0])
+				people := p.Rules().People
+				name, err := holder(people, args[0])
 				if err != nil {
 					return encryption.Changed{}, err
+				}
+				if who := record.Person(name); people.Has(who) {
+					if name, err = deps.Access.FileOf(p, record.Named[record.Person]{ID: who, Name: people.Name(name)}); err != nil {
+						return encryption.Changed{}, err
+					}
 				}
 				return deps.Access.Remove(ctx, p, held, name)
 			})
@@ -175,7 +181,7 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 		Use:   "list",
 		Short: "List the access files: each one's name and public key",
 		Long: "List each access file in .ledger/access, by name, with the public key it locks the ring for. A file that " +
-			"keeps only its public key, locking no ring, is marked: ledger access rotate locks the ring for it. It refuses " +
+			"keeps only its public key, locking no ring, is marked: it asks for access, which only ledger access add NAME grants. It refuses " +
 			"where the record isn't encrypted.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -231,4 +237,4 @@ func accessListResult(holders []encryption.Holder) AccessListResult {
 }
 
 // recipientOnly marks an access file that keeps only its public key.
-const recipientOnly = "(its public key alone, locking no ring: ledger access rotate locks the ring for it)"
+const recipientOnly = "(its public key alone, locking no ring: a request for access, which only ledger access add NAME grants)"
