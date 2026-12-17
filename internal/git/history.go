@@ -347,10 +347,10 @@ type tip struct {
 	name, commit, held string
 }
 
-// Branches are the branches, local then remote, by their short names, each
+// branches are the branches, local then remote, by their short names, each
 // at its tip. A remote's HEAD, which names another of its branches, is
 // skipped.
-func (r Repo) Branches(ctx context.Context) ([]Branch, error) {
+func (r Repo) branches(ctx context.Context) ([]Branch, error) {
 	out, err := r.git(ctx, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, err
@@ -364,16 +364,16 @@ func (r Repo) Branches(ctx context.Context) ([]Branch, error) {
 	return branches, nil
 }
 
-// tipsAt are the tips of the branches, as Branches gives them, each with
+// tipsAt are the tips of the branches, as branches gives them, each with
 // what it holds at path, asked of git in one run however many there are.
 func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
-	branches, err := r.Branches(ctx)
+	all, err := r.branches(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var tips []tip
 	var asks strings.Builder
-	for _, b := range branches {
+	for _, b := range all {
 		tips = append(tips, tip{name: b.Name, commit: b.Commit})
 		asks.WriteString(b.Commit + ":" + path + "\n")
 	}

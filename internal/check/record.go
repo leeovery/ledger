@@ -228,13 +228,14 @@ func specNames(tree project.Tree) []Finding {
 
 // sharedReports are the problems with the research reports in tree: each
 // file after the first that one report is, naming the first, as the record
-// names a report by its number alone, so the two would read as one.
+// names a report by its number alone, so they would read as one, however
+// many share it.
 func sharedReports(tree project.Tree) []Finding {
 	var problems []Finding
 	for _, r := range project.SharedReports(tree.Files()) {
 		for _, f := range r.Files[1:] {
 			problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
-				"is research report %s, as %s is: the record names a report by its number, so each number is one file's; rename one of the two with git mv, to a number no report has",
+				"is research report %s, as %s is: the record names a report by its number, so each number is one file's; rename all but one of them with git mv, each to a number no report has",
 				r.ID, r.Files[0])})
 		}
 	}

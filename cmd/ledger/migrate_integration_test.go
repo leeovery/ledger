@@ -443,22 +443,52 @@ func neverMigrated(t *testing.T) *flow {
 }
 
 // What the one refusal of lines from before format 7 says of where they
-// came from, and how to undo them, as git tells it.
+// came from, and how to undo them, as git tells it, setting work aside and
+// never discarding it.
 const (
 	mergedFromOld = "which came in from old, a branch that hadn't migrated: undo the merge with git merge --abort; then run ledger migrate on old and commit, and merge it again"
 	mergedFromAny = "which came in from a branch that hadn't migrated: undo the merge with git merge --abort; then run ledger migrate on the branch they came from and commit"
 	onlyHere      = "from the branch or stash they came from, which hadn't migrated, by a squash, a stash or a checkout: " +
-		"put the log back as HEAD holds it, keeping every other change, with git checkout HEAD -- .ledger/record.jsonl; then add again any entry meant to be kept, once migrated"
-	thisBranch = "which this branch holds, brought in from a branch that hadn't migrated by a rebase, a pull with rebase or a cherry-pick: " +
-		"reset this branch to the commit before they came in, which git reflog shows, with git reset --keep COMMIT"
-	itsBranch = "brought in from a branch that hadn't migrated by a merge, a squash, a rebase or a cherry-pick: " +
-		"reset its branch to the commit before they came in, which git reflog shows, with git reset --keep COMMIT"
+		"set the log's changes aside, putting it back as HEAD holds it and keeping every other change, " +
+		`with git stash push -m "ledger: lines from before format 7" -- .ledger/record.jsonl; ` +
+		"then add again with ledger add each entry meant to be kept, from what that stash holds, which git stash show -p shows"
+	thisBranchFrom = "which this branch holds, brought in from a branch that hadn't migrated by a rebase, a pull with rebase or a cherry-pick"
+	reflogReset    = "find in git reflog the entry that began bringing them in: the (start) of a rebase or a pull with rebase, " +
+		"or else the first cherry-pick, merge or commit that brought them; " +
+		"reset to the commit on the line just below that entry, keeping what isn't committed, with git reset --keep COMMIT"
+	thisBranch = thisBranchFrom + ": " + reflogReset
+	itsBranch  = "brought in from a branch that hadn't migrated by a merge, a squash, a rebase or a cherry-pick: check out its branch, then " + reflogReset
 )
 
-// asError is says, the start of the one refusal of lines from before
-// format 7, as a command's error prints it, its fix on a line of its own.
-func asError(says string) string {
-	return ".ledger/record.jsonl: holds lines from before format 7, " + strings.Replace(says, ": reset", "\nfix: reset", 1)
+// asError is the start of the one refusal of lines from before format 7,
+// what it says of them and its fix, as a command's error prints it, its
+// fix on a line of its own.
+func asError(what, fix string) string {
+	return ".ledger/record.jsonl: holds lines from before format 7, " + what + "\nfix: " + fix
+}
+
+// belowInReflog is the commit on the line of git reflog just below the
+// newest entry holding began, as the refusal says to find the commit
+// before what brought the lines in.
+func (f *flow) belowInReflog(began string) string {
+	f.t.Helper()
+	lines := strings.Split(strings.TrimSpace(f.git("reflog")), "\n")
+	for i := range len(lines) - 1 {
+		if strings.Contains(lines[i], began) {
+			return strings.Fields(lines[i+1])[0]
+		}
+	}
+	f.t.Fatalf("git reflog holds no entry %q with a line below it:\n%s", began, strings.Join(lines, "\n"))
+	return ""
+}
+
+// setLogAside follows the refusal of lines from before format 7 that the
+// working tree or the index alone holds: it stashes the log's changes, as
+// it says, and gives what that stash holds, as git stash show -p shows it.
+func (f *flow) setLogAside() string {
+	f.t.Helper()
+	f.git("stash", "push", "-q", "-m", "ledger: lines from before format 7", "--", logFile)
+	return f.git("stash", "show", "-p")
 }
 
 // refusedOnce reports whether out, what git or ledger printed, refuses the
@@ -522,30 +552,49 @@ func TestMergingTheMigratedBranchIntoOneThatNeverMigratedSaysToMigrateThisOneFir
 	}
 }
 
-func TestASquashOfTheMigratedBranchIntoOneThatNeverMigratedSaysToPutTheRecordBackAndMigrateThisOne(t *testing.T) {
+func TestASquashOfTheMigratedBranchIntoOneThatNeverMigratedSetsEverythingAsideAndLosesNothing(t *testing.T) {
 	t.Parallel()
 	f := neverMigrated(t)
 	f.git("checkout", "-q", "old")
+	write(t, filepath.Join(f.root, ".ledger/now.md"), "# Now\n\n- Refunds.\n")
+	f.git("add", ".ledger/now.md")
+	f.git("commit", "-q", "-m", "now, at format 6", "--no-verify")
+	edited := "# Now\n\n- Refunds, by card too.\n"
+	write(t, filepath.Join(f.root, ".ledger/now.md"), edited)
 	f.git("merge", "-q", "--squash", "main")
 
 	out, err := f.gitMay("commit", "-q", "-m", "main, squashed")
 
-	says := "this branch's own, as HEAD is at format 6, not yet migrated: put the record back as HEAD holds it, keeping every other change, " +
-		"with git restore --source=HEAD --staged --worktree -- .ledger .ledger.toml; then run ledger migrate here and commit"
+	says := "this branch's own, as HEAD is at format 6, not yet migrated: set everything aside, so nothing is lost, " +
+		`with git stash push --include-untracked -m "ledger: brought in before this branch migrated"; ` +
+		"then run ledger migrate here and commit; then bring it all back with git stash pop, resolving any conflict; then run ledger check"
 	if err == nil || !refusedOnce(out, says) {
 		t.Fatalf("git commit of a squash of main on a branch that never migrated = %v, %q; want the pre-commit check to refuse it once, %q", err, out, says)
 	}
-	f.git("restore", "--source=HEAD", "--staged", "--worktree", "--", ".ledger", ".ledger.toml")
+	f.git("stash", "push", "-q", "--include-untracked", "-m", "ledger: brought in before this branch migrated")
 	if status := f.git("status", "--porcelain"); status != "" {
-		t.Fatalf("git restore of the record left %q, want nothing changed", status)
+		t.Fatalf("git stash push --include-untracked left %q, want nothing changed", status)
 	}
 	f.mustLedger("migrate")
 	f.commit("migrate to format 7")
-	if out, err := f.gitMay("merge", "-q", "--squash", "main"); err != nil {
-		t.Fatalf("git merge --squash main once this branch migrated = %v, %q; want it squashed", err, out)
+	if out, err := f.gitMay("stash", "pop", "-q"); err != nil {
+		t.Fatalf("git stash pop once this branch migrated = %v, %q; want everything back, with no conflict", err, out)
+	}
+	if _, stderr, _ := f.ledger("", "check"); !refusedOnce(stderr, onlyHere) {
+		t.Fatalf("ledger check once all came back = %q; want the old copies the union merge brought back refused once, %q", stderr, onlyHere)
+	}
+	if aside := f.setLogAside(); !strings.Contains(aside, "+"+strings.TrimSuffix(q2At6, "\n")) {
+		t.Errorf("git stash show -p of the log set aside:\n%s\nwant the old copy of Q2 in it", aside)
+	}
+	if now := f.read(".ledger/now.md"); now != edited {
+		t.Errorf(".ledger/now.md once all came back reads %q, want the edit made before the squash, %q", now, edited)
 	}
 	if code, stdout, stderr := f.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
 		t.Errorf("ledger check of the squash once this branch migrated = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+	f.commit("main, squashed")
+	if q2 := f.git("show", "HEAD:"+logFile); !strings.Contains(q2, `"id":"Q2","date":"2026-12-02","by":"p938es"`) {
+		t.Errorf("the log committed reads\n%s\nwant this branch's Q2, migrated", q2)
 	}
 }
 
@@ -560,9 +609,11 @@ func TestASquashOfABranchThatNeverMigratedIsRefusedOnceAndUndone(t *testing.T) {
 	if err == nil || !refusedOnce(out, onlyHere) {
 		t.Fatalf("git commit of a squash of a branch that never migrated = %v, %q; want the pre-commit check to refuse it once, %q", err, out, onlyHere)
 	}
-	f.git("checkout", "HEAD", "--", logFile)
+	if aside := f.setLogAside(); !strings.Contains(aside, "Refunds by card?") {
+		t.Errorf("git stash show -p of the log set aside after the squash:\n%s\nwant Q2 in it", aside)
+	}
 	if status := f.git("status", "--porcelain"); f.commitID("HEAD") != head || status != "" {
-		t.Errorf("git checkout HEAD -- %s after the squash left HEAD at %s, and %q; want main as it was, %s, and nothing changed", logFile, f.commitID("HEAD"), status, head)
+		t.Errorf("the log set aside after the squash left HEAD at %s, and %q; want main as it was, %s, and nothing changed", f.commitID("HEAD"), status, head)
 	}
 	f.git("checkout", "-q", "old")
 	f.mustLedger("migrate")
@@ -595,22 +646,46 @@ func migratedApart(t *testing.T) (f *flow, migrated string) {
 
 func TestARebaseUnderWayOfABranchMadeBeforeTheMigrationIsRefusedOnceAndAborted(t *testing.T) {
 	t.Parallel()
-	f, migrated := migratedApart(t)
-	if out, err := f.gitMay("rebase", "-q", "--exec", "false", "main"); err == nil {
-		t.Fatalf("git rebase --exec false = %q; want it stopped after its first commit", out)
-	}
+	for _, tt := range []struct {
+		name   string
+		rebase func(f *flow) error // starts the rebase of old onto main, which stops
+	}{
+		{"stopped by a step", func(f *flow) error {
+			_, err := f.gitMay("rebase", "-q", "--exec", "false", "main")
+			return err
+		}},
+		{"stopped on a conflict", func(f *flow) error {
+			f.git("checkout", "-q", "main")
+			write(f.t, filepath.Join(f.root, "notes.txt"), "main's\n")
+			f.commit("notes, on main")
+			f.git("checkout", "-q", "old")
+			write(f.t, filepath.Join(f.root, "notes.txt"), "old's\n")
+			f.commit("notes, on old")
+			_, err := f.gitMay("rebase", "-q", "main")
+			return err
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := migratedApart(t)
+			if err := tt.rebase(f); err == nil {
+				t.Fatal("git rebase of old onto main went through; want it stopped part way")
+			}
+			before := f.commitID("ORIG_HEAD")
 
-	says := "which the rebase under way replays from this branch's commits from before the migration: undo it with git rebase --abort"
-	if _, stderr, _ := f.ledger("", "check"); !refusedOnce(stderr, says) {
-		t.Errorf("ledger check of the rebase under way = %q; want it refused once, %q", stderr, says)
-	}
-	f.git("rebase", "--abort")
-	if f.commitID("HEAD") != migrated {
-		t.Fatalf("git rebase --abort left old at %s, want it as it migrated itself, %s", f.commitID("HEAD"), migrated)
-	}
-	f.git("checkout", "-q", "main")
-	if out, err := f.gitMay("merge", "-q", "--no-edit", "old"); err != nil {
-		t.Errorf("git merge of the branch, as it migrated itself = %v, %q; want it merged, the pre-merge-commit check passing", err, out)
+			says := "which the rebase under way replays from this branch's commits from before the migration: undo it with git rebase --abort"
+			if _, stderr, _ := f.ledger("", "check"); !refusedOnce(stderr, says) {
+				t.Errorf("ledger check of the rebase under way = %q; want it refused once, %q", stderr, says)
+			}
+			f.git("rebase", "--abort")
+			if f.commitID("HEAD") != before {
+				t.Fatalf("git rebase --abort left old at %s, want it as it was, %s", f.commitID("HEAD"), before)
+			}
+			f.git("checkout", "-q", "main")
+			if out, err := f.gitMay("merge", "-q", "--no-edit", "-X", "theirs", "old"); err != nil {
+				t.Errorf("git merge of the branch, as it migrated itself = %v, %q; want it merged, the pre-merge-commit check passing", err, out)
+			}
+		})
 	}
 }
 
@@ -627,9 +702,9 @@ func TestARebaseOfABranchMadeBeforeTheMigrationIsRefusedOnceAtItsPushAndUndone(t
 	if _, stderr, _ := f.ledger("", "check"); !refusedOnce(stderr, thisBranch) {
 		t.Errorf("ledger check of the branch rebased = %q; want it refused once, %q", stderr, thisBranch)
 	}
-	f.git("reset", "-q", "--keep", "old@{1}")
+	f.git("reset", "-q", "--keep", f.belowInReflog("rebase (start)"))
 	if f.commitID("HEAD") != migrated {
-		t.Fatalf("git reset --keep old@{1}, the commit before the rebase, left old at %s, want it as it migrated itself, %s", f.commitID("HEAD"), migrated)
+		t.Fatalf("git reset --keep to the commit below the rebase's (start) left old at %s, want its own commits on it, as it migrated itself, %s", f.commitID("HEAD"), migrated)
 	}
 	f.git("checkout", "-q", "main")
 	if out, err := f.gitMay("merge", "-q", "--no-edit", "old"); err != nil {
@@ -670,7 +745,7 @@ func TestAPullWithRebaseOfACommitMadeBeforeTheMigrationIsRefusedOnceEverywhereAn
 	if _, stderr, _ := f.ledger("", "check"); !refusedOnce(stderr, thisBranch) {
 		t.Errorf("ledger check after the pull with rebase = %q; want it refused once, %q", stderr, thisBranch)
 	}
-	unreadable := "mend what this names before anything else:\n" + asError(thisBranch)
+	unreadable := "mend what this names before anything else:\n" + asError(thisBranchFrom, reflogReset)
 	if _, summary, _ := f.ledger("", "agent"); !strings.Contains(summary, unreadable) || strings.Contains(summary, "give the entry an id") {
 		t.Errorf("ledger agent after the pull with rebase:\n%s\nwant it to say only the one refusal, %q", summary, unreadable)
 	}
@@ -679,9 +754,9 @@ func TestAPullWithRebaseOfACommitMadeBeforeTheMigrationIsRefusedOnceEverywhereAn
 	if out, err := f.gitMay("commit", "-q", "-m", "now"); err == nil || !refusedOnce(out, thisBranch) {
 		t.Errorf("git commit after the pull with rebase = %v, %q; want the pre-commit check to refuse it once, %q", err, out, thisBranch)
 	}
-	f.git("reset", "-q", "--keep", "main@{1}")
+	f.git("reset", "-q", "--keep", f.belowInReflog("(start)"))
 	if f.commitID("HEAD") != unpushed {
-		t.Fatalf("git reset --keep main@{1}, the commit before the pull, left main at %s, want the commit made at format 6, %s", f.commitID("HEAD"), unpushed)
+		t.Fatalf("git reset --keep to the commit below the pull's (start) left main at %s, want its own commit on it, made at format 6, %s", f.commitID("HEAD"), unpushed)
 	}
 	f.mustLedger("migrate")
 	f.commit("migrate to format 7")
@@ -707,16 +782,16 @@ func TestACherryPickOfACommitMadeBeforeTheMigrationIsRefusedOnceAndUndone(t *tes
 		t.Errorf("ledger check after the cherry-pick = %q; want it refused once, %q", stderr, thisBranch)
 	}
 	for _, args := range [][]string{{"show", "D1"}, {"add"}} {
-		if code, _, stderr := f.ledger(`{"type":"note","by":"p938es","text":"n"}`, args...); code != 1 || !strings.HasPrefix(stderr, "ledger: "+asError(thisBranch)) {
-			t.Errorf("ledger %s after the cherry-pick = %d, %q; want 1, the one refusal, %q", args[0], code, stderr, "ledger: "+asError(thisBranch))
+		if code, _, stderr := f.ledger(`{"type":"note","by":"p938es","text":"n"}`, args...); code != 1 || !strings.HasPrefix(stderr, "ledger: "+asError(thisBranchFrom, reflogReset)) {
+			t.Errorf("ledger %s after the cherry-pick = %d, %q; want 1, the one refusal, %q", args[0], code, stderr, "ledger: "+asError(thisBranchFrom, reflogReset))
 		}
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "main"); err == nil || !refusedOnce(out, itsBranch) {
 		t.Errorf("git push of the cherry-pick = %v, %q; want the pre-push check to refuse it once, %q", err, out, itsBranch)
 	}
-	f.git("reset", "-q", "--keep", "main@{1}")
+	f.git("reset", "-q", "--keep", f.belowInReflog("cherry-pick:"))
 	if f.commitID("HEAD") != head {
-		t.Fatalf("git reset --keep main@{1}, the commit before the cherry-pick, left main at %s, want it as it was, %s", f.commitID("HEAD"), head)
+		t.Fatalf("git reset --keep to the commit below the cherry-pick left main at %s, want it as it was, %s", f.commitID("HEAD"), head)
 	}
 	f.git("checkout", "-q", "old")
 	f.mustLedger("migrate")
@@ -762,13 +837,18 @@ func TestLinesFromBeforeTheMigrationInTheWorkingTreeAloneAreRefusedOnceAndPutBac
 			if out, err := f.gitMay("commit", "-q", "-m", "Q2"); err == nil || !refusedOnce(out, onlyHere) {
 				t.Errorf("git commit of %s = %v, %q; want the pre-commit check to refuse it once, %q", tt.name, err, out, onlyHere)
 			}
-			f.git("checkout", "HEAD", "--", logFile)
+			if aside := f.setLogAside(); !strings.Contains(aside, "+"+strings.TrimSuffix(q2At6, "\n")) {
+				t.Errorf("git stash show -p of the log set aside:\n%s\nwant Q2 in it, as it came in: %s", aside, q2At6)
+			}
 			if status := f.git("status", "--porcelain"); f.commitID("HEAD") != head || status != "" {
-				t.Fatalf("git checkout HEAD -- %s left HEAD at %s, and %q; want main as it was, %s, and nothing changed", logFile, f.commitID("HEAD"), status, head)
+				t.Fatalf("the log set aside left HEAD at %s, and %q; want main as it was, %s, and nothing changed", f.commitID("HEAD"), status, head)
 			}
 			f.git("config", "ledger.person", "p938es")
-			f.decide("Refunds by card", "refunds", "")
-			if out, err := f.gitMay("commit", "-qam", "refunds by card"); err != nil {
+			again := `{"type":"question","by":"p938es","said":{"day":"2026-12-01","heading":"refunds"},"area":"billing","text":"Refunds by card?"}`
+			if code, _, stderr := f.ledger(again, "add"); code != 0 {
+				t.Fatalf("ledger add of Q2 again, from the stash = %d, %q; want it added", code, stderr)
+			}
+			if out, err := f.gitMay("commit", "-qam", "Q2, added again"); err != nil {
 				t.Errorf("git commit of the entry added again = %v, %q; want the pre-commit check to pass", err, out)
 			}
 		})

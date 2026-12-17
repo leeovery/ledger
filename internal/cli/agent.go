@@ -114,17 +114,6 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	return out.err
 }
 
-// lockIfOlder is where p's record is locked on this machine, asked only of
-// a record at an older format, which waits on its migration unless it is:
-// no other summary needs it before reading the record.
-func lockIfOlder(ctx context.Context, deps Deps, p project.Project) (project.Lock, error) {
-	if !p.Older() {
-		return project.Lock{}, nil
-	}
-	_, lock, err := lockHere(ctx, deps, p)
-	return lock, err
-}
-
 // atKeyboard is how the practice names the person at the keyboard where
 // the machine's person isn't one of the people.
 const atKeyboard = "the person at the keyboard"

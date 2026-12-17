@@ -176,7 +176,7 @@ func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 func (c *pushCheck) olderBranch(tip githooks.RefUpdate, r check.Result) (string, error) {
 	ctx, writes := c.hook.cmd.Context(), c.hook.p.Writes()
 	branch, ok := strings.CutPrefix(tip.LocalRef, "refs/heads/")
-	if !ok || !project.Older(r.Format, writes) || r.Lock.Locked() {
+	if !ok || !project.MigratesHere(r.Format, writes, r.Lock) {
 		return "", nil
 	}
 	held, err := c.repo.RemoteHolds(ctx, c.remote, tip.LocalSHA)

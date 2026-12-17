@@ -58,15 +58,27 @@ func openWritable(open func(ctx context.Context) (project.Project, error), deps 
 		if err != nil {
 			return project.Project{}, err
 		}
-		if !p.Older() {
-			return p, nil
-		}
-		_, lock, err := lockHere(ctx, deps, p)
+		lock, err := lockIfOlder(ctx, deps, p)
 		if err == nil {
 			err = p.WritableHere(lock)
 		}
-		return project.Project{}, err
+		if err != nil {
+			return project.Project{}, err
+		}
+		return p, nil
 	}
+}
+
+// lockIfOlder is where p's record is locked on this machine, asked only of
+// a record at an older format, which waits on its migration unless it is:
+// a record at the format this Ledger writes is read, or refused, as far as
+// it opens, by what reads it.
+func lockIfOlder(ctx context.Context, deps Deps, p project.Project) (project.Lock, error) {
+	if !p.Older() {
+		return project.Lock{}, nil
+	}
+	_, lock, err := lockHere(ctx, deps, p)
+	return lock, err
 }
 
 // lockHere is where p's record is locked on this machine, and the keys that
@@ -144,14 +156,7 @@ func (peopleWaitError) Fix() string { return project.PeopleWait }
 // Ledger writes: that its migration waits on someone with access; "" where
 // the working tree's record isn't older, whatever the check read.
 func olderLocked(p project.Project) string {
-	return project.OlderLockedNotice(workingFormat(p), p.Writes())
-}
-
-// workingFormat is the format the working tree's settings name, p being
-// located, its settings unread; 0 where they name none.
-func workingFormat(p project.Project) int {
-	format, _ := project.FormatIn(p.WorkingTree())
-	return format
+	return project.OlderLockedNotice(p.WorkingFormat(), p.Writes())
 }
 
 // myAccess is where the access file or request of the person at the

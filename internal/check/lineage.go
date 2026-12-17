@@ -153,9 +153,12 @@ func heldPaths(s settings.Settings) []string {
 // opened with the keys of its own time where p or the commit's own settings
 // keep the record encrypted, and read through the migrations where the
 // commit is at an older format than p's. Each also counts as held the lines
-// of the commits before p's format, as pastFormat finds them. A subject
-// with nothing committed before it keeps nothing.
-func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subject, tip string) (lineage, error) {
+// of the commits before p's format, as pastFormat finds them; and a commit
+// at an older format holds every line of its own, as one before p's
+// format. A subject with nothing committed before it keeps nothing. v is
+// the subject's view: its project p, its settings' format and its tip.
+func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) (lineage, error) {
+	p, tip := v.p, v.tip
 	if tip == "" {
 		return lineage{}, nil
 	}
@@ -183,7 +186,8 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 	if err != nil {
 		return lineage{}, err
 	}
-	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) }}
+	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) },
+		before: subject.isCommit() && project.Older(v.format, p.Writes())}
 	past := pastFormat{repo: repo, treeOf: treeOf, writes: p.Writes()}
 	l.earlier = sync.OnceValues(func() (map[string]bool, error) { return past.lines(ctx, tip, bases) })
 	if subject.isCommit() {

@@ -437,6 +437,10 @@ func TestARecordAtTheFormatThisLedgerWritesIsReadable(t *testing.T) {
 // migrateFix is the fix a writer gives for a record at an older format.
 const migrateFix = "run ledger migrate now, do the steps it prints, and commit, then run this command again"
 
+// migrationWaitsText is how a machine on which an older record is locked
+// gets access, as AccessFix words it.
+const migrationWaitsText = "its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+
 func TestOlderIsAFormatReadBelowTheOneWrittenAndSetsHowALockedMachineGetsAccess(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -444,7 +448,7 @@ func TestOlderIsAFormatReadBelowTheOneWrittenAndSetsHowALockedMachineGetsAccess(
 		older  bool
 		fix    string
 	}{
-		{"an older record", 1, true, MigrationWaits},
+		{"an older record", 1, true, migrationWaitsText},
 		{"a record at this Ledger's format", 2, false, access.GetAccess},
 		{"a newer record", 3, false, access.GetAccess},
 		{"a format not read", 0, false, access.GetAccess},
@@ -453,6 +457,28 @@ func TestOlderIsAFormatReadBelowTheOneWrittenAndSetsHowALockedMachineGetsAccess(
 		t.Run(tt.name, func(t *testing.T) {
 			if got, fix := Older(tt.format, 2), (AccessFix{Older: Older(tt.format, 2)}).Fix(); got != tt.older || fix != tt.fix {
 				t.Errorf("Older(%d, 2) = %t, its AccessFix %q; want %t, %q", tt.format, got, fix, tt.older, tt.fix)
+			}
+		})
+	}
+}
+
+func TestARecordMigratesHereOnlyWhereItIsOlderAndOpenOnThisMachine(t *testing.T) {
+	locked := Lock{File: LogPath, Line: 1, Key: "k7x2"}
+	tests := []struct {
+		name   string
+		format int
+		lock   Lock
+		want   bool
+	}{
+		{"older, open here", 1, Lock{}, true},
+		{"older, locked here", 1, locked, false},
+		{"at this Ledger's format", 2, Lock{}, false},
+		{"a format not read", 0, Lock{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MigratesHere(tt.format, 2, tt.lock); got != tt.want {
+				t.Errorf("MigratesHere(%d, 2, %+v) = %t, want %t", tt.format, tt.lock, got, tt.want)
 			}
 		})
 	}
@@ -483,7 +509,7 @@ func TestOlderLockedNoticeSaysTheMigrationWaitsOnSomeoneWithAccess(t *testing.T)
 		format int
 		want   string
 	}{
-		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, so " + MigrationWaits},
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, so " + migrationWaitsText},
 		{"a record at this Ledger's format", 2, ""},
 		{"a format not read", 0, ""},
 	}
@@ -505,7 +531,7 @@ func TestAnOlderRecordLockedHereIsWritableOnlyOnceSomeoneWithAccessMigratesIt(t 
 		want    string
 		wantFix string
 	}{
-		{"older, locked here", 1, locked, ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, which can't migrate it", MigrationWaits},
+		{"older, locked here", 1, locked, ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, which can't migrate it", migrationWaitsText},
 		{"older, open here", 1, Lock{}, olderFormat, migrateFix},
 		{"at this Ledger's format, locked here", 2, locked, "", ""},
 	}

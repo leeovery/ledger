@@ -432,5 +432,5 @@ func TestJudgeRefusesTwoResearchReportsWithOneNumberNamingBoth(t *testing.T) {
 // first is.
 func reportShared(id, first string) string {
 	return "is research report " + id + ", as " + first + " is: the record names a report by its number, so each number is one file's; " +
-		"rename one of the two with git mv, to a number no report has"
+		"rename all but one of them with git mv, each to a number no report has"
 }

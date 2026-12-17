@@ -283,7 +283,7 @@ func TestGuardBlocksAnEditOfAnOlderLogLockedOnThisMachineSayingItsMigrationWaits
 	err := guard.Refusal(t.Context(), g.input)
 
 	locked, ok := errors.AsType[*claudehooks.LockedError](err)
-	if want := project.MigrationWaits; !ok || locked.Fix() != want {
+	if want := (project.AccessFix{Older: true}).Fix(); !ok || locked.Fix() != want {
 		t.Errorf("Refusal(an edit of a format 6 log locked here, by a Ledger writing format 7) = %v; want a *LockedError whose fix is %q", err, want)
 	}
 }

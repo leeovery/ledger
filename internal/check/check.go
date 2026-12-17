@@ -128,11 +128,12 @@ type Checker struct {
 
 // Check judges what s names in the project p, by the settings s holds: for
 // the index or a commit, p need only be located. An index in conflict is the
-// one problem it finds, alone. An index or a commit holding no settings has
-// nothing to check, which it reports alone, unless what it keeps holds them,
-// when their removal is the one problem. The working tree or the index at a
-// format older than the one p's Ledger writes waits on its migration, which
-// is the one problem it finds, alone, unless the record is locked on this
+// one problem it finds, alone, unless a rebase stopped on it replayed lines
+// from before format 7, as conflictedAt says. An index or a commit holding
+// no settings has nothing to check, which it reports alone, unless what it
+// keeps holds them, when their removal is the one problem. The working
+// tree or the index at a format older than the one p's Ledger writes waits
+// on its migration, which is the one problem it finds, alone, unless the record is locked on this
 // machine, which can't migrate it (D6ujs8). A commit, and each commit a
 // subject keeps, at an older format is read through c.Migrations, in
 // memory, and never refused as older: each line a commit before the format
@@ -164,7 +165,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{}, err
 		}
 		if len(conflicted) > 0 {
-			return Result{Problems: []Finding{inConflict(conflicted)}}, nil
+			return conflictedAt(ctx, repo, p, conflicted)
 		}
 	}
 	rd := &reader{repo: repo, keys: c.Keys, migrations: c.Migrations}
@@ -182,7 +183,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		}
 		rd.noteLock(disk)
 	}
-	if ok && !s.isCommit() && project.Older(v.format, v.p.Writes()) && !rd.lock.Locked() {
+	if ok && !s.isCommit() && project.MigratesHere(v.format, v.p.Writes(), rd.lock) {
 		return waitsOnMigration(v), nil
 	}
 	if ok && !rd.lock.Locked() {
@@ -194,11 +195,10 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{Problems: []Finding{problem.finding()}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 		}
 	}
-	held, err := lineageOf(ctx, rd, v.p, s, v.tip)
+	held, err := lineageOf(ctx, rd, v, s)
 	if err != nil {
 		return Result{}, err
 	}
-	held.before = s.isCommit() && project.Older(v.format, v.p.Writes())
 	if !ok {
 		return unset(v, held)
 	}
@@ -276,6 +276,21 @@ func unset(v subjectView, held lineage) (Result, error) {
 		return Result{Problems: []Finding{*removed}}, nil
 	}
 	return Result{Reports: []Finding{{Text: fmt.Sprintf("nothing to check: %s holds no %s", v.what, settings.File)}}, Nothing: true}, nil
+}
+
+// conflictedAt is what a check of the working tree or the index of p finds
+// where the index holds paths unmerged: the conflict, alone; but where a
+// rebase under way stopped on it, having replayed lines from before format
+// 7, those, as rebasedInConflict says, as git rebase --abort undoes both.
+func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths []string) (Result, error) {
+	problem, err := rebasedInConflict(ctx, repo, p.WorkingTree())
+	if err != nil {
+		return Result{}, err
+	}
+	if problem != nil {
+		return Result{Problems: []Finding{problem.finding()}}, nil
+	}
+	return Result{Problems: []Finding{inConflict(paths)}}, nil
 }
 
 func inConflict(paths []string) Finding {

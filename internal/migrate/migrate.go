@@ -117,7 +117,9 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []str
 // its access files: they are left as they are, as a commit may hold access
 // files beyond the one the migration to format 7 names, which it refuses.
 // Nothing checks that the log it leaves loads, as the record is read, not
-// written. Its error is a migration that fails.
+// written. Its error is a format it has no migration from, settings in t
+// that don't read, a file of the record in t it can't read, a migration
+// that fails, or settings the migrations leave that don't read.
 func Current(migrations []Migration, p project.Project, t git.Tree) (git.Tree, error) {
 	from, ok := project.FormatIn(t)
 	if !ok || !project.Older(from, p.Writes()) {
