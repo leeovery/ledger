@@ -14,15 +14,17 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// newAccessCommand is access: writes opens the project for the commands
-// that change access, reads for the one that lists it.
-func newAccessCommand(writes, reads Deps) *cobra.Command {
+// newAccessCommand is access, opening the project by deps for each of its
+// commands: those that change access, and the one that lists it, which
+// reads the access files by their people, so refuses a record at an older
+// format, as they do.
+func newAccessCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "access",
 		Short: "Give, take and change the keys that open an encrypted record",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newAccessAddCommand(writes), newAccessRemoveCommand(writes), newAccessRotateCommand(writes), newAccessListCommand(reads))
+	cmd.AddCommand(newAccessAddCommand(deps), newAccessRemoveCommand(deps), newAccessRotateCommand(deps), newAccessListCommand(deps))
 	return cmd
 }
 

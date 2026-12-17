@@ -446,6 +446,9 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 		{"access add", encryptedAndSetUp, "", []string{"access", "add", "dalia", "age1pq1x"}},
 		{"access remove", encryptedAndSetUp, "", []string{"access", "remove", "lee"}},
 		{"access rotate", encryptedAndSetUp, "", []string{"access", "rotate"}},
+		{"join, kept plain", unseatedLedger, "", []string{"join", "--name", "Sam"}},
+		{"join, encrypted and open here", unseatedAndEncrypted, "", []string{"join", "--name", "Sam"}},
+		{"contact add", newLedger, "", []string{"contact", "add", "the accountant"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -463,6 +466,19 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unseatedLedger is a plain project on a machine with no person.
+func unseatedLedger(t *testing.T) *ledger {
+	t.Helper()
+	return newLedger(t).unseated()
+}
+
+// unseatedAndEncrypted is encryptedAndSetUp on a machine with no person,
+// the record open on it.
+func unseatedAndEncrypted(t *testing.T) *ledger {
+	t.Helper()
+	return encryptedAndSetUp(t).unseated()
 }
 
 // encryptedAndSetUp is an encrypted ledger on a machine with Ledger's

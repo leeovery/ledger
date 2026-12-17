@@ -923,7 +923,10 @@ func TestMergedBranchIsTheOneGitSaysForSure(t *testing.T) {
 		{"merge feature main", ""},
 		{"pull", "refs/remotes/origin/main"},
 		{"pull --no-rebase --no-edit", "refs/remotes/origin/main"},
-		{"pull origin feature", ""},
+		{"pull origin feature", "refs/remotes/origin/feature"},
+		{"pull --no-rebase origin feature", "refs/remotes/origin/feature"},
+		{"pull origin nope", ""},
+		{"pull origin", ""},
 		{"rebase (pick)", ""},
 		{"", ""},
 	}
@@ -952,6 +955,23 @@ func TestMergedBranchIsTheOneGitSaysForSure(t *testing.T) {
 		}
 		if got, err := r.MergedBranch(t.Context(), "merge feature"); err != nil || got != at.want {
 			t.Errorf("MergedBranch() with %s = %q, %v; want %q", at.name, got, err, at.want)
+		}
+	}
+}
+
+func TestRemoteFetchedIsWhetherTheRepositoryHoldsRefsOfIt(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	runGit(t, repo, "remote", "add", "origin2", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	commitAll(t, repo, "one")
+	runGit(t, repo, "push", "-q", "origin2", "main")
+
+	for remote, want := range map[string]bool{"origin2": true, "origin": false, remote: false} {
+		if got, err := r.RemoteFetched(t.Context(), remote); err != nil || got != want {
+			t.Errorf("RemoteFetched(%s) = %t, %v; want %t", remote, got, err, want)
 		}
 	}
 }

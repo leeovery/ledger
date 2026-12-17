@@ -200,31 +200,6 @@ func TestEnsurePeopleHoldsANewLinesIDsToThePeopleAndContactsNow(t *testing.T) {
 	}
 }
 
-func TestBeforeFormat7TellsALineByAShapeFormat7NeverWrites(t *testing.T) {
-	day := Date("2026-12-01")
-	tests := []struct {
-		name  string
-		entry Entry
-		want  bool
-	}{
-		{"its people by id, and Claude", Entry{By: Claude, With: lee, For: dalia, Agreed: []Person{dalia}, Said: section(day, lee, "billing")}, false},
-		{"a person taken out, by id", Entry{By: "p9fxzk"}, false},
-		{"a frozen file's heading", Entry{By: lee, Said: frozen(frozenLog + "the-ipad-key")}, false},
-		{"a person by name in by", Entry{By: "Lee"}, true},
-		{"a person by name in for", Entry{By: lee, For: "Lee"}, true},
-		{"a person by name in agreed", Entry{By: lee, Agreed: []Person{"Dalia"}}, true},
-		{"a session file by its path in said", Entry{By: lee, Said: frozen("sessions/2026-12-01.md#billing")}, true},
-		{"a session file by its path in cites", Entry{By: lee, Cites: []Place{frozen("sessions/2026-11-30.md#billing")}}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.entry.BeforeFormat7(); got != tt.want {
-				t.Errorf("BeforeFormat7(%+v) = %t, want %t", tt.entry, got, tt.want)
-			}
-		})
-	}
-}
-
 func errText(err error) string {
 	if err == nil {
 		return ""

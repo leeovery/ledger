@@ -2094,9 +2094,8 @@ func TestAMergeBringingLinesFromBeforeFormat7IsRefusedOnceNamingTheBranchAtMerge
 	r.git("merge", "--abort")
 
 	r.gitMay("merge", "-q", "--no-commit", "old")
-	want := []Finding{{File: logPath, Text: "holds lines from before format 7, which came in from old, a branch that hadn't migrated, through a merge, squash or rebase: " +
-		"undo it, with git merge --abort, git rebase --abort, or git reset --hard ORIG_HEAD after a squash; " +
-		"then run ledger migrate on old and commit, and bring the branch in again by a merge, not a rebase, where it was made before the migration"}}
+	want := []Finding{{File: logPath, Text: "holds lines from before format 7, which came in from old, a branch that hadn't migrated: " +
+		"undo the merge with git merge --abort; then run ledger migrate on old and commit, and merge it again"}}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) of a merge of a branch that never migrated = %+v, want only %+v", got, want)
 	}

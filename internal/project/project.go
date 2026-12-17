@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/logstore"
 	"github.com/leeovery/ledger/internal/record"
@@ -485,7 +486,7 @@ func (*olderLockedError) Fix() string { return MigrationWaits }
 // read as far as it opens; "" where it isn't older, or where format is 0,
 // as no settings were read: a record's format is 1 or more.
 func OlderLockedNotice(format, writes int) string {
-	if format == 0 || format >= writes {
+	if !Older(format, writes) {
 		return ""
 	}
 	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d, and locked on this machine, so %s", format, writes, MigrationWaits)
@@ -496,7 +497,7 @@ func OlderLockedNotice(format, writes int) string {
 // migration: with nothing to run again, as the commit or push the check
 // judges is refused; "" where it isn't older, or where format is 0.
 func OlderHookNotice(format, writes int) string {
-	if format == 0 || format >= writes {
+	if !Older(format, writes) {
 		return ""
 	}
 	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s", format, writes, MigrateNow)
@@ -504,15 +505,50 @@ func OlderHookNotice(format, writes int) string {
 
 // OlderBranchNotice is what a push of branch, whose record is at format,
 // to a Ledger that writes the format writes, finds where it is older: the
-// branch migrates before it is pushed; "" where it isn't older, or where
-// format is 0.
-func OlderBranchNotice(branch string, format, writes int) string {
-	if format == 0 || format >= writes {
+// branch migrates before it is pushed; or, where fetched names the remote
+// whose refs, as last fetched, say it lacks the branch's commit, fetching
+// may show it holds it already. It is "" where the record isn't older, or
+// where format is 0.
+func OlderBranchNotice(branch, fetched string, format, writes int) string {
+	if !Older(format, writes) {
 		return ""
 	}
-	return fmt.Sprintf("the branch %s is at format %d, older than this Ledger, which writes format %d: check it out, run ledger migrate and commit, then push it",
+	notice := fmt.Sprintf("the branch %s is at format %d, older than this Ledger, which writes format %d: check it out, run ledger migrate and commit, then push it",
 		branch, format, writes)
+	if fetched != "" {
+		notice += fmt.Sprintf("; or, where %s may hold it since you last fetched, run git fetch %s first", fetched, fetched)
+	}
+	return notice
 }
+
+// Older reports whether a record of format is older than the format writes,
+// as a Ledger that writes it finds it: format 0, where no settings name
+// one, is none.
+func Older(format, writes int) bool { return format > 0 && format < writes }
+
+// Older reports whether p's record, as its settings stood when the project
+// was opened, is at a format older than the one this Ledger writes.
+func (p Project) Older() bool { return Older(p.Settings.Format, p.writes) }
+
+// AccessFix is how a machine on which a record is locked gets a key that
+// opens it: ledger join asks for access; but a record at an older format,
+// as Older says, gets access only once someone with access migrates it, as
+// join refuses it until then. The zero AccessFix is a record at the format
+// its Ledger writes.
+type AccessFix struct {
+	Older bool
+}
+
+// Fix is how the machine gets access.
+func (a AccessFix) Fix() string {
+	if a.Older {
+		return MigrationWaits
+	}
+	return access.GetAccess
+}
+
+// AccessFix is how a machine on which p's record is locked gets access.
+func (p Project) AccessFix() AccessFix { return AccessFix{Older: p.Older()} }
 
 // Writable is the problem with writing the record, as its settings stood when
 // the project was opened, where its format is older than the one this Ledger
@@ -537,7 +573,7 @@ func (p Project) Readable(lock Lock) error {
 // is locked: a locked record at an older format waits on someone with
 // access to migrate it, as this machine can't.
 func (p Project) WritableHere(lock Lock) error {
-	if lock.Locked() && p.Settings.Format < p.writes {
+	if lock.Locked() && p.Older() {
 		return &olderLockedError{format: p.Settings.Format, writes: p.writes}
 	}
 	return p.Writable()
@@ -561,7 +597,7 @@ func FormatWritable(format, writes int) error {
 	switch {
 	case format > writes:
 		return &NewerFormatError{Format: format, Knows: writes}
-	case format < writes:
+	case Older(format, writes):
 		return &olderFormatError{format: format, writes: writes}
 	}
 	return nil

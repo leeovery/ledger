@@ -51,9 +51,11 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
 // the settings don't, there are no people to word the practice for, so it
-// says why alone. Where the record's format is newer than this Ledger knows,
-// or older, it says so, and only that, in place of where the record stands,
-// then prints the practice; but a record locked on this machine, which
+// says why alone. Where the log holds lines from before format 7, it says
+// so in place of where the record stands, as a check does. Where the
+// record's format is newer than this Ledger knows, or older, it says so,
+// and only that, in place of where the record stands, then prints the
+// practice; but a record locked on this machine, which
 // can't migrate it, is summed up as far as it opens, with no onboarding and
 // no way to access but its migration, which it says after. Where git holds
 // settings the working tree doesn't, it says so, and what to do, alone. Its
@@ -95,12 +97,13 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
-	if err != nil {
+	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
+		writeUnreadable(out, err)
+	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Writable() != nil
+		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
 		if st.lock.Locked() {
 			st.mine = readMyAccess(deps, p, me)
 		}
@@ -115,7 +118,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 // a record at an older format, which waits on its migration unless it is:
 // no other summary needs it before reading the record.
 func lockIfOlder(ctx context.Context, deps Deps, p project.Project) (project.Lock, error) {
-	if p.Writable() == nil {
+	if !p.Older() {
 		return project.Lock{}, nil
 	}
 	_, lock, err := lockHere(ctx, deps, p)

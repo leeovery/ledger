@@ -115,7 +115,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMigrateCommand(deps))
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
-	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes, writes), newFilterCommand(deps))
+	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes), newFilterCommand(deps))
 	root.AddCommand(newJoinCommand(writes), newContactCommand(writes))
 	return root
 }

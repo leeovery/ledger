@@ -427,9 +427,9 @@ func (r Repo) Squashing(ctx context.Context) (bool, error) {
 // Once git has written MERGE_HEAD, it is the one local branch at that
 // commit, else the one remote branch there. Before then, as git's hooks of
 // a merge run, it is the branch action names, action being
-// GIT_REFLOG_ACTION as git sets it for them: "merge feat" names feat, and
-// "pull", with no more than options, the branch the one checked out pulls
-// from.
+// GIT_REFLOG_ACTION as git sets it for them: "merge feat" names feat; and
+// "pull", its options aside, the branch the one checked out pulls from, or,
+// given a remote and a branch, as "pull origin main", that remote's branch.
 func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 	merged, merging, err := r.Commit(ctx, "MERGE_HEAD")
 	if err != nil {
@@ -439,12 +439,18 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 		return r.onlyBranchAt(ctx, merged)
 	}
 	verb, rest, _ := strings.Cut(action, " ")
-	args := strings.Fields(rest)
+	args := slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
 	switch {
 	case verb == "merge" && len(args) == 1:
 		return r.branchNamed(ctx, args[0])
-	case verb == "pull" && !slices.ContainsFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") }):
+	case verb == "pull" && len(args) == 0:
 		return r.upstream(ctx)
+	case verb == "pull" && len(args) == 2:
+		ref, err := r.branchNamed(ctx, args[0]+"/"+args[1])
+		if !strings.HasPrefix(ref, "refs/remotes/") {
+			return "", err
+		}
+		return ref, err
 	}
 	return "", nil
 }

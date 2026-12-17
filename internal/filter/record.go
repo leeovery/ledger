@@ -43,10 +43,9 @@ type Stored interface {
 type Record struct {
 	Keys   Keyring
 	Stored Stored
-	// Older is whether the record is at a format older than this Ledger
-	// writes, which a machine it is locked on can't migrate, nor join until
-	// it is.
-	Older bool
+	// AccessFix is how a machine with no key that seals gets access, as
+	// the record's format stands.
+	AccessFix project.AccessFix
 	// Warn is told, once a process, that finding the keys failed: of lines
 	// a checkout left sealed, as a *LeftSealedError, or of lines a clean
 	// couldn't open, as an *UnopenedError.
@@ -110,7 +109,7 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	stored, err := held.SealWith(sealing, file)
 	if errors.Is(err, crypt.ErrLocked) {
 		u, ok := r.Keys.(unstagedKeys)
-		return nil, &LockedError{Unstaged: ok && u.Unstaged(), Older: r.Older}
+		return nil, &LockedError{Unstaged: ok && u.Unstaged(), AccessFix: r.AccessFix}
 	}
 	return stored, err
 }
@@ -159,9 +158,7 @@ type LockedError struct {
 	// Unstaged is a key made on the machine that would seal, once the
 	// access file locking it is staged.
 	Unstaged bool
-	// Older is whether the record is at an older format, which the machine
-	// gets access to only once someone with access migrates it.
-	Older bool
+	project.AccessFix
 }
 
 func (*LockedError) Error() string {
@@ -175,13 +172,10 @@ func (*LockedError) Unwrap() error { return crypt.ErrLocked }
 // it, by staging its access file in a git command of its own, as the
 // filter reads the index once a command.
 func (e *LockedError) Fix() string {
-	switch {
-	case e.Unstaged:
+	if e.Unstaged {
 		return "stage the access file ledger encrypt on wrote first, with git add " + access.Dir + ", then add again"
-	case e.Older:
-		return project.MigrationWaits
 	}
-	return access.GetAccess
+	return e.AccessFix.Fix()
 }
 
 // fixer is an error that says how to fix it.

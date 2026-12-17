@@ -68,7 +68,8 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 		Long: "Read git's pre-push lines on stdin, one for each ref the push sends, and check each commit pushed as ledger " +
 			"check --commit does, skipping refs deleted and tags of a tree or a blob, holding a tip of the default branch to " +
 			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused, and refusing a branch at a " +
-			"format older than this Ledger writes that REMOTE doesn't hold yet, saying to migrate it, unless the record is locked on this machine: " +
+			"format older than this Ledger writes that REMOTE doesn't hold yet, as its refs stood when last fetched, saying to migrate it, or to fetch first, " +
+			"unless the record is locked on this machine: " +
 			"a tag, and a commit REMOTE holds, are read through the migrations, as ledger check --commit reads them. Only tips are " +
 			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every " +
 			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
@@ -149,32 +150,48 @@ func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	older, err := c.olderBranch(tip, r)
-	if err != nil || !r.Encrypted {
-		return r.Refused() || older, err
+	notice, err := c.olderBranch(tip, r)
+	if err != nil {
+		return false, err
+	}
+	older := notice != ""
+	if older {
+		if _, err := fmt.Fprintln(c.hook.cmd.ErrOrStderr(), findingText(check.Finding{File: settings.File, Text: notice})); err != nil {
+			return false, err
+		}
+	}
+	if !r.Encrypted {
+		return r.Refused() || older, nil
 	}
 	plain, err := c.sendsPlain(tip)
 	return r.Refused() || older || plain, err
 }
 
-// olderBranch reports whether the tip pushes a branch whose record is at a
-// format older than this Ledger writes, as r, its check, read it, that the
-// remote doesn't hold yet, saying so on stderr: the branch migrates first.
-// A tag, a commit the remote holds, and a record locked on this machine,
-// which can't migrate it, pass, as history at an older format is read
-// through the migrations (D6ujs8).
-func (c *pushCheck) olderBranch(tip githooks.RefUpdate, r check.Result) (bool, error) {
+// olderBranch is what refuses the tip where it pushes a branch whose record
+// is at a format older than this Ledger writes, as r, its check, read it,
+// that the remote doesn't hold yet: the branch migrates first; "" where it
+// passes. A tag, a commit the remote holds, and a record locked on this
+// machine, which can't migrate it, pass, as history at an older format is
+// read through the migrations (D6ujs8).
+func (c *pushCheck) olderBranch(tip githooks.RefUpdate, r check.Result) (string, error) {
+	ctx, writes := c.hook.cmd.Context(), c.hook.p.Writes()
 	branch, ok := strings.CutPrefix(tip.LocalRef, "refs/heads/")
-	notice := project.OlderBranchNotice(branch, r.Format, c.hook.p.Writes())
-	if !ok || notice == "" || r.Lock.Locked() {
-		return false, nil
+	if !ok || !project.Older(r.Format, writes) || r.Lock.Locked() {
+		return "", nil
 	}
-	held, err := c.repo.RemoteHolds(c.hook.cmd.Context(), c.remote, tip.LocalSHA)
+	held, err := c.repo.RemoteHolds(ctx, c.remote, tip.LocalSHA)
 	if err != nil || held {
-		return false, err
+		return "", err
 	}
-	_, err = fmt.Fprintln(c.hook.cmd.ErrOrStderr(), findingText(check.Finding{File: settings.File, Text: notice}))
-	return true, err
+	fetched, err := c.repo.RemoteFetched(ctx, c.remote)
+	if err != nil {
+		return "", err
+	}
+	from := ""
+	if fetched {
+		from = c.remote
+	}
+	return project.OlderBranchNotice(branch, from, r.Format, writes), nil
 }
 
 // sendsPlain reports whether a commit the tip sends stored a line of the

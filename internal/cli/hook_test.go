@@ -385,24 +385,30 @@ func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testin
 	older := func(branch string) string {
 		return ".ledger.toml: the branch " + branch + " is at format 7, older than this Ledger, which writes format 8: check it out, run ledger migrate and commit, then push it\n"
 	}
+	fetch := func(notice string) string {
+		return strings.TrimSuffix(notice, "\n") + "; or, where origin may hold it since you last fetched, run git fetch origin first\n"
+	}
 	fails := func(local, commit, remote string) string {
 		return "pre-push: pushing " + local + " (" + commit + ") to " + remote + " fails ledger check\n"
 	}
 	cites := ".ledger/product.md:1: cites D9, which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
 		"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one\n"
 	tests := []struct {
-		name  string
-		stdin string
-		held  map[string]bool // whether origin holds each commit, by its id, where the hook asks
-		code  int
-		want  string
+		name    string
+		stdin   string
+		held    map[string]bool // whether origin holds each commit, by its id, where the hook asks
+		fetched bool            // whether the clone holds refs fetched from origin
+		code    int
+		want    string
 	}{
-		{"a branch the remote lacks", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: false},
+		{"a branch the remote lacks, as last fetched", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: false}, true,
+			1, fetch(older("main")) + fails("refs/heads/main", good, "refs/heads/main")},
+		{"a branch the remote lacks, nothing fetched from it", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: false}, false,
 			1, older("main") + fails("refs/heads/main", good, "refs/heads/main")},
-		{"a branch the remote lacks, whose check fails", "refs/heads/old " + bad + " refs/heads/feature " + none + "\n", map[string]bool{bad: false},
+		{"a branch the remote lacks, whose check fails", "refs/heads/old " + bad + " refs/heads/feature " + none + "\n", map[string]bool{bad: false}, false,
 			1, cites + older("old") + fails("refs/heads/old", bad, "refs/heads/feature")},
-		{"a branch the remote holds", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: true}, 0, ""},
-		{"a tag", "refs/tags/v1 " + good + " refs/tags/v1 " + none + "\n", nil, 0, ""},
+		{"a branch the remote holds", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: true}, true, 0, ""},
+		{"a tag", "refs/tags/v1 " + good + " refs/tags/v1 " + none + "\n", nil, true, 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -414,6 +420,11 @@ func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testin
 				}
 				l.git.Stdout("rev-list --max-count=1 "+commit+" --not --remotes=origin", lacks)
 			}
+			fetched := ""
+			if tt.fetched {
+				fetched = "refs/remotes/origin/main\n"
+			}
+			l.git.Stdout("for-each-ref --count=1 --format=%(refname) refs/remotes/origin/", fetched)
 			writingFormat8(l)
 
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, prePush...)

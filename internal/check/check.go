@@ -117,8 +117,8 @@ type Checker struct {
 	ByHook bool
 	// ReflogAction is GIT_REFLOG_ACTION, as git sets it for the hooks of
 	// the command running them, such as "merge feat" or "pull"; "" where it
-	// set none. A check of the working tree or the index names, from it,
-	// the branch a merge brings lines from before format 7 from.
+	// set none. A check of a merge names, from it, the branch the merge
+	// joins, where lines from before format 7 are found.
 	ReflogAction string
 	// Migrations are the migrations this Ledger ships, migrate.Migrations():
 	// a commit at an older format is read through them, in memory, as the
@@ -137,12 +137,12 @@ type Checker struct {
 // subject keeps, at an older format is read through c.Migrations, in
 // memory, and never refused as older: each line a commit before the format
 // the subject is at holds counts as held, as a commit it keeps holds it, a
-// commit at an older format holding all its own. Where the subject adds a
-// line of the log from before format 7, that is the one problem it finds,
-// as addsBeforeFormat7 says, naming the branch it came from where git says
-// which. Otherwise it finds every problem there is, what .ledger/access
-// holds against it among them, and reports
-// a request asking for nothing there, a page past its limit, a heading, an
+// commit at an older format holding all its own. Where the subject's log
+// holds a line from before format 7, held or not, that is the one problem
+// it finds, saying where the lines came from and how to undo them, as
+// beforeFormat7 says. Otherwise it finds every problem there is, what
+// .ledger/access holds against it among them, and reports a request asking
+// for nothing there, a page past its limit, a heading, an
 // evidence path or a research report the log names that isn't there, what of
 // the record git ignores, and git hooks not turned on, or Ledger's Claude
 // Code setup incomplete. Where the index or the commit keeps the record
@@ -182,14 +182,23 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		}
 		rd.noteLock(disk)
 	}
-	if ok && !s.isCommit() && v.format < v.p.Writes() && !rd.lock.Locked() {
+	if ok && !s.isCommit() && project.Older(v.format, v.p.Writes()) && !rd.lock.Locked() {
 		return waitsOnMigration(v), nil
+	}
+	if ok && !rd.lock.Locked() {
+		problem, err := c.beforeFormat7(ctx, repo, v.p, v.tree, s)
+		if err != nil {
+			return Result{}, err
+		}
+		if problem != nil {
+			return Result{Problems: []Finding{problem.finding()}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
+		}
 	}
 	held, err := lineageOf(ctx, rd, v.p, s, v.tip)
 	if err != nil {
 		return Result{}, err
 	}
-	held.before = s.isCommit() && v.format < v.p.Writes()
+	held.before = s.isCommit() && project.Older(v.format, v.p.Writes())
 	if !ok {
 		return unset(v, held)
 	}
@@ -198,13 +207,6 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		if found, err = judgeContent(ctx, v, held); err != nil {
 			return Result{}, err
 		}
-	}
-	if found.beforeFormat7 {
-		branch, err := mergedBranch(ctx, rd, s, c.ReflogAction)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Problems: []Finding{beforeFormat7(branch)}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 	}
 	ignored, err := ignoredReport(ctx, repo)
 	if err != nil {
@@ -241,17 +243,13 @@ func waitsOnMigration(v subjectView) Result {
 // judgeContent is what the record's content holds against it, the subject
 // v against what the lineage held keeps: the log and the session files kept,
 // the frozen files unchanged, no new blank line in the log, and the record
-// judged; or, where v adds lines of the log from before format 7, that
-// alone.
+// judged.
 func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, error) {
 	var err error
 	if v.held, err = heldLines(v.tree, held); err != nil {
 		return judged{}, err
 	}
 	v.lineage = held
-	if before, err := v.addsBeforeFormat7(); err != nil || before {
-		return judged{beforeFormat7: before}, err
-	}
 	kept, err := keeps(v.tree, held, v.p.Settings)
 	if err != nil {
 		return judged{}, err

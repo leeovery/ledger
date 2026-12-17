@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/leeovery/ledger/internal/filter"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -30,7 +31,8 @@ func newFilterCommand(deps Deps) *cobra.Command {
 			warn := func(err error) { showText(deps.Err, err) }
 			process := filter.Process{In: cmd.InOrStdin(), Out: deps.Out, Failed: warn}
 			stored := p.Git(deps.Git).StoredUnder(record.Dir)
-			return process.Serve(cmd.Context(), &filter.Record{Keys: keyring(deps, p), Stored: stored, Warn: warn, Older: workingOlder(p)})
+			return process.Serve(cmd.Context(), &filter.Record{Keys: keyring(deps, p), Stored: stored, Warn: warn,
+				AccessFix: project.AccessFix{Older: project.Older(workingFormat(p), p.Writes())}})
 		},
 	}
 }

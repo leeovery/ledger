@@ -62,7 +62,7 @@ func writeOverview(w io.Writer, o record.Overview, people record.People, joining
 // joins p's record: with ledger join, which, of a record at an older
 // format, as a reader opens only one locked here, waits on its migration.
 func joining(p project.Project) string {
-	if p.Settings.Format < p.Writes() {
+	if p.Older() {
 		return project.JoinWaits
 	}
 	return "ledger join --name NAME joins them"

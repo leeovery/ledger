@@ -17,7 +17,8 @@ import (
 // locked on this machine; where it is locked here, it says so on deps.Err,
 // a line naming where, after a line saying its migration waits on someone
 // with access where it is older, and goes on with what the machine can
-// read, the log read as far as its keys open it (D104, D6ujs8).
+// read, the log read as far as its keys open it (D104, D6ujs8). Where the
+// log holds lines from before format 7, it refuses it as a check does.
 func openReading(open func(ctx context.Context) (project.Project, error), deps Deps) func(ctx context.Context) (project.Project, error) {
 	return func(ctx context.Context) (project.Project, error) {
 		p, err := open(ctx)
@@ -29,6 +30,9 @@ func openReading(open func(ctx context.Context) (project.Project, error), deps D
 			err = p.Readable(lock)
 		}
 		if err != nil {
+			return project.Project{}, err
+		}
+		if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
 			return project.Project{}, err
 		}
 		if lock.Locked() {
@@ -54,7 +58,7 @@ func openWritable(open func(ctx context.Context) (project.Project, error), deps 
 		if err != nil {
 			return project.Project{}, err
 		}
-		if p.Writable() == nil {
+		if !p.Older() {
 			return p, nil
 		}
 		_, lock, err := lockHere(ctx, deps, p)
@@ -90,24 +94,15 @@ func checkedLocked(lock project.Lock) string {
 }
 
 // lockedError is a command that writes the record refused, as the record is
-// locked on this machine (D104).
+// locked on this machine (D104). Its Fix is how the machine gets access.
 type lockedError struct {
 	command string // the command refused, as ledger add names add
 	lock    project.Lock
-	older   bool // whether the record is at an older format than this Ledger writes
+	project.AccessFix
 }
 
 func (e *lockedError) Error() string {
 	return fmt.Sprintf("%s, so ledger %s can't write it: %s", project.LockedHere, e.command, e.lock.Where())
-}
-
-// Fix is how the machine gets a key that opens the record: for a record at
-// an older format, which join refuses, once someone with access migrates it.
-func (e *lockedError) Fix() string {
-	if e.older {
-		return project.MigrationWaits
-	}
-	return access.GetAccess
 }
 
 // ensureUnlocked refuses command, which writes p's record, where the record
@@ -118,7 +113,7 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 		return err
 	}
 	if lock.Locked() {
-		return &lockedError{command: command, lock: lock, older: p.Settings.Format < p.Writes()}
+		return &lockedError{command: command, lock: lock, AccessFix: p.AccessFix()}
 	}
 	return nil
 }
@@ -128,7 +123,7 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 // opens only one locked here, fixed by its migration, which brings them,
 // by id; err as it is otherwise.
 func beforeTheirMigration(p project.Project, err error) error {
-	if _, ok := errors.AsType[*record.UnknownNameError](err); ok && p.Settings.Format < p.Writes() {
+	if _, ok := errors.AsType[*record.UnknownNameError](err); ok && p.Older() {
 		return peopleWaitError{err}
 	}
 	return err
@@ -149,15 +144,14 @@ func (peopleWaitError) Fix() string { return project.PeopleWait }
 // Ledger writes: that its migration waits on someone with access; "" where
 // the working tree's record isn't older, whatever the check read.
 func olderLocked(p project.Project) string {
-	format, _ := project.FormatIn(p.WorkingTree())
-	return project.OlderLockedNotice(format, p.Writes())
+	return project.OlderLockedNotice(workingFormat(p), p.Writes())
 }
 
-// workingOlder reports whether the working tree's record is at a format
-// older than p's Ledger writes, p being located, its settings unread.
-func workingOlder(p project.Project) bool {
-	format, ok := project.FormatIn(p.WorkingTree())
-	return ok && format < p.Writes()
+// workingFormat is the format the working tree's settings name, p being
+// located, its settings unread; 0 where they name none.
+func workingFormat(p project.Project) int {
+	format, _ := project.FormatIn(p.WorkingTree())
+	return format
 }
 
 // myAccess is where the access file or request of the person at the

@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/record"
@@ -435,6 +436,27 @@ func TestARecordAtTheFormatThisLedgerWritesIsReadable(t *testing.T) {
 
 // migrateFix is the fix a writer gives for a record at an older format.
 const migrateFix = "run ledger migrate now, do the steps it prints, and commit, then run this command again"
+
+func TestOlderIsAFormatReadBelowTheOneWrittenAndSetsHowALockedMachineGetsAccess(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		older  bool
+		fix    string
+	}{
+		{"an older record", 1, true, MigrationWaits},
+		{"a record at this Ledger's format", 2, false, access.GetAccess},
+		{"a newer record", 3, false, access.GetAccess},
+		{"a format not read", 0, false, access.GetAccess},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, fix := Older(tt.format, 2), (AccessFix{Older: Older(tt.format, 2)}).Fix(); got != tt.older || fix != tt.fix {
+				t.Errorf("Older(%d, 2) = %t, its AccessFix %q; want %t, %q", tt.format, got, fix, tt.older, tt.fix)
+			}
+		})
+	}
+}
 
 func TestOlderHookNoticeSaysToMigrateWithNothingToRunAgain(t *testing.T) {
 	tests := []struct {

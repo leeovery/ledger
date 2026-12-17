@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 )
@@ -62,26 +61,16 @@ type Guard struct {
 }
 
 // LockedError is an edit of a log refused as the record is locked on the
-// machine: a line of the log no key here opens.
+// machine: a line of the log no key here opens. Its Fix is how the machine
+// gets access.
 type LockedError struct {
 	Lock project.Lock // the log's first such line
-	// Older is whether the record is at a format older than this Ledger
-	// writes, which the machine can't migrate, nor join until it is.
-	Older bool
+	project.AccessFix
 }
 
 func (e *LockedError) Error() string {
 	return fmt.Sprintf("the record is written only by ledger add, never by editing %s, and %s: %s",
 		project.LogPath, project.LockedHere, e.Lock.Where())
-}
-
-// Fix is how the machine gets a key that opens the record: for a record at
-// an older format, once someone with access migrates it.
-func (e *LockedError) Fix() string {
-	if e.Older {
-		return project.MigrationWaits
-	}
-	return access.GetAccess
 }
 
 // ErrAddOnly is why the guard refuses a write to the record's log.
@@ -105,7 +94,7 @@ func (g Guard) Refusal(ctx context.Context, input []byte) error {
 		return fmt.Errorf("the record is written only by ledger add, never by editing %s, and it is format %d, newer than this Ledger, "+
 			"which can't add to it: upgrade Ledger, then use ledger add", project.LogPath, v.newer)
 	case v.lock.Locked():
-		return &LockedError{Lock: v.lock, Older: v.older}
+		return &LockedError{Lock: v.lock, AccessFix: v.access}
 	}
 	return ErrAddOnly
 }
@@ -113,12 +102,12 @@ func (g Guard) Refusal(ctx context.Context, input []byte) error {
 // verdict is what the guard makes of a write to a log: whether it lets it
 // through, and, where it doesn't, the record's format where it is newer
 // than this Ledger's, else 0, and where the log is locked on the machine,
-// and whether the record is at an older format.
+// and how the machine gets access.
 type verdict struct {
 	through bool
 	newer   int
 	lock    project.Lock
-	older   bool
+	access  project.AccessFix
 }
 
 // judge is the guard's verdict on a write to the log of the repository at
@@ -154,7 +143,7 @@ func (g Guard) judge(ctx context.Context, root string) verdict {
 	case err != nil:
 		return verdict{through: true}
 	case lock.Locked():
-		return verdict{lock: lock, older: p.Settings.Format < g.Format}
+		return verdict{lock: lock, access: p.AccessFix()}
 	}
 	if keys != nil {
 		p = p.WithKeys(keys)

@@ -52,6 +52,13 @@ func (r Repo) RemoteHolds(ctx context.Context, remote, commit string) (bool, err
 	return strings.TrimSpace(string(out)) == "", nil
 }
 
+// RemoteFetched reports whether this repository holds refs of remote, by
+// its name, as fetched from it.
+func (r Repo) RemoteFetched(ctx context.Context, remote string) (bool, error) {
+	out, err := r.git(ctx, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/"+remote+"/")
+	return strings.TrimSpace(string(out)) != "", err
+}
+
 // holdsCommit reports whether id names a commit this repository holds: not
 // where it is zeros.
 func (r Repo) holdsCommit(ctx context.Context, id string) (bool, error) {

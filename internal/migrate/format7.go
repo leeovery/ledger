@@ -139,30 +139,49 @@ func leftUnder(in Texts) []string {
 	return left
 }
 
-// movedEvidence is ev, an evidence path from .ledger/, naming a session file
-// the migration moves, as the path it moves to; any other path as it is.
-func (m peopleMove) movedEvidence(ev string) string {
+// movedSession is the day of the session file ev, an evidence path from
+// .ledger/, names, as the layout before format 7 named it, and whether it
+// names one.
+func movedSession(ev string) (record.Date, bool) {
 	root, inRepo := record.EvidencePath(ev)
-	to, moved := m.sessions[root]
-	if !inRepo || !moved {
+	if !inRepo {
+		return "", false
+	}
+	return dayOf(root)
+}
+
+// movedEvidence is ev, an evidence path from .ledger/, naming a session file
+// as the layout before format 7 named it, as the path the migration moves
+// it to, whether or not the file is there still; any other path as it is.
+func (m peopleMove) movedEvidence(ev string) string {
+	day, ok := movedSession(ev)
+	if !ok {
 		return ev
 	}
-	return strings.TrimPrefix(to, project.Dir+"/")
+	return strings.TrimPrefix(project.SessionFile(record.Session{Day: day, Person: m.owner.ID}), project.Dir+"/")
+}
+
+// dayPlace is the day and the heading of the session file's section p, a
+// said or cites, named by its path before format 7, and whether it names
+// one.
+func dayPlace(p record.Place) (record.Date, string, bool) {
+	match := daySaid.FindStringSubmatch(p.Frozen)
+	if match == nil {
+		return "", "", false
+	}
+	day, err := record.ParseDate(match[1])
+	return day, match[2], err == nil
 }
 
 // place is p, a said or cites, naming the session file's section it named
 // by its path before format 7: its day, the former owner, and its heading
 // (D9rhpz). Any other place is as it is.
 func (m peopleMove) place(p record.Place) record.Place {
-	match := daySaid.FindStringSubmatch(p.Frozen)
-	if match == nil {
+	day, heading, ok := dayPlace(p)
+	if !ok {
 		return p
 	}
-	day, err := record.ParseDate(match[1])
-	if err != nil {
-		return p
-	}
-	return record.SectionAt(record.Session{Day: day, Person: m.owner.ID}, match[2])
+	return record.SectionAt(record.Session{Day: day, Person: m.owner.ID}, heading)
 }
 
 // specsOutOf are evidence, each path naming a spec, live or built, taken
@@ -267,13 +286,13 @@ func (e *othersAccessError) Fix() string {
 	return fmt.Sprintf("take each out with git rm %s, %s", strings.Join(e.files, " "), then)
 }
 
-// namesIn are the names the log's entries use, in by, for and agreed, in
-// the order the log first uses each.
+// namesIn are the names the log's entries use, in by, for and agreed, as
+// byName tells a name, in the order the log first uses each.
 func namesIn(log []byte) ([]string, error) {
 	var names []string
-	add := func(name string) {
-		if name != "" && !slices.Contains(names, name) {
-			names = append(names, name)
+	add := func(who record.Person) {
+		if byName(who) && !slices.Contains(names, string(who)) {
+			names = append(names, string(who))
 		}
 	}
 	for i, raw := range record.LineTexts(log) {
@@ -284,10 +303,10 @@ func namesIn(log []byte) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", record.LogPath, i+1, err)
 		}
-		add(string(e.By))
-		add(string(e.For))
+		add(e.By)
+		add(e.For)
 		for _, a := range e.Agreed {
-			add(string(a))
+			add(a)
 		}
 	}
 	return names, nil
@@ -397,37 +416,146 @@ func (m peopleMove) line(raw string, e, after record.Entry) (string, error) {
 	return string(now), nil
 }
 
-// entry is e naming its people by id, and the sections of session files and
-// the specs it names by name; whether it stays; and the agreements it
-// dropped, each worded: an agree whose every decision became its own
-// author's goes, and so does each agreement e records of a contact, as only
-// a person agrees. byOf holds the author of each decision before it, by
-// id, as rewritten.
+// entry is e as format 7 writes it: each part only a log before format 7
+// writes, as oldParts lists them, rewritten; whether it stays; and the
+// agreements it dropped, each worded. An agree whose every decision became
+// its own author's goes. byOf holds the author of each decision before it,
+// by id, as rewritten. An entry with no such part is as it is.
 func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (record.Entry, bool, []string) {
+	if !BeforeFormat7(e) {
+		return e, true, nil
+	}
+	var dropped []string
+	for _, part := range oldParts {
+		if part.in(e) {
+			var gone []string
+			e, gone = part.rewrite(m, e)
+			dropped = append(dropped, gone...)
+		}
+	}
+	if e.Type != record.TypeAgree {
+		return e, true, dropped
+	}
+	e.IDs = slices.DeleteFunc(slices.Clone(e.IDs), func(id record.ID) bool { return byOf[id] == e.By })
+	return e, len(e.IDs) > 0, dropped
+}
+
+// BeforeFormat7 reports whether e is written as only a log before format 7
+// writes an entry: it holds a part the migration to format 7 rewrites, as
+// oldParts lists them. Format 7 writes none, so its line came from before
+// it; and the migration rewrites exactly the lines it tells, as oldParts is
+// the one rule of both.
+func BeforeFormat7(e record.Entry) bool {
+	return slices.ContainsFunc(oldParts, func(part oldPart) bool { return part.in(e) })
+}
+
+// oldPart is a part of a line of the log that only a log before format 7
+// writes: how BeforeFormat7 tells it, and how the migration rewrites it,
+// by the move m, with the agreements it dropped, each worded.
+type oldPart struct {
+	in      func(e record.Entry) bool
+	rewrite func(m peopleMove, e record.Entry) (record.Entry, []string)
+}
+
+// oldParts are the parts of a line only a log before format 7 writes, in
+// the order the migration rewrites them: a person named by their name, a
+// question for no one, Claude's entry with no one in with, a session file's
+// heading named by its path, or its section's person by name, and a spec or
+// a session file's path in evidence (D2pdsm, D8vx7x, D9rhpz, D2raru).
+var oldParts = []oldPart{
+	{func(e record.Entry) bool { return byName(e.By) }, peopleMove.byID},
+	{func(e record.Entry) bool { return byName(e.For) }, peopleMove.forID},
+	{func(e record.Entry) bool { return e.Type == record.TypeQuestion && e.For == "" }, peopleMove.forOwner},
+	{func(e record.Entry) bool { return e.By == record.Claude && e.With == "" }, peopleMove.withOwner},
+	{func(e record.Entry) bool { return slices.ContainsFunc(e.Agreed, byName) }, peopleMove.agreedByID},
+	{func(e record.Entry) bool { return slices.ContainsFunc(placesOf(e), sectionByName) }, peopleMove.sectionsByID},
+	{func(e record.Entry) bool { return slices.ContainsFunc(placesOf(e), byDayPath) }, peopleMove.sectionsOfDays},
+	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, specPath) }, specsOutOfEvidence},
+	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, dayEvidence) }, peopleMove.movedSessions},
+}
+
+// byName reports whether who names someone by their name, as only a log
+// before format 7 does: not by a person's id, nor as Claude.
+func byName(who record.Person) bool {
+	if who == "" || who == record.Claude {
+		return false
+	}
+	_, err := record.ParsePersonID(string(who))
+	return err != nil
+}
+
+// placesOf are e's said, where it has one, and each cites.
+func placesOf(e record.Entry) []record.Place {
+	if e.Said.IsZero() {
+		return e.Cites
+	}
+	return append([]record.Place{e.Said}, e.Cites...)
+}
+
+// sectionByName reports whether p is a session file's section naming its
+// person by their name.
+func sectionByName(p record.Place) bool {
+	return p.Frozen == "" && byName(p.Section.Person)
+}
+
+// byDayPath reports whether p names a session file's heading by its path,
+// as the layout before format 7 named the file, by its day.
+func byDayPath(p record.Place) bool {
+	_, _, ok := dayPlace(p)
+	return ok
+}
+
+// specPath reports whether ev, a path in evidence, names a spec.
+func specPath(ev string) bool {
+	_, ok := record.SpecNameOf(ev)
+	return ok
+}
+
+// dayEvidence reports whether ev, a path in evidence, names a session file
+// as the layout before format 7 named it, by its day.
+func dayEvidence(ev string) bool {
+	_, ok := movedSession(ev)
+	return ok
+}
+
+// byID names e's author by id: a contact's entry becomes the former
+// owner's, from them; the former owner's, by their id.
+func (m peopleMove) byID(e record.Entry) (record.Entry, []string) {
 	if c := m.contact(string(e.By)); c != "" {
 		e.By, e.From = m.owner.ID, c
+		return e, nil
 	}
 	e.By = m.person(e.By)
+	return e, nil
+}
+
+// forID names whom e is for by id: a question for a contact becomes the
+// former owner's, asking them; one for the former owner, by their id.
+func (m peopleMove) forID(e record.Entry) (record.Entry, []string) {
 	if c := m.contact(string(e.For)); c != "" {
 		e.For, e.Ask = m.owner.ID, c
+		return e, nil
 	}
 	e.For = m.person(e.For)
-	if e.Type == record.TypeQuestion && e.For == "" {
-		e.For = m.owner.ID
-	}
-	if e.By == record.Claude {
-		e.With = m.owner.ID
-	}
-	e.Said = m.place(e.Said)
-	cites := make([]record.Place, len(e.Cites))
-	for i, c := range e.Cites {
-		cites[i] = m.place(c)
-	}
-	e.Cites = cites
-	e.Evidence, e.Specs = specsOutOf(e.Evidence, e.Specs)
-	for i, ev := range e.Evidence {
-		e.Evidence[i] = m.movedEvidence(ev)
-	}
+	return e, nil
+}
+
+// forOwner makes a question for no one the former owner's.
+func (m peopleMove) forOwner(e record.Entry) (record.Entry, []string) {
+	e.For = m.owner.ID
+	return e, nil
+}
+
+// withOwner names the former owner in with of Claude's entry, as each
+// session was theirs.
+func (m peopleMove) withOwner(e record.Entry) (record.Entry, []string) {
+	e.With = m.owner.ID
+	return e, nil
+}
+
+// agreedByID names each person who agreed e by id, dropping an agreement of
+// a contact, worded, as only a person agrees, and one of e's own author.
+func (m peopleMove) agreedByID(e record.Entry) (record.Entry, []string) {
 	var agreed []record.Person
 	var dropped []string
 	for _, a := range e.Agreed {
@@ -439,11 +567,57 @@ func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (rec
 		}
 	}
 	e.Agreed = agreed
-	if e.Type != record.TypeAgree {
-		return e, true, dropped
+	return e, dropped
+}
+
+// sectionsByID names the person of each section e's said and cites name by
+// the former owner's id, as every session file was theirs.
+func (m peopleMove) sectionsByID(e record.Entry) (record.Entry, []string) {
+	return withPlaces(e, func(p record.Place) record.Place {
+		if sectionByName(p) {
+			p.Section.Person = m.owner.ID
+		}
+		return p
+	}), nil
+}
+
+// sectionsOfDays names each session file's heading e's said and cites name
+// by its path by its section instead.
+func (m peopleMove) sectionsOfDays(e record.Entry) (record.Entry, []string) {
+	return withPlaces(e, m.place), nil
+}
+
+// withPlaces is e with its said, where it has one, and each cites as f
+// gives it.
+func withPlaces(e record.Entry, f func(record.Place) record.Place) record.Entry {
+	if !e.Said.IsZero() {
+		e.Said = f(e.Said)
 	}
-	e.IDs = slices.DeleteFunc(e.IDs, func(id record.ID) bool { return byOf[id] == e.By })
-	return e, len(e.IDs) > 0, dropped
+	if len(e.Cites) > 0 {
+		cites := make([]record.Place, len(e.Cites))
+		for i, c := range e.Cites {
+			cites[i] = f(c)
+		}
+		e.Cites = cites
+	}
+	return e
+}
+
+// specsOutOfEvidence names each spec e's evidence names by its path in
+// specs instead, by its name.
+func specsOutOfEvidence(_ peopleMove, e record.Entry) (record.Entry, []string) {
+	e.Evidence, e.Specs = specsOutOf(e.Evidence, e.Specs)
+	return e, nil
+}
+
+// movedSessions names each session file e's evidence names by its path
+// before format 7 by the path it moves to.
+func (m peopleMove) movedSessions(e record.Entry) (record.Entry, []string) {
+	e.Evidence = slices.Clone(e.Evidence)
+	for i, ev := range e.Evidence {
+		e.Evidence[i] = m.movedEvidence(ev)
+	}
+	return e, nil
 }
 
 // did says what the migration did, of the log's lines counted, of the

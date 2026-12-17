@@ -120,7 +120,7 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []str
 // written. Its error is a migration that fails.
 func Current(migrations []Migration, p project.Project, t git.Tree) (git.Tree, error) {
 	from, ok := project.FormatIn(t)
-	if !ok || from >= p.Writes() {
+	if !ok || !project.Older(from, p.Writes()) {
 		return t, nil
 	}
 	steps, err := stepsOf(migrations, from, p.Writes())

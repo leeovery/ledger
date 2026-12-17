@@ -166,7 +166,7 @@ func lineageOf(ctx context.Context, rd *reader, p project.Project, subject Subje
 		if err != nil {
 			return git.Tree{}, err
 		}
-		if format, ok := project.FormatIn(t); ok && format < p.Writes() {
+		if format, _ := project.FormatIn(t); project.Older(format, p.Writes()) {
 			// The migrations read files held leaves out, as the session
 			// files of the layout before format 7.
 			if t, err = repo.CommitTree(ctx, commit, paths, everything); err != nil {
@@ -302,7 +302,7 @@ func (pf pastFormat) log(commit string) ([]string, error) {
 // one pf reads before, where c's own name it or a later one; none otherwise.
 func (pf pastFormat) olderParents(ctx context.Context, c git.Parented) ([]string, error) {
 	format, err := formatAt(ctx, pf.repo, c.Commit)
-	if err != nil || format < pf.writes {
+	if err != nil || format == 0 || project.Older(format, pf.writes) {
 		return nil, err
 	}
 	var older []string
@@ -311,7 +311,7 @@ func (pf pastFormat) olderParents(ctx context.Context, c git.Parented) ([]string
 		if err != nil {
 			return nil, err
 		}
-		if format > 0 && format < pf.writes {
+		if project.Older(format, pf.writes) {
 			older = append(older, parent)
 		}
 	}
