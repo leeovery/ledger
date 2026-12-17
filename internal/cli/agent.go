@@ -36,13 +36,14 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
 			"unless the record is locked on this machine, which can't migrate it. " +
-			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs.",
+			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
+			"Two topics hold what a session rarely needs: ledger agent people, on joining, access, contacts, leaving and names, and ledger agent encryption, on turning encryption on and who holds access.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
 		},
 	}
-	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads))
+	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads), newPeopleTopicCommand(reads), newEncryptionTopicCommand(reads))
 	return cmd
 }
 
@@ -334,7 +335,7 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 		return
 	}
 	for _, who := range st.asking {
-		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
+		out.say("%s is waiting for access, to grant as ledger agent people says: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
@@ -397,7 +398,7 @@ func writeKeyboard(out *lines, me keyboard) {
 		out.say("at the keyboard: %s", me.name())
 		return
 	case me.misread != nil:
-		out.say("onboard first: %s", messageOf(me.misread))
+		out.say("onboard first, as ledger agent people says: %s", messageOf(me.misread))
 		out.say("fix: %s", fixOf(me.misread))
 		return
 	}
@@ -409,7 +410,7 @@ func writeKeyboard(out *lines, me keyboard) {
 	if names := personNames(me.people); len(names) > 0 {
 		offer = "ask their name, offering " + record.OrList(names) + ", or someone new"
 	}
-	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
+	out.say("onboard first, as ledger agent people says: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
 }
 
 // personNames are the names of the people, in the order listed.
@@ -549,13 +550,38 @@ func closeSessions(ctx context.Context, p project.Project, r git.Runner, c agent
 }
 
 func newSpecCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "spec", agent.Spec,
+		"Print how a spec is audited, written, signed off, built and scrapped",
+		"Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit "+
+			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a "+
+			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.")
+}
+
+func newPeopleTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "people", agent.People,
+		"Print how Claude brings people on and off the project, and adds contacts",
+		"Print what Claude reads in the rare session that changes who works on the project: onboarding the person at the "+
+			"keyboard; a second machine, and a key held on another; access asked for and granted; contacts, with ask and from; "+
+			"someone leaving, with ledger leave; and changing a name by hand in .ledger/people.toml.")
+}
+
+func newEncryptionTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "encryption", agent.Encryption,
+		"Print how Claude turns encryption on and changes who holds access",
+		"Print what Claude reads when the person at the keyboard asks to encrypt the record or change who holds access: "+
+			"what encryption does, and the keys; turning it on; granting, removing and rotating access; a record locked on "+
+			"this machine, and what its fix lines mean; LEDGER_KEY for a cloud session; the filter in the git config; and what "+
+			"never goes in the repository or on a command line.")
+}
+
+// newTopicCommand is ledger agent use, printing text spoken to the person
+// at the keyboard of the project deps opens.
+func newTopicCommand(deps Deps, use string, text func(person string) string, short, long string) *cobra.Command {
 	return &cobra.Command{
-		Use:   "spec",
-		Short: "Print how a spec is audited, written, signed off, built and scrapped",
-		Long: "Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit " +
-			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a " +
-			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.",
-		Args: cobra.NoArgs,
+		Use:   use,
+		Short: short,
+		Long:  long,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
 			if err != nil {
@@ -566,7 +592,7 @@ func newSpecCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			out := &lines{w: deps.Out}
-			out.say("%s", strings.TrimSuffix(agent.Spec(me.spoken()), "\n"))
+			out.say("%s", strings.TrimSuffix(text(me.spoken()), "\n"))
 			return out.err
 		},
 	}

@@ -15,9 +15,8 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Whenever the summary above or a check names `ledger init`, as when Claude Code's settings lack Ledger's hooks or no CLAUDE.md holds its section, run it, then commit what it wrote. Don't ask Lee first: it adds only Ledger's own part, and git can undo it.
 
 ## Who's at the keyboard
-- When the summary says to onboard first, ask their name, offering the people it lists, run `ledger join --name NAME`, commit and push if it says to, then run `ledger agent` again, and `ledger agent spec` if you had read it. They type no command. Record nothing until they've joined.
-- When the summary says someone is waiting for access, grant it with the command it gives once Lee says to; then commit and push.
-- When the talk needs a contact the record lacks, someone outside Ledger whose answer or word it carries, confirm their name with Lee, run `ledger contact add NAME`, commit and push, and carry on. People are added only by joining.
+- When the summary says to onboard first, read `ledger agent people` and onboard them as it says. Record nothing until they've joined.
+- Read it too when the summary says someone is waiting for access, or when the talk needs a contact the record lacks or someone leaves the project.
 
 ## Who speaks
 - Your calls wait on the agreement of the person whose session made them. Any person may agree one, never you.
@@ -46,7 +45,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 ## The files
 - One session file a day for each person: sessions/<year>/<month>/<day>-<person id>.md. Write only today's, and read first the files the summary names. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.
 - Only `ledger add` writes record.jsonl. Never edit it.
-- In a project whose record is encrypted, the record is plain on disk: keep it as usual. When the summary says it is locked, tell Lee, do what its fix line says, and record nothing until it opens.
+- In a project whose record is encrypted, the record is plain on disk: keep it as usual. When the summary says it is locked, tell Lee, do what its fix line says, and record nothing until it opens. Turning encryption on, or changing who holds access, starts with `ledger agent encryption`.
 
 ## The pages
 Each page has one job.

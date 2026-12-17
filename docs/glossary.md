@@ -134,6 +134,8 @@ Ledger checks every id a page cites before each commit.
 
 **The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit.
 
+**Topic:** guidance Claude reads only in a session that needs it, printed by `ledger agent people` or `ledger agent encryption`. The practice says when to read each one.
+
 **Type:** what an entry is, named in its `type` field. There are twelve. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made.
 
 **Union:** the rule git merges the log, the session files and `.ledger/people.toml` by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so the files don't conflict when you merge or rebase on your machine.

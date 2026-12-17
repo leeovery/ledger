@@ -4,7 +4,7 @@ The summary at each session start opens with this, in a clone of an encrypted re
 
 ```text
 # Where the record stands
-onboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
+onboard first, as ledger agent people says: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
 the record is locked on this machine, so the summary leaves out what the record holds until it opens here: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
 fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys folder, /Users/dana/.config/ledger/keys, isn't made yet: joining makes it with a key, or make it with mkdir -m 700 -p /Users/dana/.config/ledger/keys to bring one in
 read first: .ledger/now.md, then the latest session files: .ledger/sessions/2026/12/16-p545sb.md (Sam)
