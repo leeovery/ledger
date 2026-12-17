@@ -139,7 +139,7 @@ func summaryOf(stdout string) string {
 func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \"p8nbdy\", name = \"Sam\" },\n]\n")
-	l.git.Stdout(personRead, "p8nbdy\n")
+	l.git.Stdout(personRead, "global\tp8nbdy\n")
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
@@ -179,7 +179,7 @@ func TestTheSummaryNamesEachPersonTheSessionFilesToReadAcrossAMonthsEnd(t *testi
 			for _, f := range []string{sessionOf("11/20", lee), sessionOf("11/28", lee), sessionOf("11/27", dalia), sessionOf("11/30", dalia), sessionOf("12/02", dalia)} {
 				write(t, filepath.Join(l.root, filepath.FromSlash(f)), session)
 			}
-			l.git.Stdout(personRead, tt.me+"\n")
+			l.git.Stdout(personRead, "global\t"+tt.me+"\n")
 
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 

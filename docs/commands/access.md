@@ -59,9 +59,10 @@ ledger access remove Dana
 
 ```text
 removed .ledger/access/p57dyh, Dana's access file
-made the project key 87d29c13, and locked the ring again for Sam
+made the project key 8bf3616a, and locked the ring again for Sam
 staged .ledger/access/
-next: commit .ledger/access/; new lines seal with 87d29c13 here at once, and on other machines once it reaches the default branch
+next: if Dana is leaving the project, take their line out of .ledger/people.toml; then commit it and .ledger/access/, and push
+new lines seal with 8bf3616a here at once, and on other machines once it reaches the default branch
 ```
 
 Nothing is encrypted again. Each line keeps the project key it was sealed with until the line changes. So Dana's key still opens every line it opened before. `ledger access rotate` adds a new project key the same way, removing no one.
@@ -72,7 +73,14 @@ Key changes on two branches at once conflict on the access files. To settle it, 
 
 ## Taking someone out of the people
 
-To take someone out of an encrypted project, run `ledger access remove NAME` first, then delete their line in `.ledger/people.toml`. If you delete the line first, their access file names no one, and their key still opens the record. `ledger check` refuses the file, and so does every change of access but one:
+To take someone out of an encrypted project, run `ledger access remove NAME` first, then delete their line in `.ledger/people.toml`. If you delete the line first, their name goes with it, and their key still opens the record. `ledger access remove Dana` then names the id to use:
+
+```text
+ledger: Dana isn't one of the people, so has no access to take away
+fix: name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds that of p57dyh
+```
+
+`ledger check` refuses the access file too, and so does every change of access but one:
 
 ```text
 ledger: .ledger/access/p57dyh is the access file of p57dyh, who isn't one of the people, and their key opens the record while it is here
@@ -83,9 +91,10 @@ fix: take their access away with ledger access remove p57dyh, which takes the fi
 
 ```text
 removed .ledger/access/p57dyh, p57dyh's access file
-made the project key 0fcf3db8, and locked the ring again for Sam
+made the project key 3f94978d, and locked the ring again for Sam
 staged .ledger/access/
-next: commit .ledger/access/; new lines seal with 0fcf3db8 here at once, and on other machines once it reaches the default branch
+next: commit .ledger/access/, and push
+new lines seal with 3f94978d here at once, and on other machines once it reaches the default branch
 ```
 
 ## Requests give no access
@@ -115,7 +124,7 @@ That covers only the request in your checkout. If Dana asked on another branch, 
 
 ## What it refuses
 
-Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Each but `ledger access remove ID` refuses the access file of someone taken out of the people. Those that change access also refuse if the record is locked on this machine:
+Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Such a file may lock the ring for a key, so its fix takes the file out with `git rm`, then makes a new project key with `ledger access rotate`. Each but `ledger access remove ID` refuses the access file of someone taken out of the people. Those that change access also refuse if the record is locked on this machine:
 
 ```text
 ledger: the record is locked on this machine: no key here opens an access file in .ledger/access

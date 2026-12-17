@@ -27,7 +27,7 @@ Ledger speaks in two ways:
 
 - `this machine's person isn't one of the project's people`, from `ledger add`. Join first, as [`ledger join`: join a project as the person at the keyboard](commands/join.md) shows. Claude does it for you at the session start.
 - `who isn't one of the people` or `who isn't one of the contacts`, from `ledger add`. A person joins on their own machine. Someone outside Ledger is a contact, as [`ledger contact`: add someone outside Ledger](commands/contact.md) shows.
-- `is listed twice`, in `.ledger/people.toml`: keep one of the two lines, as [Several people: one record, each with sessions of their own](people.md) says.
+- `is listed twice`, in `.ledger/people.toml`. Keep the line with the name they go by now, as [Several people: one record, each with sessions of their own](people.md) says.
 
 ## An encrypted record
 

@@ -85,7 +85,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Whenever the summary above or a check names ` + "`ledger init`" + `, as when Claude Code's settings lack Ledger's hooks or no CLAUDE.md holds its section, run it, then commit what it wrote. Don't ask {person} first: it adds only Ledger's own part, and git can undo it.
 
 ## Who's at the keyboard
-- When the summary says to onboard first, ask their name, offering the people it lists, run ` + "`ledger join --name NAME`" + `, commit and push, then run ` + "`ledger agent`" + ` again, and ` + "`ledger agent spec`" + ` if you had read it. They type no command. Record nothing until they've joined.
+- When the summary says to onboard first, ask their name, offering the people it lists, run ` + "`ledger join --name NAME`" + `, commit and push if it says to, then run ` + "`ledger agent`" + ` again, and ` + "`ledger agent spec`" + ` if you had read it. They type no command. Record nothing until they've joined.
 - When the summary says someone is waiting for access, grant it with the command it gives once {person} says to; then commit and push.
 - When the talk needs a contact the record lacks, someone outside Ledger whose answer or word it carries, confirm their name with {person}, run ` + "`ledger contact add NAME`" + `, commit and push, and carry on. People are added only by joining.
 
@@ -96,7 +96,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 
 ## When to record
 - Talk freely, and record when something settles, not every turn: when {person} agrees it, not while it's being thought through. Leanings and open doubts go in today's session file. Before a compaction, flush whatever has settled.
-- Pull before you record.
+- Pull before you record, so you build on what others pushed.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 - Commit each change to the record as soon as it's made, naming its files and never staging everything, then push: another session may be working in the same checkout, and anything left uncommitted can be swept into its commit.
 - Update the pages as each decision settles, not once it is built. Early on nothing is built, and the pages still say what's decided.

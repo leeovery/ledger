@@ -151,7 +151,7 @@ func Read(e Entry, data []byte) (File, Fault, bool) {
 		return File{}, Fault{
 			Path: e.Path(),
 			Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-			Fix:  "take it out with git rm " + e.Path() + "; whoever it is for asks again with ledger join, for someone with access to grant them",
+			Fix:  takeOut(e.Path()) + "; whoever it is for asks again with ledger join, for someone with access to grant them",
 		}, false
 	}
 	return f, Fault{}, true
@@ -170,8 +170,15 @@ func namesNoOne(path string) Fault {
 	return Fault{
 		Path: path,
 		Why:  "names no one: an access file is named by the id of one of the people, and a request by their id and " + requestSuffix,
-		Fix:  "take it out with git rm " + path + "; whoever it was for joins with ledger join, for someone with access to grant them",
+		Fix:  takeOut(path) + "; whoever it was for joins with ledger join, for someone with access to grant them",
 	}
+}
+
+// takeOut is the mend of path, a file that may hold a ring and is no one's
+// access file: rotate refuses while it is there, and once it is gone, a new
+// project key leaves any key it locked the ring for opening nothing after.
+func takeOut(path string) string {
+	return "take it out with git rm " + path + ", then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after"
 }
 
 // unlisted is e, the access file of someone who isn't one of the people.

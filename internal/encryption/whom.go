@@ -22,15 +22,36 @@ func whom(people record.People, word string) (record.Named[record.Person], error
 // whomOrTakenOut is whom word names, or, where word is the id of a person
 // who isn't one of the people, as someone taken out of them is, that id, as
 // their name: their access file stays until their access is taken away. It
-// refuses as findPerson does, and any other word, as naming no one with access.
-func whomOrTakenOut(people record.People, word string) (record.Named[record.Person], error) {
-	if id, err := record.ParsePersonID(word); err == nil && !people.Has(id) {
+// refuses as findPerson does, and any other word, as naming no one with
+// access, naming the ids of takenOut, those taken out whose access files
+// are here, as a name they went by names no one once their line is gone.
+func whomOrTakenOut(people record.People, word string, takenOut []access.Entry) (record.Named[record.Person], error) {
+	if id, ok := record.AnyPersonID(word); ok && !people.Has(id) {
 		return record.Named[record.Person]{ID: id, Name: string(id)}, nil
 	}
 	return findPerson(people, word, &refusedError{
 		why: fmt.Sprintf("%s isn't one of the people, so has no access to take away", word),
-		fix: "name one of the people, or someone taken out of them by the id their access file in " + access.Dir + " is named by",
+		fix: nameWithAccess(takenOut),
 	})
+}
+
+// nameWithAccess is the fix of a word naming no one with access: to name one
+// of the people, or someone taken out by their id, naming the ids of
+// takenOut, the access files of those taken out.
+func nameWithAccess(takenOut []access.Entry) string {
+	const fix = "name one of the people, or someone taken out of them by the id their access file"
+	if len(takenOut) == 0 {
+		return fix + " in " + access.Dir + " is named by"
+	}
+	ids := make([]string, len(takenOut))
+	for i, e := range takenOut {
+		ids[i] = string(e.Person)
+	}
+	whose := "that"
+	if len(ids) > 1 {
+		whose = "those"
+	}
+	return fmt.Sprintf("%s is named by: %s holds %s of %s", fix, access.Dir, whose, record.AndList(ids))
 }
 
 // findPerson is the one of people that word names, by their name or their id. It

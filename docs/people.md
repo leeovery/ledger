@@ -7,7 +7,7 @@ Several people can shape one design with Ledger, each in their own Claude Code s
 Sam set the project up, so Sam is its first person. Dana clones it, and pastes the setup prompt from the README into Claude Code. Dana has used Ledger on another project, so their machine knows them as `p57dyh`. Claude runs `ledger init`, which writes the git hooks a clone lacks. The summary then tells Claude to onboard Dana:
 
 ```text
-onboard first: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push what it staged, then run ledger agent again
+onboard first: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
 ```
 
 Claude asks Dana's name, then joins them:
@@ -52,6 +52,7 @@ An entry recording what counsel said names them in `from`, and `ledger show` pri
 ## Good to know
 
 - `.ledger/people.toml` lists each person and contact on a line of their own. Git merges it by union, so two joins on one day both stay, and so do a rename and a join.
+- Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file. A rename of each of them on two more branches in that time lists both twice.
 - One person renamed two ways on two branches is listed twice. Every command refuses that until you keep the line with the name they go by now.
 - To take someone out, delete their line on the default branch, while nothing waits to merge. A change beside their line on another branch can bring them back.
 - In an encrypted record, `ledger join` asks for access. To take someone out, run `ledger access remove NAME` before you delete their line, so their key opens nothing recorded after.

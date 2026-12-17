@@ -318,3 +318,26 @@ func TestWithListsSomeoneNewLastAndLeavesOneListedAsTheyAre(t *testing.T) {
 		t.Errorf("With() = %v, and the people it was made from %v; want %v, the first left as it was", got.Persons(), people.Persons(), want)
 	}
 }
+
+func TestAnyPersonIDReadsAPersonsIDListedOrNotAndNothingElse(t *testing.T) {
+	tests := []struct {
+		word   string
+		want   Person
+		wantOK bool
+	}{
+		{"p4tq8n", "p4tq8n", true},
+		{"p9zzzz", "p9zzzz", true},
+		{"Lee", "", false},
+		{"c7hw2d", "", false},
+		{"Claude", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.word, func(t *testing.T) {
+			got, ok := AnyPersonID(tt.word)
+
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("AnyPersonID(%q) = %q, %v; want %q, %v", tt.word, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}

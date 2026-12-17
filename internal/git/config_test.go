@@ -38,6 +38,39 @@ func TestUserName(t *testing.T) {
 	}
 }
 
+func TestSettingIsTheValueAndTheScopeOfTheConfigHoldingIt(t *testing.T) {
+	const read = "config --show-scope --get ledger.person"
+	tests := []struct {
+		name   string
+		fake   *gittest.Runner
+		want   git.Setting
+		wantOK bool
+	}{
+		{"is the value and its scope where it is set", gittest.New().Seed(read, git.Result{Stdout: sample(t, "config-show-scope-person.stdout")}, nil), git.Setting{Value: "Lee", Scope: "global"}, true},
+		{"is nothing where it is unset", gittest.New().Exit(read, 1), git.Setting{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok, err := git.Repo{Runner: tt.fake}.Setting(t.Context(), "ledger.person")
+
+			if err != nil || got != tt.want || ok != tt.wantOK {
+				t.Errorf("Setting(ledger.person) = %+v, %v, %v; want %+v, %v", got, ok, err, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestSettingRefusesOutputWithNoScope(t *testing.T) {
+	fake := gittest.New().Stdout("config --show-scope --get ledger.person", "p4tq8n\n")
+
+	_, _, err := git.Repo{Runner: fake}.Setting(t.Context(), "ledger.person")
+
+	want := `git config --show-scope --get ledger.person printed "p4tq8n\n", not a scope and a value`
+	if err == nil || err.Error() != want {
+		t.Errorf("Setting() error = %v, want %q", err, want)
+	}
+}
+
 func TestLinked(t *testing.T) {
 	tests := []struct {
 		name   string
