@@ -62,10 +62,7 @@ func TestFindGivesTheEntrysHistory(t *testing.T) {
 
 func replayed(t *testing.T, lines ...string) *record.State {
 	t.Helper()
-	rules, err := record.NewRules("Lee", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := record.NewRules(record.People{})
 	var text []byte
 	for _, l := range lines {
 		text = fmt.Appendf(text, "%s\n", l)

@@ -103,6 +103,9 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(state.References(l)...)...)
+		if !v.held[l.Num] {
+			j.problems = append(j.problems, logProblems(state.Speaks(l)...)...)
+		}
 	}
 	return state, reports, j, nil
 }

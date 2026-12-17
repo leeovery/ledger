@@ -18,12 +18,18 @@ import (
 
 const said = "sessions/2026-12-01.md#the-ipad-key"
 
-// newProject is a project with these settings, its files on disk beside the
-// trees the tests judge.
+// newProject is a project with these settings, Lee and Dalia its people,
+// its files on disk beside the trees the tests judge.
 func newProject(t *testing.T, toml string) project.Project {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".ledger.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".ledger"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(peopleFile)), []byte(leeAndDalia), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p, err := project.Open(t.Context(), locator{root: root}, record.Format)
@@ -33,7 +39,31 @@ func newProject(t *testing.T, toml string) project.Project {
 	return p
 }
 
-const leeOwns = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n"
+// The people of the projects the tests check, by id.
+const (
+	lee   = "p4tq8n"
+	dalia = "p7dxw2"
+)
+
+// plainSettings are the settings of a project of this Ledger's format, its
+// record kept plain.
+var plainSettings = settingsWith("")
+
+// settingsWith are the settings of a project of this Ledger's format, with
+// these settings beside the format.
+func settingsWith(settings string) string {
+	return fmt.Sprintf("format = %d\n%s", record.Format, settings)
+}
+
+// peopleFile is where a project of this Ledger's format lists its people.
+const peopleFile = ".ledger/people.toml"
+
+// leeAndDalia lists Lee and Dalia as the people, as the projects the tests
+// check do; leeAlone, Lee alone.
+const (
+	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n]\n"
+	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n"
+)
 
 // locator is git finding the checkout at root.
 type locator struct{ root string }
@@ -100,7 +130,7 @@ func q(s string) string { return fmt.Sprintf("%q", s) }
 // made are an entry's fields that make an id: the id, the day and where it
 // was said, by Lee in area a.
 func made(id string, fields ...string) []string {
-	return append([]string{"id", q(id), "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "area", q("a")}, fields...)
+	return append([]string{"id", q(id), "date", q("2026-12-01"), "by", q(lee), "said", q(said), "area", q("a")}, fields...)
 }
 
 func dec(id string, fields ...string) string {
@@ -112,13 +142,13 @@ func question(id string, fields ...string) string {
 }
 
 func finding(id string, fields ...string) string {
-	return entry("finding", append(made(id, "by", q("Claude"), "text", q("t"), "known", q("read")), fields...)...)
+	return entry("finding", append(made(id, "by", q("Claude"), "with", q(lee), "text", q("t"), "known", q("read")), fields...)...)
 }
 
 func exp(id string, fields ...string) string {
-	return entry("experiment", append(made(id, "by", q("Claude"), "title", q("t"), "question", q("q"), "method", q("m"), "status", q("planned")), fields...)...)
+	return entry("experiment", append(made(id, "by", q("Claude"), "with", q(lee), "title", q("t"), "question", q("q"), "method", q("m"), "status", q("planned")), fields...)...)
 }
 
 func change(kind string, fields ...string) string {
-	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q("Lee"), "said", q(said)}, fields...)...)
+	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q(lee), "said", q(said)}, fields...)...)
 }

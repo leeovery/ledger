@@ -112,34 +112,22 @@ func TestAddRefusesAWithdraw(t *testing.T) {
 
 		// who withdraws it
 		{
-			name:  "Claude withdrawing the owner's decision",
+			name:  "Claude withdrawing a person's decision",
 			given: []obj{dec()},
 			entry: withdrawal("D1").with("by", "Claude"),
-			want:  "new entry: only Lee withdraws D1, which is Lee's, not Claude",
-		},
-		{
-			name:  "one of the people withdrawing the owner's decision",
-			given: []obj{dec()},
-			entry: withdrawal("D1").with("by", "Dalia"),
-			want:  "new entry: only Lee withdraws D1, which is Lee's, not Dalia",
+			want:  "new entry: a withdrawal by Claude names only a call of Claude's own, and D1 is Lee's: someone other than Claude withdraws it",
 		},
 		{
 			name:  "Claude withdrawing a call agreed when made",
 			given: []obj{dec("by", "Claude", "agreed", ids("Lee"))},
 			entry: withdrawal("D1").with("by", "Claude"),
-			want:  "new entry: only Lee withdraws D1, which is agreed by Lee, not Claude",
+			want:  "new entry: a withdrawal by Claude names only a call of Claude's own, and D1 is agreed by Lee: someone other than Claude withdraws it",
 		},
 		{
 			name:  "Claude withdrawing a call agreed later",
-			given: []obj{dec("by", "Claude"), change("agree", "ids", ids("D1"))},
+			given: []obj{dec("by", "Claude"), change("agree", "by", "Dalia", "ids", ids("D1"))},
 			entry: withdrawal("D1").with("by", "Claude"),
-			want:  "new entry: only Lee withdraws D1, which is agreed by Lee, not Claude",
-		},
-		{
-			name:  "one of the people withdrawing their own decision the owner agreed",
-			given: []obj{dec("by", "Dalia", "agreed", ids("Lee"))},
-			entry: withdrawal("D1").with("by", "Dalia"),
-			want:  "new entry: only Lee withdraws D1, which is agreed by Lee, not Dalia",
+			want:  "new entry: a withdrawal by Claude names only a call of Claude's own, and D1 is agreed by Dalia: someone other than Claude withdraws it",
 		},
 		{
 			name:  "Claude withdrawing one of the people's decisions",
@@ -148,10 +136,10 @@ func TestAddRefusesAWithdraw(t *testing.T) {
 			want:  "new entry: a withdrawal by Claude names only a call of Claude's own, and D1 is Dalia's: someone other than Claude withdraws it",
 		},
 		{
-			name:  "someone beyond the owner, Claude and the people",
+			name:  "someone who isn't one of the people, nor Claude",
 			given: []obj{dec()},
 			entry: withdrawal("D1").with("by", "Natasha"),
-			want:  `new entry: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+			want:  "new entry: by names Natasha, who isn't one of the people, nor Claude",
 		},
 	}
 	for _, tt := range tests {
@@ -178,14 +166,16 @@ func TestWhoMayWithdrawAnEntry(t *testing.T) {
 		given []obj
 		entry obj
 	}{
-		{"the owner withdrawing their own decision", []obj{dec()}, withdrawal("D1")},
-		{"the owner withdrawing Claude's call", []obj{dec("by", "Claude")}, withdrawal("D1")},
-		{"the owner withdrawing an agreed call", []obj{dec("by", "Claude", "agreed", ids("Lee"))}, withdrawal("D1")},
-		{"the owner withdrawing one of the people's decisions", []obj{dec("by", "Dalia")}, withdrawal("D1")},
+		{"a person withdrawing their own decision", []obj{dec()}, withdrawal("D1")},
+		{"a person withdrawing Claude's call", []obj{dec("by", "Claude")}, withdrawal("D1")},
+		{"a person withdrawing an agreed call", []obj{dec("by", "Claude", "agreed", ids("Lee"))}, withdrawal("D1")},
+		{"a person withdrawing another's decision", []obj{dec("by", "Dalia")}, withdrawal("D1")},
+		{"a person withdrawing a decision another agreed", []obj{dec("by", "Claude", "agreed", ids("Lee"))}, withdrawal("D1").with("by", "Dalia")},
+		{"a person withdrawing another's decision a third agreed", []obj{dec("by", "Dalia", "agreed", ids("Lee"))}, withdrawal("D1").with("by", "Dalia")},
 		{"Claude withdrawing a call of Claude's own", []obj{dec("by", "Claude")}, withdrawal("D1").with("by", "Claude")},
 		{"one of the people withdrawing Claude's call", []obj{dec("by", "Claude")}, withdrawal("D1").with("by", "Dalia")},
 		{"one of the people withdrawing their own decision", []obj{dec("by", "Dalia")}, withdrawal("D1").with("by", "Dalia")},
-		{"Claude withdrawing the owner's question", []obj{question()}, withdrawal("Q1").with("by", "Claude")},
+		{"Claude withdrawing a person's question", []obj{question()}, withdrawal("Q1").with("by", "Claude")},
 		{"Claude withdrawing a finding", []obj{finding()}, withdrawal("F1").with("by", "Claude")},
 		{"Claude withdrawing an experiment planned", []obj{exp()}, withdrawal("E1").with("by", "Claude")},
 		{"one of the people withdrawing an experiment running", []obj{designed(), progress("running")}, withdrawal("E1").with("by", "Dalia")},
@@ -431,8 +421,8 @@ func TestAQuestionOpensAgainOnceEveryDecisionItsAnswerNamedIsWithdrawn(t *testin
 	if a := w.history(s, "Q1").Answering; !a.Open || a.Answer != nil {
 		t.Errorf("History(Q1).Answering = %+v, want open with no answer", a)
 	}
-	if want := ids2("Q1"); !slices.Equal(IDsOf(s.Waiting().Questions), want) {
-		t.Errorf("Waiting().Questions = %v, want %v", IDsOf(s.Waiting().Questions), want)
+	if want := ids2("Q1"); !slices.Equal(IDsOf(s.Waiting(lee).Questions), want) {
+		t.Errorf("Waiting().Questions = %v, want %v", IDsOf(s.Waiting(lee).Questions), want)
 	}
 
 	w.must(dec(), change("answer", "id", "Q1", "decision", "D3"))
@@ -553,7 +543,7 @@ func TestTheReadsLeaveAWithdrawnEntryOut(t *testing.T) {
 	if err != nil || !slices.Equal(IDsOf(listed), ids2("D2")) {
 		t.Errorf("List() = %v, %v; want D2 alone", IDsOf(listed), err)
 	}
-	if got := s.Waiting(); len(got.Questions) != 0 || len(got.Calls) != 0 {
+	if got := s.Waiting(lee); len(got.Questions) != 0 || len(got.Calls) != 0 {
 		t.Errorf("Waiting() = questions %v, calls %v; want neither", IDsOf(got.Questions), IDsOf(got.Calls))
 	}
 	words := Words{"media"}

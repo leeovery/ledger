@@ -38,7 +38,7 @@ ledger agent spec
 
 The summary says:
 
-- whether the record is locked on this machine, with the fix: ask someone who can read the record for access;
+- whether the record is locked on this machine, with how access comes to you: join, wait on your request, or bring your key here;
 - what to read first;
 - whether today's session file is started;
 - whether the git hooks are off, and what to do;

@@ -16,11 +16,14 @@ type Entry struct {
 	ID   ID
 	Date Date
 	By   Person
-	Said string // where it was said: a session heading, or a frozen file's heading path
+	With Person  // whose session made an entry of Claude's (D8vx7x)
+	From Contact // whose word the entry records, where a contact's (D5pgvw)
+	Said string  // where it was said: a session heading, or a frozen file's heading path
 	Area Area
 
-	IDs []ID   // what an agree, assign or retag changes
-	For Person // who answers a question
+	IDs []ID    // what an agree, assign or retag changes
+	For Person  // who answers a question
+	Ask Contact // whom a question's person asks, where a contact (D5pgvw)
 
 	Title, Text string
 
@@ -119,6 +122,36 @@ func (e *Entry) idLists() []idList {
 		{"ids", &e.IDs}, {"replaces", &e.Replaces}, {"updates", &e.Updates}, {"relies_on", &e.ReliesOn},
 		{"decisions", &e.Decisions}, {"sources", &e.Sources}, {"related", &e.Related},
 	}
+}
+
+// personField is a field of an entry naming one of the people, and
+// whether it may name Claude.
+type personField struct {
+	field  string
+	who    Person
+	claude bool
+}
+
+// persons are e's fields naming one of the people, each by its name in the
+// log: by and for, which may name Claude, with, and each in agreed.
+func (e Entry) persons() []personField {
+	out := []personField{{"by", e.By, true}, {"for", e.For, true}, {"with", e.With, false}}
+	for _, a := range e.Agreed {
+		out = append(out, personField{"agreed", a, false})
+	}
+	return out
+}
+
+// contactField is a field of an entry naming one of the contacts.
+type contactField struct {
+	field string
+	who   Contact
+}
+
+// contacts are e's fields naming one of the contacts, by their names in the
+// log.
+func (e Entry) contacts() []contactField {
+	return []contactField{{"ask", e.Ask}, {"from", e.From}}
 }
 
 // About are the ids the entry makes or changes.

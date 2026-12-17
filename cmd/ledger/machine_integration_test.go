@@ -26,9 +26,10 @@ type machine struct {
 	vars     map[string]string // the environment set over the test process's
 }
 
-// newMachine is a machine of the test's own, its working folder its home.
-// The person's git settings, keys and ledger stay out of it. A data race
-// in any process it starts fails the test.
+// newMachine is a machine of the test's own, its working folder its home,
+// and its person Lee, by id in its global git config. The person's git
+// settings, keys and ledger stay out of it. A data race in any process it
+// starts fails the test.
 func newMachine(t *testing.T) *machine {
 	t.Helper()
 	self, err := os.Executable()
@@ -42,6 +43,7 @@ func newMachine(t *testing.T) *machine {
 	}
 	home, races := t.TempDir(), t.TempDir()
 	t.Cleanup(func() { failOnRaces(t, races) })
+	write(t, filepath.Join(home, ".gitconfig"), "[ledger]\n\tperson = "+lee+"\n")
 	return &machine{t: t, ledgerAt: link, dir: home, vars: map[string]string{
 		"HOME":                home,
 		"XDG_CONFIG_HOME":     filepath.Join(home, ".config"),
@@ -55,6 +57,31 @@ func newMachine(t *testing.T) *machine {
 		// no test may read; failOnRaces reads races instead.
 		"GORACE": "atexit_sleep_ms=0 log_path=" + filepath.Join(races, "race"),
 	}}
+}
+
+// The people of the projects the tests set up by hand, by id: Lee alone,
+// unless a test lists Dalia too.
+const (
+	lee   = "p4tq8n"
+	dalia = "p7dxw2"
+)
+
+// leeAlone lists Lee as the one person of a project of this Ledger's
+// format, as its people file does; leeAndDalia lists Dalia too.
+const (
+	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n"
+	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n]\n"
+)
+
+// peopleFile is where a project of this Ledger's format lists its people.
+const peopleFile = ".ledger/people.toml"
+
+// writeLeeAlone writes the settings of a project of this Ledger's format at
+// root, and its people file, listing Lee alone.
+func writeLeeAlone(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 7\n")
+	write(t, filepath.Join(root, filepath.FromSlash(peopleFile)), leeAlone)
 }
 
 // failOnRaces fails t with each race report a process wrote in dir.
@@ -143,6 +170,13 @@ func (m *machine) ledger(stdin string, args ...string) (code int, stdout, stderr
 		}
 	}
 	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+}
+
+// unseat takes the machine's person out of its global git config, as on a
+// machine that has never joined a project.
+func (m *machine) unseat() {
+	m.t.Helper()
+	m.gitAt(m.dir, "config", "--global", "--unset", "ledger.person")
 }
 
 // mustLedger runs ledger with args in the working folder, failing the test

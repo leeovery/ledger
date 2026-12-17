@@ -42,22 +42,26 @@ type Updater struct {
 	Head ID
 }
 
-// Agreement is whether the owner agreed a decision that isn't theirs.
+// Agreement is who agreed a decision, when it was made or after; and, for
+// one of Claude's, whose session made it, on whom it waits while no one has
+// agreed it (D2gns6). A decision of a person's no one agreed has none.
 type Agreement struct {
-	Owner       Person
-	Agreed      bool    // on the decision or in an agree entry
-	OnDecision  bool    // the decision's own agreed names the owner
-	Agrees      []Entry // later agree entries naming it
-	ClaudesCall bool    // Claude's, and not agreed
+	With           Person   // whose session made it, in its with: Claude's alone
+	Agreed         bool     // on the decision or in an agree entry
+	AgreedWhenMade []Person // who the decision's own agreed names
+	Agrees         []Entry  // later agree entries naming it
+	ClaudesCall    bool     // Claude's, and not agreed
 }
 
-// Answering is who answers a question, and what has been said and done
-// about it.
+// Answering is who answers a question, whom they ask, and what has been
+// said and done about it.
 type Answering struct {
-	For    Person
-	Open   bool
-	Notes  []Entry
-	Answer *Entry // nil while it is open, or once withdrawn
+	For     Person
+	Ask     Contact // a contact the person asks, if any
+	Open    bool
+	Notes   []Entry
+	Assigns []Entry // the assign entries naming it, oldest first
+	Answer  *Entry  // nil while it is open, or once withdrawn
 }
 
 // Trial is where an experiment stands, and the progress that brought it
@@ -106,13 +110,13 @@ func (s *State) history(id ID) History {
 	if kind.changedBy(kind.MadeBy) {
 		h.Force = s.force(id)
 	}
-	if kind.changedBy(TypeAgree) && e.By != s.rules.Owner {
+	if kind.changedBy(TypeAgree) && (e.By == Claude || s.agreed(e)) {
 		h.Agreement = &Agreement{
-			Owner:       s.rules.Owner,
-			Agreed:      s.agreed(e),
-			OnDecision:  s.agreedOn(e),
-			Agrees:      s.entries(s.agreements[id]),
-			ClaudesCall: s.ClaudesCall(id),
+			With:           e.With,
+			Agreed:         s.agreed(e),
+			AgreedWhenMade: slices.Clone(e.Agreed),
+			Agrees:         s.entries(s.agreements[id]),
+			ClaudesCall:    s.ClaudesCall(id),
 		}
 	}
 	if kind.changedBy(TypeAnswer) {
@@ -157,7 +161,7 @@ func (s *State) force(id ID) *Force {
 }
 
 func (s *State) answering(id ID) *Answering {
-	a := &Answering{For: s.For(id), Open: s.Open(id), Notes: s.entries(s.notes[id])}
+	a := &Answering{For: s.For(id), Ask: s.Ask(id), Open: s.Open(id), Notes: s.entries(s.notes[id]), Assigns: s.entries(s.assigns[id])}
 	if answer, ok := s.Answer(id); ok {
 		a.Answer = &answer
 	}

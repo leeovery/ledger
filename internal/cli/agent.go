@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,8 +19,8 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// firstQuestions is how many of the owner's open questions the summary
-// lists, so it stays under about a page.
+// firstQuestions is how many of the open questions for the person at the
+// keyboard the summary lists, so it stays under about a page.
 const firstQuestions = 10
 
 // newAgentCommand is ledger agent, its summary opening the project by deps,
@@ -31,7 +30,8 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 		Use:   "agent",
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
-			"hooks are off or Ledger's Claude Code setup incomplete, what is in force and running, what waits on the owner, with the first ten of their open " +
+			"hooks are off or Ledger's Claude Code setup incomplete, who is at the keyboard, or that they're still to join, who is waiting for access to an encrypted record, " +
+			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
 			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice. " +
@@ -49,8 +49,8 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // project the working folder is in: where the record stands, then the
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
-// the settings don't, there's no owner to word the practice for, so it says
-// why alone. Where the record's format is newer than this Ledger knows, it
+// the settings don't, there are no people to word the practice for, so it
+// says why alone. Where the record's format is newer than this Ledger knows, it
 // says so in place of where the record stands, then prints the practice;
 // where it is older, it says so after. Where git holds settings the
 // working tree doesn't, it says so, and what to do, alone. Its error is a folder not set up for
@@ -66,7 +66,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		return writeSettingsElsewhere(ctx, out, deps, err)
 	case isNewer:
 		writeInstead(out, newer)
-		writePractice(out, cmp.Or(newer.Owner, "the owner"), record.DefaultKinds())
+		writePractice(out, atKeyboard, record.DefaultKinds())
 		return out.err
 	case err != nil:
 		writeUnreadable(out, err)
@@ -77,16 +77,81 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
+	me, err := keyboardOf(ctx, deps, p)
+	if err != nil {
+		return err
+	}
 	st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
 	if err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
+		st.me, st.asking = me, askingForAccess(deps, p, st.lock)
+		if st.lock.Locked() {
+			st.mine = readMyAccess(deps, p, me)
+		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
 	writeFormat(out, p)
-	writePractice(out, p.Settings.Owner, p.Rules().Kinds)
+	writePractice(out, me.name(), p.Rules().Kinds)
 	return out.err
+}
+
+// atKeyboard is how the practice names the person at the keyboard where
+// the machine's person isn't one of the people.
+const atKeyboard = "the person at the keyboard"
+
+// keyboard is the machine's person: their id in git's config, "" for none,
+// and whether they're one of the people.
+type keyboard struct {
+	id     record.Person
+	known  bool
+	people record.People
+}
+
+// name is the keyboard's person's current name, or how the practice names
+// them where they're none of the people.
+func (k keyboard) name() string {
+	if !k.known {
+		return atKeyboard
+	}
+	return k.people.Name(string(k.id))
+}
+
+// waitsOn is whom what waits waits on: the keyboard's person, or no one
+// where they aren't one of the people.
+func (k keyboard) waitsOn() record.Person {
+	if !k.known {
+		return ""
+	}
+	return k.id
+}
+
+// handle is what a command takes to name the keyboard's person: their
+// name, or their id where another shares it.
+func (k keyboard) handle() string {
+	return k.people.Handle(string(k.id))
+}
+
+// keyboardOf is p's person at the machine's keyboard.
+func keyboardOf(ctx context.Context, deps Deps, p project.Project) (keyboard, error) {
+	id, known, err := p.Keyboard(ctx, deps.Git)
+	return keyboard{id: id, known: known, people: p.Rules().People}, err
+}
+
+// askingForAccess are the people of p whose access files ask for access to
+// its encrypted record, where the record opens on this machine, so the
+// person here can grant it; none otherwise. A file it can't read is left to
+// the commands that change access, which say why.
+func askingForAccess(deps Deps, p project.Project, lock project.Lock) []record.Person {
+	if !p.Settings.Encrypt || lock.Locked() {
+		return nil
+	}
+	asking, err := deps.Access.Waiting(p)
+	if err != nil {
+		return nil
+	}
+	return asking
 }
 
 // writeSettingsElsewhere says where the record stands in a checkout whose
@@ -138,6 +203,9 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 // limits, and what's wrong with git's hooks, Ledger's Claude Code setup or
 // the default branch, a line each.
 type standingView struct {
+	me        keyboard
+	mine      myAccess        // where me's access file stands, where the record is locked here
+	asking    []record.Person // the people asking for access, which this machine can grant
 	lock      project.Lock
 	state     *record.State
 	days      []record.Date
@@ -188,20 +256,23 @@ func writeUnreadable(out *lines, err error) {
 	}
 }
 
-// writePractice prints the practice, worded for the owner and the kinds of
-// entry, after a blank line.
-func writePractice(out *lines, owner string, kinds record.Kinds) {
+// writePractice prints the practice, worded for the person at the keyboard
+// and the kinds of entry, after a blank line.
+func writePractice(out *lines, who string, kinds record.Kinds) {
 	out.say("")
-	out.say("%s", strings.TrimSuffix(agent.Practice(owner, kinds), "\n"))
+	out.say("%s", strings.TrimSuffix(agent.Practice(who, kinds), "\n"))
 }
 
 // writeStanding shows where the record stands for a session starting on
-// today, first saying where it is locked on this machine, if it is, and how
-// access comes, naming the keys folder.
+// today: first who is at the keyboard, or, where the machine's person isn't
+// one of the people, how to onboard them; then where it is locked on this
+// machine, if it is, and how access comes, naming the keys folder.
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
+	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
+	writeKeyboard(out, st.me)
 	if st.lock.Locked() {
-		writeLocked(out, st.lock, folder)
+		writeLocked(out, st.lock, folder, st.me, st.mine)
 	}
 	if len(st.days) == 0 {
 		out.say("read first: %s; there's no session file yet", st.inFlight)
@@ -216,10 +287,41 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	for _, report := range st.reports {
 		out.say("%s", report)
 	}
+	for _, who := range st.asking {
+		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), out.people.Handle(string(who)))
+	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
-	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)
+	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
+}
+
+// writeKeyboard names the person at the keyboard, or, where the machine's
+// person isn't one of the people, says so first, and how Claude onboards
+// them, offering the people listed (D3hvyr).
+func writeKeyboard(out *lines, me keyboard) {
+	if me.known {
+		out.say("at the keyboard: %s", me.name())
+		return
+	}
+	why := "git's config names no ledger.person"
+	if me.id != "" {
+		why = fmt.Sprintf("git's config names %s, whom the project doesn't know", me.id)
+	}
+	offer := "ask their name"
+	if names := personNames(me.people); len(names) > 0 {
+		offer = "ask their name, offering " + record.OrList(names) + ", or someone new"
+	}
+	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit what it staged, and carry on", why, offer)
+}
+
+// personNames are the names of the people, in the order listed.
+func personNames(people record.People) []string {
+	var out []string
+	for _, p := range people.Persons() {
+		out = append(out, p.Name)
+	}
+	return out
 }
 
 // writePastLimit names each page past its limit, with its length and its
@@ -263,21 +365,27 @@ func specStanding(s project.Spec, state *record.State) string {
 	return words
 }
 
-// firstQuestionsListed counts the owner's open questions, then lists the
-// first of them, id and text, a line each.
+// firstQuestionsListed counts the open questions for the person at the
+// keyboard, then lists the first of them, id and text, and the contact each
+// asks, if any, a line each.
 func firstQuestionsListed(out *lines, w record.Waiting) {
 	questions := w.Questions
+	who := out.name(string(w.On))
 	switch {
 	case len(questions) == 0:
-		out.say("open questions for %s: none", w.Owner)
+		out.say("open questions for %s: none", who)
 	case len(questions) > firstQuestions:
-		out.say("open questions for %s: %d, the first %d below", w.Owner, len(questions), firstQuestions)
+		out.say("open questions for %s: %d, the first %d below", who, len(questions), firstQuestions)
 		questions = questions[:firstQuestions]
 	default:
-		out.say("open questions for %s: %d, all below", w.Owner, len(questions))
+		out.say("open questions for %s: %d, all below", who, len(questions))
 	}
 	for _, q := range questions {
-		out.say("- %s: %s", q.Entry.ID, oneLine(q.Entry.Label()))
+		ask := ""
+		if q.Answering != nil && q.Answering.Ask != "" {
+			ask = " (ask " + out.name(string(q.Answering.Ask)) + ")"
+		}
+		out.say("- %s%s: %s", q.Entry.ID, ask, oneLine(q.Entry.Label()))
 	}
 }
 
@@ -314,7 +422,11 @@ func newCloseCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c.Owner = p.Settings.Owner
+			me, err := keyboardOf(cmd.Context(), deps, p)
+			if err != nil {
+				return err
+			}
+			c.Owner = me.name()
 			for _, d := range days {
 				c.Files = append(c.Files, project.SessionFile(d))
 			}
@@ -357,8 +469,12 @@ func newSpecCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			me, err := keyboardOf(cmd.Context(), deps, p)
+			if err != nil {
+				return err
+			}
 			out := &lines{w: deps.Out}
-			out.say("%s", strings.TrimSuffix(agent.Spec(p.Settings.Owner), "\n"))
+			out.say("%s", strings.TrimSuffix(agent.Spec(me.name()), "\n"))
 			return out.err
 		},
 	}

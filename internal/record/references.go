@@ -33,9 +33,8 @@ type reference struct {
 // the whole record, as an entry may name one made after it: each id in its
 // relies_on, related, part_of and sources, and the decisions an answer names,
 // exist, and are of a kind the field takes. A research report is a file, so
-// whether it is there is Missing's to judge. An answer to a question for the
-// owner names only decisions the owner made or agreed, or is the owner's own
-// drop. What an agree names is judged in order, by Apply.
+// whether it is there is Missing's to judge. What an agree names is judged
+// in order, by Apply.
 func (s *State) References(l Line) []error {
 	var problems []error
 	for _, ref := range s.references(l.Entry) {
@@ -44,9 +43,6 @@ func (s *State) References(l Line) []error {
 				problems = append(problems, l.refuse(err))
 			}
 		}
-	}
-	if l.Entry.Type == TypeAnswer {
-		problems = append(problems, s.ownersToAnswer(l)...)
 	}
 	return problems
 }
@@ -101,29 +97,4 @@ func (ref reference) names() string {
 		return "a research report"
 	}
 	return names(ref.kinds)
-}
-
-// ownersToAnswer are the problems with the answer on line l where its
-// question was for the owner: it is closed only by the owner dropping it, or
-// by decisions each the owner's or agreed.
-func (s *State) ownersToAnswer(l Line) []error {
-	e := l.Entry
-	a, ok := s.answers[e.ID]
-	if !ok || s.lines[a.line].Num != l.Num || a.forWho != s.rules.Owner {
-		return nil
-	}
-	owner := s.rules.Owner
-	if len(e.Answered()) == 0 && e.By != owner {
-		return []error{l.refuse(fmt.Errorf("%s is %s's to answer: %s drops it, or decisions that are %s's or agreed answer it",
-			e.ID, owner, owner, owner))}
-	}
-	var problems []error
-	for _, d := range e.Answered() {
-		decision, made := s.entry(d)
-		if made && decision.Type == TypeDecision && !s.ownersOrAgreed(d) {
-			problems = append(problems, l.refuse(fmt.Errorf("%s is %s's to answer, and %s is %s's, not agreed by %s: name decisions that are %s's or agreed",
-				e.ID, owner, d, decision.By, owner, owner)))
-		}
-	}
-	return problems
 }

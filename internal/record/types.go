@@ -6,9 +6,6 @@ import (
 )
 
 type (
-	// Person names someone who decides or answers: the owner, Claude, or one
-	// of the people.
-	Person string
 	// Area is a free label grouping entries by what they're about.
 	Area string
 	// Date is the day an entry was added, as 2026-12-11.

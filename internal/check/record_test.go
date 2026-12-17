@@ -17,7 +17,7 @@ func problems(t *testing.T, tree fstest.MapFS) []Finding {
 // judgeAll is what judge finds in tree for a project owned by Lee.
 func judgeAll(t *testing.T, tree fstest.MapFS) judged {
 	t.Helper()
-	j, err := judge(t.Context(), inCommit(newProject(t, leeOwns), tree))
+	j, err := judge(t.Context(), inCommit(newProject(t, plainSettings), tree))
 	if err != nil {
 		t.Fatalf("judge() error = %v", err)
 	}
@@ -40,18 +40,41 @@ func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
 	tree := ledgerTree([]string{
 		dec("D1", "by", q("Natasha")),
 		question("Q1", "for", q("Natasha")),
-		dec("D2", "by", q("Claude")),
+		dec("D2", "by", q("Claude"), "with", q(lee)),
 		dec("D3", "by", q("Natasha")),
 		question("Q2", "for", q("Natasha")),
 	})
-	v := inCommit(newProject(t, leeOwns), tree)
+	v := inCommit(newProject(t, plainSettings), tree)
 	v.held = map[int]bool{1: true, 2: true}
 
 	got, err := judge(t.Context(), v)
 
 	want := []Finding{
-		{File: logPath, Line: 4, Text: `by must be one of Lee, Claude or Dalia, not "Natasha"`},
-		{File: logPath, Line: 5, Text: `for must be one of Lee, Claude or Dalia, not "Natasha"`},
+		{File: logPath, Line: 4, Text: "by names Natasha, who isn't one of the people, nor Claude"},
+		{File: logPath, Line: 5, Text: "for names Natasha, who isn't one of the people, nor Claude"},
+	}
+	if err != nil || !reflect.DeepEqual(got.problems, want) {
+		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
+	}
+}
+
+func TestJudgeHoldsOnlyTheSubjectsOwnLinesToWhoSpeaks(t *testing.T) {
+	tree := ledgerTree([]string{
+		question("Q1", "for", q(dalia)),
+		question("Q2", "for", q(dalia)),
+		dec("D1", "by", q(dalia)),
+		change("answer", "by", q("Claude"), "with", q(lee), "id", q("Q1"), "dropped", q("moot")),
+		change("answer", "by", q("Claude"), "with", q(lee), "id", q("Q2"), "dropped", q("moot")),
+		change("agree", "by", q("Claude"), "with", q(lee), "ids", `["D1"]`),
+	})
+	v := inCommit(newProject(t, plainSettings), tree)
+	v.held = map[int]bool{4: true}
+
+	got, err := judge(t.Context(), v)
+
+	want := []Finding{
+		{File: logPath, Line: 5, Text: "an answer by Claude to Q2, which is for Dalia: Claude answers only a question for Claude, so Dalia answers it, or assigns it to Claude"},
+		{File: logPath, Line: 6, Text: "an agree by Claude: Claude agrees nothing, as a person agrees Claude's calls"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
 		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
@@ -106,7 +129,7 @@ func TestJudgeNamesTheEntryOfTwoWithOneIDTheDefaultBranchDoesntHold(t *testing.T
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := inCommit(newProject(t, leeOwns), ledgerTree([]string{shared, branchs, mains}))
+			v := inCommit(newProject(t, plainSettings), ledgerTree([]string{shared, branchs, mains}))
 			v.lineage = lineage{tips: []string{"main"}, readTip: func(commit string) (fs.FS, error) {
 				if commit != "main" {
 					return nil, fmt.Errorf("no commit %s", commit)
@@ -192,7 +215,7 @@ func TestJudgeLooksForEveryEntrysEvidenceWhereTheRecordDoesNotReplay(t *testing.
 	tree := ledgerTree([]string{
 		dec("D1", "evidence", `["specs/billing.md"]`),
 		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
-		change("assign", "ids", `["Q9"]`, "for", q("Lee")),
+		change("assign", "ids", `["Q9"]`, "for", q(lee)),
 	})
 
 	got := judgeAll(t, tree)
@@ -219,7 +242,7 @@ func TestJudgeStillLooksForAReplacedEntrysSaid(t *testing.T) {
 }
 
 func TestJudgeReportsWhatEntriesNameWhereTheRecordDoesNotReplay(t *testing.T) {
-	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), change("assign", "ids", `["Q9"]`, "for", q("Lee"))})
+	tree := ledgerTree([]string{dec("D1", "said", q("sessions/2026-12-01.md#nowhere")), change("assign", "ids", `["Q9"]`, "for", q(lee))})
 
 	got := judgeAll(t, tree)
 

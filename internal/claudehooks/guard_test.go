@@ -172,8 +172,8 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 		name     string
 		settings string
 	}{
-		{"its settings all ones this Ledger knows", "format = 7\nowner = \"Lee\"\n"},
-		{"a setting only a newer Ledger knows", "format = 7\nowner = \"Lee\"\nlenses = [\"x\"]\n"},
+		{"its settings all ones this Ledger knows", "format = 8\n"},
+		{"a setting only a newer Ledger knows", "format = 8\nlenses = [\"x\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,10 +181,10 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 			write(t, filepath.Join(g.root, ".ledger.toml"), tt.settings)
 			write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), `{"type":"lens","id":"L1"}`+"\n")
 
-			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 7, newer than this Ledger, " +
+			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 8, newer than this Ledger, " +
 				"which can't add to it: upgrade Ledger, then use ledger add"
 			if err := g.refusal(t); err == nil || err.Error() != want {
-				t.Errorf("Refusal(an edit of a format 7 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
+				t.Errorf("Refusal(an edit of a format 8 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
 			}
 		})
 	}
@@ -192,11 +192,11 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 
 func TestGuardLetsANewerFormatsLogBeMendedDuringARebase(t *testing.T) {
 	g := newGuarded(t)
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 7\nowner = \"Lee\"\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 8\n")
 	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
 
 	if g.blocks(t) {
-		t.Errorf("Refusal(an edit of a format 7 log mid-rebase) = true, want it let through")
+		t.Errorf("Refusal(an edit of a format 8 log mid-rebase) = true, want it let through")
 	}
 }
 
@@ -245,7 +245,7 @@ func (m machine) OpenFile(_ context.Context, path string, stored []byte) ([]byte
 // does, of an edit of a log in an encrypted record.
 func (g guarded) refusalOn(t *testing.T, m machine) error {
 	t.Helper()
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\nencrypt = true\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 7\nencrypt = true\n")
 	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return m }}
 	return guard.Refusal(t.Context(), g.input)
 }
@@ -269,7 +269,7 @@ func TestGuardBlocksAnEditOfALogLockedOnThisMachineSayingHowToGetAccess(t *testi
 	want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and the record is locked on this machine: " +
 		".ledger/record.jsonl:1 is sealed with key 0badc0de, which no key here opens"
 	locked, ok := errors.AsType[*claudehooks.LockedError](err)
-	if !ok || err.Error() != want || locked.Fix() != "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key" {
+	if !ok || err.Error() != want || locked.Fix() != "ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder" {
 		t.Errorf("Refusal(an edit of a locked log) = %v; want a *LockedError, %q, saying how to get access", err, want)
 	}
 }

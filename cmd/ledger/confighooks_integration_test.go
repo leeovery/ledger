@@ -31,7 +31,7 @@ func initFlow(t *testing.T, m *machine) *flow {
 	}
 	f.git("remote", "add", "origin", f.remote)
 	m.cd(f.root)
-	if code, stdout, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 || !strings.HasSuffix(stdout, hooksOn+"next: ledger agent prints how to keep the record\n") {
+	if code, stdout, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 || !strings.HasSuffix(stdout, hooksOn+"next: ledger agent prints how to keep the record\n") {
 		t.Fatalf("ledger init = %d, stdout %q, stderr %q; want the hooks on", code, stdout, stderr)
 	}
 	write(t, filepath.Join(f.root, sessionFile), "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n")

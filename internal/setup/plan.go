@@ -18,6 +18,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
@@ -45,11 +46,11 @@ type plan struct {
 	report  Report
 }
 
-// planFor plans setting proj up for owner: what it writes, and what it
-// leaves as it was.
-func planFor(ctx context.Context, repo git.Repo, proj project.Project, owner string, ledger binary) (plan, error) {
-	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Owner: owner}}
-	err := p.ledger(owner, proj.Writes())
+// planFor plans setting proj up with first as its first person: what it
+// writes, and what it leaves as it was.
+func planFor(ctx context.Context, repo git.Repo, proj project.Project, first record.Named[record.Person], ledger binary) (plan, error) {
+	p := plan{root: proj.Root, hooksCall: ledger, report: Report{Person: first}}
+	err := p.ledger(first, proj.Writes())
 	if err == nil {
 		err = p.ledgersOwn(ctx, repo)
 	}
@@ -129,10 +130,11 @@ func unwritten(name string, err error) Step {
 }
 
 // ledger plans the settings, at format, the record's folder, its empty log,
-// its attributes, merging the log and the session files by union (D121),
+// the people file listing first as the one person, its attributes, merging
+// the log, the session files and the people file by union (D121, D6qbqw),
 // its folders and its three pages.
-func (p *plan) ledger(owner string, format int) error {
-	text, err := settings.Encode(settings.Settings{Format: format, Owner: owner})
+func (p *plan) ledger(first record.Named[record.Person], format int) error {
+	text, err := settings.Encode(settings.Settings{Format: format})
 	if err != nil {
 		return err
 	}
@@ -140,6 +142,7 @@ func (p *plan) ledger(owner string, format int) error {
 	p.report.Steps = append(p.report.Steps, Step{Path: settings.File, Action: ActionCreated})
 	p.dirs = append(p.dirs, p.at(project.Dir))
 	p.create(project.LogPath, []byte{}, filePerm)
+	p.create(settings.PeopleFile, settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{first}}), filePerm)
 	p.create(attributes.File, attributes.Union(), filePerm)
 	for _, dir := range recordFolders() {
 		p.folder(dir)

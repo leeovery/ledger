@@ -28,7 +28,7 @@ func newAffectedCommand(deps Deps) *cobra.Command {
 				}
 				return writeJSON(deps.Out, r)
 			}
-			return writeAffected(deps.Out, list)
+			return writeAffected(deps.Out, list, state.Rules().People)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print what's affected as JSON")
@@ -36,14 +36,15 @@ func newAffectedCommand(deps Deps) *cobra.Command {
 }
 
 // writeAffected shows each entry affected on its line, then, indented, what
-// it relies on that was replaced, and by what, or withdrawn.
-func writeAffected(w io.Writer, list []record.Affected) error {
-	out := &lines{w: w}
+// it relies on that was replaced, and by what, or withdrawn. It names each
+// person by their current name in people.
+func writeAffected(w io.Writer, list []record.Affected, people record.People) error {
+	out := &lines{w: w, people: people}
 	if len(list) == 0 {
 		out.say("nothing is affected")
 	}
 	for _, a := range list {
-		out.say("%s", listedLine(a.History))
+		out.say("%s", out.listedLine(a.History))
 		lapsed := make([]string, len(a.Lapsed))
 		for i, l := range a.Lapsed {
 			lapsed[i] = string(l.ID) + ", " + lapse(l)

@@ -39,20 +39,22 @@ type Enabler struct {
 }
 
 // On is what turning encryption on takes: the keys the machine holds, as
-// read from the keys folder, and the name of the one to lock the project
-// key for, "" for the only one.
+// read from the keys folder, the name of the one to lock the project key
+// for, "" for the only one, and the person at the keyboard, whose access
+// file is named by their id (D34w9t).
 type On struct {
-	Held []keys.Key
-	Key  string
+	Held   []keys.Key
+	Key    string
+	Person record.Person
 }
 
 // Enabled is what Enable did.
 type Enabled struct {
 	Key crypt.KeyID // the project key it made
 	For string      // the name of the person's key it locked the project key for
-	// Kept are the access files encryption turned off kept for other keys
-	// than the person's, by name, each locking the project key for its key.
-	Kept  []string
+	// Kept are the people whose access files encryption turned off kept,
+	// beside the person's, each locking the project key for its key.
+	Kept  []record.Person
 	Wrote []string // the files it wrote, from the repository's root
 	// Machine is the global git config changed to run Ledger's filter.
 	Machine bool
@@ -71,8 +73,9 @@ func (e *refusedError) Fix() string { return e.fix }
 
 // Enable turns encryption on for p's record (D100, D101). It makes a ring of
 // one new project key, locks it for the key on names, or the only key in
-// the keys folder where it names none, and for each public key an access
-// file kept when encryption was last turned off (D103), and sets the
+// the keys folder where it names none, in the access file of the person at
+// the keyboard, and for each public key an access file kept when encryption
+// was last turned off holds (D103), never a request's (D34w9t), and sets the
 // machine up for the filter. It keeps the ring in the repository's cache as
 // a key made here, which seals while an access file in the index locks it
 // (D108). It writes and stages the access files, then the record's
@@ -84,9 +87,9 @@ func (e *refusedError) Fix() string { return e.fix }
 // the cache, so encryption stays off and Enable can be run again. It
 // commits nothing. It refuses a record already encrypted, one whose turning
 // off isn't committed, HEAD's settings that don't parse, a keys folder with
-// no key, or several and none named, a file git tracks gone from disk, a
-// file in .ledger/access that isn't an access file, and one named as the
-// person's key is for another key, and then writes nothing.
+// no key, or several and none named, a file git tracks gone from disk, as
+// reading .ledger/access does, the person's kept access file where it is
+// for another key, and their kept request, and then writes nothing.
 func (e Enabler) Enable(ctx context.Context, p project.Project, on On) (Enabled, error) {
 	pl, err := e.plan(ctx, p, on)
 	if err != nil {
@@ -154,7 +157,7 @@ func turnOn(ctx context.Context, w *writing, pl plan) *stoppedError {
 type plan struct {
 	key  keys.Key // the person's key the ring is locked for
 	ring crypt.Ring
-	kept []string // the access files kept for other keys, by name
+	kept []record.Person // the people whose access files were kept, beside the person's
 	// files are the access files, then the attributes, each staged once
 	// written.
 	files []file
@@ -183,7 +186,7 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err := ensureNoneDeleted(ctx, repo, encryptOn); err != nil {
 		return plan{}, err
 	}
-	kept, err := readAccess(p.Root)
+	kept, err := readAccess(p)
 	if err != nil {
 		return plan{}, err
 	}
@@ -195,7 +198,7 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err != nil {
 		return plan{}, err
 	}
-	l, err := lockFor(ring, chosen, kept)
+	l, err := lockFor(ring, chosen, on.Person, kept)
 	if err != nil {
 		return plan{}, err
 	}
@@ -207,47 +210,67 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	return plan{key: chosen, ring: ring, kept: l.others, files: files, settings: file{settings.File, turnedOn}}, nil
 }
 
-// locks are the access files locking a ring, and the names of those for
-// other keys than the person's.
+// locks are the access files locking a ring, and the people beside the
+// person at the keyboard whose files they are.
 type locks struct {
 	files  []file
-	others []string
+	others []record.Person
 }
 
-// lockFor is the access files locking ring: one for the key of each file
-// kept, the access files encryption turned off left, then one for the
-// person's key, chosen, named for it, where no kept file is for it. It
-// refuses a kept file named as chosen is, in any case, for another key.
-func lockFor(ring crypt.Ring, chosen keys.Key, kept []named) (locks, error) {
+// lockFor is the access files locking ring: one for the key of each access
+// file kept, as encryption turned off left them, and one for chosen, the
+// key of me, the person at the keyboard, where theirs isn't kept. A request
+// kept stays as it is, as only a grant gives access (D34w9t). It refuses
+// me's kept access file for another key than chosen, and me's kept request.
+func lockFor(ring crypt.Ring, chosen keys.Key, me record.Person, kept []entry) (locks, error) {
+	if err := ensureMineFor(chosen, me, kept); err != nil {
+		return locks{}, err
+	}
 	var l locks
 	mine := false
-	for _, k := range kept {
-		locked, err := access.Lock(ring, k.file.Recipient())
+	for _, e := range kept {
+		if e.Request {
+			continue
+		}
+		locked, err := access.Lock(ring, e.file.Recipient())
 		if err != nil {
 			return locks{}, err
 		}
-		l.files = append(l.files, file{accessPath(k.name), locked.Encode()})
-		if k.file.Recipient() == chosen.Recipient() {
+		l.files = append(l.files, file{e.Path(), locked.Encode()})
+		if e.Person == me {
 			mine = true
 		} else {
-			l.others = append(l.others, k.name)
+			l.others = append(l.others, e.Person)
 		}
 	}
 	if mine {
 		return l, nil
 	}
-	if other, ok := taken(kept, chosen.Name()); ok {
-		return locks{}, &refusedError{
-			why: fmt.Sprintf("%s, kept from when encryption was last on, is for another key than your key %s", accessPath(other), chosen.Name()),
-			fix: fmt.Sprintf("name another key with --key, or move %s aside, then ledger encrypt on", accessPath(other)),
-		}
-	}
 	locked, err := access.Lock(ring, chosen.Recipient())
 	if err != nil {
 		return locks{}, err
 	}
-	l.files = append(l.files, file{accessPath(chosen.Name()), locked.Encode()})
+	l.files = append(l.files, file{access.Path(me), locked.Encode()})
 	return l, nil
+}
+
+// ensureMineFor refuses turning encryption on for chosen, the key of me,
+// where kept holds me's access file for another key, or me's request,
+// which an access file of theirs would sit beside.
+func ensureMineFor(chosen keys.Key, me record.Person, kept []entry) error {
+	if mine, ok := find(kept, access.Entry{Person: me}); ok && mine.file.Recipient() != chosen.Recipient() {
+		return &refusedError{
+			why: fmt.Sprintf("%s, your access file, kept from when encryption was last on, is for another key than your key %s", mine.Path(), chosen.Name()),
+			fix: fmt.Sprintf("name its key with --key, or take it out with git rm %s, then ledger encrypt on", mine.Path()),
+		}
+	}
+	if asked, ok := find(kept, access.Entry{Person: me, Request: true}); ok {
+		return &refusedError{
+			why: fmt.Sprintf("%s, your request for access, is kept from when encryption was last on, and turning it on gives you an access file in its place", asked.Path()),
+			fix: fmt.Sprintf("take it out with git rm %s, then ledger encrypt on", asked.Path()),
+		}
+	}
+	return nil
 }
 
 // pick is the key named name among held, the machine's keys, or the only

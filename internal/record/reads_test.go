@@ -86,10 +86,10 @@ func TestList(t *testing.T) {
 		{"a kind", Filter{Kind: "F"}, ids2("F1", "F2")},
 		{"an area", Filter{Area: "keys"}, ids2("E2", "E3", "E4")},
 		{"what is in force or open", Filter{Live: true}, ids2("D3", "D4", "D5", "D7", "D8", "Q1", "Q2", "Q4", "F2", "Q5", "E1", "E2")},
-		{"questions for someone now, answered or not", Filter{For: "Lee"}, ids2("Q1", "Q3", "Q4", "Q5", "Q6")},
+		{"questions for someone now, answered or not", Filter{For: lee}, ids2("Q1", "Q3", "Q4", "Q5", "Q6")},
 		{"experiments of a status", Filter{Status: StatusDone}, ids2("E3")},
 		{"Claude's calls in force not agreed", Filter{Unagreed: true}, ids2("D3")},
-		{"filters together", Filter{Kind: "Q", Live: true, For: "Lee"}, ids2("Q1", "Q4", "Q5")},
+		{"filters together", Filter{Kind: "Q", Live: true, For: lee}, ids2("Q1", "Q4", "Q5")},
 		{"filters no entry meets", Filter{Kind: "D", Status: StatusDone}, nil},
 	}
 	s := standings(t)
@@ -123,7 +123,7 @@ func TestReadsOrderEntriesByTheirPlaceInTheLog(t *testing.T) {
 	if !slices.Equal(IDsOf(listed), want) {
 		t.Errorf("List() = %v, want %v, as the log holds them", IDsOf(listed), want)
 	}
-	if got := summaries(s.Overview().Areas); !sameSummaries(got, []summary{{"ipad", [][]ID{want, nil, nil, nil}}}) {
+	if got := summaries(s.Overview(lee).Areas); !sameSummaries(got, []summary{{"ipad", [][]ID{want, nil, nil, nil}}}) {
 		t.Errorf("Overview() areas = %v, want the decisions %v, as the log holds them", got, want)
 	}
 }
@@ -135,7 +135,6 @@ func TestListRefuses(t *testing.T) {
 		want   string
 	}{
 		{"an area no entry is in", Filter{Area: "iPad"}, `no entry is in area "iPad": the areas are engine, ipad and keys`},
-		{"someone the record doesn't know", Filter{For: "Bob"}, `for must be one of Lee, Claude or Dalia, not "Bob"`},
 	}
 	s := standings(t)
 	for _, tt := range tests {
@@ -160,19 +159,52 @@ func TestListOfAnEmptyRecordRefusesAnyArea(t *testing.T) {
 }
 
 func TestWaiting(t *testing.T) {
-	w := standings(t).Waiting()
+	w := standings(t).Waiting(lee)
 
-	if w.Owner != "Lee" {
-		t.Errorf("Waiting() owner = %s, want Lee", w.Owner)
+	if w.On != lee {
+		t.Errorf("Waiting(%s) on = %s, want them", lee, w.On)
 	}
 	if want := ids2("Q1", "Q4", "Q5"); !slices.Equal(IDsOf(w.Questions), want) {
-		t.Errorf("Waiting() questions = %v, want %v: open, and for the owner now", IDsOf(w.Questions), want)
+		t.Errorf("Waiting(%s) questions = %v, want %v: open, and for them now", lee, IDsOf(w.Questions), want)
 	}
 	if want := ids2("D3"); !slices.Equal(IDsOf(w.Calls), want) {
-		t.Errorf("Waiting() calls = %v, want %v: Claude's, in force, not agreed", IDsOf(w.Calls), want)
+		t.Errorf("Waiting(%s) calls = %v, want %v: Claude's, made in their sessions, in force, not agreed", lee, IDsOf(w.Calls), want)
 	}
 	if want := ids2("D3", "Q5"); !slices.Equal(AffectedIDs(w.Affected), want) {
 		t.Errorf("Waiting() affected = %v, want %v", AffectedIDs(w.Affected), want)
+	}
+}
+
+func TestWaitingIsEachPersonsOwn(t *testing.T) {
+	w := newWorld(t)
+	w.must(question(), dec("by", "Claude"))
+	w.keyboard = dalia
+	w.must(question(), dec("by", "Claude"), question("for", "Lee"))
+	s := w.state()
+
+	for _, tt := range []struct {
+		who              Person
+		questions, calls []ID
+	}{
+		{lee, ids2("Q1", "Q3"), ids2("D1")},
+		{dalia, ids2("Q2"), ids2("D2")},
+	} {
+		got := s.Waiting(tt.who)
+		if !slices.Equal(IDsOf(got.Questions), tt.questions) || !slices.Equal(IDsOf(got.Calls), tt.calls) {
+			t.Errorf("Waiting(%s) = questions %v, calls %v; want %v and %v", tt.who, IDsOf(got.Questions), IDsOf(got.Calls), tt.questions, tt.calls)
+		}
+	}
+}
+
+func TestListByWhomAQuestionAsks(t *testing.T) {
+	w := newWorld(t)
+	w.must(question("ask", "counsel"), question(), question(), change("assign", "ids", ids("Q3"), "for", "Dalia", "ask", "counsel"))
+	s := w.state()
+
+	got, err := s.List(Filter{Ask: counsel})
+
+	if want := ids2("Q1", "Q3"); err != nil || !slices.Equal(IDsOf(got), want) {
+		t.Errorf("List(ask %s) = %v, %v; want %v", counsel, IDsOf(got), err, want)
 	}
 }
 
@@ -214,7 +246,7 @@ func TestAffected(t *testing.T) {
 }
 
 func TestOverview(t *testing.T) {
-	o := standings(t).Overview()
+	o := standings(t).Overview(lee)
 
 	want := []summary{
 		{"engine", [][]ID{ids2("D7"), nil, nil, nil}},
@@ -233,7 +265,7 @@ func TestOverviewFollowsARetag(t *testing.T) {
 	w := newWorld(t)
 	w.must(dec(), dec(), retag("ids", ids("D2")))
 
-	o := w.state().Overview()
+	o := w.state().Overview(lee)
 
 	want := []summary{{"engine", [][]ID{ids2("D2"), nil, nil, nil}}, {"ipad", [][]ID{ids2("D1"), nil, nil, nil}}}
 	if got := summaries(o.Areas); !sameSummaries(got, want) {
@@ -248,7 +280,7 @@ func TestOverviewAndAreaViewFollowTheKindsTable(t *testing.T) {
 	w.must(dec(), question())
 	s := w.state()
 
-	o := s.Overview()
+	o := s.Overview(lee)
 	v, err := s.AreaView("ipad")
 	if err != nil {
 		t.Fatalf("AreaView(ipad) error = %v", err)

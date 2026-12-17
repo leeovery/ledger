@@ -6,8 +6,8 @@ import (
 	"github.com/leeovery/ledger/internal/attributes"
 )
 
-func TestUnionMergesTheLogAndTheSessionFiles(t *testing.T) {
-	want := "record.jsonl merge=union\nsessions/** merge=union\n"
+func TestUnionMergesTheLogTheSessionFilesAndThePeopleFile(t *testing.T) {
+	want := "record.jsonl merge=union\nsessions/** merge=union\npeople.toml merge=union\n"
 
 	if got := string(attributes.Union()); got != want {
 		t.Errorf("Union() = %q, want %q", got, want)

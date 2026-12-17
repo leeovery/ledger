@@ -1,5 +1,6 @@
 // Package access locks a project's ring for one person's public key, as an
-// access file under .ledger/access holds it, and opens it again.
+// access file under .ledger/access holds it, and opens it again; and names
+// the files there, each person's access file or request for access.
 package access
 
 import (
@@ -17,13 +18,15 @@ import (
 )
 
 // Dir is the folder of a project's access files, from the repository's
-// root: one file for each key the ring is locked for, named for it.
+// root: one for each person the ring is locked for, named by their id, and
+// beside them the requests for access not yet granted.
 const Dir = record.Dir + "/access"
 
-// GetAccess is what a person does whose machine can't read a record: has
-// their key given access by someone who can, making one first where the
-// machine has none.
-const GetAccess = "ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key"
+// GetAccess is what a person does whose machine can't read a record: joins,
+// which asks for access with their key, or one it makes, for someone who
+// can read it to grant; or brings here the key their access is for.
+const GetAccess = "ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; " +
+	"where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder"
 
 // ErrNotOpened is returned, wrapped, when no key given opens an access file.
 var ErrNotOpened = errors.New("no key here opens it")
@@ -101,6 +104,17 @@ func parseRecipient(text string) (*age.HybridRecipient, error) {
 		return nil, fmt.Errorf("read the public key: %w", err)
 	}
 	return to, nil
+}
+
+// Request is a request for access: the public key recipient alone, an age
+// post-quantum key (age1pq1…), locking no ring, which someone with access
+// grants by locking the ring for it in the person's access file (D873ft).
+func Request(recipient string) (File, error) {
+	to, err := parseRecipient(recipient)
+	if err != nil {
+		return File{}, err
+	}
+	return File{recipient: to}, nil
 }
 
 // Encode is the access file as it is stored. The zero File has none.

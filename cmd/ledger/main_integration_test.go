@@ -34,7 +34,7 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	m := newMachine(t)
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
+	writeLeeAlone(t, root)
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	m.cd(filepath.Join(root, ".ledger", "sessions"))
 
@@ -66,11 +66,14 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 
 	code, stdout, stderr := m.ledger("", "migrate")
 
-	if want := "migrated the record from format 1 to format 6\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 1 to format 7\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
-	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 6\nowner = \"Lee\"\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 7\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
+	}
+	if got, want := read(t, filepath.Join(root, filepath.FromSlash(peopleFile))), "people = [\n  { id = \"p938es\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"; got != want {
+		t.Errorf("%s reads %q, want %q", peopleFile, got, want)
 	}
 	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {
 		t.Errorf(".ledger/now.md reads %q, want plan.md's text", got)
@@ -93,7 +96,7 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 
 	code, stdout, stderr := m.ledger("", "list", "--json")
 
-	notice := "ledger: the record is format 2, older than this Ledger, which writes format 6: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
+	notice := "ledger: the record is format 2, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 	if code != 0 || stdout != `{"entries":[]}`+"\n" || stderr != notice {
 		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 0, no entries and %q", code, stdout, stderr, notice)
 	}
@@ -103,8 +106,15 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 	if code, _, stderr := m.ledger("", "migrate"); code != 0 || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stderr %q; want 0 and nothing", code, stderr)
 	}
+	if code, _, stderr := m.ledger(input, "add"); code != 1 || !strings.HasSuffix(stderr, "ledger join --name NAME\n") {
+		t.Fatalf("ledger add after migrating, by a machine whose person the record doesn't know = %d, stderr %q; want 1, naming ledger join", code, stderr)
+	}
+	m.unseat()
+	if code, stdout, stderr := m.ledger("", "join", "--name", "Lee"); code != 0 || stderr != "" {
+		t.Fatalf("ledger join --name Lee after migrating = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
 	if code, stdout, stderr := m.ledger(input, "add"); code != 0 || !addedDecision.MatchString(stdout) || stderr != "" {
-		t.Errorf("ledger add after migrating = %d, stdout %q, stderr %q; want 0, a random decision id and nothing", code, stdout, stderr)
+		t.Errorf("ledger add after joining = %d, stdout %q, stderr %q; want 0, a random decision id and nothing", code, stdout, stderr)
 	}
 }
 
@@ -131,7 +141,7 @@ func TestInitThenCheckInARealRepository(t *testing.T) {
 	m.gitAt(root, "config", "user.name", "Lee Overy")
 	m.cd(root)
 
-	if code, stdout, stderr := m.ledger("", "init"); code != 0 || !strings.HasPrefix(stdout, "set up Ledger, owned by Lee\n") {
+	if code, stdout, stderr := m.ledger("", "init"); code != 0 || !strings.HasPrefix(stdout, "set up Ledger, its first person Lee, as "+lee+"\n") {
 		t.Fatalf("ledger init = %d, stdout %q, stderr %q; want it set up", code, stdout, stderr)
 	}
 	code, stdout, stderr := m.ledger("", "check")
@@ -254,7 +264,7 @@ func TestInitRefusesInALinkedWorktree(t *testing.T) {
 	m.gitAt(root, "worktree", "add", "--quiet", worktree)
 	m.cd(worktree)
 
-	code, stdout, stderr := m.ledger("", "init", "--owner", "Lee")
+	code, stdout, stderr := m.ledger("", "init", "--name", "Lee")
 
 	want := "ledger: this is a linked worktree, and ledger init sets up the repository from its main checkout\n" +
 		"fix: run ledger init in the repository's main checkout\n"
@@ -272,7 +282,7 @@ func TestTheGuardLetsTheLogBeMendedOnlyWhileItMustBe(t *testing.T) {
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
-	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
+	if code, _, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	edit := `{"cwd":"` + root + `","tool_name":"Edit","tool_input":{"file_path":".ledger/record.jsonl"}}`
@@ -297,7 +307,7 @@ func TestTheGuardLetsTheLogBeMendedOnlyWhileItMustBe(t *testing.T) {
 		t.Errorf("ledger hook guard on a log that doesn't load = %d, want 0", code)
 	}
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
-	d1 := `{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"keys","title":"t","text":"t"}` + "\n"
+	d1 := `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"keys","title":"t","text":"t"}` + "\n"
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), d1+d1)
 	if code := guard(); code != 2 {
 		t.Errorf("ledger hook guard on a log holding a line twice = %d, want 2: the line is one entry, and the log loads", code)
@@ -314,7 +324,7 @@ func TestInitInAFreshCloneWritesLedgersEntries(t *testing.T) {
 	origin := t.TempDir()
 	m.gitAt(origin, "init", "--quiet")
 	m.cd(origin)
-	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
+	if code, _, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	m.gitAt(origin, "add", "-A")
@@ -351,7 +361,7 @@ func TestOnABranchFromBeforeLedgerEachCommandSaysSoAndInitRefuses(t *testing.T) 
 	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "code")
 	m.gitAt(root, "branch", "old")
 	m.cd(root)
-	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
+	if code, _, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	m.gitAt(root, "add", "-A")
@@ -381,7 +391,7 @@ func TestInitAgainWritesBackLedgersEntriesOnceRemoved(t *testing.T) {
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
-	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
+	if code, _, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	for _, name := range []string{"hook.ledger-pre-commit", "hook.ledger-pre-push"} {
@@ -409,7 +419,7 @@ func TestInitInARepositorySeededWithoutItAddsLedgersClaudeCodeSetup(t *testing.T
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\n")
+	writeLeeAlone(t, root)
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
 	if code, _, stderr := m.ledger("", "init"); code != 0 {
 		t.Fatalf("ledger init to write Ledger's entries = %d, stderr %q", code, stderr)
@@ -453,7 +463,7 @@ func TestOnABranchFromBeforeLedgerWhoseDefaultBranchIsDevelopInitRefuses(t *test
 	m.gitAt(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "code")
 	m.gitAt(root, "branch", "old")
 	m.cd(root)
-	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
+	if code, _, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	m.gitAt(root, "add", "-A")
@@ -479,7 +489,7 @@ func TestWithTheSettingsDeletedEachCommandSaysToRestoreThem(t *testing.T) {
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
-	if code, _, stderr := m.ledger("", "init", "--owner", "Lee"); code != 0 {
+	if code, _, stderr := m.ledger("", "init", "--name", "Lee"); code != 0 {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	m.gitAt(root, "add", "-A")
@@ -509,7 +519,7 @@ func TestInitWritesNoEntryWhereAnotherLedgerIsFirstOnThePath(t *testing.T) {
 	m.gitAt(root, "init", "--quiet")
 	m.cd(root)
 
-	code, stdout, stderr := m.ledger("", "init", "--owner", "Lee")
+	code, stdout, stderr := m.ledger("", "init", "--name", "Lee")
 
 	if want := "ledger: the ledger first on the PATH is " + other + ", not this one, "; code != 1 || stdout != "" || !strings.HasPrefix(stderr, want) {
 		t.Errorf("ledger init with another ledger first on the PATH = %d, stdout %q, stderr %q; want 1 and it to open %q", code, stdout, stderr, want)

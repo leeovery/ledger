@@ -73,6 +73,12 @@ func LineTexts(text []byte) []string {
 	return out
 }
 
+// ParseLine reads one line of the log, raw, without its line break, which
+// must give every field its type requires.
+func ParseLine(raw []byte, ks Kinds) (Entry, error) {
+	return entryFromLine(raw, ks)
+}
+
 // entryFromLine reads one line of the log, which must give every field its
 // type requires.
 func entryFromLine(raw []byte, ks Kinds) (Entry, error) {

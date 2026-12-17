@@ -6,7 +6,10 @@ package migrate
 import (
 	"fmt"
 	"maps"
+	"path"
 	"slices"
+
+	"github.com/leeovery/ledger/internal/access"
 )
 
 // Part is a set of the project's files a migration reads and may rewrite.
@@ -18,6 +21,7 @@ const (
 	Pages                    // the three pages and the settings' pages, those that exist
 	Sessions                 // .ledger/sessions/<date>.md
 	Settings                 // .ledger.toml
+	Access                   // .ledger/access/*, the access files, dotfiles aside
 )
 
 // Texts are files, each by its path from the repository's root, with its
@@ -64,12 +68,19 @@ type Migration struct {
 // Migrations are the migrations this Ledger ships, each numbered by the format
 // it moves the record to, from format 1, the first.
 func Migrations() []Migration {
-	return []Migration{toFormat2(), toFormat3(), toFormat4(), toFormat5(), toFormat6()}
+	return []Migration{toFormat2(), toFormat3(), toFormat4(), toFormat5(), toFormat6(), toFormat7()}
 }
 
 // reads reports whether the migration reads part.
 func (m Migration) reads(part Part) bool {
 	return slices.Contains(m.Reads, part)
+}
+
+// mayWrite reports whether m may write the file f: one it was handed, in
+// in, one of its Files it adds, or an access file, where it reads them.
+func (m Migration) mayWrite(in Texts, f string) bool {
+	_, handed := in[f]
+	return handed || slices.Contains(m.Files, f) || (m.reads(Access) && path.Dir(f) == access.Dir)
 }
 
 // handed are the texts of the files m reads, of those texts holds: its
@@ -101,15 +112,14 @@ func (m Migration) run(in Texts) (Change, error) {
 	return c, nil
 }
 
-// ensureAllowed refuses, in c, a write to a file m wasn't handed, in in, but
-// one of its Files it adds; two writes to one file; a write to a file it
-// removes; and a removal of a file it wasn't handed.
+// ensureAllowed refuses, in c, a write to a file m may not write, as
+// mayWrite says; two writes to one file; a write to a file it removes; and
+// a removal of a file it wasn't handed.
 func (m Migration) ensureAllowed(in Texts, c Change) error {
 	writes, removes := c.writesAndRemoves()
 	for i, f := range writes {
-		_, handed := in[f]
 		switch {
-		case !handed && !slices.Contains(m.Files, f):
+		case !m.mayWrite(in, f):
 			return fmt.Errorf("it wrote %s, which it doesn't read", f)
 		case slices.Contains(writes[:i], f):
 			return fmt.Errorf("it wrote %s twice", f)

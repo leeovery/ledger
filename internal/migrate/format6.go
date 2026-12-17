@@ -28,9 +28,13 @@ func toFormat6() Migration {
 const olderBranches = "; next, a branch made before this conflicts once, in the log and the session files, when it merges the default branch, " +
 	"because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead"
 
+// unionAt6 are the union lines format 6 brings: the log's and the session
+// files', as they were before format 7 added the people file's.
+var unionAt6 = []byte("record.jsonl merge=union\nsessions/** merge=union\n")
+
 func applyFormat6(in Texts) (Change, error) {
 	before := in[attributes.File]
-	after := attributes.With(before, attributes.Union())
+	after := attributes.With(before, unionAt6)
 	if _, there := in[attributes.File]; there && bytes.Equal(after, before) {
 		return Change{Did: "nothing to rewrite: " + attributes.File + " holds the union lines"}, nil
 	}

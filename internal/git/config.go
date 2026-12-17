@@ -15,6 +15,17 @@ func (r Repo) UserName(ctx context.Context) (string, bool, error) {
 	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
+// Setting is the setting key holds as git reads it in the repository, the
+// repository's own config over the global one, and whether either holds
+// one: the last value, where it holds several.
+func (r Repo) Setting(ctx context.Context, key string) (string, bool, error) {
+	out, ok, err := r.query(ctx, "config", "--get", key)
+	if !ok {
+		return "", false, err
+	}
+	return strings.TrimSuffix(string(out), "\n"), true, nil
+}
+
 // GlobalSetting is the setting key holds in the person's global git config,
 // and whether it holds one: the last value, where it holds several.
 func (r Repo) GlobalSetting(ctx context.Context, key string) (string, bool, error) {

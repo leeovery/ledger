@@ -18,7 +18,8 @@ import (
 // newRepo is a repository's main checkout that isn't set up for Ledger, in
 // a folder of its own, with a ledger on the PATH. Its git is faked:
 // user.name Lee Overy, a git that runs config hooks, nothing in the
-// repository's own config, and no default branch.
+// repository's own config, no machine's person, which init seats as the
+// first person drawn, and no default branch.
 func newRepo(t *testing.T) *ledger {
 	t.Helper()
 	root := t.TempDir()
@@ -32,10 +33,21 @@ func newRepo(t *testing.T) *ledger {
 		Stdout("config --get user.name", "Lee Overy\n").
 		Stdout(githookstest.Probe, "ledger-probe\n").
 		Local(nil).
+		Exit(personRead, 1).Exit(globalPersonRead, 1).Stdout(seat, "").
 		Exit(folderIgnored, 1).Exit(filesIgnored, 1).Stdout(ignoredUnder, "")
 	fake.Exit("rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml", 1).Stdout(branchTips, "")
-	return &ledger{t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t), writes: record.Format}
+	return &ledger{
+		t: t, root: root, git: noDefaultBranch(fake), binary: fakeLedger(t), writes: record.Format,
+		newPerson: drawn[record.Person]("p"), newContact: drawn[record.Contact]("c"),
+	}
 }
+
+// globalPersonRead is how git is asked for the machine's person in the
+// global git config alone, and seat is how init sets it there.
+const (
+	globalPersonRead = "config --global --get ledger.person"
+	seat             = "config --global --replace-all ledger.person " + firstPerson
+)
 
 // hooksOn is what init says where git's hooks are Ledger's, on.
 const hooksOn = "git hooks: on, so ledger hook checks the record before each commit, merge and push\n"
@@ -64,10 +76,10 @@ func TestInitReportsWhatItLeft(t *testing.T) {
 	write(t, filepath.Join(l.root, ".claude", "settings.json"), `{"hooks": {}}`)
 	write(t, filepath.Join(l.root, "CLAUDE.md"), "# Shop\n")
 
-	code, stdout, stderr := l.run(t.Context(), "", "init", "--owner", "Dalia")
+	code, stdout, stderr := l.run(t.Context(), "", "init", "--name", "Dalia")
 
 	if code != 0 || stderr != "" {
-		t.Fatalf("ledger init --owner Dalia = %d, stderr %q", code, stderr)
+		t.Fatalf("ledger init --name Dalia = %d, stderr %q", code, stderr)
 	}
 	checkGolden(t, "init-beside", stdout)
 }

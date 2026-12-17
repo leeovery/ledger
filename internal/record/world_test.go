@@ -23,27 +23,44 @@ const session = "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n"
 // today is the day the test clock gives.
 var today = time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
 
-// world is a record, its files and its rules: owner Lee, and Dalia among
-// the people.
+// The people and the contact of the world's record, by id.
+const (
+	lee     Person  = "p4tq8n"
+	dalia   Person  = "p7dxw2"
+	counsel Contact = "c7hw2d"
+)
+
+// people are the world's: Lee and Dalia, and counsel among the contacts.
+func people() People {
+	return NewPeople(
+		[]Named[Person]{{ID: lee, Name: "Lee"}, {ID: dalia, Name: "Dalia"}},
+		[]Named[Contact]{{ID: counsel, Name: "counsel"}},
+	)
+}
+
+// world is a record, its files and its rules: Lee and Dalia among the
+// people, and counsel among the contacts. Lee is at the keyboard, unless a
+// test seats another.
 type world struct {
 	t     *testing.T
 	log   *memoryLog
 	files *fakeFiles
 	rules Rules
+	// keyboard is the machine's person, whose session adds entries.
+	keyboard Person
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	rules, err := NewRules("Lee", []Person{"Dalia"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	files := &fakeFiles{text: map[string]string{"sessions/2026-12-01.md": session}, reports: NewReports(6)}
-	return &world{t: t, log: &memoryLog{}, files: files, rules: rules}
+	return &world{t: t, log: &memoryLog{}, files: files, rules: NewRules(people()), keyboard: lee}
 }
 
 func (w *world) adder() Adder {
-	return Adder{Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today }, NewID: numbered(w.log, w.rules.Kinds)}
+	return Adder{
+		Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today },
+		NewID: numbered(w.log, w.rules.Kinds), Keyboard: w.keyboard,
+	}
 }
 
 // numbered is a source of new ids that gives the number after the highest

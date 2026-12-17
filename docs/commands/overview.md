@@ -28,7 +28,7 @@ ledger overview [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | Prints the overview as JSON |
+| `--json` | Prints the overview as JSON. `waiting.person` is the id of whom the lists wait on, `owner` before format 7 |
 | `--help` | Prints the help |
 
 ## What waits on the owner

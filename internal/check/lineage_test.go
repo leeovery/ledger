@@ -284,7 +284,7 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 	relies := dec("D8abcd", "title", q("relies"), "relies_on", `["D7k2mx"]`)
 	mended, reliesMended := dec("D3pqrs", "title", q("the branch's")), dec("D8abcd", "title", q("relies"), "relies_on", `["D3pqrs"]`)
 	mainHolds, branchHolds := files(logPath, shared+mains), files(logPath, shared+other+branchs+relies)
-	note := entry("note", "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	note := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
 	notedHolds := files(logPath, shared+branchs+note)
 	headKept := "changes what HEAD holds: " + lines + "; put HEAD's text back"
 	tests := []struct {
@@ -394,7 +394,7 @@ func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) 
 // relying on another does, with no two entries having one id.
 func TestKeepsHoldsEveryLineWhereNoIDClashes(t *testing.T) {
 	shared, mine := dec("D1"), dec("D8abcd")
-	cites := entry("note", "date", q("2026-12-01"), "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	cites := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
 	rewritten := strings.Replace(cites, "refunds pro-rate", "refunds never pro-rate", 1)
 	headKept := "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"
 	tests := []struct {
@@ -428,7 +428,7 @@ func TestKeepsHoldsEveryLineWhereNoIDClashes(t *testing.T) {
 // second before the first would leave D1 in b.
 func TestKeepsRefusesACopyOfAHeldLineBeforeALineNamingItsID(t *testing.T) {
 	retag := func(area string) string {
-		return entry("retag", "date", q("2026-12-01"), "by", q("Lee"), "ids", `["D1"]`, "area", q(area), "why", q("w"))
+		return entry("retag", "date", q("2026-12-01"), "by", q(lee), "ids", `["D1"]`, "area", q(area), "why", q("w"))
 	}
 	d1, toB, toA, other := dec("D1"), retag("b"), retag("a"), dec("D8abcd")
 	tests := []struct {

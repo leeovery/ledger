@@ -15,17 +15,21 @@ import (
 // a question's parts where it has any, a blank line, then a line for each
 // thing that has happened to it, each said as what happened, its date, and
 // by whom, and last the specs citing it, by their paths from .ledger/, where
-// any do.
-func writeHistory(w io.Writer, h record.History, specs []string) error {
-	out := &lines{w: w}
+// any do. Each person and contact is named by their current name in people.
+func writeHistory(w io.Writer, h record.History, specs []string, people record.People) error {
+	out := &lines{w: w, people: people}
 	e := h.Entry
-	out.say("%s %s, %s, by %s, in %s", e.ID, h.Kind.Name, e.Date, e.By, h.Area)
+	out.say("%s %s, %s, by %s, in %s", e.ID, h.Kind.Name, e.Date, out.author(e), h.Area)
 	fields, err := record.Fields(e)
 	if err != nil {
 		return err
 	}
 	for _, f := range fields {
-		if !inHeader(f.Name) {
+		switch {
+		case inHeader(f.Name), saidBelow(f.Name, h):
+		case namesPeople(f.Name):
+			out.say("%s: %s", f.Name, out.names(f))
+		default:
 			out.say("%s: %s", f.Name, fieldText(f))
 		}
 	}
@@ -98,25 +102,38 @@ func writeAgreement(out *lines, a *record.Agreement) {
 	if a == nil {
 		return
 	}
-	if a.OnDecision {
-		out.say("agreed by %s when made", a.Owner)
+	if len(a.AgreedWhenMade) > 0 {
+		named := make([]string, len(a.AgreedWhenMade))
+		for i, p := range a.AgreedWhenMade {
+			named[i] = out.name(string(p))
+		}
+		out.say("agreed by %s when made", record.AndList(named))
 	}
 	for _, agree := range a.Agrees {
 		out.event("agreed", agree, "")
 	}
 	switch {
+	case a.ClaudesCall && a.With != "":
+		out.say("Claude's call, not yet agreed: it waits on %s, whose session made it", out.name(string(a.With)))
 	case a.ClaudesCall:
-		out.say("Claude's call, not yet agreed by %s", a.Owner)
-	case !a.Agreed:
-		out.say("not agreed by %s", a.Owner)
+		out.say("Claude's call, not yet agreed")
 	}
 }
 
+// writeAnswering says whom a question is for, and whom they ask: in one line
+// where nothing reassigned it, its fields left out above; otherwise in an
+// event for each assign, its fields above saying whom it was for when made.
+// Then its notes, and where it stands.
 func writeAnswering(out *lines, a *record.Answering) {
 	if a == nil {
 		return
 	}
-	out.say("for %s", a.For)
+	if len(a.Assigns) == 0 {
+		out.say("%s", out.forWhom(a.For, a.Ask))
+	}
+	for _, assign := range a.Assigns {
+		out.event("assigned", assign, out.forWhom(assign.For, assign.Ask))
+	}
 	writeNotes(out, a.Notes)
 	if a.Open {
 		out.say("open")
@@ -172,11 +189,35 @@ func writeProgressLists(out *lines, p record.Entry) {
 	}
 }
 
+// namesPeople reports whether the field names people or contacts, by id, so
+// show words each by their name.
+func namesPeople(field string) bool {
+	switch field {
+	case "with", "from", "for", "ask", "agreed":
+		return true
+	}
+	return false
+}
+
+// saidBelow reports whether the history's lines below the fields say the
+// field of h, so the fields don't: the for and ask of a question nothing
+// reassigned, in the line naming whom it is for, and whom they ask; and a
+// decision's agreed, in the line naming who agreed it when made.
+func saidBelow(field string, h record.History) bool {
+	switch field {
+	case "for", "ask":
+		return h.Answering != nil && len(h.Answering.Assigns) == 0
+	case "agreed":
+		return h.Agreement != nil
+	}
+	return false
+}
+
 // inHeader reports whether the history's first line shows the field, so the
 // lines below it don't.
 func inHeader(field string) bool {
 	switch field {
-	case "type", "id", "date", "by", "area":
+	case "type", "id", "date", "by", "from", "area":
 		return true
 	}
 	return false
@@ -214,10 +255,34 @@ func indented(text string) string {
 	return strings.ReplaceAll(text, "\n", "\n  ")
 }
 
-// lines writes one line at a time, keeping the first error.
+// lines writes one line at a time, keeping the first error, naming each
+// person and contact by their current name in people.
 type lines struct {
-	w   io.Writer
-	err error
+	w      io.Writer
+	err    error
+	people record.People
+}
+
+// name is the current name of the person or contact with id.
+func (l *lines) name(id string) string {
+	return l.people.Name(id)
+}
+
+// names words a field naming people or contacts, a string or a list of
+// them, each by their current name, a list's joined by semicolons.
+func (l *lines) names(f record.Field) string {
+	var one string
+	if json.Unmarshal(f.Value, &one) == nil {
+		return l.name(one)
+	}
+	var list []string
+	if json.Unmarshal(f.Value, &list) != nil {
+		return fieldText(f)
+	}
+	for i, id := range list {
+		list[i] = l.name(id)
+	}
+	return strings.Join(list, "; ")
 }
 
 func (l *lines) say(format string, args ...any) {
@@ -226,10 +291,19 @@ func (l *lines) say(format string, args ...any) {
 	}
 }
 
+// author is who made e, by their current name: its by, and the contact
+// whose word it records, where it has from, as "Lee, from Dalia".
+func (l *lines) author(e record.Entry) string {
+	if e.From == "" {
+		return l.name(string(e.By))
+	}
+	return l.name(string(e.By)) + ", from " + l.name(string(e.From))
+}
+
 // event is one thing that happened, by the entry that did it: what, its
 // date, by whom, then any detail.
 func (l *lines) event(what string, by record.Entry, detail string) {
-	line := fmt.Sprintf("%s, %s, by %s", what, by.Date, by.By)
+	line := fmt.Sprintf("%s, %s, by %s", what, by.Date, l.author(by))
 	if detail != "" {
 		line += ": " + indented(detail)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
+	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/setup"
@@ -64,6 +65,10 @@ type Deps struct {
 	// Reopener checks out again what a checkout left sealed, once a key
 	// here opens it.
 	Reopener encryption.Reopener
+	// Joiner joins the machine's person to a project.
+	Joiner people.Joiner
+	// NewContact draws a new contact's id: record.RandomContact.
+	NewContact func() record.Contact
 }
 
 // NewRootCommand builds the command tree.
@@ -112,6 +117,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newAgentCommand(deps, reads))
 	root.AddCommand(newHookCommand(deps))
 	root.AddCommand(newKeyCommand(deps), newEncryptCommand(encrypting), newAccessCommand(writes, noticing), newFilterCommand(deps))
+	root.AddCommand(newJoinCommand(writes), newContactCommand(writes))
 	return root
 }
 

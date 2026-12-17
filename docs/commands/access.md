@@ -1,22 +1,26 @@
 # `ledger access`: choose who can read the record
 
-`ledger access` gives a key access to an encrypted record, takes it away, and changes the project key. Each command stages what it changed in `.ledger/access/` and commits nothing. Once you commit and push, the change reaches everyone who pulls it.
+`ledger access` grants a request for access to an encrypted record, takes access away, and changes the project key. Each command stages what it changed in `.ledger/access/` and commits nothing. Once you commit and push, the change reaches everyone who pulls it.
 
 ## Example
 
-Dana made a key with `ledger key new dana` and sent you the public key it printed, saved here as `dana.pub`:
+Dana cloned the repository and ran `ledger join --name Dana`, which wrote a request holding the public key of Dana's key. Once you pull it, the summary names Dana:
+
+```text
+Dana is waiting for access: ledger access add Dana
+```
 
 ```sh
-# Give Dana's public key access
-ledger access add dana "$(cat dana.pub)"
+# Grant Dana's request
+ledger access add Dana
 
 # Commit the access file, and share it
 git commit -m "Give Dana access" && git push
 ```
 
 ```text
-locked the ring for dana, in .ledger/access/dana, and staged it
-next: commit .ledger/access/dana, and push it: once dana pulls it, their key opens the record
+granted Dana's request: renamed .ledger/access/p57dyh.request to .ledger/access/p57dyh, locking the ring for its key, and staged it
+next: commit .ledger/access/, and push it: once Dana pulls it, their key opens the record
 ```
 
 Once Dana pulls the commit, `ledger list` or any command that reads the record opens it on Dana's machine.
@@ -24,6 +28,7 @@ Once Dana pulls the commit, `ledger list` or any command that reads the record o
 ## Usage
 
 ```text
+ledger access add NAME
 ledger access add NAME KEY
 ledger access remove NAME
 ledger access rotate
@@ -32,28 +37,31 @@ ledger access list [--json]
 
 | Command | What it does |
 |---|---|
-| `add NAME KEY` | Encrypts the ring for the public key `KEY`, in `.ledger/access/NAME` |
-| `remove NAME` | Deletes `.ledger/access/NAME`, adds a new project key, and encrypts the ring again for everyone left |
-| `rotate` | Adds a new project key, and encrypts the ring again for everyone |
-| `list` | Prints each access file by name, with its public key |
+| `add NAME` | Grants the request of `NAME`: renames it to their access file, and encrypts the ring for its public key |
+| `add NAME KEY` | Encrypts the ring for the public key `KEY`, in the access file of `NAME`, who has no request |
+| `remove NAME` | Deletes the access file of `NAME`, adds a new project key, and encrypts the ring again for everyone left |
+| `rotate` | Adds a new project key, and encrypts the ring again for each access file |
+| `list` | Prints each access file and request by name, with its public key |
+
+`NAME` is one of the people, by name, or by id if two people share the name. Each access file is named by that id, and each request by the id and `.request`.
 
 | Flag | What it does |
 |---|---|
-| `--json` | With `list`, prints each access file's name, public key and `locks_ring` as JSON. `locks_ring` is false for a file holding its public key alone, locking no ring |
+| `--json` | With `list`, prints each file's name, public key and `locks_ring` as JSON. `locks_ring` is false for a request, which holds its public key alone |
 | `--help` | Prints the help of each |
 
 ## Taking access away
 
 ```sh
 # Take Dana's access away
-ledger access remove dana
+ledger access remove Dana
 ```
 
 ```text
-removed .ledger/access/dana
-made the project key a3be9f8b, and locked the ring again for sam
+removed .ledger/access/p57dyh, Dana's access file
+made the project key 87d29c13, and locked the ring again for Sam
 staged .ledger/access/
-next: commit .ledger/access/; new lines seal with a3be9f8b here at once, and on other machines once it reaches the default branch
+next: commit .ledger/access/; new lines seal with 87d29c13 here at once, and on other machines once it reaches the default branch
 ```
 
 Nothing is encrypted again. Each line keeps the project key it was sealed with until the line changes. So Dana's key still opens every line it opened before. `ledger access rotate` adds a new project key the same way, removing no one.
@@ -62,23 +70,60 @@ New lines seal with the new key on your machine at once. On other machines, they
 
 Key changes on two branches at once conflict on the access files. To settle it, take both rings, then change the key again with `ledger access rotate`.
 
+## Requests give no access
+
+A request holds a public key and no ring, so it opens nothing. Only `ledger access add NAME` makes it an access file. `ledger access list` marks each request:
+
+```text
+Sam age1pq1…
+Dana age1pq1… (a request for access, which only ledger access add NAME grants)
+```
+
+`ledger access rotate`, `ledger encrypt off` and `ledger encrypt on` leave each request as it is. `ledger access remove NAME` leaves each request but the one of `NAME`, which it takes out. To turn a request down, take it out with `git rm`.
+
+A request beside its person's access file asks for nothing. It can happen if access by key and a join cross on two branches. Every command passes over it, and `ledger check` reports it:
+
+```text
+report: .ledger/access/p57dyh.request: asks for access for Dana, who has it in .ledger/access/p57dyh, so it asks for nothing, and is passed over; take the request out with git rm .ledger/access/p57dyh.request
+```
+
+`ledger access remove` takes it out with the access file:
+
+```text
+removed .ledger/access/p57dyh, Dana's access file, and .ledger/access/p57dyh.request, the request beside it, answered
+```
+
+That covers only the request in your checkout. If Dana asked on another branch, that request arrives when the branch merges. Dana then shows as waiting again, until you grant it or take it out with `git rm`.
+
 ## What it refuses
 
-Every `ledger access` command refuses if the record isn't encrypted. Those that change access also refuse if the record is locked on this machine:
+Every `ledger access` command refuses if the record isn't encrypted. Each also refuses a file in `.ledger/access/` named as no one's access file or request, and a request holding a ring. Those that change access also refuse if the record is locked on this machine:
 
 ```text
 ledger: the record is locked on this machine: no key here opens an access file in .ledger/access
-fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key
+fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder
 ```
 
-`ledger access add` refuses a name an access file has already. `ledger access remove` refuses the last access file, because no one could read the record without it:
+Access goes only to one of the people. `ledger access add` refuses anyone else, who joins first:
 
 ```text
-ledger: sam's is the only access file, and taking it away would lock everyone out of the record
-fix: give another key access first, with ledger access add NAME KEY
+ledger: Pat isn't one of the people, and access is given only to one of them
+fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat
 ```
 
-`ledger access list` marks an access file that holds a public key and no ring. `ledger access rotate` encrypts the ring for it.
+`ledger access add` refuses these too:
+
+- Claude, and a contact;
+- someone with an access file already, because a person keeps one;
+- with `KEY`, someone who has asked already, whose request you grant instead;
+- without `KEY`, someone who hasn't asked.
+
+`ledger access remove` refuses someone with no access file. It refuses the last access file too, because no one could read the record without it. A request beside it doesn't count:
+
+```text
+ledger: Sam's is the only access file, and taking it away would lock everyone out of the record
+fix: give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY
+```
 
 ## Exit codes
 

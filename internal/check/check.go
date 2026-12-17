@@ -120,20 +120,21 @@ type Checker struct {
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
 // when their removal is the one problem. Otherwise it finds every problem
-// there is, and reports a page past its limit, a heading, an evidence path
-// or a research report the log names that isn't there, what of the record
-// git ignores, and git hooks not turned on, or Ledger's Claude Code setup
-// incomplete. Where the index or the commit keeps the record encrypted, by
-// its own settings, it refuses a file of it that git stored with a line
-// left plain (D104), read as git stores it; but a commit checked by git's
-// pre-push hook leaves them to StoredPlainSent, which reads every commit the
-// push sends, as history keeps them. What it reads out of git of a record
-// kept encrypted is opened with c.Keys first, as is the working tree where
-// the subject is it; where a line of either stays sealed, the record is
-// locked on this machine, and it checks none of its content, finding only
-// plain lines, what git ignores and the hooks, and names the first such
-// line, in path order, in Lock. Its error is a failure to look, never a
-// problem found.
+// there is, what .ledger/access holds against it among them, and reports
+// a request asking for nothing there, a page past its limit, a heading, an
+// evidence path or a research report the log names that isn't there, what of
+// the record git ignores, and git hooks not turned on, or Ledger's Claude
+// Code setup incomplete. Where the index or the commit keeps the record
+// encrypted, by its own settings, it refuses a file of it that git stored
+// with a line left plain (D104), read as git stores it; but a commit checked
+// by git's pre-push hook leaves them to StoredPlainSent, which reads every
+// commit the push sends, as history keeps them. What it reads out of git of
+// a record kept encrypted is opened with c.Keys first, as is the working
+// tree where the subject is it; where a line of either stays sealed, the
+// record is locked on this machine, and it checks none of its content,
+// finding only plain lines, what git ignores and the hooks, and names the
+// first such line, in path order, in Lock. Its error is a failure to look,
+// never a problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -181,9 +182,13 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	accessProblems, accessReports, err := accessFindings(v)
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
-		Problems:  slices.Concat(v.plain, found.problems),
-		Reports:   slices.Concat(found.reports, ignored, hooks),
+		Problems:  slices.Concat(v.plain, accessProblems, found.problems),
+		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
 		Format:    v.p.Settings.Format,
 		Encrypted: v.p.Settings.Encrypt,
 		Lock:      rd.lock,

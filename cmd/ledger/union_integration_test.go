@@ -411,8 +411,8 @@ func TestAMendOnMainCantTakeOutAnotherLineOfMains(t *testing.T) {
 			if _, err := f.gitMay("merge", "-q", "--no-edit", "feature"); err == nil {
 				t.Fatal("git merge of the branch whose entry takes main's id passed; want the clash refused")
 			}
-			mended := strings.Replace(f.read(logFile), `"id":"D7k2mx","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`,
-				`"id":"D9mnpq","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`, 1)
+			mended := strings.Replace(f.read(logFile), `"id":"D7k2mx","date":"2026-12-11","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`,
+				`"id":"D9mnpq","date":"2026-12-11","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`, 1)
 			var dropped strings.Builder
 			for line := range strings.Lines(mended) {
 				if !strings.Contains(line, `"id":"`+older+`"`) {

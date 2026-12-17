@@ -1,4 +1,5 @@
 # Where the record stands
+at the keyboard: Lee
 read first: .ledger/now.md, then .ledger/sessions/2026-12-01.md, the latest session file
 today's session file: .ledger/sessions/2026-12-11.md, not started
 Ledger's Claude Code hooks are missing, so no summary or practice prints at a session's start, after /clear or after a compaction, and nothing stops an edit of the log: .claude/settings.json isn't there; run ledger init
@@ -6,7 +7,7 @@ Ledger's section of CLAUDE.md is missing, so nothing there points Claude to ledg
 in the record: 0 decisions in force, 0 questions open, 0 findings in force, 0 experiments running
 waiting on Lee:
 open questions for Lee: none
-Claude's calls not agreed: none
+Claude's calls from their sessions, not agreed: none
 affected: none
 live specs: none
 

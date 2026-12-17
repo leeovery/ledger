@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"filippo.io/age"
 
@@ -421,11 +422,12 @@ func (f Finder) inIndex(ctx context.Context, ids []age.Identity) (crypt.Ring, er
 func everything(string) bool { return true }
 
 // openAll is every ring the access files in tree, read from where, lock for
-// one of ids, merged. A file none of ids opens, or that locks no ring, is
-// passed over.
+// one of ids, merged. Only an access file counts, as access.Opens names
+// one: never a request, a dotfile or a file in a folder, whatever it holds.
+// A file none of ids opens, or that locks no ring, is passed over.
 func openAll(tree git.Tree, where string, ids []age.Identity) (crypt.Ring, error) {
 	var ring crypt.Ring
-	for _, p := range tree.Files() {
+	for _, p := range slices.DeleteFunc(tree.Files(), func(p string) bool { return !access.Opens(p) }) {
 		data, err := tree.ReadFile(p)
 		if err != nil {
 			return crypt.Ring{}, err
