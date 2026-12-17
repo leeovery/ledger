@@ -313,7 +313,7 @@ func TestJoinRefusesANameTwoPeopleShareNamingEachID(t *testing.T) {
 }
 
 // olderFormat is the refusal of a record of format 6 by this Ledger.
-var olderFormat = fmt.Sprintf(".ledger.toml: the record is format 6, older than this Ledger, which writes format %d, so it can be read but not written until it's migrated", record.Format)
+var olderFormat = fmt.Sprintf(".ledger.toml: the record is format 6, older than this Ledger, which writes format %d, so it neither reads nor writes it until it's migrated", record.Format)
 
 func TestJoinRefusesARecordOfAnOlderFormatAndSetsNoPerson(t *testing.T) {
 	w := newWorld(t, "")

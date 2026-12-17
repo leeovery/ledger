@@ -337,6 +337,76 @@ func TestJoinKeepsAFileOnlyOneTreeRead(t *testing.T) {
 	}
 }
 
+// walked are the paths WalkDir finds in tree, folders among them, in order.
+func walked(t *testing.T, tree fs.FS) []string {
+	t.Helper()
+	var got []string
+	err := fs.WalkDir(tree, ".", func(p string, _ fs.DirEntry, err error) error {
+		got = append(got, p)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("WalkDir(.) error = %v", err)
+	}
+	return got
+}
+
+func TestChangedWritesMovesAndRemovesFilesTakingOutFoldersLeftEmpty(t *testing.T) {
+	fake := gittest.New().Tree(headCommit, map[string]string{
+		".ledger/record.jsonl":           "old\n",
+		".ledger/sessions/2026-12-01.md": "# 1 Dec\n",
+		"docs/a.md":                      "# A\n",
+	})
+	tree, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headCommit, []string{"."}, func(p string) bool { return p != "docs/a.md" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := map[string][]byte{".ledger/record.jsonl": []byte("new\n"), ".ledger/sessions/2026/12/01-p4tq8n.md": []byte("# 1 Dec\n")}
+
+	changed := tree.Changed(written, []string{".ledger/sessions/2026-12-01.md"})
+
+	want := []string{".", ".ledger", ".ledger/record.jsonl", ".ledger/sessions", ".ledger/sessions/2026", ".ledger/sessions/2026/12",
+		".ledger/sessions/2026/12/01-p4tq8n.md", "docs", "docs/a.md"}
+	if got := walked(t, changed); !slices.Equal(got, want) {
+		t.Errorf("WalkDir(the tree changed) = %q, want %q", got, want)
+	}
+	if data, err := fs.ReadFile(changed, ".ledger/record.jsonl"); err != nil || string(data) != "new\n" {
+		t.Errorf("the changed tree's log = %q, %v; want %q", data, err, "new\n")
+	}
+	if _, err := fs.ReadFile(changed, "docs/a.md"); err == nil {
+		t.Error("the changed tree read docs/a.md, which its tree was made without reading; want it still unread")
+	}
+	if changed.Holds(".ledger/sessions/2026-12-01.md") || !changed.Holds("docs/a.md") {
+		t.Errorf("the changed tree holds the session file removed %t, and docs/a.md %t; want false and true",
+			changed.Holds(".ledger/sessions/2026-12-01.md"), changed.Holds("docs/a.md"))
+	}
+	if data, err := fs.ReadFile(tree, ".ledger/record.jsonl"); err != nil || string(data) != "old\n" {
+		t.Errorf("the tree changed reads its log as %q, %v; want it left as it was", data, err)
+	}
+}
+
+func TestChangedTakesOutAFolderLeftEmptyAllTheWayUp(t *testing.T) {
+	fake := gittest.New().Tree(headCommit, map[string]string{".ledger/sessions/2026-12-01.md": "# 1 Dec\n", "README.md": "# R\n"})
+	tree, err := git.Repo{Runner: fake}.CommitTree(t.Context(), headCommit, []string{"."}, func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := tree.Changed(nil, []string{".ledger/sessions/2026-12-01.md"})
+
+	if got, want := walked(t, changed), []string{".", "README.md"}; !slices.Equal(got, want) {
+		t.Errorf("WalkDir(the tree changed) = %q, want %q", got, want)
+	}
+}
+
+func TestTheZeroTreeChangedIsATreeOfItsFilesAlone(t *testing.T) {
+	tree := git.Tree{}.Changed(map[string][]byte{".ledger.toml": []byte("format = 7\n"), ".ledger/people.toml": []byte("people = []\n")}, nil)
+
+	if err := fstest.TestFS(tree, ".ledger.toml", ".ledger/people.toml"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestWorkingFilesAreWhatGitListsEachOnceInOrder(t *testing.T) {
 	fake := gittest.New().Stdout("ls-files --cached --others --exclude-standard --full-name -z -- :(top,literal) :(top,literal)docs",
 		"docs/b.md\x00a.md\x00docs/b.md\x00")

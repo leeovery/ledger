@@ -4,6 +4,7 @@ package git_test
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -819,6 +820,45 @@ func TestChangesSentAreTheCommitsTheRemoteLacksAndTheFilesEachChanged(t *testing
 	}
 }
 
+func TestChangingFollowsEveryRefButTheStashAndEverySideOfAMergeTheFileIsTheSameOnBothSidesOf(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 6\n")
+	commitAll(t, repo, "root")
+	root := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "other")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 7\n")
+	commitAll(t, repo, "other moves on")
+	other := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "feature", "main")
+	writeFile(t, filepath.Join(repo, "README.md"), "feature\n")
+	commitAll(t, repo, "before")
+	before := commitOf(t, r, "HEAD")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 7\n")
+	commitAll(t, repo, "feature moves on")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 7\n")
+	commitAll(t, repo, "main moves on")
+	main := commitOf(t, r, "HEAD")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "feature")
+	merge := commitOf(t, r, "HEAD")
+	writeFile(t, filepath.Join(repo, ".ledger.toml"), "format = 8\n")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "stash", "-q")
+	byCommit := func(a, b git.Parented) int { return cmp.Compare(a.Commit, b.Commit) }
+
+	got, err := r.Changing(t.Context(), merge, []string{main}, ".ledger.toml")
+
+	want := []git.Parented{{Commit: feature, Parents: []string{before}}, {Commit: other, Parents: []string{root}}}
+	slices.SortFunc(want, byCommit)
+	if slices.SortFunc(got, byCommit); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Changing(the merge, not main) = %+v, %v; want %+v: the feature's change beyond main, though the merge takes .ledger.toml from both alike, and the other branch's, but not the stash's", got, err, want)
+	}
+	if got, err := r.Changing(t.Context(), merge, nil, ".ledger.toml"); err != nil || len(got) != 4 || got[len(got)-1].Commit != root {
+		t.Errorf("Changing(the merge) = %+v, %v; want the four changes, the root's last", got, err)
+	}
+}
+
 func TestChangesSentListsAMergesFilesByWhatItResolved(t *testing.T) {
 	repo := realRepo(t)
 	runGit(t, repo, "remote", "add", "origin", t.TempDir())
@@ -852,5 +892,118 @@ func TestChangesSentListsAMergesFilesByWhatItResolved(t *testing.T) {
 	want := map[string][]string{feature: {".ledger/a.md"}, main: {".ledger/a.md", ".ledger/c.md"}, merge: {".ledger/a.md"}}
 	if err != nil || len(got) != 3 || !reflect.DeepEqual(byCommit, want) {
 		t.Errorf("ChangesSent() of a merge resolving a.md and carrying c.md whole = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestMergedBranchIsTheOneGitSaysForSure(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	runGit(t, repo, "push", "-q", "-u", "origin", "main")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(repo, "a.md"), "feature\n")
+	commitAll(t, repo, "feature")
+	runGit(t, repo, "push", "-q", "origin", "feature")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	runGit(t, repo, "tag", "v1", "feature")
+
+	tests := []struct {
+		action string
+		want   string // "" where git says no branch for sure
+	}{
+		{"merge feature", "refs/heads/feature"},
+		{"merge origin/feature", "refs/remotes/origin/feature"},
+		{"merge v1", ""},
+		{"merge " + feature, ""},
+		{"merge feature main", ""},
+		{"pull", "refs/remotes/origin/main"},
+		{"pull --no-rebase --no-edit", "refs/remotes/origin/main"},
+		{"pull origin feature", "refs/remotes/origin/feature"},
+		{"pull --no-rebase origin feature", "refs/remotes/origin/feature"},
+		{"pull origin nope", ""},
+		{"pull origin", ""},
+		{"rebase (pick)", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.action, func(t *testing.T) {
+			if got, err := r.MergedBranch(t.Context(), tt.action); err != nil || got != tt.want {
+				t.Errorf("MergedBranch(%q) = %q, %v; want %q", tt.action, got, err, tt.want)
+			}
+		})
+	}
+
+	writeFile(t, filepath.Join(repo, "a.md"), "main\n")
+	commitAll(t, repo, "main")
+	_, _ = (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"merge", "-q", "feature"}}) // conflicts, as it means to
+	for _, at := range []struct {
+		name   string
+		branch []string // run before asking, as git branch's arguments
+		want   string
+	}{
+		{"local and remote at MERGE_HEAD", nil, "refs/heads/feature"},
+		{"two local branches at MERGE_HEAD", []string{"also", "feature"}, ""},
+		{"the remote alone at MERGE_HEAD", []string{"-D", "also", "feature"}, "refs/remotes/origin/feature"},
+	} {
+		if at.branch != nil {
+			runGit(t, repo, append([]string{"branch", "-q"}, at.branch...)...)
+		}
+		if got, err := r.MergedBranch(t.Context(), "merge feature"); err != nil || got != at.want {
+			t.Errorf("MergedBranch() with %s = %q, %v; want %q", at.name, got, err, at.want)
+		}
+	}
+}
+
+func TestRemoteFetchedIsWhetherTheRepositoryHoldsRefsOfIt(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	runGit(t, repo, "remote", "add", "origin2", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	commitAll(t, repo, "one")
+	runGit(t, repo, "push", "-q", "origin2", "main")
+
+	for remote, want := range map[string]bool{"origin2": true, "origin": false, remote: false} {
+		if got, err := r.RemoteFetched(t.Context(), remote); err != nil || got != want {
+			t.Errorf("RemoteFetched(%s) = %t, %v; want %t", remote, got, err, want)
+		}
+	}
+}
+
+func TestRemoteHoldsWhatItsRefsReach(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	commitAll(t, repo, "one")
+	one := commitOf(t, r, "HEAD")
+	commitAll(t, repo, "two")
+	runGit(t, repo, "push", "-q", "origin", "main")
+	two := commitOf(t, r, "HEAD")
+	commitAll(t, repo, "three")
+	three := commitOf(t, r, "HEAD")
+
+	tests := []struct {
+		name, remote, commit string
+		want                 bool
+	}{
+		{"a ref's commit", "origin", two, true},
+		{"a commit before it", "origin", one, true},
+		{"a commit after it", "origin", three, false},
+		{"a remote by its URL", remote, one, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := r.RemoteHolds(t.Context(), tt.remote, tt.commit); err != nil || got != tt.want {
+				t.Errorf("RemoteHolds(%s) = %t, %v; want %t", tt.name, got, err, tt.want)
+			}
+		})
 	}
 }

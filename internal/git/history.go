@@ -230,6 +230,36 @@ func (r Repo) DefaultBases(ctx context.Context, d DefaultBranch, tip string) ([]
 	return bases, nil
 }
 
+// Parented is a commit, and its parents.
+type Parented struct {
+	Commit  string
+	Parents []string
+}
+
+// Changing are the commits tip or any ref but refs/stash holds, and none
+// of not holds, that change the file at path, from the repository's root,
+// newest first, each with its parents. Every side of a merge is followed,
+// and a merge is among them where the file differs from one of its parents.
+// A stash is left out: it holds what was set aside, never what was
+// committed.
+func (r Repo) Changing(ctx context.Context, tip string, not []string, path string) ([]Parented, error) {
+	args := []string{"log", "--full-history", "--format=%H %P", "--exclude=refs/stash", "--all", "--end-of-options", tip}
+	for _, n := range not {
+		args = append(args, "^"+n)
+	}
+	out, err := r.git(ctx, append(append(args, "--"), pathspecs([]string{path})...)...)
+	if err != nil {
+		return nil, err
+	}
+	var commits []Parented
+	for line := range strings.Lines(string(out)) {
+		if ids := strings.Fields(line); len(ids) > 0 {
+			commits = append(commits, Parented{Commit: ids[0], Parents: ids[1:]})
+		}
+	}
+	return commits, nil
+}
+
 // IsAncestor reports whether the commit a is part of b's history.
 func (r Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	_, ok, err := r.query(ctx, "merge-base", "--is-ancestor", "--end-of-options", a, b)
@@ -317,24 +347,35 @@ type tip struct {
 	name, commit, held string
 }
 
-// tipsAt are the tips of the branches, local then remote, by their short
-// names, each with what it holds at path, asked of git in one run however
-// many there are. A remote's HEAD, which names another of its branches, is
+// branches are the branches, local then remote, by their short names, each
+// at its tip. A remote's HEAD, which names another of its branches, is
 // skipped.
-func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
+func (r Repo) branches(ctx context.Context) ([]Branch, error) {
 	out, err := r.git(ctx, "for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	var branches []Branch
+	for line := range strings.Lines(string(out)) {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			branches = append(branches, Branch{Name: shortName(fields[1]), Commit: fields[0]})
+		}
+	}
+	return branches, nil
+}
+
+// tipsAt are the tips of the branches, as branches gives them, each with
+// what it holds at path, asked of git in one run however many there are.
+func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
+	all, err := r.branches(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var tips []tip
 	var asks strings.Builder
-	for line := range strings.Lines(string(out)) {
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			continue
-		}
-		tips = append(tips, tip{name: shortName(fields[1]), commit: fields[0]})
-		asks.WriteString(fields[0] + ":" + path + "\n")
+	for _, b := range all {
+		tips = append(tips, tip{name: b.Name, commit: b.Commit})
+		asks.WriteString(b.Commit + ":" + path + "\n")
 	}
 	if len(tips) == 0 {
 		return nil, nil
@@ -379,6 +420,88 @@ func (r Repo) Rebasing(ctx context.Context) (bool, error) {
 // --squash leaves one: its message waits in SQUASH_MSG until it's made.
 func (r Repo) Squashing(ctx context.Context) (bool, error) {
 	return r.inGitDir(ctx, "SQUASH_MSG")
+}
+
+// MergedBranch is the branch a merge under way joins, by its full ref, such
+// as refs/heads/feat, where git says which for sure; "" where it doesn't.
+// Once git has written MERGE_HEAD, it is the one local branch at that
+// commit, else the one remote branch there. Before then, as git's hooks of
+// a merge run, it is the branch action names, action being
+// GIT_REFLOG_ACTION as git sets it for them: "merge feat" names feat; and
+// "pull", its options aside, the branch the one checked out pulls from, or,
+// given a remote and a branch, as "pull origin main", that remote's branch.
+func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
+	merged, merging, err := r.Commit(ctx, "MERGE_HEAD")
+	if err != nil {
+		return "", err
+	}
+	if merging {
+		return r.onlyBranchAt(ctx, merged)
+	}
+	verb, rest, _ := strings.Cut(action, " ")
+	args := slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
+	switch {
+	case verb == "merge" && len(args) == 1:
+		return r.branchNamed(ctx, args[0])
+	case verb == "pull" && len(args) == 0:
+		return r.upstream(ctx)
+	case verb == "pull" && len(args) == 2:
+		ref, err := r.branchNamed(ctx, args[0]+"/"+args[1])
+		if !strings.HasPrefix(ref, "refs/remotes/") {
+			return "", err
+		}
+		return ref, err
+	}
+	return "", nil
+}
+
+// onlyBranchAt is the one local branch at commit, else the one remote
+// branch there, by its full ref; "" where there are several, or none. A
+// remote's HEAD, which names another of its branches, is skipped.
+func (r Repo) onlyBranchAt(ctx context.Context, commit string) (string, error) {
+	out, err := r.git(ctx, "for-each-ref", "--points-at="+commit, "--format=%(refname) %(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return "", err
+	}
+	var local, remote []string
+	for line := range strings.Lines(string(out)) {
+		switch fields := strings.Fields(line); {
+		case len(fields) != 1:
+		case strings.HasPrefix(fields[0], "refs/heads/"):
+			local = append(local, fields[0])
+		default:
+			remote = append(remote, fields[0])
+		}
+	}
+	switch {
+	case len(local) == 1:
+		return local[0], nil
+	case len(local) == 0 && len(remote) == 1:
+		return remote[0], nil
+	}
+	return "", nil
+}
+
+// branchNamed is the branch, local or remote, that name names as git reads
+// it, by its full ref; "" where it names a tag, a commit, or nothing.
+func (r Repo) branchNamed(ctx context.Context, name string) (string, error) {
+	out, ok, err := r.query(ctx, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", name)
+	ref := strings.TrimSpace(string(out))
+	if !ok || !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
+		return "", err
+	}
+	return ref, nil
+}
+
+// upstream is the branch the one checked out pulls from, by its full ref;
+// "" where it pulls from none, or no branch is checked out.
+func (r Repo) upstream(ctx context.Context) (string, error) {
+	head, err := r.checkedOut(ctx)
+	if err != nil || head == "" {
+		return "", err
+	}
+	out, err := r.git(ctx, "for-each-ref", "--format=%(upstream)", head)
+	return strings.TrimSpace(string(out)), err
 }
 
 // inGitDir reports whether any of names is in the checkout's git folder.

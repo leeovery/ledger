@@ -34,7 +34,8 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
 			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
-			"where it stands, and still prints the practice. " +
+			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
+			"unless the record is locked on this machine, which can't migrate it. " +
 			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -50,11 +51,16 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
 // the settings don't, there are no people to word the practice for, so it
-// says why alone. Where the record's format is newer than this Ledger knows, it
-// says so in place of where the record stands, then prints the practice;
-// where it is older, it says so after. Where git holds settings the
-// working tree doesn't, it says so, and what to do, alone. Its error is a folder not set up for
-// Ledger, or a failure to ask git or to write.
+// says why alone. Where the log holds lines from before format 7, it says
+// so in place of where the record stands, as a check does. Where the
+// record's format is newer than this Ledger knows, or older, it says so,
+// and only that, in place of where the record stands, then prints the
+// practice; but a record locked on this machine, which
+// can't migrate it, is summed up as far as it opens, with no onboarding and
+// no way to access but its migration, which it says after. Where git holds
+// settings the working tree doesn't, it says so, and what to do, alone. Its
+// error is a folder not set up for Ledger, or a failure to ask git or to
+// write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	out := &lines{w: deps.Out}
 	p, err := deps.Open(ctx)
@@ -72,6 +78,16 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		writeUnreadable(out, err)
 		return out.err
 	}
+	lock, err := lockIfOlder(ctx, deps, p)
+	if err != nil {
+		writeUnreadable(out, err)
+		return out.err
+	}
+	if err := p.Readable(lock); err != nil {
+		writeOlder(out, err)
+		writePractice(out, atKeyboard, record.DefaultKinds())
+		return out.err
+	}
 	repo := p.Git(deps.Git)
 	hooks, err := githooks.Read(ctx, repo)
 	if err != nil {
@@ -81,18 +97,19 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
-	if err != nil {
+	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
+		writeUnreadable(out, err)
+	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
-		st.me, st.asking = me, askingForAccess(deps, p, st.lock)
+		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
 		if st.lock.Locked() {
 			st.mine = readMyAccess(deps, p, me)
 		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
-	writeFormat(out, p)
+	writeFormat(out, p, lock)
 	writePractice(out, me.name(), p.Rules().Kinds)
 	return out.err
 }
@@ -172,7 +189,8 @@ func writeSettingsElsewhere(ctx context.Context, out *lines, deps Deps, elsewher
 
 // writeInstead says, where the summary would be, why the record can't be
 // summed up from here, and what to do: the record at a format newer than
-// this Ledger knows, or the settings in git but not in the working tree.
+// this Ledger knows, or older, waiting on its migration, or the settings in
+// git but not in the working tree.
 func writeInstead(out *lines, err error) {
 	out.say("# Where the record stands")
 	out.say("%s", messageOf(err))
@@ -180,12 +198,23 @@ func writeInstead(out *lines, err error) {
 }
 
 // writeFormat says, where the record's format is older than the one this
-// Ledger writes, that it can't be written until it's migrated, and how.
-func writeFormat(out *lines, p project.Project) {
-	if err := p.Writable(); err != nil {
+// Ledger writes, as only a record locked on this machine, as lock says, is
+// summed up at, that this machine can't migrate it, and how the record
+// moves on.
+func writeFormat(out *lines, p project.Project, lock project.Lock) {
+	if err := p.WritableHere(lock); err != nil {
 		out.say("%s", messageOf(err))
 		out.say("fix: %s", fixOf(err))
 	}
+}
+
+// writeOlder says, in place of the summary, that the record is at an older
+// format, which waits on its migration, and to run ledger agent again once
+// it is migrated, as the summary is no command to run again itself.
+func writeOlder(out *lines, err error) {
+	out.say("# Where the record stands")
+	out.say("%s", messageOf(err))
+	out.say("fix: %s, then run ledger agent again and reread the practice", project.MigrateNow)
 }
 
 // writeRebasing says, where a rebase is under way, to finish it before
@@ -205,6 +234,7 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 type standingView struct {
 	me        keyboard
 	mine      myAccess        // where me's access file stands, where the record is locked here
+	older     bool            // whether the record is at an older format, as only one locked here is summed up at
 	asking    []record.Person // the people asking for access, which this machine can grant
 	lock      project.Lock
 	state     *record.State
@@ -267,17 +297,20 @@ func writePractice(out *lines, who string, kinds record.Kinds) {
 
 // writeStanding shows where the record stands for a session starting on
 // today: first who is at the keyboard, or, where the machine's person isn't
-// one of the people, how to onboard them; then where it is locked on this
-// machine, if it is, and how access comes, naming the keys folder.
+// one of the people, how to onboard them, unless the record is older, which
+// no one joins; then where it is locked on this machine, if it is, and how
+// access comes, naming the keys folder.
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
-	writeKeyboard(out, st.me)
+	if st.me.known || !st.older {
+		writeKeyboard(out, st.me)
+	}
 	if st.lock.Locked() {
-		writeLocked(out, st.lock, folder, st.me, st.mine)
+		writeLocked(out, st, folder)
 	}
 	writeReadFirst(out, st.inFlight, st.sessions.ToRead(st.me.waitsOn()))
-	writeToday(out, st.me, st.sessions, today)
+	writeToday(out, st, today)
 	for _, report := range st.reports {
 		out.say("%s", report)
 	}
@@ -311,17 +344,23 @@ func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	}
 }
 
-// writeToday names today's session file of the person at the keyboard, me,
-// its path built from the layout, and whether it is started; or, where the
-// machine's person isn't one of the people, that it waits on their joining.
-func writeToday(out *lines, me keyboard, sessions record.Sessions, today record.Date) {
-	if !me.known {
+// writeToday names today's session file of the person at the keyboard, as
+// st has them, its path built from the layout, and whether it is started;
+// or, where the machine's person isn't one of the people, that it waits on
+// their joining, and, of a record at an older format, that joining waits
+// on its migration.
+func writeToday(out *lines, st standingView, today record.Date) {
+	switch {
+	case !st.me.known && st.older:
+		out.say("today's session file: none until this machine's person joins, and %s", project.JoinWaits)
+		return
+	case !st.me.known:
 		out.say("today's session file: none until this machine's person joins")
 		return
 	}
-	s := record.Session{Day: today, Person: me.id}
+	s := record.Session{Day: today, Person: st.me.id}
 	started := "not started"
-	if sessions.Has(s) {
+	if st.sessions.Has(s) {
 		started = "started"
 	}
 	out.say("today's session file: %s, %s", project.SessionFile(s), started)

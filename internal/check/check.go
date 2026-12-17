@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
@@ -33,7 +34,8 @@ type Result struct {
 	// Nothing is a subject holding no settings, and nothing keeping them:
 	// there was nothing to check, which the one report says.
 	Nothing bool
-	// Format is the record's format, as the subject's settings name it; 0
+	// Format is the record's format, as the subject's settings name it,
+	// before a commit at an older format is read through the migrations; 0
 	// where it was judged without them.
 	Format int
 	// Encrypted is whether the subject's settings keep the record encrypted.
@@ -113,15 +115,35 @@ type Checker struct {
 	// ByHook is the check run by one of git's hooks: a commit it checks
 	// leaves its plain lines to pre-push's scan of every commit it sends.
 	ByHook bool
+	// ReflogAction is GIT_REFLOG_ACTION, as git sets it for the hooks of
+	// the command running them, such as "merge feat" or "pull"; "" where it
+	// set none. A check of a merge names, from it, the branch the merge
+	// joins, where lines from before format 7 are found.
+	ReflogAction string
+	// Migrations are the migrations this Ledger ships, migrate.Migrations():
+	// a commit at an older format is read through them, in memory, as the
+	// format the project's Ledger writes.
+	Migrations []migrate.Migration
 }
 
 // Check judges what s names in the project p, by the settings s holds: for
 // the index or a commit, p need only be located. An index in conflict is the
-// one problem it finds, alone. An index or a commit holding no settings has
-// nothing to check, which it reports alone, unless what it keeps holds them,
-// when their removal is the one problem. Otherwise it finds every problem
-// there is, what .ledger/access holds against it among them, and reports
-// a request asking for nothing there, a page past its limit, a heading, an
+// one problem it finds, alone, unless a rebase stopped on it replayed lines
+// from before format 7, as conflictedAt says. An index or a commit holding
+// no settings has nothing to check, which it reports alone, unless what it
+// keeps holds them, when their removal is the one problem. The working
+// tree or the index at a format older than the one p's Ledger writes waits
+// on its migration, which is the one problem it finds, alone, unless the record is locked on this
+// machine, which can't migrate it (D6ujs8). A commit, and each commit a
+// subject keeps, at an older format is read through c.Migrations, in
+// memory, and never refused as older: each line a commit before the format
+// the subject is at holds counts as held, as a commit it keeps holds it, a
+// commit at an older format holding all its own. Where the subject's log
+// holds a line from before format 7, held or not, that is the one problem
+// it finds, saying where the lines came from and how to undo them, as
+// beforeFormat7 says. Otherwise it finds every problem there is, what
+// .ledger/access holds against it among them, and reports a request asking
+// for nothing there, a page past its limit, a heading, an
 // evidence path or a research report the log names that isn't there, what of
 // the record git ignores, and git hooks not turned on, or Ledger's Claude
 // Code setup incomplete. Where the index or the commit keeps the record
@@ -143,10 +165,10 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{}, err
 		}
 		if len(conflicted) > 0 {
-			return Result{Problems: []Finding{inConflict(conflicted)}}, nil
+			return conflictedAt(ctx, repo, p, conflicted)
 		}
 	}
-	rd := &reader{repo: repo, keys: c.Keys}
+	rd := &reader{repo: repo, keys: c.Keys, migrations: c.Migrations}
 	v, ok, err := view(ctx, rd, p, s)
 	if err != nil {
 		return Result{}, err
@@ -154,16 +176,28 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if c.ByHook && s.isCommit() {
 		v.plain = nil // pre-push's scan of every commit it sends names them, once
 	}
-	held, err := lineageOf(ctx, rd, v.p, s, v.tip)
-	if err != nil {
-		return Result{}, err
-	}
 	if !s.FromGit() {
 		disk, err := p.LockOnDisk(ctx, c.Keys)
 		if err != nil {
 			return Result{}, err
 		}
 		rd.noteLock(disk)
+	}
+	if ok && !s.isCommit() && project.MigratesHere(v.format, v.p.Writes(), rd.lock) {
+		return waitsOnMigration(v), nil
+	}
+	if ok && !rd.lock.Locked() {
+		problem, err := c.beforeFormat7(ctx, repo, v.p, v.tree, s)
+		if err != nil {
+			return Result{}, err
+		}
+		if problem != nil {
+			return Result{Problems: []Finding{problem.finding()}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
+		}
+	}
+	held, err := lineageOf(ctx, rd, v, s)
+	if err != nil {
+		return Result{}, err
 	}
 	if !ok {
 		return unset(v, held)
@@ -189,10 +223,21 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	return Result{
 		Problems:  slices.Concat(v.plain, accessProblems, found.problems),
 		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
-		Format:    v.p.Settings.Format,
+		Format:    v.format,
 		Encrypted: v.p.Settings.Encrypt,
 		Lock:      rd.lock,
 	}, nil
+}
+
+// waitsOnMigration is the check of v, the working tree or the index, whose
+// record is at a format older than the one its Ledger writes, on a machine
+// that can open it: it waits on ledger migrate, which is all it says.
+func waitsOnMigration(v subjectView) Result {
+	return Result{
+		Problems:  []Finding{{File: settings.File, Text: project.OlderHookNotice(v.format, v.p.Writes())}},
+		Format:    v.format,
+		Encrypted: v.p.Settings.Encrypt,
+	}
 }
 
 // judgeContent is what the record's content holds against it, the subject
@@ -233,6 +278,21 @@ func unset(v subjectView, held lineage) (Result, error) {
 	return Result{Reports: []Finding{{Text: fmt.Sprintf("nothing to check: %s holds no %s", v.what, settings.File)}}, Nothing: true}, nil
 }
 
+// conflictedAt is what a check of the working tree or the index of p finds
+// where the index holds paths unmerged: the conflict, alone; but where a
+// rebase under way stopped on it, having replayed lines from before format
+// 7, those, as rebasedInConflict says, as git rebase --abort undoes both.
+func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths []string) (Result, error) {
+	problem, err := rebasedInConflict(ctx, repo, p.WorkingTree())
+	if err != nil {
+		return Result{}, err
+	}
+	if problem != nil {
+		return Result{Problems: []Finding{problem.finding()}}, nil
+	}
+	return Result{Problems: []Finding{inConflict(paths)}}, nil
+}
+
 func inConflict(paths []string) Finding {
 	return Finding{Text: fmt.Sprintf("the index has unmerged entries, a conflict in %s: resolve it, then check again",
 		strings.Join(paths, ", "))}
@@ -241,11 +301,13 @@ func inConflict(paths []string) Finding {
 // subjectView is what a check judges: the subject's files, the project by
 // the settings it holds, and the commit it builds on: HEAD for the working
 // tree and the index, where there is one, and the commit itself for a
-// commit.
+// commit. A commit at an older format is as the migrations read it, but
+// for format.
 type subjectView struct {
 	tree     project.Tree
 	holdings project.Holdings // what the subject holds, and why not
 	p        project.Project
+	format   int // the record's format, as the subject's settings name it, before the migrations read it
 	tip      string
 	what     string       // the subject, as a finding names it
 	plain    []Finding    // the files git stored with a line left plain, in a record the subject keeps encrypted
@@ -256,7 +318,8 @@ type subjectView struct {
 // view is the subject's view, and whether it holds settings. The index and
 // a commit are read from git, and only what a check reads: .ledger.toml and
 // .ledger/, then the pages, the frozen files and the evidence beyond it
-// their settings and log name, each opened as those settings say. The
+// their settings and log name, each opened as those settings say, and a
+// commit's record, at an older format, read through the migrations. The
 // working tree is read from disk, what it holds being what git sees there,
 // as the index's is what it lists.
 func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjectView, bool, error) {
@@ -270,7 +333,7 @@ func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjec
 		if err != nil {
 			return subjectView{}, false, err
 		}
-		return subjectView{tree: tree, holdings: p.WorkingHoldings(repo.Runner, tree), p: p, tip: head, what: "the working tree"}, true, nil
+		return subjectView{tree: tree, holdings: p.WorkingHoldings(repo.Runner, tree), p: p, format: p.Settings.Format, tip: head, what: "the working tree"}, true, nil
 	}
 	src, err := sourceOf(ctx, repo, s)
 	if err != nil {
@@ -285,13 +348,21 @@ func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjec
 	if err != nil || !ok {
 		return subjectView{tree: ledger, tip: src.tip, what: src.what}, false, err
 	}
+	format := sp.Settings.Format
 	var plain []Finding
 	if sp.Settings.Encrypt {
 		if plain, err = plainLines(ledger); err != nil {
 			return subjectView{}, false, err
 		}
 	}
-	if ledger, err = rd.opened(ctx, sp, src.at, ledger); err != nil {
+	read := rd.opened
+	if s.isCommit() {
+		read = rd.current
+	}
+	if ledger, err = read(ctx, sp, src.at, ledger); err != nil {
+		return subjectView{}, false, err
+	}
+	if sp, _, err = p.As(ledger, src.what); err != nil {
 		return subjectView{}, false, err
 	}
 	beyond, err := src.list(beyondLedger(ledger, sp), checked(sp))
@@ -306,7 +377,7 @@ func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjec
 	if s.index {
 		holdings = sp.IndexHoldings(repo.Runner, tree)
 	}
-	return subjectView{tree: tree, holdings: holdings, p: sp, tip: src.tip, what: src.what, plain: plain}, true, nil
+	return subjectView{tree: tree, holdings: holdings, p: sp, format: format, tip: src.tip, what: src.what, plain: plain}, true, nil
 }
 
 // workingTree is the working tree as a check of it reads it: .ledger/, and

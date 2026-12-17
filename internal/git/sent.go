@@ -41,6 +41,24 @@ func (r Repo) ChangesSent(ctx context.Context, local, held, remote string, paths
 	return changes(string(out)), nil
 }
 
+// RemoteHolds reports whether remote, by its name, holds commit, as this
+// repository last fetched it: a ref of it is at the commit or after it. A
+// remote given by its URL holds nothing so.
+func (r Repo) RemoteHolds(ctx context.Context, remote, commit string) (bool, error) {
+	out, err := r.git(ctx, "rev-list", "--max-count=1", commit, "--not", "--remotes="+remote)
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(string(out)) == "", nil
+}
+
+// RemoteFetched reports whether this repository holds refs of remote, by
+// its name, as fetched from it.
+func (r Repo) RemoteFetched(ctx context.Context, remote string) (bool, error) {
+	out, err := r.git(ctx, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/"+remote+"/")
+	return strings.TrimSpace(string(out)) != "", err
+}
+
 // holdsCommit reports whether id names a commit this repository holds: not
 // where it is zeros.
 func (r Repo) holdsCommit(ctx context.Context, id string) (bool, error) {

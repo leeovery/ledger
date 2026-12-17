@@ -140,3 +140,12 @@ func TestAccessFindingsLeaveARecordBeforeFormat7ItsFilesNamedForKeys(t *testing.
 		t.Errorf("accessFindings() of a format 6 record = %+v, %+v, %v; want none", problems, reports, err)
 	}
 }
+
+func TestAccessFindingsLeaveACommitBeforeFormat7ReadThroughTheMigrationsItsFilesNamedForKeys(t *testing.T) {
+	v := inCommit(newProject(t, settingsWith("encrypt = true\n")), files(".ledger/access/lee", lockedText(t)))
+	v.format = 6
+
+	if problems, reports, err := accessFindings(v); len(problems) != 0 || len(reports) != 0 || err != nil {
+		t.Errorf("accessFindings() of a format 6 commit, read as format 7 = %+v, %+v, %v; want none: the migrations never rename an access file in memory", problems, reports, err)
+	}
+}

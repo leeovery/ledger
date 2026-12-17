@@ -331,14 +331,6 @@ func committing(t *testing.T) (*ledger, string) {
 	return l, ""
 }
 
-// pushingBad is a push of a commit whose page cites an entry that doesn't
-// exist, so the check refuses it.
-func pushingBad(t *testing.T) (*ledger, string) {
-	t.Helper()
-	l, _, bad := pushed(t)
-	return l, "refs/heads/old " + bad + " refs/heads/feature 0000000000000000000000000000000000000000\n"
-}
-
 // beforeLedger is a project on a branch from before Ledger: neither its
 // next commit nor the one it pushes holds .ledger.toml.
 func beforeLedger(t *testing.T) (*ledger, string) {
@@ -360,45 +352,101 @@ func passing(t *testing.T) (*ledger, string) {
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
-// pushingBoth is a push of two commits, the first passing the check and the
-// second refused.
-func pushingBoth(t *testing.T) (*ledger, string) {
-	t.Helper()
-	l, good, bad := pushed(t)
-	const none = "0000000000000000000000000000000000000000"
-	return l, "refs/heads/main " + good + " refs/heads/main " + none + "\nrefs/heads/old " + bad + " refs/heads/feature " + none + "\n"
-}
-
-func TestGitHooksOfAnOlderRecordGoOnWithANoticeOnStderrOnce(t *testing.T) {
-	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
-	// The hook's commit or push goes on, so there's no command to run again.
-	const hookNotice = "ledger: the record is format 7, older than this Ledger, which writes format 8: run ledger migrate now, do the steps it prints, and commit\n"
+func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 	tests := []struct {
 		name    string
 		args    []string
-		arrange func(t *testing.T) (l *ledger, stdin string) // the project, and git's lines to pre-push
-		notice  string                                       // what the hook says, of format 7 to a Ledger writing format 8
+		arrange func(t *testing.T) (l *ledger, stdin string)
+		want    string
 	}{
-		{"pre-commit, passing", []string{"hook", "pre-commit"}, passing, hookNotice},
-		{"pre-commit, refused", []string{"hook", "pre-commit"}, committing, hookNotice},
-		{"pre-merge-commit, refused", []string{"hook", "pre-merge-commit"}, committing, hookNotice},
-		{"pre-push, passing", prePush, passing, hookNotice},
-		{"pre-push, refused", prePush, pushingBad, hookNotice},
-		{"pre-push of two commits", prePush, pushingBoth, hookNotice},
-		{"pre-commit on a branch from before Ledger", []string{"hook", "pre-commit"}, beforeLedger, ""},
-		{"pre-push on a branch from before Ledger", prePush, beforeLedger, ""},
+		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing, olderChecked},
+		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing, olderChecked},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing, olderChecked},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l, stdin := tt.arrange(t)
-			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
-			l.writes = 8
+			writingFormat8(l)
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
-			if code != wantCode || stdout != wantStdout || stderr != tt.notice+wantStderr {
-				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q\nwant %d, %q and %q",
-					tt.args, code, stdout, stderr, wantCode, wantStdout, tt.notice+wantStderr)
+			if code != 1 || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger %q of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
+					tt.args, code, stdout, stderr, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testing.T) {
+	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
+	const none = "0000000000000000000000000000000000000000"
+	_, good, bad := pushed(t)
+	older := func(branch string) string {
+		return ".ledger.toml: the branch " + branch + " is at format 7, older than this Ledger, which writes format 8: check it out, run ledger migrate and commit, then push it\n"
+	}
+	fetch := func(notice string) string {
+		return strings.TrimSuffix(notice, "\n") + "; or, where origin may hold it since you last fetched, run git fetch origin first\n"
+	}
+	fails := func(local, commit, remote string) string {
+		return "pre-push: pushing " + local + " (" + commit + ") to " + remote + " fails ledger check\n"
+	}
+	cites := ".ledger/product.md:1: cites D9, which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
+		"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one\n"
+	tests := []struct {
+		name    string
+		stdin   string
+		held    map[string]bool // whether origin holds each commit, by its id, where the hook asks
+		fetched bool            // whether the clone holds refs fetched from origin
+		code    int
+		want    string
+	}{
+		{"a branch the remote lacks, as last fetched", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: false}, true,
+			1, fetch(older("main")) + fails("refs/heads/main", good, "refs/heads/main")},
+		{"a branch the remote lacks, nothing fetched from it", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: false}, false,
+			1, older("main") + fails("refs/heads/main", good, "refs/heads/main")},
+		{"a branch the remote lacks, whose check fails", "refs/heads/old " + bad + " refs/heads/feature " + none + "\n", map[string]bool{bad: false}, false,
+			1, cites + older("old") + fails("refs/heads/old", bad, "refs/heads/feature")},
+		{"a branch the remote holds", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: true}, true, 0, ""},
+		{"a tag", "refs/tags/v1 " + good + " refs/tags/v1 " + none + "\n", nil, true, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, _, _ := pushed(t)
+			for commit, held := range tt.held {
+				lacks := commit + "\n"
+				if held {
+					lacks = ""
+				}
+				l.git.Stdout("rev-list --max-count=1 "+commit+" --not --remotes=origin", lacks)
+			}
+			fetched := ""
+			if tt.fetched {
+				fetched = "refs/remotes/origin/main\n"
+			}
+			l.git.Stdout("for-each-ref --count=1 --format=%(refname) refs/remotes/origin/", fetched)
+			writingFormat8(l)
+
+			code, stdout, stderr := l.run(t.Context(), tt.stdin, prePush...)
+
+			if code != tt.code || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger hook pre-push of %s at format 7, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want %d, nothing, and %q",
+					tt.name, code, stdout, stderr, tt.code, tt.want)
+			}
+		})
+	}
+}
+
+func TestGitHooksOnABranchFromBeforeLedgerSayNothingOfTheFormat(t *testing.T) {
+	for _, args := range [][]string{{"hook", "pre-commit"}, {"hook", "pre-push", "origin", "https://example.com/shop.git"}} {
+		t.Run(args[1], func(t *testing.T) {
+			l, stdin := beforeLedger(t)
+			writingFormat8(l)
+
+			code, stdout, stderr := l.run(t.Context(), stdin, args...)
+
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger %q on a branch from before Ledger, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 0 and nothing", args, code, stdout, stderr)
 			}
 		})
 	}

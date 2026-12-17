@@ -274,6 +274,20 @@ func TestGuardBlocksAnEditOfALogLockedOnThisMachineSayingHowToGetAccess(t *testi
 	}
 }
 
+func TestGuardBlocksAnEditOfAnOlderLogLockedOnThisMachineSayingItsMigrationWaits(t *testing.T) {
+	g := newGuarded(t)
+	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), stored)
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\nencrypt = true\n")
+	guard := claudehooks.Guard{Git: g.git, Format: 7, Keys: func(project.Project) project.Opener { return machine{} }}
+
+	err := guard.Refusal(t.Context(), g.input)
+
+	locked, ok := errors.AsType[*claudehooks.LockedError](err)
+	if want := (project.AccessFix{Older: true}).Fix(); !ok || locked.Fix() != want {
+		t.Errorf("Refusal(an edit of a format 6 log locked here, by a Ledger writing format 7) = %v; want a *LockedError whose fix is %q", err, want)
+	}
+}
+
 func TestGuardLetsAnEncryptedLogThatFailsForAnotherReasonBeMended(t *testing.T) {
 	g := newGuarded(t)
 	write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), "<<<<<<< HEAD\n")

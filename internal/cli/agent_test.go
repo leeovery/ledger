@@ -437,6 +437,7 @@ func TestAgentNamesThePageOfWhatIsInFlightAtTheRecordsFormat(t *testing.T) {
 		t.Run(tt.page, func(t *testing.T) {
 			l := newLedger(t)
 			write(t, filepath.Join(l.root, ".ledger.toml"), fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
+			l.writes = tt.format
 
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 

@@ -408,6 +408,27 @@ func TestMigrateWritesNothingWhenItFails(t *testing.T) {
 	}
 }
 
+func TestMigrateReplaysTheRecordByTheRulesOfTheSettingsItLeaves(t *testing.T) {
+	p := newProject(t, 7)
+	write(t, p.Root, settings.File, "format = 6\nowner = \"Lee\"\n")
+	write(t, p.Root, logFile, `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`+"\n")
+	before := snapshot(t, p.Root)
+	leavesNoWith := changing(7, []migrate.Part{migrate.Settings}, []string{settings.PeopleFile}, migrate.Change{Write: migrate.Texts{
+		settings.File:       []byte("format = 6\n"),
+		settings.PeopleFile: []byte("people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"),
+	}})
+
+	_, err := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{leavesNoWith}}.Migrate(t.Context(), p)
+
+	want := "the record migrated from format 6 to 7 doesn't load: .ledger/record.jsonl:1: with is missing: each of Claude's entries names the person whose session made it, as ledger add gives it; nothing was written"
+	if err == nil || err.Error() != want {
+		t.Errorf("Migrate() leaving one of Claude's entries with no with at format 7 error = %v, want %q", err, want)
+	}
+	if after := snapshot(t, p.Root); !maps.Equal(after, before) {
+		t.Error("Migrate() that failed changed the files")
+	}
+}
+
 func TestMigrateRunsNoMigrationAfterOneThatFails(t *testing.T) {
 	p := newProject(t, 3)
 	ran := false

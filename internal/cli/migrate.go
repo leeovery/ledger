@@ -17,7 +17,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 		Use:   "migrate",
 		Short: "Move the record to the format this Ledger writes",
 		Long: "Move the record from the format .ledger.toml names to the one this Ledger writes, through each numbered " +
-			"migration in turn. Every other command refuses to write until it has. The migrations run in memory, the log " +
+			"migration in turn. Every other command that reads or writes the record refuses it until it has, unless the record is locked on " +
+			"this machine, which can't migrate it; a check reads an older commit through the migrations. The migrations run in memory, the log " +
 			"they leave must load and the settings they leave must read, and then every file they changed is written, " +
 			"and every file they removed removed, together, .ledger.toml last; any failure writes nothing, and says " +
 			"which migration failed and why. It stages every file it wrote or removed, a file it moved as both, and commits nothing. " +
@@ -61,7 +62,8 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 // writeMigrate prints each migration applied, the format the record moved
 // to, what each format applied brings, what of the record git ignores, the
 // files it staged to commit, or to stage and commit where git couldn't
-// stage them, then to reread the practice; or that the record is at this
+// stage them, that each branch made before then migrates itself before it
+// merges, then to reread the practice; or that the record is at this
 // Ledger's format already.
 func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) error {
 	out := &lines{w: w}
@@ -84,6 +86,7 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored) erro
 	} else {
 		out.say("staged %s; next: commit them", record.AndList(r.Changed))
 	}
+	out.say("then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one")
 	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
 	return out.err
 }

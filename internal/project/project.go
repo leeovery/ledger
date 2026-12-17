@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/logstore"
 	"github.com/leeovery/ledger/internal/record"
@@ -346,27 +347,9 @@ func (p Project) withSettings(s settings.Settings) (Project, error) {
 			return Project{}, fmt.Errorf("%s: pages entry %q names %s, which is no page", settings.File, page, e)
 		}
 	}
-	p.Settings, p.rules = s, record.NewRules(peopleOf(s))
+	p.Settings, p.rules = s, record.NewRules(record.NewPeople(s.People, s.Contacts))
 	p.rules.WithRequired = s.Format >= settings.PeopleFormat
 	return p, nil
-}
-
-// peopleOf are the people and contacts s names. A record before format 7
-// names its people by name, so each is read as a person whose id is their
-// name: its log reads, and is checked, as it was written, until migrate
-// gives each an id.
-func peopleOf(s settings.Settings) record.People {
-	if s.Format >= settings.PeopleFormat {
-		return record.NewPeople(s.People, s.Contacts)
-	}
-	var persons []record.Named[record.Person]
-	for _, name := range append([]string{s.Former.Owner}, s.Former.People...) {
-		id := record.Person(name)
-		if name != "" && id != record.Claude && !slices.ContainsFunc(persons, func(p record.Named[record.Person]) bool { return p.ID == id }) {
-			persons = append(persons, record.Named[record.Person]{ID: id, Name: name})
-		}
-	}
-	return record.NewPeople(persons, nil)
 }
 
 // Rules are the rules the project's record is replayed by.
@@ -444,60 +427,189 @@ func (e *NewerFormatError) Error() string {
 // Fix is what lets Ledger read the record.
 func (e *NewerFormatError) Fix() string { return "upgrade Ledger" }
 
-// migrateNow is what heals a record at an older format, said by every
+// MigrateNow is what heals a record at an older format, said by every
 // command that meets one, so a session heals at its next command.
-const migrateNow = "run ledger migrate now, do the steps it prints, and commit"
+const MigrateNow = "run ledger migrate now, do the steps it prints, and commit"
+
+// migrationSteps is how a record at an older format moves on, on a machine
+// where it is locked, and how that machine then gets access.
+const migrationSteps = "once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+
+// migrationWaits is what heals a record at an older format on a machine
+// where it is locked: that machine can't open it, so can't migrate it, and
+// joining, which asks for access, waits on the migration too.
+const migrationWaits = "its migration waits on someone with access: " + migrationSteps
+
+// PeopleWait is what heals a name that isn't one of the people or the
+// contacts of a record at an older format, locked on the machine: they come
+// with its migration, by id.
+const PeopleWait = "the people and the contacts come with the record's migration, which waits on someone with access: " + migrationSteps
+
+// JoinWaits is what a command says of joining a record at an older format,
+// locked on the machine, which ledger join refuses until it's migrated.
+const JoinWaits = "ledger join waits on the record's migration, which waits on someone with access"
 
 // olderFormatError is a record at a format older than the one this Ledger
-// writes.
+// writes, which waits on its migration to be read or written (D6ujs8).
 type olderFormatError struct {
 	format int // the record's, from the settings
 	writes int // this Ledger's
 }
 
 func (e *olderFormatError) Error() string {
-	return fmt.Sprintf("%s: the record is format %d, older than this Ledger, which writes format %d, so it can be read but not written until it's migrated",
-		settings.File, e.format, e.writes)
+	return settings.File + ": the record is " + olderAt(e.format, e.writes) + ", so it neither reads nor writes it until it's migrated"
 }
 
-// Fix moves the record to the format this Ledger writes, then writes again.
-func (e *olderFormatError) Fix() string { return migrateNow + ", then run this command again" }
+// Fix moves the record to the format this Ledger writes, then runs the
+// command again.
+func (e *olderFormatError) Fix() string { return MigrateNow + ", then run this command again" }
 
-// OlderNotice is what a command that reads the record says beside what it
-// read, where the record's format, as its settings stood when the project
-// was opened, is older than the one this Ledger writes; "" where it isn't.
-func (p Project) OlderNotice() string {
-	return OlderNotice(p.Settings.Format, p.writes)
+// olderLockedError is a record at a format older than the one this Ledger
+// writes, locked on this machine, which can't migrate it.
+type olderLockedError struct {
+	format int // the record's, from the settings
+	writes int // this Ledger's
 }
 
-// OlderNotice is what a reader says of a record of format, to a Ledger that
-// writes the format writes, where it is older; "" where it isn't, or where
-// format is 0, as no settings were read: a record's format is 1 or more.
-func OlderNotice(format, writes int) string {
-	return olderNotice(format, writes, migrateNow+", then run this command again")
+func (e *olderLockedError) Error() string {
+	return settings.File + ": the record is " + olderAt(e.format, e.writes) + ", and locked on this machine, which can't migrate it"
 }
 
-// OlderHookNotice is what a git hook says of a record of format, as
-// OlderNotice does, but with nothing to run again: the commit or push the
-// hook checks goes on, or is refused, as it would be anyway.
-func OlderHookNotice(format, writes int) string {
-	return olderNotice(format, writes, migrateNow)
+// Fix is how the record moves on, and the machine then gets access.
+func (*olderLockedError) Fix() string { return migrationWaits }
+
+// olderAt words a format, older than the format writes, as each refusal and
+// notice of an older record names it.
+func olderAt(format, writes int) string {
+	return fmt.Sprintf("format %d, older than this Ledger, which writes format %d", format, writes)
 }
 
-// olderNotice says a record of format is older than the format writes,
-// then fix; "" where it isn't, or where format is 0.
-func olderNotice(format, writes int, fix string) string {
-	if format == 0 || format >= writes {
+// OlderLockedNotice is what a command says beside what it read, or the
+// check it passed, of a record of format, to a Ledger that writes the
+// format writes, where the record is older and locked on this machine, so
+// read as far as it opens; "" where it isn't older, or where format is 0,
+// as no settings were read: a record's format is 1 or more.
+func OlderLockedNotice(format, writes int) string {
+	if !Older(format, writes) {
 		return ""
 	}
-	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s", format, writes, fix)
+	return "the record is " + olderAt(format, writes) + ", and locked on this machine, so " + migrationWaits
+}
+
+// OlderHookNotice is what a check finds of a record of format, to a Ledger
+// that writes the format writes, where it is older and waits on its
+// migration: with nothing to run again, as the commit or push the check
+// judges is refused; "" where it isn't older, or where format is 0.
+func OlderHookNotice(format, writes int) string {
+	if !Older(format, writes) {
+		return ""
+	}
+	return "the record is " + olderAt(format, writes) + ": " + MigrateNow
+}
+
+// OlderBranchNotice is what a push of branch, whose record is at format,
+// to a Ledger that writes the format writes, finds where it is older: the
+// branch migrates before it is pushed; or, where fetched names the remote
+// whose refs, as last fetched, say it lacks the branch's commit, fetching
+// may show it holds it already. It is "" where the record isn't older, or
+// where format is 0.
+func OlderBranchNotice(branch, fetched string, format, writes int) string {
+	if !Older(format, writes) {
+		return ""
+	}
+	notice := "the branch " + branch + " is at " + olderAt(format, writes) + ": check it out, run ledger migrate and commit, then push it"
+	if fetched != "" {
+		notice += fmt.Sprintf("; or, where %s may hold it since you last fetched, run git fetch %s first", fetched, fetched)
+	}
+	return notice
+}
+
+// Older reports whether a record of format is older than the format writes,
+// as a Ledger that writes it finds it: format 0, where no settings name
+// one, is none.
+func Older(format, writes int) bool { return format > 0 && format < writes }
+
+// Older reports whether p's record, as its settings stood when the project
+// was opened, is at a format older than the one this Ledger writes.
+func (p Project) Older() bool { return Older(p.Settings.Format, p.writes) }
+
+// MigratesHere reports whether a record of format, to a Ledger that writes
+// the format writes, is older and open on this machine, as lock says, so
+// waits on its migration here: a machine on which it is locked can't
+// migrate it, so reads it as far as it opens.
+func MigratesHere(format, writes int, lock Lock) bool { return Older(format, writes) && !lock.Locked() }
+
+// WorkingFormat is the format the working tree's settings name, where p is
+// located, its settings unread; 0 where they name none.
+func (p Project) WorkingFormat() int {
+	format, _ := FormatIn(p.WorkingTree())
+	return format
+}
+
+// AccessFix is how a machine on which a record is locked gets a key that
+// opens it: ledger join asks for access; but a record at an older format,
+// as Older says, gets access only once someone with access migrates it, as
+// join refuses it until then. The zero AccessFix is a record at the format
+// its Ledger writes.
+type AccessFix struct {
+	Older bool
+}
+
+// Fix is how the machine gets access.
+func (a AccessFix) Fix() string {
+	if a.Older {
+		return migrationWaits
+	}
+	return access.GetAccess
+}
+
+// AccessFix is how a machine on which p's record is locked gets access, as
+// p's settings stood when it was opened.
+func (p Project) AccessFix() AccessFix { return AccessFix{Older: p.Older()} }
+
+// WorkingAccessFix is AccessFix where p is located, its settings unread: as
+// the working tree's settings name the record's format.
+func (p Project) WorkingAccessFix() AccessFix {
+	return AccessFix{Older: Older(p.WorkingFormat(), p.writes)}
 }
 
 // Writable is the problem with writing the record, as its settings stood when
 // the project was opened, where its format is older than the one this Ledger
-// writes. Reads go on; a writer is refused through Writer, under the lock.
+// writes. A writer of the log is refused through Writer, under the lock.
 func (p Project) Writable() error {
 	return FormatWritable(p.Settings.Format, p.writes)
+}
+
+// Readable is the problem with reading the record, as its settings stood
+// when the project was opened, where its format is older than the one this
+// Ledger writes: it waits on its migration to be read, as to be written
+// (D6ujs8). Where lock says the record is locked on this machine, which
+// can't migrate what it can't open, it is read as far as it opens.
+func (p Project) Readable(lock Lock) error {
+	if lock.Locked() {
+		return nil
+	}
+	return p.Writable()
+}
+
+// WritableHere is Writable, on a machine where lock says whether the record
+// is locked: a locked record at an older format waits on someone with
+// access to migrate it, as this machine can't.
+func (p Project) WritableHere(lock Lock) error {
+	if lock.Locked() && p.Older() {
+		return &olderLockedError{format: p.Settings.Format, writes: p.writes}
+	}
+	return p.Writable()
+}
+
+// FormatIn is the format the settings tree holds name, and whether it
+// holds settings naming one.
+func FormatIn(tree fs.FS) (int, bool) {
+	text, err := fs.ReadFile(tree, settings.File)
+	if err != nil {
+		return 0, false
+	}
+	return settings.FormatOf(text)
 }
 
 // FormatWritable is the problem with writing a record of format to a Ledger
@@ -508,7 +620,7 @@ func FormatWritable(format, writes int) error {
 	switch {
 	case format > writes:
 		return &NewerFormatError{Format: format, Knows: writes}
-	case format < writes:
+	case Older(format, writes):
 		return &olderFormatError{format: format, writes: writes}
 	}
 	return nil

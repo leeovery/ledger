@@ -20,6 +20,7 @@ import (
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
+	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -173,7 +174,7 @@ func (r *repo) project() project.Project {
 // checkAs checks s in the project p, as found.
 func (r *repo) checkAs(p project.Project, s Subject) Result {
 	r.t.Helper()
-	got, err := Checker{Git: git.Exec{}}.Check(r.t.Context(), p, s)
+	got, err := Checker{Git: git.Exec{}, Migrations: migrate.Migrations()}.Check(r.t.Context(), p, s)
 	if err != nil {
 		r.t.Fatalf("Check() error = %v", err)
 	}
@@ -1571,7 +1572,7 @@ func (k *keys) OpenFile(_ context.Context, path string, stored []byte) ([]byte, 
 // checkWith checks s with keys.
 func (r *repo) checkWith(k *keys, s Subject) Result {
 	r.t.Helper()
-	got, err := Checker{Git: git.Exec{}, Keys: k}.Check(r.t.Context(), r.project(), s)
+	got, err := Checker{Git: git.Exec{}, Keys: k, Migrations: migrate.Migrations()}.Check(r.t.Context(), r.project(), s)
 	if err != nil {
 		r.t.Fatalf("Check() error = %v", err)
 	}
@@ -1906,3 +1907,196 @@ func TestAPlainRecordsCheckNeverAsksTheKeys(t *testing.T) {
 // encryptedSettings are the settings of a project of this Ledger's format,
 // its record encrypted.
 var encryptedSettings = settingsWith("encrypt = true\n")
+
+// The format 6 record format6Repo makes: Lee its owner, his session file
+// of 1 Dec at the path before format 7, and the lines of its log, each said
+// there.
+const (
+	flatSession = ".ledger/sessions/2026-12-01.md"
+	said6       = `"said":"sessions/2026-12-01.md#the-ipad-key"`
+	// leesQuestion and leesOther are questions for Lee, Q1 and Q2, and
+	// claudeAnswers Claude's answer to Q1, which format 7 refuses as new.
+	leesQuestion  = `{"type":"question","id":"Q1","date":"2026-12-01","by":"Lee",` + said6 + `,"area":"ipad","text":"Which key?"}` + "\n"
+	leesOther     = `{"type":"question","id":"Q2","date":"2026-12-01","by":"Lee",` + said6 + `,"area":"ipad","text":"A pedal too?"}` + "\n"
+	claudeAnswers = `{"type":"answer","date":"2026-12-02","by":"Claude",` + said6 + `,"id":"Q1","dropped":"moot"}` + "\n"
+)
+
+// format6Repo is a repository whose record is format 6, its owner Lee, its
+// log these lines: made at this Ledger's format, then taken back to format
+// 6's shape by hand, as no command writes an older format.
+func format6Repo(t *testing.T, log string) *repo {
+	t.Helper()
+	r := newRepo(t, "format = 6\nowner = \"Lee\"\n")
+	for _, f := range []string{peopleFile, sessionPath} {
+		if err := os.Remove(filepath.Join(r.root, filepath.FromSlash(f))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var attrs strings.Builder
+	for line := range strings.Lines(string(attributes.Union())) {
+		if !strings.HasPrefix(line, "people.toml ") {
+			attrs.WriteString(line)
+		}
+	}
+	r.write(attributes.File, attrs.String())
+	r.write(flatSession, session)
+	r.write(logPath, log)
+	return r
+}
+
+// migrated runs ledger migrate's migrations on the working tree, staging
+// what they write, as ledger migrate does.
+func (r *repo) migrated() {
+	r.t.Helper()
+	if _, err := (migrate.Migrator{Git: git.Exec{}, Migrations: migrate.Migrations()}).Migrate(r.t.Context(), r.project()); err != nil {
+		r.t.Fatalf("Migrate() error = %v", err)
+	}
+}
+
+// olderFound is what a check finds of the working tree or the index of a
+// format 6 record.
+var olderFound = []Finding{{File: ".ledger.toml", Text: project.OlderHookNotice(6, record.Format)}}
+
+func TestTheWorkingTreeAndTheIndexOfAnOlderRecordFindOnlyThatItWaitsOnItsMigration(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.write(".ledger/product.md", "- A point (D9).\n")
+	r.git("add", "-A")
+
+	for _, s := range []Subject{WorkingTree(), Index()} {
+		if got := r.check(s); !reflect.DeepEqual(got.Problems, olderFound) || got.Format != 6 || len(got.Reports) != 0 {
+			t.Errorf("Check(%+v) of a format 6 record = %+v; want only %+v, at format 6", s, got, olderFound)
+		}
+	}
+}
+
+func TestAnOlderIndexLockedHereIsCheckedAsFarAsItOpens(t *testing.T) {
+	r, ring := newEncryptedRepo(t)
+	r.write(".ledger.toml", "format = 6\nowner = \"Lee\"\nencrypt = true\n")
+	r.write(logPath, sealedWith(t, ring, dec("D1", "title", q("first"))))
+	r.git("add", "-A")
+
+	got := r.checkWith(&keys{}, Index())
+
+	if got.Refused() || !got.Lock.Locked() || got.Format != 6 {
+		t.Errorf("Check(index) of a format 6 record no key here opens = %+v; want it locked at format 6, and nothing refused", got)
+	}
+}
+
+func TestACommitAtAnOlderFormatIsJudgedAsTheMigrationsReadIt(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.commit()
+	r.branchOff()
+	r.write(logPath, leesQuestion+claudeAnswers)
+	r.write(".ledger/product.md", "- A point (D9).\n")
+	r.commit()
+
+	got := r.check(Commit("HEAD"))
+
+	// Its session file is in the layout before format 7, which a check by
+	// format 7's rules refuses unless the migrations read it; and Claude's
+	// answer to Lee, its own, was made before format 7's rules.
+	if len(got.Problems) != 1 || got.Problems[0].File != ".ledger/product.md" || !strings.HasPrefix(got.Problems[0].Text, "cites D9, which does not exist") || got.Format != 6 {
+		t.Errorf("Check(HEAD) of a format 6 commit = %+v; want only D9 refused, the commit read as format 7 would hold it, at format 6", got)
+	}
+}
+
+func TestTheMigrationsOwnCommitPassesTheChecksOfItsIndexItselfAndItsPush(t *testing.T) {
+	r := format6Repo(t, leesQuestion+claudeAnswers)
+	r.commit()
+	r.shareAsMain()
+	pushed := r.commitID("origin/main")
+
+	r.migrated()
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Fatalf("Check(index) of the migration staged = %+v, want none", got)
+	}
+	r.commit()
+
+	for _, s := range []Subject{Commit("HEAD"), Pushed(r.commitID("HEAD"), Push{Remote: "origin", Ref: "refs/heads/main", Tip: pushed})} {
+		if got := r.problems(s); len(got) != 0 {
+			t.Errorf("Check(%+v) of the migration's commit = %+v, want none", s, got)
+		}
+	}
+}
+
+// selfMigrated is a format 6 record on main, branched as feature before it
+// was migrated, and Claude answering Lee's Q1 on feature, at format 6; main
+// then migrated and pushed, and feature migrated itself, its migration
+// committed, checked out.
+func selfMigrated(t *testing.T) *repo {
+	t.Helper()
+	r := format6Repo(t, leesQuestion+leesOther)
+	r.commit()
+	r.branchOff()
+	r.write(logPath, r.read(logPath)+claudeAnswers)
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.migrated()
+	r.commit()
+	r.shareAsMain()
+	r.git("checkout", "-q", "feature")
+	r.migrated()
+	r.commit()
+	return r
+}
+
+func TestABranchThatMigratedItselfKeepsWhatItSaidBeforeTheFormat(t *testing.T) {
+	r := selfMigrated(t)
+
+	if got := r.problems(Commit("HEAD")); len(got) != 0 {
+		t.Fatalf("Check(HEAD) of a branch that migrated itself, holding Claude's answer to Lee from before format 7 = %+v, want none", got)
+	}
+
+	r.write(logPath, r.read(logPath)+`{"type":"answer","date":"2026-12-03","by":"Claude","with":"p938es","said":{"day":"2026-12-01","person":"p938es","heading":"the-ipad-key"},"id":"Q2","dropped":"moot"}`+"\n")
+	r.commit()
+
+	got := r.problems(Commit("HEAD"))
+	if len(got) != 1 || got[0].Line != 4 || !strings.HasPrefix(got[0].Text, "an answer by Claude to Q2, which is for Lee") {
+		t.Errorf("Check(HEAD) of Claude answering Lee's Q2 once migrated = %+v; want that answer alone refused", got)
+	}
+}
+
+func TestABranchThatMigratedItselfMergesAsOneAndPushes(t *testing.T) {
+	r := selfMigrated(t)
+	r.git("checkout", "-q", "main")
+	r.git("merge", "-q", "--no-edit", "--no-ff", "feature")
+
+	if log, branchs := r.read(logPath), r.git("show", "feature:"+logPath); log != branchs {
+		t.Errorf("the log merged reads\n%s\nwant the branch's, which holds main's lines and its answer, each once:\n%s", log, branchs)
+	}
+	pushed := r.commitID("origin/main")
+	for _, s := range []Subject{Commit("HEAD"), Pushed(r.commitID("HEAD"), Push{Remote: "origin", Ref: "refs/heads/main", Tip: pushed})} {
+		if got := r.problems(s); len(got) != 0 {
+			t.Errorf("Check(%+v) of main merging a branch that migrated itself = %+v, want none", s, got)
+		}
+	}
+}
+
+func TestAMergeBringingLinesFromBeforeFormat7IsRefusedOnceNamingTheBranchAtMergeHead(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.commit()
+	r.git("branch", "old")
+	r.git("checkout", "-q", "old")
+	r.write(logPath, leesQuestion+leesOther)
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.migrated()
+	r.commit()
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(".ledger/product.md", "- A point (D9).\n")
+	r.commit()
+	r.git("checkout", "-q", "main")
+
+	r.gitMay("merge", "-q", "--no-commit", "--no-ff", "feature")
+	if got := r.problems(Index()); len(got) != 1 || !strings.HasPrefix(got[0].Text, "cites D9") {
+		t.Errorf("Check(index) of a merge of a migrated branch with a page citing D9 = %+v, want D9 alone refused, an older branch beside it passed over", got)
+	}
+	r.git("merge", "--abort")
+
+	r.gitMay("merge", "-q", "--no-commit", "old")
+	want := []Finding{{File: logPath, Text: "holds lines from before format 7, which came in from old, a branch that hadn't migrated: " +
+		"undo the merge with git merge --abort; then run ledger migrate on old and commit, and merge it again"}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of a merge of a branch that never migrated = %+v, want only %+v", got, want)
+	}
+}

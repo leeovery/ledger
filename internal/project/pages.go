@@ -53,13 +53,18 @@ type Pages struct {
 
 // Pages are the project's pages.
 func (p Project) Pages() Pages {
+	return PagesOf(p.Settings)
+}
+
+// PagesOf are the pages of a project whose settings are s.
+func PagesOf(s settings.Settings) Pages {
 	var entries []string
-	for _, e := range p.Settings.Pages {
+	for _, e := range s.Pages {
 		if e = pageEntry(e); !slices.Contains(entries, e) {
 			entries = append(entries, e)
 		}
 	}
-	return Pages{picture: CurrentPicture(p.Settings.Format), entries: entries}
+	return Pages{picture: CurrentPicture(s.Format), entries: entries}
 }
 
 // pageEntry is a pages entry as it is matched, cleaned.

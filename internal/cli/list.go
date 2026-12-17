@@ -24,7 +24,7 @@ func newListCommand(deps Deps) *cobra.Command {
 			}
 			f, err := listFilter(p.Rules(), flags, args)
 			if err != nil {
-				return usageError{err}
+				return usageError{beforeTheirMigration(p, err)}
 			}
 			state, err := p.Loader().Load(cmd.Context())
 			if err != nil {

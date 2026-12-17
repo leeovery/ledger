@@ -310,6 +310,41 @@ func (t Tree) Join(o Tree) Tree {
 	return joined
 }
 
+// Changed is t with each file of written holding its text, read, in place
+// of whatever t held at its path, and each of removed gone, with each
+// folder that leaves empty. t is left as it is. The zero Tree holds
+// nothing, so Tree{}.Changed(files, nil) is a tree of files alone.
+func (t Tree) Changed(written map[string][]byte, removed []string) Tree {
+	changed := newTree().Join(t)
+	for _, p := range removed {
+		changed.remove(p)
+	}
+	for p, data := range written {
+		changed.remove(p)
+		changed.files[p] = treeFile{data: bytes.Clone(data), read: true}
+		changed.held[p] = false
+		changed.addParents(p)
+	}
+	return changed
+}
+
+// remove takes whatever t holds at p out of it, and each folder that
+// leaves empty.
+func (t Tree) remove(p string) {
+	delete(t.files, p)
+	delete(t.held, p)
+	delete(t.links, p)
+	delete(t.through, p)
+	for child := p; child != "."; child = path.Dir(child) {
+		dir := path.Dir(child)
+		delete(t.dirs[dir], path.Base(child))
+		if dir == "." || len(t.dirs[dir]) > 0 {
+			return
+		}
+		delete(t.dirs, dir)
+	}
+}
+
 // Map is t with each file it read holding what f makes of it. f is given
 // the path of the file whose contents those are, as Target says, so a link
 // listed as a file is mapped as the file it leads to; files t didn't read
