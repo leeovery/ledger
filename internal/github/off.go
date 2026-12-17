@@ -121,15 +121,15 @@ func takeWorkflow(ctx context.Context, repo git.Repo, at string) error {
 	if err := os.Remove(at); err != nil {
 		return err
 	}
+	if err := repo.StageRemoved(ctx, []string{WorkflowPath}); err != nil {
+		return fmt.Errorf("stage the removal of %s: %w", WorkflowPath, err)
+	}
 	workflows := path.Dir(WorkflowPath)
 	for _, dir := range []string{workflows, path.Dir(workflows)} {
 		removed, err := removeIfEmpty(filepath.Join(repo.Dir, filepath.FromSlash(dir)))
 		if err != nil || !removed {
 			return err
 		}
-	}
-	if err := repo.StageRemoved(ctx, []string{WorkflowPath}); err != nil {
-		return fmt.Errorf("stage the removal of %s: %w", WorkflowPath, err)
 	}
 	return nil
 }

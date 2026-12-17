@@ -234,12 +234,11 @@ func TestGitHubOnTakesTheGrantBackWhereTheSecretIsRefused(t *testing.T) {
 // A pull request is judged by every commit it brings, as pre-push judges
 // what it sends: a line committed plain on a machine without Ledger's
 // filter, then taken out again, stays in history once merged (D104), and
-// the check on GitHub, given the pull request's base, refuses it, though
-// the merge's own tree holds no plain line.
+// the check on GitHub, given the merge's first parent, HEAD^1, as its
+// base, refuses it, though the merge's own tree holds no plain line.
 func TestTheCheckSinceABaseRefusesAPlainLineAPullRequestTookOutAgain(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
-	base := p.commitID("HEAD")
 	fork := service{config: t.TempDir(), global: filepath.Join(t.TempDir(), "gitconfig")}
 	clone := p.servicesClone(fork)
 	session := filepath.Join(clone, filepath.FromSlash(sessionFile))
@@ -266,10 +265,10 @@ func TestTheCheckSinceABaseRefusesAPlainLineAPullRequestTookOutAgain(t *testing.
 		if code, stdout, _ := p.ledger("", "check", "--commit", "HEAD"); code != 0 {
 			t.Fatalf("ledger check --commit HEAD of the merge alone = %d, %q; want 0, as its tree holds no plain line", code, stdout)
 		}
-		code, stdout, stderr := p.ledger("", "check", "--commit", "HEAD", "--since", base)
+		code, stdout, stderr := p.ledger("", "check", "--commit", "HEAD", "--since", "HEAD^1")
 		want := sessionFile + ":" + fmt.Sprint(strings.Count(sealed, "\n")+1) + ": stored plain by commit " + plain + ", in a record kept encrypted"
 		if code != 1 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "rewrite the branch that holds it from that commit") {
-			t.Errorf("ledger check --commit HEAD --since its base = %d, stdout %q; want 1, starting %q", code, stdout, want)
+			t.Errorf("ledger check --commit HEAD --since HEAD^1, the merge's base = %d, stdout %q; want 1, starting %q", code, stdout, want)
 		}
 		if strings.Contains(stdout+stderr, "git hooks are off") {
 			t.Errorf("ledger check on GitHub Actions said %q; want no word of git hooks, which GitHub never runs", stdout+stderr)
@@ -303,16 +302,25 @@ func TestTheCheckSinceABaseRefusesAnUnrotatedMergeInsideThePullRequest(t *testin
 		t.Fatalf("ledger check --commit HEAD of the pull request's merge alone = %d, %q; want 0, as it crosses nothing", code, stdout)
 	}
 	code, stdout, _ := tr.ledger("", "check", "--commit", "HEAD", "--since", base)
-	fix := "on a machine with Ledger's hooks, undo the merge " + inside + " on the branch that holds it, merge again, run ledger access rotate in the merge, and commit it, and push the branch again"
+	fix := "on a machine with Ledger's hooks, undo the merge " + inside + " on the branch that holds it; then merge again, run ledger access rotate in the merge, and commit it; then push the branch again"
 	if code != 1 || !strings.Contains(stdout, crossingRefused) || !strings.Contains(stdout, fix) {
 		t.Errorf("ledger check --commit HEAD --since its base = %d, stdout %q; want 1, refusing the merge inside it, saying %q", code, stdout, fix)
+	}
+
+	tr.setenv("GITHUB_ACTIONS", "true")
+	code, stdout, _ = tr.ledger("", "check", "--commit", "HEAD", "--since", base)
+	if code != 1 || !strings.Contains(stdout, crossingRefused) || !strings.Contains(stdout, mendHosted) || strings.Contains(stdout, "undo the merge") {
+		t.Errorf("ledger check --commit HEAD --since its base, on GitHub Actions = %d, stdout %q; want 1, saying %q", code, stdout, mendHosted)
+	}
+
+	if code, stdout, _ := tr.ledger("", "check", "--commit", "HEAD", "--since", "grant"); code != 0 {
+		t.Errorf("ledger check --commit HEAD --since the branch holding the merge = %d, %q; want 0, as what the base holds is judged already", code, stdout)
 	}
 }
 
 // GitHub gives a branch pushed new a before of zeros: the check then judges
-// the commit alone. A base this clone lacks fails, as nothing it brings
-// could be judged.
-func TestTheCheckSinceZerosJudgesTheCommitAloneAndSinceAnUnknownCommitFails(t *testing.T) {
+// the commit alone.
+func TestTheCheckSinceZerosJudgesTheCommitAlone(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 
@@ -321,9 +329,34 @@ func TestTheCheckSinceZerosJudgesTheCommitAloneAndSinceAnUnknownCommitFails(t *t
 	if code != 0 || stdout != "" {
 		t.Errorf("ledger check --commit HEAD --since zeros = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
 	}
-	code, _, stderr = p.ledger("", "check", "--commit", "HEAD", "--since", "1111111111111111111111111111111111111111")
-	if code != 1 || !strings.Contains(stderr, "--since 1111111111111111111111111111111111111111 names no commit this repository holds") {
-		t.Errorf("ledger check --since a commit this clone lacks = %d, stderr %q; want 1, saying so", code, stderr)
+}
+
+// A push forced over the default branch gives a before that a fresh clone,
+// as GitHub's checkout makes, doesn't hold: the check judges HEAD alone,
+// exiting by it, and says the commits before it weren't judged one by one.
+func TestTheCheckSinceACommitAForcePushTookAwayJudgesHEADAlone(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	now := filepath.Join(p.root, ".ledger", "now.md")
+	write(t, now, "- the iPad key, pushed, then forced away\n")
+	p.commit("pushed, then forced away")
+	p.git("push", "-q", "origin", "main")
+	before := p.commitID("HEAD")
+	p.git("reset", "-q", "--hard", "HEAD^")
+	write(t, now, "- the iPad key, pushed in its place\n")
+	p.commit("pushed in its place")
+	p.git("push", "-q", "--force", "origin", "main")
+	clone := filepath.Join(t.TempDir(), "checkout")
+	p.git("clone", "-q", "--no-local", "-b", "main", p.remote, clone)
+	p.cd(clone)
+	defer p.cd(p.root)
+	p.setenv("GITHUB_ACTIONS", "true")
+
+	code, stdout, stderr := p.ledger("", "check", "--commit", "HEAD", "--since", before)
+
+	want := "--since " + before + " names no commit this clone holds, as after a push forced over it, so the commits before HEAD weren't judged one by one; the check judged HEAD alone"
+	if code != 0 || stdout != "" || !strings.Contains(stderr, want) {
+		t.Errorf("ledger check --commit HEAD --since a commit forced away = %d, stdout %q, stderr %q; want 0, saying %q", code, stdout, stderr, want)
 	}
 }
 
@@ -338,12 +371,15 @@ func TestOnGitHubActionsAnUnrotatedMergeIsMendedOnAMachineWithTheHooks(t *testin
 
 	code, stdout, _ := tr.ledger("", "check", "--commit", "HEAD")
 
-	mend := "on a machine with Ledger's hooks, merge the default branch into the pull request's branch, run ledger access rotate in the merge, commit it, and push the branch; " +
-		"where the merge is on the default branch already, run ledger access rotate there, commit it, and push"
-	if code != 1 || !strings.Contains(stdout, crossingRefused) || !strings.Contains(stdout, mend) || strings.Contains(stdout, "git reset") {
-		t.Errorf("ledger check --commit HEAD of an unrotated merge on GitHub Actions = %d, %q; want 1, saying %q", code, stdout, mend)
+	if code != 1 || !strings.Contains(stdout, crossingRefused) || !strings.Contains(stdout, mendHosted) || strings.Contains(stdout, "git reset") {
+		t.Errorf("ledger check --commit HEAD of an unrotated merge on GitHub Actions = %d, %q; want 1, saying %q", code, stdout, mendHosted)
 	}
 }
+
+// mendHosted is how the check on GitHub says to mend a merge that crossed
+// access unrotated, as no one there can undo it.
+const mendHosted = "on a machine with Ledger's hooks, merge the default branch into the pull request's branch, run ledger access rotate in the merge, commit it, and push the branch; " +
+	"where the merge is on the default branch already, run ledger access rotate there, commit it, and push"
 
 // With no origin/HEAD, as after git init -b trunk, a remote added and a
 // push, github on asks origin which branch its HEAD names, and the workflow

@@ -13,7 +13,7 @@ import (
 
 // checkedLocked is how a check of a record locked on the machine begins,
 // as on a check run with no key.
-const checkedLocked = "the record is locked on this machine, so the check read no entries, and judged only what stays plain: the people file, the access files, the names of the record's files, and access changed on both sides of a merge; "
+const checkedLocked = "the record is locked on this machine, so the check read no entries, and judged only what stays plain: the people file, the access files, the names of the record's files, plain lines, and access changed on both sides of a merge; "
 
 // lockedNoticeFor is what a check says, on stderr, of a record locked on the
 // machine at the log's first line, sealed with key.

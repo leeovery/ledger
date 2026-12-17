@@ -173,7 +173,7 @@ func TestOffRefusesAndWritesNothing(t *testing.T) {
 }
 
 // off leaves no empty folder of its own behind, and leaves alone a folder
-// holding anything else.
+// holding anything else, staging the workflow's removal all the same.
 func TestOffTakesOutTheFoldersItLeavesEmpty(t *testing.T) {
 	w := newWorld(t, "").withWorkflow(t)
 	other := filepath.Join(w.root, ".github", "dependabot.yml")
@@ -188,5 +188,8 @@ func TestOffTakesOutTheFoldersItLeavesEmpty(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("Disable() took %s with it: %v", other, err)
+	}
+	if !slices.Contains(w.ran(), stageTakenFlow) {
+		t.Errorf("Disable() with .github/ holding more ran %q; want the workflow's removal staged", w.ran())
 	}
 }

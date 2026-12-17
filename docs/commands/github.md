@@ -139,7 +139,7 @@ A secret already deleted on GitHub counts as deleted. Then take `ledger` out of 
 GitHub gives a pull request from a fork no secrets, so its check runs with no key. The check reads no entries, and judges only what stays plain:
 
 ```text
-ledger: the record is locked on this machine, so the check read no entries, and judged only what stays plain: the people file, the access files, the names of the record's files, and access changed on both sides of a merge; .ledger/glossary.md:1 is sealed with key 87c89aaf, which no key here opens
+ledger: the record is locked on this machine, so the check read no entries, and judged only what stays plain: the people file, the access files, the names of the record's files, plain lines, and access changed on both sides of a merge; .ledger/glossary.md:1 is sealed with key 87c89aaf, which no key here opens
 ```
 
 It passes if what stays plain passes. An encrypted record checked with no service set up reads the same way.

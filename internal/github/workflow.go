@@ -29,7 +29,9 @@ const marker = "# Written by ledger github on."
 // workflow is the workflow's text: the default branch, quoted, then the
 // version of Ledger it installs, its tag, fill it. A pull request is
 // checked at the commit merging it would make, with every commit it brings
-// since its base; a push, with every commit since the one it replaced.
+// since that merge's first parent, the base GitHub merged it onto, which
+// the payload's base.sha may trail; a push, with every commit since the one
+// it replaced.
 const workflow = marker + ` It checks the design record on each pull
 # request, at the commit merging it would make, and on each push to the
 # default branch, with every commit each brings. ledger migrate moves
@@ -63,7 +65,7 @@ jobs:
       - run: go install "github.com/leeovery/ledger/cmd/ledger@$LEDGER_VERSION"
       - run: ledger check --commit HEAD --since "$BASE"
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
           LEDGER_KEY: ${{ secrets.` + SecretName + ` }}
 `
 

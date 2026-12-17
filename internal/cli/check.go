@@ -65,6 +65,10 @@ func newCheckCommand(deps Deps) *cobra.Command {
 				sayNotice(deps.Err, olderLocked(p))
 				sayNotice(deps.Err, checkedLocked(result.Lock))
 			}
+			if result.UnheldBase != "" {
+				sayNotice(deps.Err, fmt.Sprintf("--since %s names no commit this clone holds, as after a push forced over it, so the commits before %s weren't judged one by one; the check judged %s alone",
+					result.UnheldBase, flags.commit, flags.commit))
+			}
 			if asJSON {
 				err = writeJSON(deps.Out, checkResult(result))
 			} else {

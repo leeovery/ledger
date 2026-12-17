@@ -89,17 +89,25 @@ func UnrotatedSent(ctx context.Context, repo git.Repo, s Sent) (Finding, bool, e
 	if err != nil {
 		return Finding{}, false, err
 	}
+	merge, fault, found, err := firstUnrotated(ctx, repo, merges)
+	if !found {
+		return Finding{}, false, err
+	}
+	fix, err := undoSent(ctx, repo, merge, s, fault)
+	return Finding{Text: fault.why + "; " + fix}, err == nil, err
+}
+
+// firstUnrotated is the first of merges, merge commits in order, whose
+// access judgeMergeCommit refuses, with what it found, and whether there
+// is one.
+func firstUnrotated(ctx context.Context, repo git.Repo, merges []string) (string, mergeFault, bool, error) {
 	for _, merge := range merges {
 		fault, found, err := judgeMergeCommit(ctx, repo, merge)
-		if err != nil {
-			return Finding{}, false, err
-		}
-		if found {
-			fix, err := undoSent(ctx, repo, merge, s, fault)
-			return Finding{Text: fault.why + "; " + fix}, err == nil, err
+		if err != nil || found {
+			return merge, fault, found, err
 		}
 	}
-	return Finding{}, false, nil
+	return "", mergeFault{}, false, nil
 }
 
 // judgeMergeCommit is what judgeMerge finds of merge, a merge commit, where

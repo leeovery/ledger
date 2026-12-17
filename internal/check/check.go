@@ -49,6 +49,10 @@ type Result struct {
 	// out of git that no key on this machine opens: the record is locked
 	// here, and only what stays plain was checked.
 	Lock project.Lock
+	// UnheldBase is the base a subject made with Since names where this
+	// repository doesn't hold it, as after a push forced over the commits
+	// it named: only the tip was judged.
+	UnheldBase string
 }
 
 // Refused reports whether the check found a problem.
@@ -173,8 +177,9 @@ type Checker struct {
 // which reads every commit the push sends, as history keeps them. A subject
 // of Since judges too, on a record kept encrypted, every commit it brings,
 // as pre-push does: the first that stored a line plain, which stands for
-// the tip's own, and each merge among them but the tip that crossed access
-// unrotated. Hosted, it reports no hooks off, and a merge it refuses is
+// the tip's own, and the first merge among them but the tip that crossed
+// access unrotated; where the base isn't held, the tip alone, naming the
+// base in UnheldBase. Hosted, it reports no hooks off, and a merge it refuses is
 // mended on a machine with them, as mendHosted says. What it
 // reads out of git of a record kept encrypted is opened with c.Keys first,
 // as is the working tree where the subject is it; where a line of either
@@ -263,11 +268,12 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		v.plain = nil // the commit that stored the line is named, with how to rewrite it
 	}
 	return Result{
-		Problems:  slices.Concat(v.plain, b.plain, accessProblems, crossed, b.crossed, found.problems),
-		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
-		Format:    v.format,
-		Encrypted: v.p.Settings.Encrypt,
-		Lock:      rd.lock,
+		Problems:   slices.Concat(v.plain, b.plain, accessProblems, crossed, b.crossed, found.problems),
+		Reports:    slices.Concat(accessReports, found.reports, ignored, hooks),
+		Format:     v.format,
+		Encrypted:  v.p.Settings.Encrypt,
+		Lock:       rd.lock,
+		UnheldBase: b.unheld,
 	}, nil
 }
 
