@@ -3,6 +3,7 @@
 package git_test
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -26,6 +27,44 @@ func TestRemoteDefaultAsksTheRemoteWhereThisCloneDoesntKnow(t *testing.T) {
 
 	if err != nil || !named || got != "trunk" {
 		t.Errorf("RemoteDefault(origin) = %q, %v, %v; want trunk", got, named, err)
+	}
+}
+
+// After master is renamed main on the remote, an old clone's origin/HEAD
+// still names master; once a pruning fetch takes origin/master away,
+// RemoteDefault asks the remote, which names main.
+func TestRemoteDefaultAsksTheRemoteWhereOriginHEADNamesABranchGone(t *testing.T) {
+	repo := realRepo(t)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	runGit(t, repo, "init", "-q", "--bare", "-b", "master", bare)
+	runGit(t, repo, "checkout", "-q", "-b", "master")
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+	runGit(t, repo, "remote", "add", "origin", bare)
+	runGit(t, repo, "push", "-q", "origin", "master")
+	runGit(t, repo, "remote", "set-head", "origin", "master")
+	runGit(t, repo, "push", "-q", "origin", "master:main")
+	runGit(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+	runGit(t, repo, "push", "-q", "origin", ":master")
+	runGit(t, repo, "fetch", "-q", "--prune", "origin")
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	got, named, err := r.RemoteDefault(t.Context(), "origin")
+
+	if err != nil || !named || got != "main" {
+		t.Errorf("RemoteDefault(origin) with origin/HEAD naming master, gone = %q, %v, %v; want main", got, named, err)
+	}
+}
+
+// A remote that can't be reached, with no origin/HEAD, gives ErrUnasked.
+func TestRemoteDefaultOfARemoteThatCantBeAskedIsErrUnasked(t *testing.T) {
+	repo := realRepo(t)
+	runGit(t, repo, "remote", "add", "origin", filepath.Join(t.TempDir(), "nowhere.git"))
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+
+	_, named, err := r.RemoteDefault(t.Context(), "origin")
+
+	if named || !errors.Is(err, git.ErrUnasked) {
+		t.Errorf("RemoteDefault(origin) unreachable = %v, %v; want ErrUnasked", named, err)
 	}
 }
 

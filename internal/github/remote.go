@@ -3,6 +3,7 @@ package github
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -98,6 +99,12 @@ func onGitHub(ctx context.Context, repo git.Repo, named string) (string, error) 
 // origin names one.
 func defaultBranch(ctx context.Context, repo git.Repo) (string, error) {
 	name, named, err := repo.RemoteDefault(ctx, "origin")
+	if errors.Is(err, git.ErrUnasked) {
+		return "", &refusedError{
+			why: "origin's default branch isn't known: this clone's origin/HEAD names no branch it holds, and origin can't be asked, as when offline",
+			fix: "name it with git remote set-head origin BRANCH, BRANCH being the default branch on GitHub, then run the command again",
+		}
+	}
 	if err != nil || named {
 		return name, err
 	}

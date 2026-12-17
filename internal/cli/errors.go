@@ -96,12 +96,23 @@ func kindOf(err error) string {
 	return "failed"
 }
 
-// messageOf is the error's words. An interrupt is said as the person did it.
+// messageOf is the error's words. An interrupt is said as the person did it,
+// unless the error words it, with what it left.
 func messageOf(err error) string {
+	if s, ok := errors.AsType[interruptSayer](err); ok && s.SaysInterrupt() {
+		return s.Error()
+	}
 	if errors.Is(err, context.Canceled) {
 		return "interrupted"
 	}
 	return err.Error()
+}
+
+// interruptSayer is an error that can word the interrupt that ended a
+// command, with what it left, as a grant taken back.
+type interruptSayer interface {
+	error
+	SaysInterrupt() bool
 }
 
 // fixer is an error that says what the person does about it.

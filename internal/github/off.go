@@ -89,12 +89,29 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disab
 		done.Workflow = true
 	}
 	if serves {
-		if err := d.GitHub.DeleteSecret(ctx, done.Repo, SecretName); err != nil && !errors.Is(err, gh.ErrNoSecret) {
-			return done, &undeletedError{repo: done.Repo, err: err}
+		if err := d.deleteSecret(ctx, done.Repo); err != nil {
+			return done, err
 		}
 		done.Deleted = true
 	}
 	return done, nil
+}
+
+// deleteSecret deletes the secret of repo. GitHub answers a secret that
+// isn't there as it answers a repository gh can't see, so a secret gone
+// counts as deleted only where gh can list the repository's secrets.
+func (d Disabler) deleteSecret(ctx context.Context, repo string) error {
+	err := d.GitHub.DeleteSecret(ctx, repo, SecretName)
+	if !errors.Is(err, gh.ErrNoSecret) {
+		if err != nil {
+			return &undeletedError{repo: repo, err: err}
+		}
+		return nil
+	}
+	if listErr := d.GitHub.ListSecrets(ctx, repo); listErr != nil {
+		return &undeletedError{repo: repo, err: err, unseen: listErr}
+	}
+	return nil
 }
 
 // remove removes service from p, as ledger service remove does, once it
@@ -137,20 +154,35 @@ func takeWorkflow(ctx context.Context, repo git.Repo, at string) error {
 // undeletedError is the repository's secret that couldn't be deleted, once
 // the service was removed.
 type undeletedError struct {
-	repo string
-	err  error
+	repo   string
+	err    error
+	unseen error // where GitHub answered no such secret, gh's failure to list the repository's
 }
 
 func (e *undeletedError) Error() string {
+	if e.unseen != nil {
+		return fmt.Sprintf("can't delete the %s secret of %s: GitHub answers it has no such secret, and gh can't list its secrets, so the repository can't be seen as gh is signed in: %v; "+
+			"its key opens nothing recorded after, as %s is removed", SecretName, e.repo, e.unseen, ServiceName)
+	}
 	return fmt.Sprintf("can't delete the %s secret of %s: %v; its key opens nothing recorded after, as %s is removed",
 		SecretName, e.repo, e.err, ServiceName)
 }
 
-func (e *undeletedError) Unwrap() error { return e.err }
+func (e *undeletedError) Unwrap() []error {
+	if e.unseen == nil {
+		return []error{e.err}
+	}
+	return []error{e.err, e.unseen}
+}
 
-// Fix is how to delete the secret.
+// Fix is how to delete the secret: where the repository can't be seen,
+// how to name it, or sign gh in as someone who sees it, first.
 func (e *undeletedError) Fix() string {
-	return "delete it with gh secret delete " + SecretName + " --repo " + e.repo + ", or in the repository's settings on GitHub, under Secrets and variables, then Actions"
+	deleteIt := "delete it with gh secret delete " + SecretName + " --repo " + e.repo + ", or in the repository's settings on GitHub, under Secrets and variables, then Actions"
+	if e.unseen != nil {
+		return "check the repository on GitHub is " + e.repo + ", naming it with --repo OWNER/NAME where origin doesn't, and that gh is signed in as someone who can see it, as gh auth status shows; then " + deleteIt
+	}
+	return deleteIt
 }
 
 // removeIfEmpty removes the folder dir where it holds nothing, and reports

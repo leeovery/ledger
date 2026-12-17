@@ -21,6 +21,11 @@ type fakeGitHub struct {
 	calls     []string
 }
 
+func (f *fakeGitHub) ListSecrets(_ context.Context, repo string) error {
+	f.calls = append(f.calls, "list secrets of "+repo)
+	return nil
+}
+
 func (f *fakeGitHub) SignedIn(context.Context) error {
 	f.calls = append(f.calls, "signed in")
 	return f.signedOut
@@ -50,6 +55,7 @@ const (
 func (l *ledger) onGitHub() *ledger {
 	l.git.Stdout(originRead, "local\tgit@github.com:acme/shop.git\n").
 		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
+		Stdout("rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}", "0123456789abcdef0123456789abcdef01234567\n").
 		Stdout(stageWorkflow, "").
 		Stdout(stageWorkflowOut, "").
 		Stdout(stagedRead, github.WorkflowPath+"\x00")

@@ -23,6 +23,9 @@ const workflowFile = ".github/workflows/ledger.yml"
 // who can't change the repository's settings. It reaches no network.
 type fakeGh struct {
 	calls, secrets, refusing string
+	// interrupting, while a file is there, holds the name of a signal the
+	// stand-in sends ledger as it sets a secret, then waits to be stopped.
+	interrupting string
 }
 
 // withFakeGh puts a stand-in for gh first on the machine's PATH, and gives
@@ -32,13 +35,18 @@ type fakeGh struct {
 func (f *flow) withFakeGh() fakeGh {
 	f.t.Helper()
 	bin, kept := f.t.TempDir(), f.t.TempDir()
-	gh := fakeGh{calls: filepath.Join(kept, "calls"), secrets: filepath.Join(kept, "secrets"), refusing: filepath.Join(kept, "refusing")}
+	gh := fakeGh{
+		calls: filepath.Join(kept, "calls"), secrets: filepath.Join(kept, "secrets"),
+		refusing: filepath.Join(kept, "refusing"), interrupting: filepath.Join(kept, "interrupting"),
+	}
 	script := "#!/bin/sh\n" +
 		"printf '%s\\n' \"$*\" >> '" + gh.calls + "'\n" +
 		"case \"$1 $2\" in\n" +
 		"'auth status') exit 0 ;;\n" +
 		"'secret set') if [ -e '" + gh.refusing + "' ]; then echo 'HTTP 403: Resource not accessible by integration' >&2; exit 1; fi\n" +
+		"  if [ -e '" + gh.interrupting + "' ]; then kill -s \"$(cat '" + gh.interrupting + "')\" \"$PPID\"; exec sleep 5; fi\n" +
 		"  mkdir -p '" + gh.secrets + "' && cat > '" + gh.secrets + "'/\"$3\" ;;\n" +
+		"'secret list') exit 0 ;;\n" +
 		"'secret delete') if [ ! -e '" + gh.secrets + "'/\"$3\" ]; then echo \"failed to delete secret $3: HTTP 404: Not Found (https://api.github.com/repos/$5/actions/secrets/$3)\" >&2; exit 1; fi\n" +
 		"  rm '" + gh.secrets + "'/\"$3\" ;;\n" +
 		"*) exit 1 ;;\n" +
@@ -440,5 +448,29 @@ func TestGitHubOffWithTheSecretGoneAlreadyGoesThrough(t *testing.T) {
 
 	if code != 0 || !strings.Contains(stdout, "deleted the LEDGER_KEY secret of acme/shop\n") {
 		t.Errorf("ledger github off with the secret gone already = %d, stdout %q, stderr %q; want 0, the secret deleted", code, stdout, stderr)
+	}
+}
+
+// Ctrl-C, SIGTERM or SIGHUP while gh sets the secret stops github on: it
+// takes the grant back, says so, and how to go on, and exits 130.
+func TestGitHubOnStoppedSettingTheSecretTakesTheGrantBack(t *testing.T) {
+	for _, signal := range []string{"INT", "TERM", "HUP"} {
+		t.Run(signal, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			gh := p.withFakeGh()
+			write(t, gh.interrupting, signal)
+
+			code, stdout, stderr := p.ledger("", "github", "on")
+
+			want := "ledger: interrupted while giving GitHub checks access and setting its secret; so took the access given to GitHub checks back, and nothing is written\n" +
+				"fix: run ledger github on again\n"
+			if code != 130 || stdout != "" || !strings.HasSuffix(stderr, want) {
+				t.Errorf("ledger github on, sent SIG%s setting the secret = %d, stdout %q, stderr %q; want 130, nothing and %q", signal, code, stdout, stderr, want)
+			}
+			if status := p.git("status", "--porcelain"); status != "" {
+				t.Errorf("ledger github on, sent SIG%s, left git status %q; want nothing changed", signal, status)
+			}
+		})
 	}
 }

@@ -178,6 +178,15 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 			want: "origin's default branch isn't known: this clone has no origin/HEAD, and origin named none when asked",
 		},
 		{
+			name: "origin/HEAD naming a branch gone, and origin unreachable", gh: &fakeGitHub{}, service: &adding{},
+			git: func(g *gittest.Runner) {
+				g.Stdout(originHead, "origin/master\n").
+					Exit("rev-parse --verify --quiet --end-of-options refs/remotes/origin/master^{commit}", 1).
+					Exit(askOriginHead, 128)
+			},
+			want: "origin's default branch isn't known: this clone's origin/HEAD names no branch it holds, and origin can't be asked, as when offline",
+		},
+		{
 			name: "gh signed out, on an encrypted record", beside: encrypted, gh: &fakeGitHub{signedOut: errors.New("gh is not signed in to GitHub")}, service: &adding{},
 			want: "the check on an encrypted record keeps its key as the repository's LEDGER_KEY secret, which needs gh signed in to GitHub: gh is not signed in to GitHub",
 		},

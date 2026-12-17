@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec" //nolint:depguard // for LookPath alone, finding the ledger git's hooks call; git still runs through internal/git
 	"os/signal"
+	"syscall"
 	"path/filepath"
 	"time"
 
@@ -35,14 +36,15 @@ func main() {
 
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
-// interrupted. From the environment, Ledger reads GITHUB_ACTIONS, which
+// interrupted, by Ctrl-C, SIGTERM or SIGHUP, so a command stopped any of
+// those ways undoes what it must, as github on takes a grant back. From the environment, Ledger reads GITHUB_ACTIONS, which
 // GitHub Actions sets to true where a check runs on it; the PATH, where it finds
 // the ledger git's hooks and filter call, and gh, which keeps the secret of
 // the check on GitHub; LEDGER_KEY, a key given beside the keys folder; and
 // XDG_CONFIG_HOME, or else HOME, for where the keys folder is. The git and
 // gh it runs inherit it all, as each reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
 	repo := git.Repo{Runner: git.Exec{}}

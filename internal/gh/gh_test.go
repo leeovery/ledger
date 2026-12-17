@@ -142,6 +142,14 @@ func TestDeleteSecretNamesTheRepository(t *testing.T) {
 	}
 }
 
+func TestListSecretsNamesTheRepository(t *testing.T) {
+	fake := newFake().seed("secret list --repo acme/shop", gh.Result{}, nil)
+
+	if err := (gh.CLI{Runner: fake}).ListSecrets(t.Context(), "acme/shop"); err != nil || len(fake.ran) != 1 {
+		t.Errorf("ListSecrets() = %v, ran %q; want nil, one run", err, fake.ran)
+	}
+}
+
 func TestDeleteSecretReadsASecretAlreadyGoneAsErrNoSecret(t *testing.T) {
 	fake := newFake().seed("secret delete LEDGER_KEY --repo acme/shop", gh.Result{Stderr: sample(t, "secret-delete-not-found.stderr")}, &exitError{code: 1})
 

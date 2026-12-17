@@ -112,8 +112,8 @@ func TestOffCountsASecretAlreadyGoneAsDeleted(t *testing.T) {
 
 	done, err := w.disabler(hub, &removing{}).Disable(t.Context(), w.project(t), github.Off{})
 
-	if err != nil || !done.Deleted || !done.Workflow || done.Removed.Service.ID != githubChecks {
-		t.Errorf("Disable() with the secret gone already = %+v, %v; want all done, the secret counted deleted", done, err)
+	if err != nil || !done.Deleted || !done.Workflow || done.Removed.Service.ID != githubChecks || !slices.Contains(hub.calls, "list secrets of acme/shop") {
+		t.Errorf("Disable() with the secret gone already = %+v, %v, asking gh %q; want all done, the secret counted deleted once its secrets list", done, err, hub.calls)
 	}
 }
 
@@ -191,5 +191,24 @@ func TestOffTakesOutTheFoldersItLeavesEmpty(t *testing.T) {
 	}
 	if !slices.Contains(w.ran(), stageTakenFlow) {
 		t.Errorf("Disable() with .github/ holding more ran %q; want the workflow's removal staged", w.ran())
+	}
+}
+
+// GitHub answers a repository gh can't see as it answers a secret that
+// isn't there: where gh can't list the repository's secrets, off says the
+// repository can't be seen, rather than counting the secret deleted.
+func TestOffRefusesASecretGoneWhereTheRepositoryCantBeSeen(t *testing.T) {
+	w := servingWithWorkflow(t)
+	hub := &fakeGitHub{deleteErr: fmt.Errorf("gh secret delete: %w", gh.ErrNoSecret), listErr: errors.New("gh secret list: HTTP 404: Not Found")}
+
+	done, err := w.disabler(hub, &removing{}).Disable(t.Context(), w.project(t), github.Off{})
+
+	want := "can't delete the LEDGER_KEY secret of acme/shop: GitHub answers it has no such secret, and gh can't list its secrets, so the repository can't be seen as gh is signed in: " +
+		"gh secret list: HTTP 404: Not Found; its key opens nothing recorded after, as GitHub checks is removed"
+	if err == nil || err.Error() != want || done.Deleted || !done.Workflow {
+		t.Errorf("Disable() with the repository unseen = %+v, %v; want the workflow out, then %q", done, err, want)
+	}
+	if !slices.Contains(hub.calls, "list secrets of acme/shop") {
+		t.Errorf("Disable() asked gh %q; want the secrets listed", hub.calls)
 	}
 }

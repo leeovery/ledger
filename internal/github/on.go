@@ -28,6 +28,7 @@ type secrets interface {
 	SignedIn(ctx context.Context) error
 	SetSecret(ctx context.Context, repo, name string, value []byte) error
 	DeleteSecret(ctx context.Context, repo, name string) error
+	ListSecrets(ctx context.Context, repo string) error
 }
 
 // serviceAdder lists a service and gives it access to an encrypted record,
@@ -166,7 +167,7 @@ func (e Enabler) grant(ctx context.Context, p project.Project, in On, repo strin
 		if !changed && err == nil {
 			return cause
 		}
-		return &takenBackError{err: cause, undo: err, fix: fix}
+		return &takenBackError{err: cause, undo: err, fix: fix, interrupted: ctx.Err() != nil}
 	}
 	granted, err := e.Service.Add(ctx, p, people.AddService{Name: ServiceName, Key: key.Recipient().String(), Held: in.Held})
 	if err != nil {
@@ -185,14 +186,25 @@ type takenBackError struct {
 	err  error
 	undo error
 	fix  string // how to go on once the grant is taken back; "" for the failure's own
+	// interrupted is a grant the person stopped, as with Ctrl-C, whatever
+	// it failed with as it stopped.
+	interrupted bool
 }
 
 func (e *takenBackError) Error() string {
-	if e.undo != nil {
-		return fmt.Sprintf("%v; and can't take the access given to %s back: %v", e.err, ServiceName, e.undo)
+	cause := e.err.Error()
+	if e.interrupted {
+		cause = "interrupted while giving " + ServiceName + " access and setting its secret"
 	}
-	return fmt.Sprintf("%v; so took the access given to %s back, and nothing is written", e.err, ServiceName)
+	if e.undo != nil {
+		return fmt.Sprintf("%s; and can't take the access given to %s back: %v", cause, ServiceName, e.undo)
+	}
+	return fmt.Sprintf("%s; so took the access given to %s back, and nothing is written", cause, ServiceName)
 }
+
+// SaysInterrupt reports whether the error words the interrupt that ended
+// the grant itself, and what it left.
+func (e *takenBackError) SaysInterrupt() bool { return e.interrupted }
 
 func (e *takenBackError) Unwrap() []error {
 	if e.undo == nil {
@@ -206,6 +218,9 @@ func (e *takenBackError) Unwrap() []error {
 func (e *takenBackError) Fix() string {
 	if e.undo != nil {
 		return "put " + settings.PeopleFile + " and " + access.Dir + "/ back as they were, as git restore --staged --worktree does, then run ledger github on again"
+	}
+	if e.interrupted {
+		return "run ledger github on again"
 	}
 	if f, ok := errors.AsType[interface {
 		error

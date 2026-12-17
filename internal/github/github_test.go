@@ -36,6 +36,7 @@ const (
 	originURL      = "remote get-url origin"
 	originHead     = "symbolic-ref --quiet --short refs/remotes/origin/HEAD"
 	askOriginHead  = "ls-remote --symref origin HEAD"
+	originMain     = "rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}"
 	stagedRead     = "diff --cached --name-only --no-renames -z -- :(top,literal).ledger :(top,literal)" + github.WorkflowPath
 	stageWorkflow  = "add -- :(top,literal)" + github.WorkflowPath
 	stageTakenFlow = "rm --cached --quiet --ignore-unmatch -- :(top,literal)" + github.WorkflowPath
@@ -72,6 +73,7 @@ func newWorld(t *testing.T, beside string) *world {
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Stdout(originRead, "local\tgit@github.com:acme/shop.git\n").
 		Stdout(originHead, "origin/main\n").
+		Stdout(originMain, "0123456789abcdef0123456789abcdef01234567\n").
 		Stdout(stageWorkflow, "").
 		Stdout(stageTakenFlow, "").
 		Stdout(stagedRead, github.WorkflowPath+"\x00").
@@ -145,9 +147,14 @@ func write(t *testing.T, path, text string) {
 // setting and deleting secrets, unless setErr or deleteErr says why not;
 // noting each call, and each secret's value.
 type fakeGitHub struct {
-	signedOut, setErr, deleteErr error
-	calls                        []string
-	values                       map[string][]byte
+	signedOut, setErr, deleteErr, listErr error
+	calls                                 []string
+	values                                map[string][]byte
+}
+
+func (f *fakeGitHub) ListSecrets(_ context.Context, repo string) error {
+	f.calls = append(f.calls, "list secrets of "+repo)
+	return f.listErr
 }
 
 func (f *fakeGitHub) SignedIn(context.Context) error {

@@ -79,6 +79,13 @@ func (c CLI) SetSecret(ctx context.Context, repo, name string, value []byte) err
 	return err
 }
 
+// ListSecrets lists the secrets of repo, as owner/name, for GitHub
+// Actions, refusing where gh can't, as for a repository it can't see.
+func (c CLI) ListSecrets(ctx context.Context, repo string) error {
+	_, err := c.gh(ctx, nil, "secret", "list", "--repo", repo)
+	return err
+}
+
 // DeleteSecret deletes the secret name of repo, as owner/name, from GitHub
 // Actions. Where repo has no such secret, its error matches ErrNoSecret, as
 // gh exits 1 saying GitHub answered HTTP 404.
