@@ -313,7 +313,7 @@ func peopleAttributes(text []byte) []byte {
 // other access file, as the owner is the one person the migration names,
 // and none can be named for anyone else.
 func (m peopleMove) ownersAccess(in Texts) (map[string]string, error) {
-	to := access.Path(m.owner.ID)
+	to := access.Path(record.Holder(m.owner.ID))
 	files := slices.Sorted(func(yield func(string) bool) {
 		for f := range maps.Keys(in) {
 			if path.Dir(f) == access.Dir && !yield(f) {

@@ -170,7 +170,7 @@ func (m merge) rings(held []age.Identity, people record.People) (crypt.Ring, err
 func (m merge) onBoth(people record.People) []string {
 	var out []string
 	for _, n := range people.Persons() {
-		e := access.Entry{Person: n.ID}
+		e := access.Entry{Holder: record.Holder(n.ID)}
 		if locksFor(m.ours, e) && locksFor(m.theirs, e) {
 			out = append(out, n.Name)
 		}

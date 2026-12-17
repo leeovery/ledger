@@ -92,11 +92,11 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 	}
 }
 
-// holders words the access files of people as a list, each by their
+// holders words the holders of access files as a list, each by their
 // current name.
-func (l *lines) holders(people []record.Person) string {
-	names := make([]string, len(people))
-	for i, who := range people {
+func (l *lines) holders(holders []record.Holder) string {
+	names := make([]string, len(holders))
+	for i, who := range holders {
 		names[i] = l.name(string(who))
 	}
 	return strings.Join(names, ", ")
@@ -132,7 +132,7 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 	switch who := done.Removed; {
 	case done.Merged:
 		out.say("next: commit the merge, and push")
-	case who != "" && !people.HasLeft(who):
+	case who != "" && !people.HasLeft(record.Person(who)):
 		out.say("next: if %s is leaving the project, mark them as having left with ledger leave %s; then commit %s and %s/, and push",
 			out.name(string(who)), handle(people, string(who)), settings.PeopleFile, access.Dir)
 	default:
@@ -148,7 +148,7 @@ func writeGranted(out *lines, done encryption.Changed) {
 	who := done.Locked[0]
 	name, file := out.name(string(who)), access.Path(who)
 	if done.Granted {
-		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(who), file)
+		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(record.Person(who)), file)
 		file = access.Dir + "/"
 	} else {
 		out.say("locked the ring for %s, in %s, and staged it", name, file)
@@ -178,15 +178,15 @@ func sayChanged(out *lines, done encryption.Changed) {
 func ownFile(people record.People, e access.Entry) string {
 	// A possessive takes the bare name: "Dana (left)'s" reads badly.
 	if e.Request {
-		return people.Label(string(e.Person)) + "'s request for access"
+		return people.Label(string(e.Holder)) + "'s request for access"
 	}
-	return people.Label(string(e.Person)) + "'s access file"
+	return people.Label(string(e.Holder)) + "'s access file"
 }
 
 // sayRemoved says which of the Removed person's files done removed, if any.
 func sayRemoved(out *lines, done encryption.Changed) {
 	who := done.Removed
-	file, asked := access.Entry{Person: who}, access.Entry{Person: who, Request: true}
+	file, asked := access.Entry{Holder: who}, access.Entry{Holder: who, Request: true}
 	switch {
 	case done.Answered:
 		out.say("removed %s, %s, and %s, the request beside it, answered", file.Path(), ownFile(out.people, file), asked.Path())
@@ -228,9 +228,9 @@ func newAccessListCommand(deps Deps) *cobra.Command {
 			out := &lines{w: deps.Out, people: p.Rules().People}
 			for _, h := range holders {
 				if h.Request {
-					out.say("%s %s %s", out.name(string(h.Person)), h.Recipient, requestMarked)
+					out.say("%s %s %s", out.name(string(h.ID)), h.Recipient, requestMarked)
 				} else {
-					out.say("%s %s", out.name(string(h.Person)), h.Recipient)
+					out.say("%s %s", out.name(string(h.ID)), h.Recipient)
 				}
 			}
 			return out.err

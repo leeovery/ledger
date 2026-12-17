@@ -56,9 +56,9 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 	if err != nil {
 		return RequestedUnknown, err
 	}
-	mine, ok := find(entries, access.Entry{Person: person.ID})
+	mine, ok := find(entries, access.Entry{Holder: record.Holder(person.ID)})
 	if !ok {
-		mine, ok = find(entries, access.Entry{Person: person.ID, Request: true})
+		mine, ok = find(entries, access.Entry{Holder: record.Holder(person.ID), Request: true})
 	}
 	if !ok {
 		return RequestedNeeded, nil
@@ -70,7 +70,7 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 // files in conflict, as unsettled refuses them: their request, read alone,
 // as it needs none of them; unsettled where they have none.
 func askedInMerge(p project.Project, held keys.Held, person record.Named[record.Person], unsettled error) (Requested, error) {
-	request := access.Entry{Person: person.ID, Request: true}
+	request := access.Entry{Holder: record.Holder(person.ID), Request: true}
 	if _, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(request.Path()))); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return RequestedUnknown, unsettled
@@ -155,7 +155,7 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 	if err := ensureNoAccess(cur, person); err != nil {
 		return Changed{}, err
 	}
-	asked, ok := cur.find(access.Entry{Person: person.ID, Request: true})
+	asked, ok := cur.find(access.Entry{Holder: record.Holder(person.ID), Request: true})
 	if !ok {
 		name := handle(p, person)
 		return Changed{}, &refusedError{
@@ -167,12 +167,12 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 	if err != nil {
 		return Changed{}, err
 	}
-	f := file{access.Path(person.ID), locked.Encode()}
+	f := file{access.Path(record.Holder(person.ID)), locked.Encode()}
 	ch := change{run: accessCommand("ledger access add"), fresh: &f, removed: []string{asked.Path()}, staging: []string{asked.Path(), f.path}}
 	if err := a.apply(ctx, p, ch); err != nil {
 		return Changed{}, err
 	}
-	return Changed{Locked: []record.Person{person.ID}, Granted: true}, nil
+	return Changed{Locked: []record.Holder{record.Holder(person.ID)}, Granted: true}, nil
 }
 
 // Waiting are the people of p still on the project who have asked for
@@ -199,7 +199,7 @@ func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	}
 	out := make([]record.Person, len(requests))
 	for i, e := range requests {
-		out[i] = e.Person
+		out[i] = record.Person(e.Holder)
 	}
 	return out, nil
 }

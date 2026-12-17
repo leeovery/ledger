@@ -20,6 +20,9 @@ type (
 	// Contact is a contact's id: someone outside Ledger whose answer or word
 	// the record carries (D5pgvw).
 	Contact string
+	// Holder is the id of one who may hold access to an encrypted record,
+	// which names their access file (D34w9t).
+	Holder string
 )
 
 // The letters a person's id and a contact's start with, before a digit

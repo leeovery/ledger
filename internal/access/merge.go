@@ -173,7 +173,7 @@ func Merged(base, ours, theirs Held, people record.People) (Held, []Fault) {
 		}
 	}
 	for e := range out {
-		if _, granted := out[Entry{Person: e.Person}]; e.Request && granted {
+		if _, granted := out[Entry{Holder: e.Holder}]; e.Request && granted {
 			delete(out, e)
 		}
 	}
@@ -216,8 +216,8 @@ func twoKeys(e Entry, people record.People) Fault {
 	return Fault{
 		Path: e.Path(),
 		Why: fmt.Sprintf("is %s for one public key on one side of the merge and another on the other, each changed since they parted, and %s keeps one key",
-			e.kind(), people.Name(string(e.Person))),
-		Fix: "undo the merge with git merge --abort; on the branch whose key " + people.Label(string(e.Person)) +
+			e.kind(), people.Name(string(e.Holder))),
+		Fix: "undo the merge with git merge --abort; on the branch whose key " + people.Label(string(e.Holder)) +
 			" doesn't keep, put " + e.Path() + " back as it was where the branches parted, and commit it; then merge again",
 	}
 }

@@ -37,7 +37,7 @@ type Access struct {
 // Holder is one of a project's access files, or a request for access.
 type Holder struct {
 	Name      string        // the file's name in .ledger/access
-	Person    record.Person // whose it is
+	ID        record.Holder // whose it is
 	Recipient string        // the public key it locks the ring for, or asks with
 	// Request is whether it is a request for access, which locks no ring,
 	// and which only a grant makes an access file.
@@ -49,10 +49,10 @@ type Changed struct {
 	// Key is the project key it added to the ring; "" where it added none.
 	Key crypt.KeyID
 	// Locked are the people whose access files it locked the ring in.
-	Locked []record.Person
+	Locked []record.Holder
 	// Removed is the person whose access file, or request, it removed; ""
 	// where none.
-	Removed record.Person
+	Removed record.Holder
 	// Answered is whether it removed the Removed person's request too,
 	// answered, beside their access file.
 	Answered bool
@@ -102,7 +102,7 @@ func (a Access) List(ctx context.Context, p project.Project) ([]Holder, error) {
 	slices.SortFunc(entries, func(x, y entry) int { return strings.Compare(x.Name(), y.Name()) })
 	out := make([]Holder, len(entries))
 	for i, e := range entries {
-		out[i] = Holder{Name: e.Name(), Person: e.Person, Recipient: e.file.Recipient(), Request: e.Request}
+		out[i] = Holder{Name: e.Name(), ID: e.Holder, Recipient: e.file.Recipient(), Request: e.Request}
 	}
 	return out, nil
 }
@@ -126,7 +126,7 @@ func (a Access) Add(ctx context.Context, p project.Project, held []age.Identity,
 	if err := ensureNoAccess(cur, person); err != nil {
 		return Changed{}, err
 	}
-	if asked, ok := cur.find(access.Entry{Person: person.ID, Request: true}); ok {
+	if asked, ok := cur.find(access.Entry{Holder: record.Holder(person.ID), Request: true}); ok {
 		return Changed{}, &refusedError{
 			why: fmt.Sprintf("%s has asked for access already, in %s, with the public key of their own key", person.Name, asked.Path()),
 			fix: "grant it, with ledger access add " + handle(p, person),
@@ -136,18 +136,18 @@ func (a Access) Add(ctx context.Context, p project.Project, held []age.Identity,
 	if err != nil {
 		return Changed{}, &refusedError{why: "can't give that key access: " + err.Error(), fix: "give the public key ledger key new or ledger key list printed, whole"}
 	}
-	f := file{access.Path(person.ID), locked.Encode()}
+	f := file{access.Path(record.Holder(person.ID)), locked.Encode()}
 	ch := change{run: accessCommand("ledger access add"), fresh: &f, staging: []string{f.path}}
 	if err := a.apply(ctx, p, ch); err != nil {
 		return Changed{}, err
 	}
-	return Changed{Locked: []record.Person{person.ID}}, nil
+	return Changed{Locked: []record.Holder{record.Holder(person.ID)}}, nil
 }
 
 // ensureNoAccess refuses giving person access where cur holds their access
 // file already, as a person keeps one.
 func ensureNoAccess(cur current, person record.Named[record.Person]) error {
-	if mine, ok := cur.find(access.Entry{Person: person.ID}); ok {
+	if mine, ok := cur.find(access.Entry{Holder: record.Holder(person.ID)}); ok {
 		return &refusedError{why: fmt.Sprintf("%s has access already: %s is theirs, and a person keeps one access file", person.Name, mine.Path())}
 	}
 	return nil
@@ -193,7 +193,7 @@ func (a Access) removeDeparted(ctx context.Context, p project.Project, held []ag
 		return Changed{}, err
 	}
 	if len(listed.DepartedOf(person.ID)) == 0 {
-		return Changed{}, &refusedError{why: fmt.Sprintf("%s has no access to take away: there's neither %s nor %s", person.Name, access.Path(person.ID), access.RequestPath(person.ID))}
+		return Changed{}, &refusedError{why: fmt.Sprintf("%s has no access to take away: there's neither %s nor %s", person.Name, access.Path(record.Holder(person.ID)), access.RequestPath(person.ID))}
 	}
 	return a.takeAll(ctx, p, held, person, "ledger access remove")
 }
@@ -254,7 +254,7 @@ func (a Access) drop(ctx context.Context, p project.Project, person record.Perso
 // only access file in cur, requests not counting, which would lock everyone
 // out of the record (D34w9t).
 func ensureNotLast(cur current, person record.Named[record.Person]) error {
-	if _, ok := cur.find(access.Entry{Person: person.ID}); !ok || len(cur.accessFiles()) > 1 {
+	if _, ok := cur.find(access.Entry{Holder: record.Holder(person.ID)}); !ok || len(cur.accessFiles()) > 1 {
 		return nil
 	}
 	return &refusedError{
@@ -269,8 +269,8 @@ func ensureNotLast(cur current, person record.Named[record.Person]) error {
 // answered, or alone.
 func removing(p project.Project, cur current, person record.Person) ([]string, error) {
 	var out []string
-	if _, ok := cur.find(access.Entry{Person: person}); ok {
-		out = append(out, access.Path(person))
+	if _, ok := cur.find(access.Entry{Holder: record.Holder(person)}); ok {
+		out = append(out, access.Path(record.Holder(person)))
 	}
 	asked := access.RequestPath(person)
 	_, err := os.Lstat(filepath.Join(p.Root, filepath.FromSlash(asked)))
@@ -286,16 +286,16 @@ func removing(p project.Project, cur current, person record.Person) ([]string, e
 // ensureAccess refuses taking away person's access where cur holds no
 // access file of theirs: none to take, or a request, which gives none.
 func ensureAccess(cur current, person record.Named[record.Person]) error {
-	if _, ok := cur.find(access.Entry{Person: person.ID}); ok {
+	if _, ok := cur.find(access.Entry{Holder: record.Holder(person.ID)}); ok {
 		return nil
 	}
-	if asked, ok := cur.find(access.Entry{Person: person.ID, Request: true}); ok {
+	if asked, ok := cur.find(access.Entry{Holder: record.Holder(person.ID), Request: true}); ok {
 		return &refusedError{
 			why: fmt.Sprintf("%s has no access to take away: %s asks for it, and gives none until granted", person.Name, asked.Path()),
 			fix: "to turn the request down, take it out with git rm " + asked.Path(),
 		}
 	}
-	return &refusedError{why: fmt.Sprintf("%s has no access to take away: there's no %s", person.Name, access.Path(person.ID))}
+	return &refusedError{why: fmt.Sprintf("%s has no access to take away: there's no %s", person.Name, access.Path(record.Holder(person.ID)))}
 }
 
 // Rotate adds a new project key to p's ring, as held opens it, and locks the
@@ -368,7 +368,7 @@ func (a Access) relocked(cur current, name string) (change, Changed, error) {
 			return change{}, Changed{}, err
 		}
 		ch.files = append(ch.files, file{e.Path(), locked.Encode()})
-		done.Locked = append(done.Locked, e.Person)
+		done.Locked = append(done.Locked, e.Holder)
 	}
 	return ch, done, nil
 }
@@ -376,11 +376,11 @@ func (a Access) relocked(cur current, name string) (change, Changed, error) {
 // takenFrom is what taking person's access away did, removing removed, the
 // files of theirs it took out.
 func takenFrom(person record.Person, removed []string) Changed {
-	file, asked := slices.Contains(removed, access.Path(person)), slices.Contains(removed, access.RequestPath(person))
+	file, asked := slices.Contains(removed, access.Path(record.Holder(person))), slices.Contains(removed, access.RequestPath(person))
 	if !file && !asked {
 		return Changed{}
 	}
-	return Changed{Removed: person, Answered: file && asked, Declined: asked && !file}
+	return Changed{Removed: record.Holder(person), Answered: file && asked, Declined: asked && !file}
 }
 
 // newestFrom is when a key made now is made, so it is newer than every key
@@ -493,7 +493,7 @@ func (c current) accessFiles() []entry {
 // without is cur but person's access file and request; cur itself where
 // person is "".
 func (c current) without(person record.Person) current {
-	c.entries = slices.DeleteFunc(slices.Clone(c.entries), func(e entry) bool { return e.Person == person })
+	c.entries = slices.DeleteFunc(slices.Clone(c.entries), func(e entry) bool { return e.Holder == record.Holder(person) })
 	return c
 }
 

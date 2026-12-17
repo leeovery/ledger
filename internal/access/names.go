@@ -14,15 +14,15 @@ import (
 // id.
 const requestSuffix = ".request"
 
-// Path is the path of person's access file, from the repository's root:
-// every access file is named by its person's id (D34w9t).
-func Path(person record.Person) string { return Dir + "/" + string(person) }
+// Path is the path of holder's access file, from the repository's root:
+// every access file is named by its holder's id (D34w9t).
+func Path(holder record.Holder) string { return Dir + "/" + string(holder) }
 
 // RequestPath is the path of person's request for access, from the
 // repository's root: their id and ".request". It holds only their public
 // key, and nothing locks the ring for it; granting it renames it to their
 // access file (D873ft, D34w9t).
-func RequestPath(person record.Person) string { return Path(person) + requestSuffix }
+func RequestPath(person record.Person) string { return Path(record.Holder(person)) + requestSuffix }
 
 // Ignored reports whether the file named name in Dir is passed over, as a
 // dotfile, such as the .DS_Store a file manager leaves, is.
@@ -58,22 +58,22 @@ func nameOf(name string) (id string, request, ok bool) {
 func EntryNamed(name string) (Entry, bool) {
 	id, request, ok := nameOf(name)
 	person, err := record.ParsePersonID(id)
-	return Entry{Person: person, Request: request}, ok && err == nil
+	return Entry{Holder: record.Holder(person), Request: request}, ok && err == nil
 }
 
 // Entry is a file in Dir, as its name reads: one person's access file, or
 // their request for access.
 type Entry struct {
-	Person  record.Person
+	Holder  record.Holder
 	Request bool
 }
 
 // Name is the entry's file's name in Dir.
 func (e Entry) Name() string {
 	if e.Request {
-		return string(e.Person) + requestSuffix
+		return string(e.Holder) + requestSuffix
 	}
-	return string(e.Person)
+	return string(e.Holder)
 }
 
 // Path is the entry's path from the repository's root.
@@ -133,7 +133,7 @@ func (l Listing) Refused() []Fault {
 // that departed holds, as taking them away takes.
 func (l Listing) RefusedBut(person record.Person) []Fault {
 	without := l
-	without.Departed = slices.DeleteFunc(slices.Clone(l.Departed), func(d Departure) bool { return d.Person == person })
+	without.Departed = slices.DeleteFunc(slices.Clone(l.Departed), func(d Departure) bool { return d.Holder == record.Holder(person) })
 	return without.Refused()
 }
 
@@ -142,7 +142,7 @@ func (l Listing) RefusedBut(person record.Person) []Fault {
 func (l Listing) DepartedOf(person record.Person) []Entry {
 	var out []Entry
 	for _, d := range l.Departed {
-		if d.Person == person {
+		if d.Holder == record.Holder(person) {
 			out = append(out, d.Entry)
 		}
 	}
@@ -159,25 +159,25 @@ func (l Listing) DepartedOf(person record.Person) []Entry {
 func Entries(names []string, people record.People) Listing {
 	var l Listing
 	var read []Entry
-	granted := make(map[record.Person]bool)
+	granted := make(map[record.Holder]bool)
 	for _, name := range names {
 		e, shaped := EntryNamed(name)
 		switch {
 		case Ignored(name):
-		case shaped && !people.Has(e.Person):
+		case shaped && !people.Has(record.Person(e.Holder)):
 			l.Unlisted = append(l.Unlisted, e)
-		case !shaped || !people.Has(e.Person):
+		case !shaped:
 			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
-		case people.HasLeft(e.Person):
+		case people.HasLeft(record.Person(e.Holder)):
 			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people)})
 		default:
 			read = append(read, e)
-			granted[e.Person] = granted[e.Person] || !e.Request
+			granted[e.Holder] = granted[e.Holder] || !e.Request
 		}
 	}
 	for _, e := range read {
-		if e.Request && granted[e.Person] {
-			l.Answered = append(l.Answered, answered(e, Entry{Person: e.Person}, people))
+		if e.Request && granted[e.Holder] {
+			l.Answered = append(l.Answered, answered(e, Entry{Holder: e.Holder}, people))
 			continue
 		}
 		l.Entries = append(l.Entries, e)
@@ -231,7 +231,7 @@ func takeOut(path string) string {
 // unlisted is e, the access file or request of a person's id the people
 // don't list.
 func unlisted(e Entry) Fault {
-	return Fault{Path: e.Path(), Why: fmt.Sprintf("is %s of %s", e.kind(), record.UnlistedWhy(e.Person)), Fix: record.UnlistedFix(e.Person)}
+	return Fault{Path: e.Path(), Why: fmt.Sprintf("is %s of %s", e.kind(), record.UnlistedWhy(record.Person(e.Holder))), Fix: record.UnlistedFix(record.Person(e.Holder))}
 }
 
 // departed is e, the access file or request of one of people who has left:
@@ -240,8 +240,8 @@ func unlisted(e Entry) Fault {
 func departed(e Entry, people record.People) Fault {
 	return Fault{
 		Path: e.Path(),
-		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(e.Person)),
-		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Person))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
+		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(record.Person(e.Holder))),
+		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Holder))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
 	}
 }
 
@@ -250,7 +250,7 @@ func answered(request, granted Entry, people record.People) Fault {
 	return Fault{
 		Path: request.Path(),
 		Why: fmt.Sprintf("asks for access for %s, who has it in %s, so it asks for nothing, and is passed over",
-			people.Name(string(request.Person)), granted.Path()),
+			people.Name(string(request.Holder)), granted.Path()),
 		Fix: "take the request out with git rm " + request.Path(),
 	}
 }

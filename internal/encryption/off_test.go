@@ -53,7 +53,7 @@ func TestDisableTakesTheFiltersLinesOutCutsEachAccessFileAndTurnsTheSettingOff(t
 		t.Fatalf("Disable() error = %v", err)
 	}
 
-	if !slices.Equal(got.Cut, []record.Person{leeID, samID}) {
+	if !slices.Equal(got.Cut, []record.Holder{leeID, samID}) {
 		t.Errorf("Disable() cut %q, want Lee's and Sam's", got.Cut)
 	}
 	if got, want := e.read(t, ".ledger/.gitattributes"), string(attributes.Union()); got != want {
@@ -83,7 +83,7 @@ func TestDisableLeavesEachRequestForAccessAsItIs(t *testing.T) {
 		t.Fatalf("Disable() error = %v", err)
 	}
 
-	if !slices.Equal(got.Cut, []record.Person{leeID}) {
+	if !slices.Equal(got.Cut, []record.Holder{leeID}) {
 		t.Errorf("Disable() cut %q, want Lee's alone", got.Cut)
 	}
 	if request := e.read(t, ".ledger/access/"+samID+".request"); request != "recipient: "+asking+"\n" {

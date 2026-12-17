@@ -183,7 +183,7 @@ func TestAddLocksTheRingForTheKeyGivenInThePersonsAccessFileAndStagesItAlone(t *
 			if ring := e.opens(t, samID, sam); !slices.Equal(keyIDs(ring), keyIDs(e.ring)) {
 				t.Errorf("Sam's key opens %v, want the ring as it was, %v", ring, e.ring)
 			}
-			if want := []record.Person{samID}; got.Key != "" || !slices.Equal(got.Locked, want) || got.Removed != "" || got.Granted {
+			if want := []record.Holder{samID}; got.Key != "" || !slices.Equal(got.Locked, want) || got.Removed != "" || got.Granted {
 				t.Errorf("Add(%s) = %+v, want Sam's access file locked alone", who, got)
 			}
 			staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") })
@@ -213,7 +213,7 @@ func TestRotateAddsANewKeyToTheRingAndLocksItForEveryAccessFile(t *testing.T) {
 			t.Errorf("%s's key opens %v after Rotate(), want the old ring and the new key, %v", who, keyIDs(ring), want)
 		}
 	}
-	if !slices.Equal(got.Locked, []record.Person{leeID, samID}) || got.Removed != "" {
+	if !slices.Equal(got.Locked, []record.Holder{leeID, samID}) || got.Removed != "" {
 		t.Errorf("Rotate() = %+v, want Lee and Sam locked again, none removed", got)
 	}
 	if staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") }); !slices.Equal(staged, []string{stageAccess}) {
@@ -244,7 +244,7 @@ func TestRemoveTakesTheFileAwayAndLocksANewRingForEveryoneLeft(t *testing.T) {
 			t.Errorf("%s's key opens %v after Remove(Sam), want the old ring and the new key, %v", who, keyIDs(ring), want)
 		}
 	}
-	if !slices.Equal(got.Locked, []record.Person{leeID, kimID}) || got.Removed != samID || got.Answered {
+	if !slices.Equal(got.Locked, []record.Holder{leeID, kimID}) || got.Removed != samID || got.Answered {
 		t.Errorf("Remove(Sam) = %+v, want Lee and Kim locked again, Sam removed, and no request with Sam's access file", got)
 	}
 	if staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") }); !slices.Equal(staged, []string{stageAccess}) {
@@ -259,7 +259,7 @@ func TestRemoveTakesAwayTheAccessOfOneWhoHasLeft(t *testing.T) {
 
 	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Kim")
 
-	if err != nil || got.Removed != kimID || !slices.Equal(got.Locked, []record.Person{leeID}) {
+	if err != nil || got.Removed != kimID || !slices.Equal(got.Locked, []record.Holder{leeID}) {
 		t.Errorf("Remove(Kim), Kim having left = %+v, %v; want Kim's access file removed, and Lee locked again", got, err)
 	}
 }
@@ -943,8 +943,8 @@ func TestListNamesEachAccessFileAndRequestAndItsPublicKeyPassingOverDotfiles(t *
 	got, err := e.access().List(t.Context(), e.project(t))
 
 	want := []encryption.Holder{
-		{Name: leeID, Person: leeID, Recipient: e.lee.Recipient()},
-		{Name: samID + ".request", Person: samID, Recipient: sam, Request: true},
+		{Name: leeID, ID: leeID, Recipient: e.lee.Recipient()},
+		{Name: samID + ".request", ID: samID, Recipient: sam, Request: true},
 	}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("List() = %+v, %v; want %+v, Sam's a request, locking no ring", got, err, want)

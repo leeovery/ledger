@@ -185,7 +185,7 @@ func TestGrantRenamesTheRequestToTheAccessFileLockingTheRingForItsKey(t *testing
 	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", samID+".request")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Sam's request after Grant(Sam): %v, want it gone, renamed to the access file", err)
 	}
-	if !slices.Equal(got.Locked, []record.Person{samID}) || !got.Granted || !slices.Contains(ran(e.git), stageSamsGrant) {
+	if !slices.Equal(got.Locked, []record.Holder{samID}) || !got.Granted || !slices.Contains(ran(e.git), stageSamsGrant) {
 		t.Errorf("Grant(Sam) = %+v, ran %q; want Sam's request granted, and both its paths staged", got, ran(e.git))
 	}
 }

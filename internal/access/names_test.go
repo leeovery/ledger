@@ -26,7 +26,7 @@ func TestAPersonsAccessFileIsNamedByTheirIDAndTheirRequestByItAndRequest(t *test
 func TestEntriesReadsEachPersonsAccessFileAndRequestPassingOverDotfiles(t *testing.T) {
 	got := access.Entries([]string{".DS_Store", "p4tq8n", "p8nbdy.request"}, people)
 
-	want := []access.Entry{{Person: "p4tq8n"}, {Person: "p8nbdy", Request: true}}
+	want := []access.Entry{{Holder: "p4tq8n"}, {Holder: "p8nbdy", Request: true}}
 	if !slices.Equal(got.Entries, want) || len(got.Misnamed) != 0 || len(got.Answered) != 0 {
 		t.Errorf("Entries() = %+v; want %+v, and none misnamed or answered", got, want)
 	}
@@ -37,7 +37,7 @@ func TestEntriesKeepsTheOrderOfTheNamesGiven(t *testing.T) {
 
 	got := access.Entries([]string{"p4tq8n", "p6gc8z.request", "p8nbdy"}, ria)
 
-	want := []access.Entry{{Person: "p4tq8n"}, {Person: "p6gc8z", Request: true}, {Person: "p8nbdy"}}
+	want := []access.Entry{{Holder: "p4tq8n"}, {Holder: "p6gc8z", Request: true}, {Holder: "p8nbdy"}}
 	if !slices.Equal(got.Entries, want) {
 		t.Errorf("Entries() = %+v, want %+v, in the order given", got.Entries, want)
 	}
@@ -66,8 +66,8 @@ func TestEntriesRefusesTheAccessFileOrRequestOfAnIDThePeopleDontListSayingToPutT
 		file access.Entry
 		kind string
 	}{
-		{"an access file", access.Entry{Person: "p9zzzz"}, "an access file"},
-		{"a request", access.Entry{Person: "p9zzzz", Request: true}, "a request for access"},
+		{"an access file", access.Entry{Holder: "p9zzzz"}, "an access file"},
+		{"a request", access.Entry{Holder: "p9zzzz", Request: true}, "a request for access"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestEntriesRefusesTheAccessFileOrRequestOfAnIDThePeopleDontListSayingToPutT
 				Why:  "is " + tt.kind + " of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it",
 				Fix:  "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz",
 			}
-			if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{tt.file}) ||
+			if !slices.Equal(got.Entries, []access.Entry{{Holder: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{tt.file}) ||
 				len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
 				t.Errorf("Entries(Lee's and %s) = %+v, refusing %+v; want Lee's read, and %s unlisted, refused as %+v", tt.file.Name(), got, got.Refused(), tt.file.Name(), want)
 			}
@@ -98,8 +98,8 @@ func TestEntriesRefusesEachAccessFileAndRequestOfOneWhoHasLeftSayingToRemoveThem
 		}
 	}
 	want := []access.Fault{fault(".ledger/access/p3t6h5", "an access file"), fault(".ledger/access/p3t6h5.request", "a request for access")}
-	theirs := []access.Entry{{Person: "p3t6h5"}, {Person: "p3t6h5", Request: true}}
-	if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Refused(), want) || !slices.Equal(got.DepartedOf("p3t6h5"), theirs) {
+	theirs := []access.Entry{{Holder: "p3t6h5"}, {Holder: "p3t6h5", Request: true}}
+	if !slices.Equal(got.Entries, []access.Entry{{Holder: "p4tq8n"}}) || !slices.Equal(got.Refused(), want) || !slices.Equal(got.DepartedOf("p3t6h5"), theirs) {
 		t.Errorf("Entries(Dana's, Dana having left, and Lee's) = %+v, refusing %+v; want Lee's alone read, and Dana's refused as %+v", got, got.Refused(), want)
 	}
 	if refused := got.RefusedBut("p3t6h5"); len(refused) != 0 {
@@ -115,7 +115,7 @@ func TestEntriesPassesOverARequestBesideItsPersonsAccessFileAsAnswered(t *testin
 		Why:  "asks for access for Sam, who has it in .ledger/access/p8nbdy, so it asks for nothing, and is passed over",
 		Fix:  "take the request out with git rm .ledger/access/p8nbdy.request",
 	}
-	if !slices.Equal(got.Entries, []access.Entry{{Person: "p8nbdy"}}) || len(got.Misnamed) != 0 || !slices.Equal(got.Answered, []access.Fault{want}) {
+	if !slices.Equal(got.Entries, []access.Entry{{Holder: "p8nbdy"}}) || len(got.Misnamed) != 0 || !slices.Equal(got.Answered, []access.Fault{want}) {
 		t.Errorf("Entries(Sam's access file and request) = %+v; want Sam's access file alone, and the request answered: %+v", got, want)
 	}
 }
@@ -145,7 +145,7 @@ func TestReadRefusesAFileThatIsntWhatItsNameSays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, file := access.Entry{Person: "p8nbdy", Request: true}, access.Entry{Person: "p8nbdy"}
+	request, file := access.Entry{Holder: "p8nbdy", Request: true}, access.Entry{Holder: "p8nbdy"}
 
 	tests := []struct {
 		name string

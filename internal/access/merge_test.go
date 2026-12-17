@@ -102,7 +102,7 @@ func TestHeldReadsEachFileOfThePeopleStillOnTheProject(t *testing.T) {
 
 	got, faults := files.Held(merging)
 
-	if len(faults) != 0 || len(got) != 2 || got[access.Entry{Person: "p4tq8n"}].Recipient() != lee || got[access.Entry{Person: "p6gc8z", Request: true}].Recipient() != kim {
+	if len(faults) != 0 || len(got) != 2 || got[access.Entry{Holder: "p4tq8n"}].Recipient() != lee || got[access.Entry{Holder: "p6gc8z", Request: true}].Recipient() != kim {
 		t.Errorf("Held() = %v, refusing %+v; want Lee's access file and Kim's request alone, Dana having left and desk no one's", got, faults)
 	}
 }
@@ -219,8 +219,8 @@ func TestEntryNamedReadsANameByItsShape(t *testing.T) {
 		want access.Entry
 		ok   bool
 	}{
-		{"p8nbdy", access.Entry{Person: "p8nbdy"}, true},
-		{"p8nbdy.request", access.Entry{Person: "p8nbdy", Request: true}, true},
+		{"p8nbdy", access.Entry{Holder: "p8nbdy"}, true},
+		{"p8nbdy.request", access.Entry{Holder: "p8nbdy", Request: true}, true},
 		{"c7hw2d", access.Entry{}, false},
 		{"desk", access.Entry{}, false},
 		{".p8nbdy", access.Entry{}, false},

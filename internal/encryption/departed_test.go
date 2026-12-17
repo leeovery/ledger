@@ -92,7 +92,7 @@ func TestRemoveTakesTheRequestAloneOfOneWhoHasLeftAndMakesANewKey(t *testing.T) 
 
 	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Kim")
 
-	if err != nil || got.Removed != kimID || !got.Declined || got.Key == "" || !slices.Equal(got.Locked, []record.Person{leeID}) {
+	if err != nil || got.Removed != kimID || !got.Declined || got.Key == "" || !slices.Equal(got.Locked, []record.Holder{leeID}) {
 		t.Errorf("Remove(Kim), Kim's request alone, Kim having left = %+v, %v; want the request removed, a new key, and Lee locked again", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", kimID+".request")); !errors.Is(err, fs.ErrNotExist) {
@@ -175,7 +175,7 @@ func TestWaitingLeavesOutTheRequestOfOneWhoHasLeftWhichListShows(t *testing.T) {
 		t.Errorf("Waiting() = %v, %v; want %v: Kim has left", waiting, err, want)
 	}
 	listed, err := e.access().List(t.Context(), e.project(t))
-	if err != nil || len(listed) != 3 || listed[1].Person != kimID {
+	if err != nil || len(listed) != 3 || listed[1].ID != kimID {
 		t.Errorf("List() = %+v, %v; want Lee's, Kim's and Sam's, Kim's shown until taken away", listed, err)
 	}
 }

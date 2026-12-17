@@ -32,7 +32,7 @@ type Disabled struct {
 	CheckedOut []string
 	// Cut are the people whose access files it cut to their public keys,
 	// kept so that turning encryption on again locks the new ring for each.
-	Cut []record.Person
+	Cut []record.Holder
 }
 
 // Disable turns encryption off for p's record (D103). It refuses a record
@@ -113,7 +113,7 @@ type offPlan struct {
 	checkedOut []string        // the files it checked out again first
 	attributes file            // the record's attributes, the filter's lines taken out
 	access     []file          // each access file, cut to its public key
-	cut        []record.Person // whose they are
+	cut        []record.Holder // whose they are
 	settings   file            // encrypt turned off
 }
 
@@ -163,7 +163,7 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 			continue
 		}
 		pl.access = append(pl.access, file{e.Path(), e.file.Cut().Encode()})
-		pl.cut = append(pl.cut, e.Person)
+		pl.cut = append(pl.cut, e.Holder)
 	}
 	return pl, nil
 }
