@@ -36,10 +36,10 @@ func main() {
 // run builds Ledger's dependencies, runs the command args name, and returns
 // the exit code: 0 done, 1 failed or refused, 2 a usage error, 130
 // interrupted. From the environment, Ledger reads the PATH, where it finds
-// the ledger git's hooks and filter call, and gh, which keeps the check on
-// GitHub's secret; LEDGER_KEY, a key given beside
-// the keys folder; and XDG_CONFIG_HOME, or else HOME, for where the keys
-// folder is. The git it runs inherits it all, as git reads its own there.
+// the ledger git's hooks and filter call, and gh, which keeps the secret of
+// the check on GitHub; LEDGER_KEY, a key given beside the keys folder; and
+// XDG_CONFIG_HOME, or else HOME, for where the keys folder is. The git and
+// gh it runs inherit it all, as each reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
@@ -54,7 +54,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	grants := encryption.Access{Git: git.Exec{}, Now: time.Now}
 	services := people.ServiceAdder{Git: git.Exec{}, NewService: record.RandomService, Access: grants}
 	removes := people.ServiceRemover{Git: git.Exec{}, Now: time.Now, Access: grants}
-	signedIn := gh.CLI{Runner: gh.Exec{}}
+	hub := gh.CLI{Runner: gh.Exec{}}
 	deps := cli.Deps{
 		Version:        version,
 		Open:           func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
@@ -81,8 +81,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		NewContact:     record.RandomContact,
 		ServiceAdder:   services,
 		ServiceRemover: removes,
-		GitHubOn:       github.Enabler{Git: git.Exec{}, GitHub: signedIn, Service: services, Version: version},
-		GitHubOff:      github.Disabler{Git: git.Exec{}, GitHub: signedIn, Service: removes},
+		GitHubOn:       github.Enabler{Git: git.Exec{}, GitHub: hub, Service: services, Version: version},
+		GitHubOff:      github.Disabler{Git: git.Exec{}, GitHub: hub, Service: removes},
 		Repinner:       github.Repinner{Git: git.Exec{}, Version: version},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
