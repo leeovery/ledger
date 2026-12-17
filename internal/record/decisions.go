@@ -3,6 +3,7 @@ package record
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // ensureDecision holds a decision to the rules on replacing and updating,
@@ -16,20 +17,24 @@ func (s *State) ensureDecision(e Entry) error {
 			return err
 		}
 	}
-	if err := s.ensureAgreedByOwner(e); err != nil {
+	if err := s.ensureAgreedByOthers(e); err != nil {
 		return err
 	}
 	if s.claudesCall(e) && (len(e.Replaces) > 0 || len(e.Updates) > 0) {
-		return claudesReplacing(e, s.rules.Owner)
+		return s.claudesReplacing(e)
 	}
 	return nil
 }
 
 // claudesReplacing is the refusal of a call of Claude's own that replaces
-// or updates a decision, saying to give what it rests on as relies_on,
-// where it gives none.
-func claudesReplacing(e Entry, owner Person) error {
-	refused := fmt.Sprintf("a call of Claude's own can't replace or update a decision until %s agrees it", owner)
+// or updates a decision, naming whose agreement it waits on, and saying to
+// give what it rests on as relies_on, where it gives none.
+func (s *State) claudesReplacing(e Entry) error {
+	waits := "a person"
+	if e.With != "" {
+		waits = s.rules.People.Name(string(e.With))
+	}
+	refused := fmt.Sprintf("a call of Claude's own can't replace or update a decision until %s agrees it", waits)
 	if len(e.ReliesOn) > 0 {
 		return errors.New(refused)
 	}
@@ -77,28 +82,20 @@ func (s *State) ensureInForce(field, verb string, kind Kind, id ID) error {
 	return nil
 }
 
-// ensureAgreedByOwner holds a decision's agreed to the rule that only the
-// owner agrees, and never their own decision.
-func (s *State) ensureAgreedByOwner(e Entry) error {
-	for _, p := range e.Agreed {
-		if p != s.rules.Owner {
-			return fmt.Errorf("agreed names %s, but only %s agrees a decision", p, s.rules.Owner)
-		}
-		if e.By == s.rules.Owner {
-			return fmt.Errorf("agreed names %s, whose decision it is", p)
-		}
+// ensureAgreedByOthers holds a decision's agreed to the rule that no one
+// agrees their own decision. Anyone else may (D2gns6).
+func (s *State) ensureAgreedByOthers(e Entry) error {
+	if slices.Contains(e.Agreed, e.By) {
+		return fmt.Errorf("agreed names %s, whose decision it is", s.rules.People.Name(string(e.By)))
 	}
 	return nil
 }
 
-// ensureAgree holds an agree entry to its rules, in order: only the owner
-// agrees, and each id it names is a decision already recorded and not the
-// owner's own. An agree is always later than what it agrees, so the agrees
-// a decision has are those after it.
+// ensureAgree holds an agree entry to its rules, in order: each id it names
+// is a decision already recorded and not its own author's. Anyone may agree
+// (D2gns6). An agree is always later than what it agrees, so the agrees a
+// decision has are those after it.
 func (s *State) ensureAgree(e Entry) error {
-	if e.By != s.rules.Owner {
-		return fmt.Errorf("only %s agrees a decision, not %s", s.rules.Owner, e.By)
-	}
 	ref := reference{what: "agreeing", kinds: s.rules.Kinds.changedBy(TypeAgree)}
 	for _, id := range e.IDs {
 		kind, known := s.rules.Kinds.Of(id)
@@ -109,8 +106,11 @@ func (s *State) ensureAgree(e Entry) error {
 		if !made {
 			return fmt.Errorf("agreeing %s, which isn't recorded yet: an agree comes after the decisions it agrees", id)
 		}
-		if decision.By == e.By {
-			return fmt.Errorf("agreeing %s, which is %s's own decision", id, e.By)
+		switch {
+		case decision.By == e.By && e.By == Claude:
+			return fmt.Errorf("agreeing %s, Claude's own call: %s", id, claudeAgreesNothing)
+		case decision.By == e.By:
+			return fmt.Errorf("agreeing %s, which is %s's own decision", id, s.rules.People.Name(string(e.By)))
 		}
 	}
 	return nil

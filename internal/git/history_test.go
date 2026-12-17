@@ -283,6 +283,24 @@ func TestDefaultBasesAreWhereTheTipMeetsEachRef(t *testing.T) {
 	}
 }
 
+func TestChangingReadsEachCommitAndItsParents(t *testing.T) {
+	const (
+		tip    = "3333333333333333333333333333333333333333"
+		merge  = "5555555555555555555555555555555555555555"
+		parent = "6666666666666666666666666666666666666666"
+		root   = "7777777777777777777777777777777777777777"
+	)
+	fake := gittest.New().Stdout("log --full-history --format=%H %P --exclude=refs/stash --all --end-of-options "+tip+" ^"+remoteTip+" ^"+localTip+" -- :(top,literal).ledger.toml",
+		merge+" "+parent+" "+tip+"\n"+root+"\n")
+
+	got, err := git.Repo{Runner: fake}.Changing(t.Context(), tip, []string{remoteTip, localTip}, ".ledger.toml")
+
+	want := []git.Parented{{Commit: merge, Parents: []string{parent, tip}}, {Commit: root, Parents: []string{}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Changing() = %+v, %v; want %+v", got, err, want)
+	}
+}
+
 func TestMergeBase(t *testing.T) {
 	tests := []struct {
 		name   string

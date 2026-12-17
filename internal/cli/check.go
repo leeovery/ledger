@@ -24,7 +24,13 @@ func newCheckCommand(deps Deps) *cobra.Command {
 		Short: "Check the record, its session files and its pages",
 		Long: "Check the record: the log replays, nothing committed is changed or removed, each id named exists, and the " +
 			"pages cite only what is in force or open. It checks the working tree; with --staged, what the next commit " +
-			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. Where that " +
+			"holds; with --commit, a commit, each by the .ledger.toml it holds, and passing one that holds none. The working tree " +
+			"or the index at a format older than this Ledger writes is refused, saying to run ledger migrate, unless the record is locked on this machine; " +
+			"a commit at an older format, and each commit a check keeps, is read through the migrations, in memory, and never refused as older. " +
+			"Lines of the log from before format 7, which name a person by name, in by, for, agreed or a session file's section, a question for no one, " +
+			"Claude's entry with no one in with, a session file's heading by its path, or a spec or a session file by its path in evidence, are refused once wherever they sit, " +
+			"as a merge, a squash, a rebase, a cherry-pick or a stash of a branch that never migrated brings them, saying how to undo what brought them " +
+			"and bring them in again once migrated; every other command that reads the log, and ledger add, refuses them the same way. Where that " +
 			".ledger.toml keeps the record encrypted, it refuses a file under .ledger/ that git stored with a line left plain, " +
 			"as a machine without Ledger's filter stores it. Where the record is locked on this machine, it checks none of " +
 			"its content, and says so, naming the first line no key here opens. It prints " +
@@ -51,12 +57,8 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if subject.FromGit() {
-				// Located, not opened, so the format is known only from the
-				// settings the subject holds.
-				sayNotice(deps.Err, project.OlderNotice(result.Format, p.Writes()))
-			}
 			if result.Lock.Locked() {
+				sayNotice(deps.Err, olderLocked(p))
 				sayNotice(deps.Err, checkedLocked(result.Lock))
 			}
 			if asJSON {

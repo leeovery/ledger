@@ -43,7 +43,7 @@ A new entry that relies on the replacement doesn't settle it. The old entry stay
 # E8493a still holds, resting on F6qmwc now
 ledger add <<'EOF'
 {"type": "keep", "by": "Sam",
- "said": "sessions/2026-12-16.md#retries",
+ "said": "retries",
  "id": "E8493a", "relies_on": ["F6qmwc"]}
 EOF
 ```
@@ -54,7 +54,7 @@ keep E8493a
 
 Ledger now reads E8493a as resting on F6qmwc, so `ledger affected` and the summary stop naming it. Nothing else about E8493a changes, and `ledger show E8493a` lists the keep. A later keep overrides an earlier one.
 
-Claude keeps its own calls. A keep of your decision, or of one you agreed, is yours to make.
+Claude keeps its own calls. A keep of a person's decision, or of a call a person agreed, is for a person to make, never Claude.
 
 ## Exit codes
 

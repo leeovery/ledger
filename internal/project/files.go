@@ -84,10 +84,14 @@ func (f Files) Unreported(ctx context.Context, n int) (string, record.Absence, e
 	return file, why, err
 }
 
+// researchDir holds the research reports, from the repository's root.
+const researchDir = Dir + "/research"
+
 // reportFiles are the research reports tree holds in .ledger/research/, by
-// number, each its file's name.
+// number, each its file's name: of two with one number, which the check
+// refuses, the first by name.
 func reportFiles(tree fs.FS) (map[int]string, error) {
-	entries, err := fs.ReadDir(tree, path.Join(Dir, "research"))
+	entries, err := fs.ReadDir(tree, researchDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -96,11 +100,41 @@ func reportFiles(tree fs.FS) (map[int]string, error) {
 	}
 	files := make(map[int]string)
 	for _, e := range entries {
-		if n, ok := reportNumber(e.Name()); ok && !e.IsDir() {
+		n, ok := reportNumber(e.Name())
+		if _, taken := files[n]; ok && !taken && !e.IsDir() {
 			files[n] = e.Name()
 		}
 	}
 	return files, nil
+}
+
+// SharedReport is a research report two or more files are: its id, and
+// those files, each from the repository's root, in order.
+type SharedReport struct {
+	ID    record.ID
+	Files []string
+}
+
+// SharedReports are the research reports among files, each a path from the
+// repository's root, that two or more files in .ledger/research/ are, in
+// order of their numbers: the record names a report by its number alone, so
+// each number is one file's.
+func SharedReports(files []string) []SharedReport {
+	byNumber := make(map[int][]string)
+	for _, f := range files {
+		name, in := strings.CutPrefix(f, researchDir+"/")
+		if n, ok := reportNumber(name); in && ok && !strings.Contains(name, "/") {
+			byNumber[n] = append(byNumber[n], f)
+		}
+	}
+	var shared []SharedReport
+	for _, n := range slices.Sorted(maps.Keys(byNumber)) {
+		if len(byNumber[n]) > 1 {
+			id := record.ID(fmt.Sprintf("%s%d", record.ResearchPrefix, n))
+			shared = append(shared, SharedReport{ID: id, Files: slices.Sorted(slices.Values(byNumber[n]))})
+		}
+	}
+	return shared
 }
 
 // reportNumber reads a report's number from the start of its file name.

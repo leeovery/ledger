@@ -14,9 +14,9 @@ func TestAddRefuses(t *testing.T) {
 	}{
 		// who
 		{
-			name:  "someone beyond the owner, Claude and the people",
+			name:  "someone who isn't one of the people, nor Claude",
 			entry: dec("by", "Natasha"),
-			want:  `new entry: by must be one of Lee, Claude or Dalia, not "Natasha"`,
+			want:  "new entry: by names Natasha, who isn't one of the people, nor Claude",
 		},
 
 		// the fields of each type
@@ -33,7 +33,7 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "said on a retag",
 			given: []obj{dec()},
-			entry: retag("ids", ids("D1"), "said", said),
+			entry: retag("ids", ids("D1"), "said", saidJSON),
 			want:  "new entry: unknown field said on a retag",
 		},
 		{
@@ -53,8 +53,61 @@ func TestAddRefuses(t *testing.T) {
 		},
 		{
 			name:  "a list holding a number",
+			entry: dec("rules_out", []any{1}),
+			want:  "new entry: rules_out must be a list of strings",
+		},
+		{
+			name:  "cites holding a number",
 			entry: dec("cites", []any{1}),
-			want:  "new entry: cites must be a list of strings",
+			want:  "new entry: cites must be " + placeShape,
+		},
+		{
+			name:  "cites given as one place, not a list",
+			entry: dec("cites", saidJSON),
+			want:  "new entry: cites must be a list, each " + placeShape,
+		},
+		{
+			name:  "said given as a number",
+			entry: dec("said", 3),
+			want:  "new entry: said must be " + placeShape,
+		},
+		{
+			name:  "said given a member a section hasn't",
+			entry: dec("said", obj{"day": "2026-12-01", "file": "x.md", "heading": "the-ipad-key"}),
+			want:  "new entry: said must be " + placeShape,
+		},
+		{
+			name:  "said's day that is no day",
+			entry: dec("said", obj{"day": "1 Dec", "heading": "the-ipad-key"}),
+			want:  `new entry: said's day must be a day, such as 2026-12-11, not "1 Dec"`,
+		},
+		{
+			name:  "said naming by name someone who isn't one of the people",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "Sam", "heading": "the-ipad-key"}),
+			want: "new entry: said names Sam, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "said naming a contact's id",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "c7hw2d", "heading": "the-ipad-key"}),
+			want: "new entry: said names c7hw2d, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "cites naming a contact by name",
+			entry: dec("cites", []any{obj{"day": "2026-12-01", "person": "counsel", "heading": "the-ipad-key"}}),
+			want: "new entry: cites names counsel, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "said naming Claude's session file",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "Claude", "heading": "the-ipad-key"}),
+			want:  "new entry: said names a section of Claude's session file, but Claude keeps none: a session file is a person's",
+		},
+		{
+			name:  "said naming today's session file, which isn't there",
+			entry: dec("said", "the-ipad-key"),
+			want:  "new entry: said .ledger/sessions/2026/12/11-p4tq8n.md#the-ipad-key, but .ledger/sessions/2026/12/11-p4tq8n.md does not exist",
 		},
 		{
 			name:  "true or false given as a word",
@@ -191,23 +244,18 @@ func TestAddRefuses(t *testing.T) {
 			want:  "new entry: a call of Claude's own can't replace or update a decision until Lee agrees it",
 		},
 		{
-			name:  "agreed naming someone but the owner",
-			entry: dec("by", "Claude", "agreed", ids("Dalia")),
-			want:  "new entry: agreed names Dalia, but only Lee agrees a decision",
-		},
-		{
-			name:  "the owner agreeing their own decision on it",
+			name:  "a person agreeing their own decision on it",
 			entry: dec("agreed", ids("Lee")),
 			want:  "new entry: agreed names Lee, whose decision it is",
 		},
 		{
-			name:  "an agree by someone but the owner",
+			name:  "Claude agreeing its own call",
 			given: []obj{dec("by", "Claude")},
 			entry: change("agree", "by", "Claude", "ids", ids("D1")),
-			want:  "new entry: only Lee agrees a decision, not Claude",
+			want:  "new entry: agreeing D1, Claude's own call: Claude agrees nothing, as a person agrees Claude's calls",
 		},
 		{
-			name:  "agreeing the owner's own decision",
+			name:  "a person agreeing their own decision",
 			given: []obj{dec()},
 			entry: change("agree", "ids", ids("D1")),
 			want:  "new entry: agreeing D1, which is Lee's own decision",
@@ -233,8 +281,8 @@ func TestAddRefuses(t *testing.T) {
 		// questions
 		{
 			name:  "a question for someone unknown",
-			entry: question("for", "counsel"),
-			want:  `new entry: for must be one of Lee, Claude or Dalia, not "counsel"`,
+			entry: question("for", "Natasha"),
+			want:  "new entry: for names Natasha, who isn't one of the people, nor Claude",
 		},
 		{
 			name:  "a note on a question that doesn't exist",
@@ -301,28 +349,10 @@ func TestAddRefuses(t *testing.T) {
 			want:  "new entry: answered by F1, which is not a decision",
 		},
 		{
-			name:  "the owner's question answered by Claude's own call",
-			given: []obj{dec("by", "Claude"), question()},
-			entry: change("answer", "id", "Q1", "decision", "D1"),
-			want:  "new entry: Q1 is Lee's to answer, and D1 is Claude's, not agreed by Lee: name decisions that are Lee's or agreed",
-		},
-		{
-			name:  "the owner's question answered by one of the people's decisions, not agreed",
-			given: []obj{dec(), dec("by", "Dalia"), question()},
-			entry: change("answer", "by", "Claude", "id", "Q1", "decisions", ids("D1", "D2")),
-			want:  "new entry: Q1 is Lee's to answer, and D2 is Dalia's, not agreed by Lee: name decisions that are Lee's or agreed",
-		},
-		{
-			name:  "the owner's question dropped by someone else",
-			given: []obj{question()},
-			entry: change("answer", "by", "Claude", "id", "Q1", "dropped", "moot"),
-			want:  "new entry: Q1 is Lee's to answer: Lee drops it, or decisions that are Lee's or agreed answer it",
-		},
-		{
 			name:  "assigning a question to someone unknown",
 			given: []obj{question()},
 			entry: change("assign", "ids", ids("Q1"), "for", "nobody"),
-			want:  `new entry: for must be one of Lee, Claude or Dalia, not "nobody"`,
+			want:  "new entry: for names nobody, who isn't one of the people, nor Claude",
 		},
 		{
 			name:  "assigning a decision",
@@ -559,11 +589,11 @@ func TestAddRefusesRelyingOnWhereItHasNoPlace(t *testing.T) {
 func TestAddReportsEveryProblemWithWhatAnEntryNames(t *testing.T) {
 	w := newWorld(t)
 
-	_, err := w.add(dec("relies_on", ids("D8", "D9"), "said", "sessions/2026-12-01.md#nowhere"))
+	_, err := w.add(dec("relies_on", ids("D8", "D9"), "said", obj{"day": "2026-12-01", "heading": "nowhere"}))
 
 	want := "new entry: relies on D8, which does not exist\n" +
 		"new entry: relies on D9, which does not exist\n" +
-		`new entry: said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
+		`new entry: said .ledger/sessions/2026/12/01-p4tq8n.md#nowhere, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
 	if err == nil || err.Error() != want {
 		t.Errorf("add() error = %v,\nwant %s", err, want)
 	}

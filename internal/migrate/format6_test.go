@@ -13,7 +13,7 @@ import (
 
 // brings6 is what format 6 brings, as migrate says it.
 const brings6 = "random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
-	"so a branch merges or rebases as the project does, with nothing renumbered"
+	"with nothing renumbered"
 
 func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
 	const filterLines = "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
@@ -33,12 +33,11 @@ func TestMigrationToFormat6WritesTheUnionLinesAndNothingElse(t *testing.T) {
 				write(t, p.Root, attributes.File, tt.before)
 			}
 			before := snapshot(t, p.Root)
-			m := migrate.Migrator{Migrations: migrate.Migrations()}
+			m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 			r, err := m.Migrate(t.Context(), p)
 
-			did := "wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, " +
-				"when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead"
+			did := "wrote the union lines into .ledger/.gitattributes"
 			want := migrate.Report{From: 5, To: 6, Applied: []migrate.Applied{{To: 6, Did: did, Brings: brings6}},
 				Changed: []string{attributes.File, settings.File}}
 			if err != nil || !reflect.DeepEqual(r, want) {
@@ -67,7 +66,7 @@ func TestMigrationToFormat6LeavesUnionLinesThereAsTheyAre(t *testing.T) {
 	write(t, p.Root, settings.File, "format = 5\nowner = \"Lee\"\n")
 	there := string(attributes.Union()) + string(filter.Attributes())
 	write(t, p.Root, attributes.File, there)
-	m := migrate.Migrator{Migrations: migrate.Migrations()}
+	m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 	r, err := m.Migrate(t.Context(), p)
 

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
@@ -19,11 +21,14 @@ type judged struct {
 }
 
 // judge judges the record as the subject holds it: the log replays; each
-// entry's said and cites are in a place's form, naming a session file or a
-// frozen one, and the ids it names exist; each line the subject adds names
-// only the people the settings know now; no session file uses a heading
-// twice; and each page cites only what is in force or open. It reports a
-// heading, the evidence path of an entry in force or a research report the
+// entry's said and cites are in a place's form, naming a session file's
+// section or a heading in a frozen file, and the ids it names exist; each
+// line the subject adds names only the people the settings know now; no
+// session file uses a heading twice; from format 7, each file under
+// sessions/ is a session file, named for a person's id, no live spec is
+// named as a built spec is, and no two research reports have one number,
+// as fileProblems says; and each page cites only what is in force or open.
+// It reports a heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
 // report a page cites that the subject lacks; an entry of the settings'
@@ -36,7 +41,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	}
 	var j judged
 	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings)...)
-	headings, err := sessionHeadings(v.tree)
+	named, err := fileProblems(v)
 	if err != nil {
 		return judged{}, err
 	}
@@ -45,7 +50,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	j.problems = slices.Concat(l.problems, headings)
+	j.problems = slices.Concat(l.problems, named)
 	if state != nil {
 		cited := citations(pages.read, state, reports)
 		j.problems = append(j.problems, cited.problems...)
@@ -62,9 +67,9 @@ type logJudged struct {
 }
 
 // judgeLog judges the subject's log and what its entries name, holding each
-// line the subject holds of its own to the people its rules know now. It
-// gives the record replayed, or nil where it doesn't replay, and the
-// research reports.
+// line the subject adds, as ifAdded says, to the people its rules know now
+// and to who speaks. It gives the record replayed, or nil where it doesn't
+// replay, and the research reports.
 func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.State, record.Reports, logJudged, error) {
 	rules := v.p.Rules()
 	log, err := read(v.tree, project.LogPath)
@@ -79,12 +84,19 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	if err != nil {
 		return nil, record.Reports{}, logJudged{}, err
 	}
+	texts := record.LineTexts(log.data)
 	var j logJudged
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
-		if err := rules.EnsurePeople(l.Entry); err != nil && !v.held[l.Num] {
-			j.problems = append(j.problems, logProblems(&record.LineError{Num: l.Num, Err: err})...)
+		var refused []error
+		if err := rules.EnsurePeople(l.Entry); err != nil {
+			refused = append(refused, &record.LineError{Num: l.Num, Err: err})
 		}
+		found, err := v.ifAdded(l, texts[l.Num-1], refused)
+		if err != nil {
+			return nil, record.Reports{}, logJudged{}, err
+		}
+		j.problems = append(j.problems, found...)
 	}
 	state, err := record.Replay(lines, rules)
 	// A log that doesn't replay can't say which entries are in force, so
@@ -103,8 +115,30 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(state.References(l)...)...)
+		found, err := v.ifAdded(l, texts[l.Num-1], state.Speaks(l))
+		if err != nil {
+			return nil, record.Reports{}, logJudged{}, err
+		}
+		j.problems = append(j.problems, found...)
 	}
 	return state, reports, j, nil
+}
+
+// ifAdded are refused, the refusals of the subject's line l, whose text is
+// text, as findings, where the subject adds l: none where a ref holds it,
+// or a commit before the format the subject is at held it, which is asked
+// only of a line a rule refuses, as it asks git.
+func (v subjectView) ifAdded(l record.Line, text string, refused []error) ([]Finding, error) {
+	if len(refused) == 0 || v.held[l.Num] {
+		return nil, nil
+	}
+	if v.lineage.earlier != nil {
+		earlier, err := v.lineage.earlier()
+		if err != nil || earlier[text] {
+			return nil, err
+		}
+	}
+	return logProblems(refused...), nil
 }
 
 // unreplayed is why the log, text, doesn't replay, on its line, with how to
@@ -148,35 +182,103 @@ func logProblems(errs ...error) []Finding {
 	return out
 }
 
-// sessionHeadings are the headings each session file uses twice: a said
+// fileProblems are the problems with the record's files in v: each heading
+// a session file uses twice; and, from format 7, each file under sessions/
+// outside the layout, by year, month and a person's id, each live spec
+// named as a built spec is, and each research report sharing its number. A
+// commit before format 7, read through the migrations, keeps the files its
+// own format let it hold, such as a note under sessions/, so it is held to
+// the first rule alone, as accessFindings holds its access files to none.
+// Nothing compares a session file's person with the people now: someone
+// taken out keeps their session files, as their entries stay valid (D90).
+func fileProblems(v subjectView) ([]Finding, error) {
+	folder := project.SessionFiles(v.tree.Files())
+	var problems []Finding
+	for _, s := range folder.Sessions {
+		repeated, err := sessionHeadings(v.tree, project.SessionFile(s))
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, repeated...)
+	}
+	if beforePeople(v.format) {
+		return problems, nil
+	}
+	return slices.Concat(problems, outsideLayout(folder.Outside), specNames(v.tree), sharedReports(v.tree)), nil
+}
+
+// outsideLayout are the problems with files, those under sessions/ outside
+// the layout: each is no session file.
+func outsideLayout(files []string) []Finding {
+	problems := make([]Finding, len(files))
+	for i, f := range files {
+		problems[i] = Finding{File: f, Text: fmt.Sprintf(
+			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id, or out of sessions/ where it holds no talk",
+			record.SessionLayout)}
+	}
+	return problems
+}
+
+// specNames are the problems with the names of the live specs in tree: a
+// live spec named as a built spec is, as the record names a spec by its
+// name, live or built (D2raru), so the two would read as one, the built
+// one's sign-off the live one's.
+func specNames(tree project.Tree) []Finding {
+	var problems []Finding
+	for _, f := range tree.Files() {
+		if !record.IsLiveSpec(f) {
+			continue
+		}
+		name, _ := record.SpecNameOf(strings.TrimPrefix(f, project.Dir+"/"))
+		if !tree.Holds(path.Join(project.Dir, name.Built())) {
+			continue
+		}
+		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+			"is named %s, as the built spec %s is: the record names a spec by its name, live or built, so rename this one with git mv, to a name no spec has",
+			name, name.Built())})
+	}
+	return problems
+}
+
+// sharedReports are the problems with the research reports in tree: each
+// file after the first that one report is, naming the first, as the record
+// names a report by its number alone, so they would read as one, however
+// many share it.
+func sharedReports(tree project.Tree) []Finding {
+	var problems []Finding
+	for _, r := range project.SharedReports(tree.Files()) {
+		for _, f := range r.Files[1:] {
+			problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+				"is research report %s, as %s is: the record names a report by its number, so each number is one file's; rename all but one of them with git mv, each to a number no report has",
+				r.ID, r.Files[0])})
+		}
+	}
+	return problems
+}
+
+// sessionHeadings are the headings the session file f uses twice: a said
 // names a session file's heading by its slug alone, so each is used once.
 // Union, or a commit replayed onto a branch holding its text, repeats a
 // section (D121), so the refusal says to take the later copy out, whole.
-func sessionHeadings(tree fs.FS) ([]Finding, error) {
-	files, err := project.SessionFiles(tree)
+func sessionHeadings(tree fs.FS, f string) ([]Finding, error) {
+	text, err := fs.ReadFile(tree, f)
 	if err != nil {
 		return nil, err
 	}
 	var problems []Finding
-	for _, f := range files {
-		text, err := fs.ReadFile(tree, f)
-		if err != nil {
-			return nil, err
-		}
-		first := make(map[string]int)
-		for _, h := range markdown.Headings(string(text)) {
-			slug := h.Path[len(h.Path)-1]
-			at, seen := first[slug]
-			switch {
-			case slug == "":
-			case seen:
-				problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
-					"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
-						"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading; "+
-						"delete several from the bottom up, or check again after each, because deleting one moves the lines below it", slug, at, h.Line)})
-			default:
-				first[slug] = h.Line
-			}
+	first := make(map[string]int)
+	for _, h := range markdown.Headings(string(text)) {
+		slug := h.Path[len(h.Path)-1]
+		at, seen := first[slug]
+		switch {
+		case slug == "":
+		case seen:
+			problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
+				"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
+					"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading; "+
+					"delete several from the bottom up, or check again after each, because deleting one moves the lines below it", slug, at, h.Line)})
+		default:
+			first[slug] = h.Line
 		}
 	}
 	return problems, nil

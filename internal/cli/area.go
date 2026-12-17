@@ -42,7 +42,7 @@ func newAreaCommand(deps Deps) *cobra.Command {
 				}
 				return writeJSON(deps.Out, r)
 			}
-			return writeArea(deps.Out, v, specs)
+			return writeArea(deps.Out, v, specs, state.Rules().People)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the area as JSON")
@@ -53,9 +53,10 @@ func newAreaCommand(deps Deps) *cobra.Command {
 // says where its entries stand, a blank line between kinds. A line leaves out
 // what the title says, and the specs citing an entry follow it, indented. A
 // question part of another the area shows is listed under it, indented.
-// Where nothing stands in the area, it says so.
-func writeArea(w io.Writer, v record.AreaView, specs project.Specs) error {
-	out := &lines{w: w}
+// Where nothing stands in the area, it says so. It names each person by
+// their current name in people.
+func writeArea(w io.Writer, v record.AreaView, specs project.Specs, people record.People) error {
+	out := &lines{w: w, people: people}
 	if !slices.ContainsFunc(v.Parts, func(p record.ViewPart) bool { return len(p.Entries) > 0 }) {
 		nones := make([]string, len(v.Parts))
 		for i, p := range v.Parts {
@@ -84,11 +85,11 @@ func writeArea(w io.Writer, v record.AreaView, specs project.Specs) error {
 func writeBranches(out *lines, indent string, k record.Kind, tree []record.Branch, specs project.Specs) {
 	for _, b := range tree {
 		h := b.History
-		details := standing(h)
+		standing := out.standing(h)
 		if k.Stands != record.StandingStatus {
-			details = details[1:]
+			standing = standing[1:]
 		}
-		out.say("%s%s", indent, entryLine(h, details...))
+		out.say("%s%s", indent, entryLine(h, append(out.from(h), standing...)...))
 		writeCitingSpecs(out, indent+"  ", specs.Citing(h.Entry.ID))
 		writeBranches(out, indent+"  ", k, b.Parts, specs)
 	}

@@ -95,7 +95,7 @@ func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *te
 	out, err := f.gitMay("commit", "-q", "-m", "encryption off")
 
 	want := "took Ledger's filter out of .ledger/.gitattributes, so git stores .ledger/ as it is on disk\n" +
-		"cut each access file to its public key, kept for when encryption is turned on again: lee\n" +
+		"cut each access file to its public key, kept for when encryption is turned on again: Lee\n" +
 		"set encrypt = false in .ledger.toml\n" +
 		"staged .ledger/ again, plain, and .ledger.toml\n" +
 		"next: commit .ledger.toml and .ledger/; the record's history keeps its ciphertext\n"
@@ -110,8 +110,8 @@ func TestTurningEncryptionOffStoresTheRecordPlainAndCommitsThroughTheHooks(t *te
 			t.Errorf("git stores %s as %q once encryption is off, want it plain, as on disk", path, blob)
 		}
 	}
-	if blob := f.git("cat-file", "blob", "HEAD:.ledger/access/lee"); !strings.HasPrefix(blob, "recipient: age1pq1") || strings.Count(blob, "\n") != 1 {
-		t.Errorf("git stores access/lee as %q once encryption is off, want its recipient line alone", blob)
+	if blob := f.git("cat-file", "blob", "HEAD:.ledger/access/"+lee); !strings.HasPrefix(blob, "recipient: age1pq1") || strings.Count(blob, "\n") != 1 {
+		t.Errorf("git stores Lee's access file as %q once encryption is off, want its recipient line alone", blob)
 	}
 	if blob := f.git("cat-file", "blob", "HEAD:"+attributes.File); blob != string(attributes.Union()) {
 		t.Errorf("git stores %s as %q once encryption is off, want the union lines alone, %q", attributes.File, blob, attributes.Union())
@@ -151,7 +151,7 @@ func TestTheHooksRefuseAnEncryptedSessionFileChangedBeforeItsEnd(t *testing.T) {
 
 	out, err := f.gitMay("commit", "-q", "-am", "rewrite the talk")
 
-	want := ".ledger/sessions/2026-12-01.md:5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
+	want := sessionFile + ":5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
 	if err == nil || !strings.Contains(out, want) || strings.Contains(out, "locked") {
 		t.Errorf("git commit of a session file rewritten before its end = %v, %q; want the pre-commit check to refuse it, %q", err, out, want)
 	}
@@ -291,7 +291,7 @@ func TestAPlainRecordsChecksReadNoKeysAndSayWhatTheyAlwaysSaid(t *testing.T) {
 
 	code, stdout, stderr := f.ledger("", "check", "--staged")
 
-	want := ".ledger/sessions/2026-12-01.md:5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
+	want := sessionFile + ":5: changes what HEAD holds: a session file is only ever added to, at its end; put HEAD's text back\n"
 	if code != 1 || stdout != want || stderr != "" {
 		t.Errorf("ledger check --staged of a plain record = %d, stdout %q, stderr %q; want 1, %q, and no keys read", code, stdout, stderr, want)
 	}

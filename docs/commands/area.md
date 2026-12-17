@@ -12,14 +12,14 @@ ledger area billing
 ```text
 decisions in force:
 D5qmcp 2026-12-16: Bill yearly
-  cited by specs: specs/billing.md
+  cited by specs: .ledger/specs/billing.md
 D89cwm 2026-12-16: Invoices as PDF
-  cited by specs: specs/billing.md
+  cited by specs: .ledger/specs/billing.md
 D3yg8y 2026-12-16: Sign off specs/billing.md
 
 questions open:
 Q3arcf 2026-12-16, for Sam: Do refunds pro-rate?
-  cited by specs: specs/billing.md
+  cited by specs: .ledger/specs/billing.md
   Q8a6mx 2026-12-16, for Sam: Is a refund paid back to the card?
 
 findings in force:
@@ -29,7 +29,7 @@ experiments at any status:
 E8493a 2026-12-16, running: Retry timing
 ```
 
-It prints up to four lists, leaving out any that would be empty. Under an entry, `cited by specs:` names every spec citing it, live or built. D3yg8y has no such line, because no spec cites D3yg8y: D3yg8y is the sign-off, naming the spec in `evidence`.
+It prints up to four lists, leaving out any that would be empty. Under an entry, `cited by specs:` names every spec citing it, live or built. D3yg8y has no such line, because no spec cites D3yg8y: D3yg8y is the sign-off, naming the spec in `specs`.
 
 ## Usage
 

@@ -27,6 +27,15 @@ func IsBuiltSpec(f string) bool {
 	return strings.HasPrefix(path.Clean(f), BuiltSpecsDir+"/")
 }
 
+// IsNamedSpec reports whether f, a path from the repository's root, is a
+// spec the record can name by its name, record.SpecName: a live spec, or a
+// built spec directly in the built specs' folder.
+func IsNamedSpec(f string) bool {
+	rel, ok := strings.CutPrefix(f, Dir+"/")
+	_, named := record.SpecNameOf(rel)
+	return ok && named
+}
+
 // Freezes reports whether the file at f, a path from the repository's root,
 // never changes once committed: a built spec, or a file the settings s
 // freeze.
@@ -146,13 +155,13 @@ func (ss Specs) Live() Specs {
 	return slices.DeleteFunc(slices.Clone(ss), func(s Spec) bool { return s.Built })
 }
 
-// Citing are the paths, from .ledger/, of the specs that cite id, in order;
-// an empty list, not nil, where none does.
+// Citing are the paths, from the repository's root, of the specs that cite
+// id, in order; an empty list, not nil, where none does.
 func (ss Specs) Citing(id record.ID) []string {
 	paths := []string{}
 	for _, s := range ss {
 		if slices.Contains(s.Cites, id) {
-			paths = append(paths, s.Path)
+			paths = append(paths, path.Join(Dir, s.Path))
 		}
 	}
 	return paths

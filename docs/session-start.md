@@ -4,7 +4,7 @@ Each time you start a new Claude Code session in your project, Ledger tells Clau
 
 ## Try it
 
-`ledger init` adds a Claude Code hook, the session-start hook, to `.claude/settings.json`. You don't run anything yourself. Sam is the owner: you, in your own project. To see what Claude sees, run the command the session-start hook runs.
+`ledger init` adds a Claude Code hook, the session-start hook, to `.claude/settings.json`. You don't run anything yourself. Sam is you, the day after a talk on billing. To see what Claude sees, run the command the hook runs.
 
 ```sh
 # Print what Claude reads at each session start
@@ -15,13 +15,14 @@ ledger agent
 
 ```text
 # Where the record stands
-read first: .ledger/now.md, then .ledger/sessions/2026-12-16.md, the latest session file
-today's session file: .ledger/sessions/2026-12-16.md, started
+at the keyboard: Sam
+read first: .ledger/now.md, then .ledger/sessions/2026/12/16-p545sb.md, Sam's latest session file
+today's session file: .ledger/sessions/2026/12/17-p545sb.md, not started
 in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 waiting on Sam:
 open questions for Sam: 1, all below
 - Q3arcf: Do refunds pro-rate?
-Claude's calls not agreed: D89cwm
+Claude's calls from their sessions, not agreed: D89cwm
 affected: E8493a
 live specs: none
 ```
@@ -40,12 +41,13 @@ The practice follows, under `# How to keep the record`. [`ledger agent`: what Cl
 
 | Line | Tells Claude |
 |---|---|
-| `read first` | `now.md`, then the latest session file |
-| `today's session file` | Whether today's file is started |
+| `at the keyboard` | Whose session it is, or `onboard first` for someone new |
+| `read first` | `now.md`, then your latest session file, then those others wrote since |
+| `today's session file` | Your file for today, and whether it's started |
 | `git hooks are off` | Shown only if they're off, with the fix |
 | `in the record` | Counts in force, open and running |
 | `open questions for Sam` | The count, then the first ten |
-| `Claude's calls not agreed` | Decisions waiting on Sam to agree, the first ten by id |
+| `Claude's calls from their sessions` | Calls Claude made in Sam's sessions, not yet agreed, the first ten by id |
 | `affected` | Entries in force or open that rest on something since replaced or withdrawn, the first ten by id |
 | `live specs` | The count, then every spec in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
@@ -62,14 +64,14 @@ The summary says the same of the Claude Code setup: a hook missing from `.claude
 
 - The session-start hook runs `ledger hook session-start`, which prints the same text as `ledger agent`.
 - The practice lives in the binary, so upgrading Ledger updates it in every project.
-- The summary and the practice together run to about 100 lines, most of them the practice. Each open question for Sam adds a line, up to ten. Each live spec adds a line too, however many there are.
-- A page past its limit is for Claude to tidy, and Claude never raises it with you. Your time goes on the product, not on the size of a file.
+- The summary and the practice together run to about 140 lines, most of them the practice. Each open question for Sam adds a line, up to ten. Each live spec adds a line too, however many there are.
+- A page past its limit is for Claude to tidy, and Claude never raises it with you.
 - If Ledger can't read the record, the error takes the place of the summary, and the practice still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
 
 ## Reference
 
 - [`ledger hook`: what Ledger's git and Claude Code hooks run](commands/hook.md): the session-start hook.
-- [Settings: what `.ledger.toml` holds](settings.md): the owner the summary names.
+- [Several people: one record, each with sessions of their own](people.md): the person at the keyboard.
 - [Formats: the record keeps up with Ledger](formats.md): what the summary says about the format.
 - [Glossary](glossary.md): each term, defined once.
 

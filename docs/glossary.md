@@ -2,11 +2,11 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Access file:** a file in `.ledger/access/` of an encrypted record, one for each key that can read it, such as `.ledger/access/dana`. It holds that public key, then the ring, encrypted so only that key opens it. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
+**Access file:** a file in `.ledger/access/` of an encrypted record, one for each person who can read it, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them.
 
 **Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced or withdrawn. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
-**Agreed:** a decision Claude made that the owner has agreed. The owner is named in `agreed` on the decision, or in a later agree entry. An agreed decision is no longer a Claude's call.
+**Agreed:** a decision Claude made that a person has agreed. That person is named in `agreed` on the decision, or in a later agree entry. Any person may agree one, never Claude. An agreed decision is no longer a Claude's call.
 
 **Answered:** a question closed by an answer entry. The answer names the decisions that settle the question, or drops it, saying why. A question is answered once.
 
@@ -16,11 +16,13 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Clash:** two different entries with one id, most often one from each side of a merge or rebase. `ledger check` and the git hooks refuse it, naming the line to rename, and you mend it by hand. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) has the steps.
 
-**Claude's call:** a decision Claude made that the owner hasn't agreed. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
+**Claude's call:** a decision Claude made that no person has agreed. It waits on the person whose session made it, named in `with`. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
 **Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
+
+**Contact:** someone outside Ledger whose answer or word the record carries, such as counsel or a supplier. A contact has an id starting with c, such as c5ax4c, and a name, listed in `.ledger/people.toml`. A question names a contact to ask in `ask`, and an entry recording their word names them in `from`. `ledger contact add` adds one.
 
 **Decision:** an entry for a choice, with who made it and why. Decision ids start with D, such as D7k2mx.
 
@@ -59,7 +61,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
-**Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says to ask someone who can read the record for access, and names your keys folder. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
+**Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 
 **`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 
@@ -82,17 +84,23 @@ Ledger checks every id a page cites before each commit.
 
 **Part:** a question that belongs to a larger one, naming it in `part_of`. `ledger show` lists a question's parts, and `ledger area` indents each part under its question.
 
+**Person:** someone who uses Ledger: they join, and talk with Claude in sessions of their own. A person has an id starting with p, such as p545sb, and a name as a label, listed in `.ledger/people.toml`. Ledger prints the current name, so renaming someone changes one line. People are equals: there is no owner.
+
+**Person at the keyboard:** the person this machine belongs to, by the id `ledger.person` gives in git's config. Claude talks to them by name, and the summary lists what waits on them. A question that names no one is for them, and they sign off a spec. If the id names no one in the project, Claude onboards them with `ledger join` first.
+
 **Pow:** short for piece of work. Either means the same, and Claude reads both.
 
 **Project key:** a key that seals the lines of one encrypted record. Each project has its own. `ledger encrypt on` makes the first, in a new ring, even when turning encryption on again after `off`. `ledger access remove` and `ledger access rotate` each add a new one to the ring.
 
-**Question:** an entry for something not yet settled, with who answers it. That's the owner, unless the question names someone else. Question ids start with Q.
+**Question:** an entry for something not yet settled, with who answers it: a person, or Claude, named in `for`. A question that names no one is for the person at the keyboard. It may name a contact to ask, in `ask`. Question ids start with Q.
 
 **Refusal:** Ledger stopping a command, a commit or a push, or blocking an edit Claude tries. Where there's a fix, the next line starts `fix:`.
 
 **Replaced:** out of force, because a later entry of the same kind names it in `replaces`, with a reason. The replaced entry stays in the log, and `ledger show` says what replaced it.
 
 **Report:** a message that stops nothing. `ledger check`, the git hooks, `ledger init` and `ledger migrate` print it after `report:`, and the summary gives the same words without the prefix.
+
+**Request:** a file in `.ledger/access/` asking for access to an encrypted record, named by the person's id and `.request`, such as `.ledger/access/p57dyh.request`. `ledger join` writes it, holding only the public key of your key. It gives no access, and nothing encrypts the ring for it. `ledger access add NAME` grants it, renaming it to your access file. A request beside your access file asks for nothing, so Ledger passes over it.
 
 **Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
 
@@ -104,13 +112,13 @@ Ledger checks every id a page cites before each commit.
 
 **Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start`, which prints the summary and the practice when you start a new session, after a `/clear` and after a compaction. A resumed session gets nothing.
 
-**Session file:** one file a day of talk, `.ledger/sessions/<date>.md`. Claude writes it as you talk, and once it's committed, only adds to its end. An entry names the section where it settled.
+**Session file:** one file for each person's day of talk, `.ledger/sessions/<year>/<month>/<day>-<person id>.md`, such as `.ledger/sessions/2026/12/16-p545sb.md`. Claude writes it as you talk, and once it's committed, only adds to its end. An entry names in `said` the heading of the section where it settled.
 
-**Setup guide:** what `ledger setup` prints, for Claude to follow: the steps Claude takes with the owner to set a project up for Ledger. Printing it changes nothing.
+**Setup guide:** what `ledger setup` prints, for Claude to follow: the steps Claude takes with whoever sets the project up for Ledger. Printing it changes nothing.
 
 **Setup prompt:** the few lines in the README's quick start that you paste into Claude Code. They have Claude install Ledger if it's missing, then run `ledger setup` and follow the setup guide.
 
-**Sign-off:** a decision naming a spec in `evidence`, with the commit the spec was agreed at in its text. It is the owner's decision whenever the owner says go ahead, read or not. A spec with a sign-off in force is signed off.
+**Sign-off:** a decision naming a spec in `specs`, with the commit the spec was agreed at in its text. The person at the keyboard signs off: the sign-off is their decision whenever they say go ahead, read or not. A spec with a sign-off in force is signed off.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 
@@ -120,17 +128,15 @@ Ledger checks every id a page cites before each commit.
 
 **The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger migrate` changes a line already there, besides a clash mended by hand.
 
-**The owner:** the person `owner` names in `.ledger.toml`, such as Sam. Claude's calls wait on the owner to agree them, and questions go to the owner unless they name someone else.
-
 **The practice:** the second part of what `ledger agent` prints, after the summary: how Claude keeps the record. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists its sections, and `ledger agent spec` prints the practice for specs.
 
 **The record:** the log, the session files and the research reports in `.ledger/`, and the pages that cite them. A page can live outside `.ledger/`, such as `CLAUDE.md`.
 
-**The summary:** the first part of what `ledger agent` prints, before the practice. It says what to read first, how much is in force and running, and what waits on the owner. It then lists the live specs, and any page past its limit.
+**The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit.
 
 **Type:** what an entry is, named in its `type` field. There are twelve. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made.
 
-**Union:** the rule git merges the log and the session files by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so the two files don't conflict when you merge or rebase on your machine.
+**Union:** the rule git merges the log, the session files and `.ledger/people.toml` by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so the files don't conflict when you merge or rebase on your machine.
 
 **Updated:** a decision that a later decision names in `updates`, adding to it. Both stay in force.
 

@@ -43,7 +43,7 @@ ledger setup
 
 The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and you "the person you're working with". The steps come down to these. Claude:
 
-- confirms with you who the owner is;
+- asks your name, as the person setting the project up, unless it's set up already;
 - runs `ledger init` in the main checkout, and does what each fix line says, with your agreement;
 - writes `product.md` for a product already under way, naming its areas, each pointing to the docs you already keep;
 - checks the record and the hooks, then commits what init made;
@@ -68,7 +68,7 @@ fix: ledger setup
 | You clone a project that's set up already | Paste the setup prompt |
 | A command names `ledger setup` as its fix | Paste the setup prompt |
 
-In a teammate's clone, the record keeps its owner, so Claude doesn't ask who it is. `ledger init` writes only the git hooks and the folders git dropped as empty, so there's nothing to commit.
+In a teammate's clone, `ledger init` writes only the git hooks and the folders git dropped as empty. Then the summary tells Claude to onboard the teammate: Claude asks their name, runs `ledger join`, and commits what it staged. [Several people: one record, each with sessions of their own](../people.md) shows it.
 
 ## Good to know
 

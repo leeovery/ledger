@@ -28,9 +28,10 @@ ledger list [KIND] [flags]
 |---|---|
 | `--area NAME` | Keeps entries in that area |
 | `--open` | Keeps what's in force or open: decisions and findings in force, open questions, and experiments planned or running |
-| `--for NAME` | Keeps questions that person answers |
+| `--for NAME` | Keeps questions that person, or Claude, answers, by name or id. An id may be of someone taken out of the people |
+| `--ask NAME` | Keeps questions whose person asks that contact, by name or id |
 | `--status S` | Keeps experiments at that status: `planned`, `running`, `done` or `dropped` |
-| `--unagreed` | Keeps Claude's calls in force that the owner hasn't agreed |
+| `--unagreed` | Keeps Claude's calls in force that no one has agreed |
 | `--json` | Prints the entries as JSON |
 | `--help` | Prints the help |
 
@@ -38,11 +39,11 @@ ledger list [KIND] [flags]
 
 Each line gives, in order:
 
-- the id, with " (Claude's call)" after a decision Claude made that the owner hasn't agreed;
+- the id, with " (Claude's call)" after a decision Claude made that no one has agreed;
 - the date;
 - the area;
 - where it stands: for example `in force`, `replaced by D5qmcp`, `open` or `answered by D7jdby`, or the status of an experiment;
-- for an open question, who answers it: for example `for Sam`;
+- for an open question, who answers it, and any contact they ask: for example `for Sam, ask counsel`;
 - the title, or the text if it has no title.
 
 ## Exit codes
@@ -51,7 +52,7 @@ Each line gives, in order:
 |---|---|
 | 0 | Printed, even if nothing matched |
 | 1 | A log or `.ledger.toml` it can't read |
-| 2 | An unknown kind, status or person, or a flag it can't read |
+| 2 | An unknown kind, status, person or contact, or a flag it can't read |
 
 ## Related
 

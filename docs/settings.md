@@ -1,38 +1,60 @@
 # Settings: what `.ledger.toml` holds
 
-`.ledger.toml` sits at the root of your repository and holds seven settings. Only `format` and `owner` are required, and `ledger init` writes both. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them.
+`.ledger.toml` sits at the root of your repository and holds five settings. Only `format` is required, and `ledger init` writes it. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them. The people and contacts live apart, in `.ledger/people.toml`.
 
 ```toml
-format = 6
-owner = "Sam"
-people = ["Dana"]
+format = 7
 pages = ["CLAUDE.md", "docs/*.md"]
 frozen = [".ledger/history/"]
 page_limits = { ".ledger/product.md" = 340 }
 ```
 
-With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs/` to the record, beside the pages every project has. Dana can make decisions and answer questions. The files in `.ledger/history/` never change once committed. `product.md` may run to 340 lines before Ledger reports it.
+With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs/` to the record, beside the pages every project has. The files in `.ledger/history/` never change once committed. `product.md` may run to 340 lines before Ledger reports it.
 
 ## Every key
 
 | Key | What it holds | Default |
 |---|---|---|
 | `format` | The format the record is in, a whole number from 1. `ledger migrate` moves it on | Required |
-| `owner` | The person whose agreement Claude's calls wait on, and who answers questions | Required |
-| `people` | Others who decide or answer. Claude is always one, unnamed | None |
 | `pages` | Further pages to check, each a path or a pattern | None |
 | `frozen` | Files, or folders of them, that never change once committed | None |
 | `page_limits` | The lines a page may run to before Ledger reports it, by page | `now.md` 40, a live spec none, any other page 300 |
 | `encrypt` | Whether git keeps the record encrypted, each line on its own, from format 5 | `false` |
 
-`ledger init` writes `owner` from `--owner`. Without that flag, it takes the first word of your `user.name` in git. Paths in `.ledger.toml` start at the root of the repository. Paths inside the record start inside `.ledger/`, which [Entries: every field `ledger add` takes](entries.md) covers.
+Paths in `.ledger.toml` start at the root of the repository. Paths inside the record start inside `.ledger/`, which [Entries: every field `ledger add` takes](entries.md) covers.
 
-## Who may decide
+## People in people.toml
 
-Every new entry names in `by` the owner, Claude, or one of `people`. If you take a name out of `people`, the entries that person made stay valid, and their open questions stay theirs. Only a new entry by them, or for them, is refused. Whose decision an entry is, and who agrees one, are set out in two docs:
+`.ledger/people.toml` lists the people, who use Ledger, and the contacts, who don't. Each has an id and a name, on a line of their own with a blank line after it:
 
-- [Recording: what settles today is written down today](recording.md)
-- [Claude's calls: see what Claude decided without you](claudes-calls.md)
+```toml
+people = [
+  { id = "p545sb", name = "Sam" },
+
+  { id = "p57dyh", name = "Dana" },
+
+]
+
+contacts = [
+  { id = "c5ax4c", name = "counsel" },
+
+]
+```
+
+`ledger init` writes the first person, `ledger join` adds each person after, and `ledger contact add` adds a contact. The file stays plain in an encrypted record, so a machine with no key can still join. To rename someone, change their name: Ledger prints the current name everywhere, history included.
+
+Git merges `people.toml` by union, as it does the log. The blank lines keep each change whole, so two joins on one day both stay, and so do two renames, or a rename and a join. Every write Ledger makes to the file writes all of it in this layout. Union has three edges:
+
+- One person changed on two branches, such as renamed two ways, is listed twice. Every command refuses it until you keep the line with the name they go by now:
+
+```text
+ledger: .ledger/people.toml: p545sb is listed twice, as Sammy and Samira: keep the line with the name they go by now
+```
+
+- Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file, such as at the next join or contact. A rename of each of them on two more branches in that time lists both twice.
+- A person you take out by hand can come back, if another branch changes the line beside theirs. A neighbour renamed there is then listed twice too. So take someone out on the default branch, while nothing waits to merge.
+
+If you take someone out, the entries they made stay valid, and Ledger prints their id where no name is left. In an encrypted record, run `ledger access remove NAME` first, then delete their line. The new project key it makes seals what's recorded after, so their key opens none of it. [`ledger access`: choose who can read the record](commands/access.md) covers a line deleted first. [Several people: one record, each with sessions of their own](people.md) shows how people join.
 
 ## Pages and patterns
 
@@ -110,8 +132,7 @@ Ledger reads `.ledger.toml` before anything else, and refuses to run if a settin
 | A key not in the table above | Refused as an unknown setting |
 | No `format`, or one below 1 | Refused |
 | A `format` newer than this Ledger | Refused, with the fix to upgrade Ledger |
-| No `owner`, or an empty one | Refused |
-| An empty name in `people` | Refused |
+| `owner` or `people`, from format 7 | Refused: `people.toml` lists them |
 | A path in `pages`, `frozen` or `page_limits` outside the repository, or absolute | Refused |
 | A limit in `page_limits` below 1 | Refused |
 | `page_limit`, from format 2 | Refused, with the fix to use `page_limits` |

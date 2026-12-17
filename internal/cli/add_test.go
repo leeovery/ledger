@@ -24,7 +24,7 @@ func TestAddPrintsWhatItAdded(t *testing.T) {
 		},
 		{
 			name:  "the type and id of an entry that changes one",
-			input: entry("note", "by", q("Claude"), "said", q(said), "id", q("Q1"), "text", q("leaning")),
+			input: entry("note", "by", q("Claude"), "said", said, "id", q("Q1"), "text", q("leaning")),
 			args:  []string{"add"},
 			want:  "note Q1\n",
 		},
@@ -32,14 +32,14 @@ func TestAddPrintsWhatItAdded(t *testing.T) {
 			name:  "the line the record holds, with --json",
 			input: dec("relies_on", `["D1"]`),
 			args:  []string{"add", "--json"},
-			want: `{"entry":{"type":"decision","id":"D2","date":"2026-12-11","by":"Lee","said":"` + said +
-				`","area":"ipad","title":"t","text":"x","relies_on":["D1"]}}` + "\n",
+			want: `{"entry":{"type":"decision","id":"D2","date":"2026-12-11","by":"p4tq8n","said":` + saidLine +
+				`,"area":"ipad","title":"t","text":"x","relies_on":["D1"]}}` + "\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
-			l.add(dec(), entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")))
+			l.add(dec(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")))
 
 			code, stdout, stderr := l.run(t.Context(), tt.input, tt.args...)
 
@@ -56,15 +56,15 @@ func TestAddAppendsTheLineTheRecordHolds(t *testing.T) {
 	l.add(dec(), dec("by", q("Dalia"), "replaces", `["D1"]`, "reason", q("changed-mind")))
 
 	got, err := os.ReadFile(filepath.Join(l.root, ".ledger", "record.jsonl"))
-	want := `{"type":"decision","id":"D1","date":"2026-12-11","by":"Lee","said":"` + said + `","area":"ipad","title":"t","text":"x"}` + "\n" +
-		`{"type":"decision","id":"D2","date":"2026-12-11","by":"Dalia","said":"` + said + `","area":"ipad","title":"t","text":"x","replaces":["D1"],"reason":"changed-mind"}` + "\n"
+	want := `{"type":"decision","id":"D1","date":"2026-12-11","by":"p4tq8n","said":` + saidLine + `,"area":"ipad","title":"t","text":"x"}` + "\n" +
+		`{"type":"decision","id":"D2","date":"2026-12-11","by":"p7dxw2","said":` + saidLine + `,"area":"ipad","title":"t","text":"x","replaces":["D1"],"reason":"changed-mind"}` + "\n"
 	if err != nil || string(got) != want {
 		t.Errorf("record.jsonl = %q, %v;\nwant %q", got, err, want)
 	}
 }
 
 func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
-	const refused = ".ledger.toml: the record is format 7, newer than this Ledger, which knows format 6 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
+	const refused = ".ledger.toml: the record is format 8, newer than this Ledger, which knows format 7 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
 	tests := []struct {
 		args []string
 		says string // what the refusal names before the settings
@@ -79,7 +79,7 @@ func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
 			l.add(dec())
-			newer := "format = 7\nowner = \"Lee\"\nlenses = [\"x\"]\n"
+			newer := "format = 8\nlenses = [\"x\"]\n"
 			write(t, filepath.Join(l.root, ".ledger.toml"), newer)
 			write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), line("D1")+`{"type":"lens","id":"L1"}`+"\n")
 			l.git.Index(map[string]string{".ledger.toml": newer, ".ledger/record.jsonl": line("D1")})

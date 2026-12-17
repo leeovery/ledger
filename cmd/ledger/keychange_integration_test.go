@@ -60,7 +60,7 @@ func (m *machine) addKey(root string, key crypt.Key) {
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	write(m.t, filepath.Join(root, ".ledger", "access", "lee"), string(lockFor(m.t, ring, m.leesRecipient())))
+	write(m.t, filepath.Join(root, ".ledger", "access", lee), string(lockFor(m.t, ring, m.leesRecipient())))
 	m.gitAt(root, "add", ".ledger/access")
 	m.gitAt(root, "commit", "-q", "-m", "a new project key")
 }
@@ -466,7 +466,7 @@ func TestABrokenAccessFileOnABranchStopsNoGitCommand(t *testing.T) {
 	f.append(nowFile, quoted)
 	f.commit("a quoted line")
 	f.git("checkout", "-q", "-b", "broken")
-	write(t, filepath.Join(f.root, ".ledger", "access", "lee"), lockedGarbage(t, f.leesRecipient()))
+	write(t, filepath.Join(f.root, ".ledger", "access", lee), lockedGarbage(t, f.leesRecipient()))
 	f.git("add", ".ledger/access")
 	f.git("commit", "-q", "--no-verify", "-m", "a broken access file")
 	f.git("checkout", "-q", "main")

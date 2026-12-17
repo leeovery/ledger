@@ -35,6 +35,7 @@ type Tree struct {
 type treeFile struct {
 	data []byte
 	read bool
+	blob string // the id of the blob git listed it with; "" for a file written in
 }
 
 // blob is a file a listing names, and its blob's id.
@@ -310,6 +311,41 @@ func (t Tree) Join(o Tree) Tree {
 	return joined
 }
 
+// Changed is t with each file of written holding its text, read, in place
+// of whatever t held at its path, and each of removed gone, with each
+// folder that leaves empty. t is left as it is. The zero Tree holds
+// nothing, so Tree{}.Changed(files, nil) is a tree of files alone.
+func (t Tree) Changed(written map[string][]byte, removed []string) Tree {
+	changed := newTree().Join(t)
+	for _, p := range removed {
+		changed.remove(p)
+	}
+	for p, data := range written {
+		changed.remove(p)
+		changed.files[p] = treeFile{data: bytes.Clone(data), read: true}
+		changed.held[p] = false
+		changed.addParents(p)
+	}
+	return changed
+}
+
+// remove takes whatever t holds at p out of it, and each folder that
+// leaves empty.
+func (t Tree) remove(p string) {
+	delete(t.files, p)
+	delete(t.held, p)
+	delete(t.links, p)
+	delete(t.through, p)
+	for child := p; child != "."; child = path.Dir(child) {
+		dir := path.Dir(child)
+		delete(t.dirs[dir], path.Base(child))
+		if dir == "." || len(t.dirs[dir]) > 0 {
+			return
+		}
+		delete(t.dirs, dir)
+	}
+}
+
 // Map is t with each file it read holding what f makes of it. f is given
 // the path of the file whose contents those are, as Target says, so a link
 // listed as a file is mapped as the file it leads to; files t didn't read
@@ -409,7 +445,7 @@ func (r Repo) tree(ctx context.Context, listed []blob, others map[string]bool, w
 		if !fs.ValidPath(b.path) || b.path == "." {
 			return Tree{}, fmt.Errorf("git listed %q, not a file's path from the repository's root", b.path)
 		}
-		f := treeFile{}
+		f := treeFile{blob: b.id}
 		if want(b.path) {
 			d, ok := data[b.id]
 			if !ok {
@@ -423,6 +459,34 @@ func (r Repo) tree(ctx context.Context, listed []blob, others map[string]bool, w
 	}
 	maps.Copy(t.held, others)
 	return t, nil
+}
+
+// ReadAll is t with each file it lists but didn't read read too, in one run
+// of git: as t would be, made wanting every file. t is left as it is.
+func (r Repo) ReadAll(ctx context.Context, t Tree) (Tree, error) {
+	var ids []string
+	for _, f := range t.files {
+		if !f.read {
+			ids = append(ids, f.blob)
+		}
+	}
+	data, err := r.blobs(ctx, ids)
+	if err != nil {
+		return Tree{}, err
+	}
+	all := t
+	all.files = make(map[string]treeFile, len(t.files))
+	for p, f := range t.files {
+		if !f.read {
+			d, ok := data[f.blob]
+			if !ok {
+				return Tree{}, fmt.Errorf("git cat-file printed nothing for %s, the blob of %s", f.blob, p)
+			}
+			f.data, f.read = d, true
+		}
+		all.files[p] = f
+	}
+	return all, nil
 }
 
 // addParents records each folder above p, and what each holds.

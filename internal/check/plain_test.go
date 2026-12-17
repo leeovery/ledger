@@ -25,16 +25,16 @@ func committed(t *testing.T, files map[string]string) git.Tree {
 
 func TestPlainLinesNamesEachFileGitStoredWithALineLeftPlainByItsFirst(t *testing.T) {
 	tree := committed(t, map[string]string{
-		".ledger/record.jsonl":           storedLine + storedLine,
-		".ledger/now.md":                 storedLine + "- a thread\n" + "more\n",
-		".ledger/sessions/2026-12-01.md": "\n" + storedLine,
+		".ledger/record.jsonl":                  storedLine + storedLine,
+		".ledger/now.md":                        storedLine + "- a thread\n" + "more\n",
+		".ledger/sessions/2026/12/01-p4tq8n.md": "\n" + storedLine,
 	})
 
 	got, err := plainLines(tree)
 
 	want := []Finding{
 		{File: ".ledger/now.md", Line: 2, Text: storedPlain},
-		{File: ".ledger/sessions/2026-12-01.md", Line: 1, Text: storedPlain},
+		{File: ".ledger/sessions/2026/12/01-p4tq8n.md", Line: 1, Text: storedPlain},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("plainLines() = %+v, %v; want %+v", got, err, want)
@@ -58,7 +58,7 @@ func TestPlainLinesPassesWhatTheFilterNeverSeals(t *testing.T) {
 		".ledger/.gitattributes":          "* filter=ledger diff=ledger -text\n",
 		".ledger/research/.gitattributes": "*.pdf binary\n",
 		".ledger/access/lee":              "recipient: age1pq1x\n",
-		".ledger.toml":                    "format = 6\nowner = \"Lee\"\nencrypt = true\n",
+		".ledger.toml":                    settingsWith("encrypt = true\n"),
 		"README.md":                       "# Read me\n",
 	})
 

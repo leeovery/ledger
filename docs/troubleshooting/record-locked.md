@@ -4,22 +4,33 @@ The summary at each session start opens with this, in a clone of an encrypted re
 
 ```text
 # Where the record stands
-the record is locked on this machine, so what follows is only what it can read: .ledger/glossary.md:1 is sealed with key e5a6b5f0, which no key here opens
-fix: ask someone who can read the record to give your key access; your keys are in /Users/dana/.config/ledger/keys, where ledger key new makes one, and ledger key list prints its public key
+onboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
+the record is locked on this machine, so the summary leaves out what the record holds until it opens here: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
+fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys folder, /Users/dana/.config/ledger/keys, isn't made yet: joining makes it with a key, or make it with mkdir -m 700 -p /Users/dana/.config/ledger/keys to bring one in
+read first: .ledger/now.md, then the latest session files: .ledger/sessions/2026/12/16-p545sb.md (Sam)
+today's session file: none until this machine's person joins
+```
+
+The summary leaves out the counts, the questions, the calls and the specs, because it can't read them.
+
+The `fix:` line follows where your access stands. Once you have joined and asked, it names your request:
+
+```text
+fix: your request, .ledger/access/p57dyh.request, waits on someone with access, who grants it with ledger access add Dana; once you pull that, the record opens here
 ```
 
 Every command that writes, such as `ledger add`, refuses:
 
 ```console
 $ ledger add < entry.json
-ledger: the record is locked on this machine, so ledger add can't write it: .ledger/glossary.md:1 is sealed with key e5a6b5f0, which no key here opens
-fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key
+ledger: the record is locked on this machine, so ledger add can't write it: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
+fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder
 ```
 
 A command that reads, such as `ledger list`, prints what it can. One line on stderr comes first:
 
 ```text
-ledger: the record is locked on this machine, so only what it can read is shown: .ledger/glossary.md:1 is sealed with key e5a6b5f0, which no key here opens
+ledger: the record is locked on this machine, so only what it can read is shown: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
 ```
 
 Claude says the record is locked, and records nothing until your key has access.
@@ -28,24 +39,27 @@ Claude says the record is locked, and records nothing until your key has access.
 
 The record is encrypted in git, and the files in `.ledger/` hold sealed lines that start `L1:`. The line names the project key that sealed it. No key in your keys folder opens that project key, for one of these reasons:
 
-- this machine has no key yet;
-- your key has never been given access;
+- you haven't joined, so you haven't asked for access;
+- your request waits for someone to grant it;
 - someone removed your access, and the line was sealed after that.
 
-## Fix: get your key access
+## Fix: join, and get your request granted
 
-If this machine has no key, make one, then send its public key to someone who can read the record:
+Join, which writes a request for access holding the public key of your key. Joining makes a key if this machine has none:
 
 ```sh
-# Make a key, and print its public key
-ledger key new dana
+# Join, which asks for access
+ledger join --name Dana
+
+# Commit the request, and share it
+git commit -m "Dana joins" && git push
 ```
 
-They save that public key as `dana.pub`, then give it access:
+Someone who can read the record pulls it, then grants it:
 
 ```sh
-# Give Dana's public key access
-ledger access add dana "$(cat dana.pub)"
+# Grant Dana's request
+ledger access add Dana
 
 # Commit the access file, and share it
 git commit -m "Give Dana access" && git push
@@ -57,7 +71,18 @@ Once you pull their commit, `ledger list` or any command that reads the record o
 ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/glossary.md, .ledger/now.md, .ledger/product.md
 ```
 
-If you already have a key on another machine, copy its file into this keys folder instead. `ledger key list` shows the public key of each key you have.
+If you already have access, or have asked, with a key on another machine, copy that key into this keys folder instead. If the folder isn't there yet, make it first, as the `fix:` line says. Joining sets your id on this machine, then refuses until you do, because each person keeps one key. `ledger key list` shows the public key of each key you have.
+
+## An older record waits on someone with access
+
+If the record is at an older format too, this machine can't migrate it, and no one joins an older record. The summary ends with:
+
+```text
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, which can't migrate it
+fix: its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
+```
+
+Ask someone with access to migrate the record and push it. Once you pull their commit, join as above.
 
 ## Related
 

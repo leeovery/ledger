@@ -25,11 +25,15 @@ import (
 type Report struct {
 	// AlreadySetUp is a repository whose root already holds .ledger.toml:
 	// init wrote only what was missing of Ledger's own, as mendSetup says,
-	// and the owner is empty.
+	// and Person is empty.
 	AlreadySetUp bool
-	Owner        string
-	Steps        []Step
-	Hooks        githooks.Status // whether git's hooks check the record once init is done
+	// Person is the first person init listed, the machine's (D2pdsm).
+	Person record.Named[record.Person]
+	// Seated is whether init set the machine's person in the global git
+	// config, as it held none.
+	Seated bool
+	Steps  []Step
+	Hooks  githooks.Status // whether git's hooks check the record once init is done
 }
 
 // Step is one file or folder init wrote, or left as it was, or one of
@@ -91,12 +95,18 @@ type Initialiser struct {
 	Format int
 	Binary string
 	Self   string
+	// NewPerson draws a new person's id, for a machine whose git config
+	// names none: record.RandomPerson, or a source a test fixes.
+	NewPerson func() record.Person
 }
 
-// Init sets the repository up for Ledger, owned by owner, or where owner is
-// "" by the first word of git's user.name. It refuses a linked worktree, a
-// .ledger/ that isn't Ledger's, a repository where git ignores the record,
-// a repository with no owner to name, and a git that runs no config hooks,
+// Init sets the repository up for Ledger, its first person the machine's,
+// by the id ledger.person in git's config gives, or a new one where it gives
+// none, named name, or where name is "" by the first word of git's
+// user.name; and sets ledger.person in the global git config where it
+// holds none (D2pdsm). It refuses a linked worktree, a .ledger/ that isn't
+// Ledger's, a repository where git ignores the record, a person with no name
+// to give, and a git that runs no config hooks,
 // and writes nothing where it refuses or fails before its writes. Where git
 // holds settings the working tree doesn't, as on a branch from before
 // Ledger was set up, it refuses rather than start a second record. Every
@@ -106,7 +116,7 @@ type Initialiser struct {
 // the record is set up and its git hooks aren't. A repository already set
 // up, as a fresh clone is, is reported so, and gets only what is missing of
 // Ledger's own, as mendSetup says.
-func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
+func (in Initialiser) Init(ctx context.Context, name string) (Report, error) {
 	proj, err := project.Locate(ctx, git.Repo{Runner: in.Git}, in.Format)
 	if err != nil {
 		return Report{}, err
@@ -123,11 +133,11 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	if err := ensureMainCheckout(ctx, repo); err != nil {
 		return Report{}, err
 	}
-	owner, err = ownerOf(ctx, repo, owner)
+	first, err := in.firstPerson(ctx, repo, name)
 	if err != nil {
 		return Report{}, err
 	}
-	p, err := planFor(ctx, repo, proj, owner, ledger)
+	p, err := planFor(ctx, repo, proj, first, ledger)
 	if err != nil {
 		return Report{}, err
 	}
@@ -139,6 +149,9 @@ func (in Initialiser) Init(ctx context.Context, owner string) (Report, error) {
 	}
 	if err := p.writeConfig(ctx, repo); err != nil {
 		return Report{}, &unhookedError{err: err}
+	}
+	if p.report.Seated, err = project.Seat(ctx, repo, first.ID); err != nil {
+		return Report{}, err
 	}
 	return p.withHooks(ctx, repo)
 }
@@ -237,25 +250,44 @@ func ensureMainCheckout(ctx context.Context, repo git.Repo) error {
 	return nil
 }
 
-// ownerOf is the owner given, or else the first word of git's user.name. It
-// refuses where neither names one, or the name can't own a record.
-func ownerOf(ctx context.Context, repo git.Repo, given string) (string, error) {
-	owner := strings.TrimSpace(given)
-	if owner == "" {
-		name, _, err := repo.UserName(ctx)
+// firstPerson is the machine's person, as project.MachinePerson reads them,
+// or a new one NewPerson draws where git's config names none; named name,
+// or else the first word of git's user.name. It refuses where neither names
+// them, a name no one can go by, and as MachinePerson does.
+func (in Initialiser) firstPerson(ctx context.Context, repo git.Repo, name string) (record.Named[record.Person], error) {
+	name, err := nameOf(ctx, repo, name)
+	if err != nil {
+		return record.Named[record.Person]{}, err
+	}
+	id, err := project.MachinePerson(ctx, repo)
+	switch {
+	case err != nil:
+		return record.Named[record.Person]{}, err
+	case id == "":
+		id = in.NewPerson()
+	}
+	return record.Named[record.Person]{ID: id, Name: name}, nil
+}
+
+// nameOf is the name given, or else the first word of git's user.name. It
+// refuses where neither names one, and as record.CheckName does.
+func nameOf(ctx context.Context, repo git.Repo, given string) (string, error) {
+	name := strings.TrimSpace(given)
+	if name == "" {
+		user, _, err := repo.UserName(ctx)
 		if err != nil {
 			return "", err
 		}
-		if words := strings.Fields(name); len(words) > 0 {
-			owner = words[0]
+		if words := strings.Fields(user); len(words) > 0 {
+			name = words[0]
 		}
 	}
-	const fix = "ledger init --owner NAME, NAME being whose agreement Claude's calls wait on"
-	if owner == "" {
-		return "", &refusedError{why: "no owner: --owner isn't given, and git's user.name is unset", fix: fix}
+	const fix = "ledger init --name NAME, NAME being the name of whoever is setting the project up"
+	if name == "" {
+		return "", &refusedError{why: "no name: --name isn't given, and git's user.name is unset", fix: fix}
 	}
-	if _, err := record.NewRules(record.Person(owner), nil); err != nil {
+	if err := record.CheckName(name); err != nil {
 		return "", &refusedError{why: err.Error(), fix: fix}
 	}
-	return owner, nil
+	return name, nil
 }

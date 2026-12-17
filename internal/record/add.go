@@ -24,30 +24,42 @@ type Adder struct {
 	// NewID draws an id for a new entry of the kind with a prefix:
 	// RandomID, or a source a test fixes.
 	NewID func(Prefix) ID
+	// Keyboard is the machine's person, by id, as ledger.person in git's
+	// config gives it: "" where it gives none.
+	Keyboard Person
 }
 
-// Add reads one entry from input, a JSON object without an id or a date. It
-// gives the entry today's date and, if it makes one, an id NewID draws that
-// the log doesn't hold, replays the record with it, and appends it. It
-// refuses the entry, and writes nothing, if it breaks a rule, names an id
-// that doesn't exist, or names a heading, an evidence path or a research
-// report that isn't there, as Places and Missing find them, or names someone
-// who isn't the owner, Claude or one of the people now; or if its line is
-// one the log holds already, which ParseLog reads as that one entry.
+// Add reads one entry from input, a JSON object without an id, a date or a
+// with. It reads each person and contact the entry names, by name or id, as
+// their id; gives one of Claude's entries the Keyboard's id in with, and a
+// question that names no one the Keyboard in for (D8vx7x, D49yqu); fills in
+// a section its said or cites names by its heading alone, or its day and
+// heading, with today and the Keyboard (D2raru); gives it today's date and,
+// if it makes one, an id NewID draws that the log doesn't hold; replays the
+// record with it, and appends it. It refuses the entry,
+// and writes nothing, while the Keyboard isn't one of the people; if it
+// breaks a rule, names an id that doesn't exist, or names a heading, an
+// evidence path or a research report that isn't there, as Places and Missing
+// find them, or a name that matches no one of the people or contacts now; or
+// if its line is one the log holds already, which ParseLog reads as that one
+// entry.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
-	e, err := entryFromInput(input, a.Rules.Kinds)
-	if err == nil {
-		err = a.Rules.EnsurePeople(e)
-	}
+	given, err := entryFromInput(input, a.Rules.Kinds)
 	if err != nil {
 		return Entry{}, Line{}.refuse(err)
 	}
-	e.Date = DateOf(a.Now())
 	reports, err := a.Files.Reports()
 	if err != nil {
 		return Entry{}, err
 	}
+	var e Entry
+	// The people are judged under the log's lock, once its guard has passed
+	// the record's format: a record of another lists them otherwise.
 	err = a.Log.Append(ctx, func(log []byte) ([]byte, error) {
+		var err error
+		if e, err = a.named(given); err != nil {
+			return nil, err
+		}
 		state, err := replayText(log, a.Rules)
 		if err != nil {
 			return nil, fmt.Errorf("the record doesn't replay, so nothing can be added until it's mended: %w", err)
@@ -61,7 +73,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err := state.Apply(l); err != nil {
 			return nil, err
 		}
-		if problems := slices.Concat(state.References(l), Places(l, a.Files.Frozen), Missing(ctx, l, a.Files, reports)); len(problems) > 0 {
+		if problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), Missing(ctx, l, a.Files, reports)); len(problems) > 0 {
 			return nil, errors.Join(problems...)
 		}
 		line, err := encodeLine(e)
@@ -80,6 +92,51 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		return Entry{}, err
 	}
 	return e, nil
+}
+
+// named is e as add writes it: each person and contact it names by their
+// id, the Keyboard in with, on one of Claude's entries, and in for, on a
+// question that names no one; each section it names whole, today's and the
+// Keyboard's where it leaves them out; and dated today. It refuses while
+// the Keyboard isn't one of the people, and a name that matches no one.
+func (a Adder) named(e Entry) (Entry, error) {
+	if err := a.Rules.People.Joined(a.Keyboard); err != nil {
+		return Entry{}, err
+	}
+	e, err := a.Rules.Resolve(e)
+	if err != nil {
+		return Entry{}, Line{}.refuse(err)
+	}
+	if e.By == Claude {
+		e.With = a.Keyboard
+	}
+	if e.Type == TypeQuestion && e.For == "" {
+		e.For = a.Keyboard
+	}
+	e.Date = DateOf(a.Now())
+	e.Said = e.Said.filled(e.Date, a.Keyboard)
+	for i, c := range e.Cites {
+		e.Cites[i] = c.filled(e.Date, a.Keyboard)
+	}
+	return e, nil
+}
+
+// UnjoinedError is a machine whose person isn't one of the project's people:
+// none set in git's config, or one the project doesn't know.
+type UnjoinedError struct {
+	Keyboard Person // "" where git's config names none
+}
+
+func (e *UnjoinedError) Error() string {
+	if e.Keyboard == "" {
+		return "this machine's person isn't one of the project's people: git's config sets no ledger.person, so nothing says whose session this is"
+	}
+	return fmt.Sprintf("this machine's person, %s in git's config, isn't one of the project's people, so nothing says whose session this is", e.Keyboard)
+}
+
+// Fix is how the person at the keyboard joins.
+func (*UnjoinedError) Fix() string {
+	return "join the project, as the person at the keyboard: ledger join --name NAME"
 }
 
 // RepeatedLineError is a new entry whose line the log holds already, as a
@@ -122,7 +179,7 @@ func entryFromInput(input []byte, ks Kinds) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	excused := []string{"date"}
+	excused := []string{"date", "with"}
 	if e.makes(ks) {
 		excused = append(excused, "id")
 	}

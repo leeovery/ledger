@@ -82,13 +82,13 @@ func (id ID) Number() int {
 // the system's secure source of randomness: p, a digit from 2 to 9, then
 // four of randomChars, not all digits.
 func RandomID(p Prefix) ID {
-	return randomID(p, secureByte)
+	return ID(randomID(string(p), secureByte))
 }
 
-// randomID is a new id for prefix p, its characters drawn from next's
+// randomID is a new id starting prefix, its characters drawn from next's
 // bytes. One of digits alone, such as D23456, is drawn again: it would read
 // as a numbered id.
-func randomID(p Prefix, next func() byte) ID {
+func randomID(prefix string, next func() byte) string {
 	for {
 		tail := make([]byte, 0, 1+randomRest)
 		tail = append(tail, draw(randomFirst, next))
@@ -96,7 +96,7 @@ func randomID(p Prefix, next func() byte) ID {
 			tail = append(tail, draw(randomChars, next))
 		}
 		if bytes.IndexFunc(tail, unicode.IsLetter) >= 0 {
-			return ID(string(p) + string(tail))
+			return prefix + string(tail)
 		}
 	}
 }

@@ -10,7 +10,9 @@ import (
 )
 
 // The JSON results below are read by scripts: renaming a member is a breaking
-// change. An entry is shown as the record's line holds it.
+// change. An entry is shown as the record's line holds it, and so is every
+// person and contact, by id: a script keys on what doesn't change, and
+// .ledger/people.toml names each.
 
 // AddResult is what ledger add --json shows: the entry as it was appended.
 type AddResult struct {
@@ -33,13 +35,32 @@ type ShowResult struct {
 	Withdrawal jsontext.Value   `json:"withdrawal,omitzero"` // the withdraw entry that took it out, if one did
 	ReliedOnBy []ShowReliant    `json:"relied_on_by"`
 	// Specs are the specs, live or built, citing the entry, by their paths
-	// from .ledger/: show and area fill it, empty where none does; the
-	// other reads leave it out.
+	// from the repository's root: show and area fill it, empty where none
+	// does; the other reads leave it out.
 	Specs []string `json:"specs,omitzero"`
 	// Parts are the questions part of a question, in the order made: show
 	// and area fill it on a question, empty where it has none; other kinds
 	// and the other reads leave it out.
 	Parts []string `json:"parts,omitzero"`
+	// Paths are where the entry's said, cites, specs and evidence lie now,
+	// beside what its line holds, and an experiment's progress entries':
+	// show fills it; the other reads leave it out.
+	Paths *ShowPaths `json:"paths,omitzero"`
+}
+
+// ShowPaths are where an entry's said, each of its cites, specs and
+// evidence lie now, each by its path from the repository's root: a session
+// file's built from the layout, a spec's, or a cites into one, live or
+// built, as it lies, and evidence naming no path in the repository, as a
+// web address, as it is. Said is "" for an entry with none, as a retag.
+// Progress are an experiment's progress entries' own, one for each in
+// trial.progress, in its order; other kinds leave it out.
+type ShowPaths struct {
+	Said     string      `json:"said,omitempty"`
+	Cites    []string    `json:"cites"`
+	Specs    []string    `json:"specs"`
+	Evidence []string    `json:"evidence"`
+	Progress []ShowPaths `json:"progress,omitzero"`
 }
 
 // ShowOldIDResult is what ledger show --json shows for an id no entry has
@@ -57,21 +78,25 @@ type ShowForce struct {
 	UpdatedBy  []string       `json:"updated_by"`
 }
 
-// ShowAgreement is whether the owner agreed a decision that isn't theirs.
+// ShowAgreement is who agreed a decision, when made or after, and, for one
+// of Claude's, whose session made it and whether it is Claude's call.
 type ShowAgreement struct {
-	Owner       string           `json:"owner"`
-	Agreed      bool             `json:"agreed"`
-	OnDecision  bool             `json:"on_decision"`
-	Agrees      []jsontext.Value `json:"agrees"`
-	ClaudesCall bool             `json:"claudes_call"`
+	With           string           `json:"with,omitempty"`
+	Agreed         bool             `json:"agreed"`
+	AgreedWhenMade []string         `json:"agreed_when_made"` // who the decision's own agreed names
+	Agrees         []jsontext.Value `json:"agrees"`
+	ClaudesCall    bool             `json:"claudes_call"`
 }
 
-// ShowAnswering is who answers a question, its notes, and its answer.
+// ShowAnswering is who answers a question now, whom they ask, its notes,
+// the assign entries that changed whom it is for, and its answer.
 type ShowAnswering struct {
-	For    string           `json:"for"`
-	Open   bool             `json:"open"`
-	Notes  []jsontext.Value `json:"notes"`
-	Answer jsontext.Value   `json:"answer,omitzero"`
+	For     string           `json:"for"`
+	Ask     string           `json:"ask,omitempty"`
+	Open    bool             `json:"open"`
+	Notes   []jsontext.Value `json:"notes"`
+	Assigns []jsontext.Value `json:"assigns"`
+	Answer  jsontext.Value   `json:"answer,omitzero"`
 }
 
 // ShowTrial is where an experiment stands, and its progress.
@@ -116,12 +141,14 @@ func showResult(h record.History) (ShowResult, error) {
 	}
 	if a := h.Agreement; a != nil {
 		r.Agreement = &ShowAgreement{
-			Owner: string(a.Owner), Agreed: a.Agreed, OnDecision: a.OnDecision,
+			With: string(a.With), Agreed: a.Agreed, AgreedWhenMade: personIDs(a.AgreedWhenMade),
 			Agrees: enc.entries(a.Agrees), ClaudesCall: a.ClaudesCall,
 		}
 	}
 	if a := h.Answering; a != nil {
-		r.Answering = &ShowAnswering{For: string(a.For), Open: a.Open, Notes: enc.entries(a.Notes)}
+		r.Answering = &ShowAnswering{
+			For: string(a.For), Ask: string(a.Ask), Open: a.Open, Notes: enc.entries(a.Notes), Assigns: enc.entries(a.Assigns),
+		}
 		if a.Answer != nil {
 			r.Answering.Answer = enc.entry(*a.Answer)
 		}
@@ -163,6 +190,14 @@ func partIDs(h record.History) []string {
 		return nil
 	}
 	return ids(h.Parts)
+}
+
+func personIDs(list []record.Person) []string {
+	out := make([]string, len(list))
+	for i, p := range list {
+		out[i] = string(p)
+	}
+	return out
 }
 
 func ids(list []record.ID) []string {

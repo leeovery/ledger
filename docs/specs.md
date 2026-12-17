@@ -26,7 +26,7 @@ Sam replies:
 Go ahead, I won't read it.
 ```
 
-Claude commits the spec, then records the sign-off as D3yg8y. D3yg8y is a decision by Sam that names `specs/billing.md` in `evidence` and gives the commit in its text. `ledger agent spec` holds the steps Claude follows.
+Claude commits the spec, then records the sign-off as D3yg8y. D3yg8y is a decision by Sam that names the spec `billing` in `specs` and gives the commit in its text. `ledger agent spec` holds the steps Claude follows.
 
 ```sh
 # See the live specs, as Claude does at each start
@@ -35,7 +35,7 @@ ledger agent | grep -A1 '^live specs'
 
 ```text
 live specs: 1, all below
-- specs/billing.md: signed off by D3yg8y; cites open Q3arcf
+- .ledger/specs/billing.md: signed off by D3yg8y; cites open Q3arcf
 ```
 
 Before D3yg8y, the same line read `not signed off`.
@@ -47,7 +47,7 @@ ledger show D5qmcp
 
 ```text
 D5qmcp decision, 2026-12-16, by Sam, in billing
-said: sessions/2026-12-16.md#billing
+said: .ledger/sessions/2026/12/16-p545sb.md#billing
 title: Bill yearly
 text: Each customer pays once a year.
 why: Customers asked for one bill a year.
@@ -56,14 +56,14 @@ reason: changed-mind
 
 in force
 relied on by D89cwm
-cited by specs: specs/billing.md
+cited by specs: .ledger/specs/billing.md
 ```
 
 ## What happens
 
 - Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
-- The sign-off is a decision naming the spec in `evidence`, with the commit the spec was agreed at in the decision's text. It is yours whenever you say go ahead, read or not.
+- The sign-off is a decision naming the spec in `specs`, with the commit the spec was agreed at in the decision's text. The person at the keyboard signs off, and it is their decision whenever they say go ahead, read or not.
 - At each session start, the summary lists every live spec. Each shows the decision signing it off and the open questions it cites.
 - `ledger show` and `ledger area` name every spec citing an entry, so a decision no spec cites stands out. If Claude finds such a decision built, Claude adds a note saying where.
 - Once the work is built, Claude moves the spec into `.ledger/specs/built/` with `git mv`. A built spec is frozen, and the sign-off still finds it there.

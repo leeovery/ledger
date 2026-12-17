@@ -5,14 +5,15 @@ package record
 type Filter struct {
 	Kind     Prefix // only entries of the kind with this prefix
 	Area     Area
-	Live     bool   // only what is in force or open
-	For      Person // only questions this person answers now
-	Status   Status // only experiments with this status now
-	Unagreed bool   // only Claude's calls in force the owner hasn't agreed
+	Live     bool    // only what is in force or open
+	For      Person  // only questions this person answers now
+	Ask      Contact // only questions whose person asks this contact now
+	Status   Status  // only experiments with this status now
+	Unagreed bool    // only Claude's calls in force no one has agreed
 }
 
-// List are the entries f picks, in the order made. It refuses an area or a
-// person the record doesn't know.
+// List are the entries f picks, in the order made. It refuses an area the
+// record doesn't know.
 func (s *State) List(f Filter) ([]History, error) {
 	matches, err := s.matches(f)
 	if err != nil {
@@ -41,10 +42,10 @@ func (s *State) matches(f Filter) ([]func(ID) bool, error) {
 		out = append(out, func(id ID) bool { return s.area[id] == f.Area })
 	}
 	if f.For != "" {
-		if _, err := s.rules.ParsePerson("for", string(f.For)); err != nil {
-			return nil, err
-		}
 		out = append(out, func(id ID) bool { return s.forWho[id] == f.For })
+	}
+	if f.Ask != "" {
+		out = append(out, func(id ID) bool { return s.askWho[id] == f.Ask })
 	}
 	if f.Status != "" {
 		out = append(out, func(id ID) bool { return s.status[id] == f.Status })

@@ -21,7 +21,10 @@ func newAddCommand(deps Deps) *cobra.Command {
 		Use:   "add",
 		Short: "Append one entry, read as a JSON object on stdin",
 		Long: "Append one entry to the record, read as a JSON object on stdin. Ledger gives it today's date " +
-			"and, where it makes one, a new id of its kind, checks it against the record, and prints the new id.",
+			"and, where it makes one, a new id of its kind, checks it against the record, and prints the new id. " +
+			"It takes each person and contact by name or id, in by, for, agreed, ask and from, and stores their ids; " +
+			"gives each of Claude's entries this machine's person in with, and a question that names no one this machine's person in for. " +
+			"It refuses a name that matches no one, and refuses while this machine's person isn't one of the people: ledger join joins them.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -31,6 +34,9 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if err := ensureUnlocked(cmd.Context(), deps, p, "add"); err != nil {
 				return err
 			}
+			if err := checker(deps, p).WorkingBeforeFormat7(cmd.Context(), p); err != nil {
+				return err
+			}
 			input, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return fmt.Errorf("read the entry from stdin: %w", err)
@@ -38,7 +44,14 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if len(bytes.TrimSpace(input)) == 0 {
 				return usageError{errNoInput}
 			}
-			e, err := p.Adder(deps.Git, deps.Now, deps.NewID).Add(cmd.Context(), input)
+			if err := p.Writable(); err != nil {
+				return err
+			}
+			keyboard, _, err := p.Keyboard(cmd.Context(), deps.Git)
+			if err != nil {
+				return err
+			}
+			e, err := p.Adder(deps.Git, deps.Now, deps.NewID, keyboard).Add(cmd.Context(), input)
 			if errors.Is(err, record.ErrNotAnObject) {
 				return usageError{err}
 			}

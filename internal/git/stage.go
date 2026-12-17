@@ -24,3 +24,14 @@ func (r Repo) Stage(ctx context.Context, paths []string) error {
 	_, err := r.git(ctx, append([]string{"add", "--"}, pathspecs(paths)...)...)
 	return err
 }
+
+// StageRemoved stages the removal of each file under paths, each from the
+// repository's root, that the working tree no longer holds, as git rm
+// --cached does: a path the index doesn't hold is passed over.
+func (r Repo) StageRemoved(ctx context.Context, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	_, err := r.git(ctx, append([]string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--"}, pathspecs(paths)...)...)
+	return err
+}

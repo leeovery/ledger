@@ -321,7 +321,7 @@ func TestANoteOnAPushedBranchIsHeldWithNoClash(t *testing.T) {
 	f.commit("first")
 	f.git("push", "-q", "origin", "main")
 	f.git("checkout", "-q", "-b", "f1")
-	note := `{"type":"note","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","id":"` + id + `","text":"Sam says refunds pro-rate."}`
+	note := `{"type":"note","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"id":"` + id + `","text":"Sam says refunds pro-rate."}`
 	if code, stdout, stderr := f.ledger(note, "add"); code != 0 {
 		t.Fatalf("ledger add of a note on %s = %d, stdout %q, stderr %q", id, code, stdout, stderr)
 	}
@@ -411,8 +411,8 @@ func TestAMendOnMainCantTakeOutAnotherLineOfMains(t *testing.T) {
 			if _, err := f.gitMay("merge", "-q", "--no-edit", "feature"); err == nil {
 				t.Fatal("git merge of the branch whose entry takes main's id passed; want the clash refused")
 			}
-			mended := strings.Replace(f.read(logFile), `"id":"D7k2mx","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`,
-				`"id":"D9mnpq","date":"2026-12-11","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"the branch's"`, 1)
+			mended := strings.Replace(f.read(logFile), `"id":"D7k2mx","date":"2026-12-11","by":"p4tq8n","said":{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"},"area":"a","title":"the branch's"`,
+				`"id":"D9mnpq","date":"2026-12-11","by":"p4tq8n","said":{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"},"area":"a","title":"the branch's"`, 1)
 			var dropped strings.Builder
 			for line := range strings.Lines(mended) {
 				if !strings.Contains(line, `"id":"`+older+`"`) {

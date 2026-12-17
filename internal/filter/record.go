@@ -9,6 +9,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -42,6 +43,9 @@ type Stored interface {
 type Record struct {
 	Keys   Keyring
 	Stored Stored
+	// AccessFix is how a machine with no key that seals gets access, as
+	// the record's format stands.
+	AccessFix project.AccessFix
 	// Warn is told, once a process, that finding the keys failed: of lines
 	// a checkout left sealed, as a *LeftSealedError, or of lines a clean
 	// couldn't open, as an *UnopenedError.
@@ -105,7 +109,7 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	stored, err := held.SealWith(sealing, file)
 	if errors.Is(err, crypt.ErrLocked) {
 		u, ok := r.Keys.(unstagedKeys)
-		return nil, &LockedError{Unstaged: ok && u.Unstaged()}
+		return nil, &LockedError{Unstaged: ok && u.Unstaged(), AccessFix: r.AccessFix}
 	}
 	return stored, err
 }
@@ -154,6 +158,7 @@ type LockedError struct {
 	// Unstaged is a key made on the machine that would seal, once the
 	// access file locking it is staged.
 	Unstaged bool
+	project.AccessFix
 }
 
 func (*LockedError) Error() string {
@@ -170,7 +175,7 @@ func (e *LockedError) Fix() string {
 	if e.Unstaged {
 		return "stage the access file ledger encrypt on wrote first, with git add " + access.Dir + ", then add again"
 	}
-	return access.GetAccess
+	return e.AccessFix.Fix()
 }
 
 // fixer is an error that says how to fix it.

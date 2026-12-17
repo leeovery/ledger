@@ -10,8 +10,7 @@ import (
 // Close is what a closing read covers: the session files to read, and which
 // of them they are.
 type Close struct {
-	Owner string
-	Files []string // the session files, from the repository's root, oldest first
+	Files []File // oldest first
 	// Since narrows the read to the session files on or after it; Area, to
 	// those the area's entries name. Neither is every session file.
 	Since record.Date
@@ -30,37 +29,50 @@ func (c Close) scope() string {
 	return ""
 }
 
+// File is a session file the closing read covers: its path from the
+// repository's root, and the name of the person whose talk it holds.
+type File struct {
+	Path   string
+	Person string
+}
+
 // Brief is what a fresh agent is sent to do the closing read with: what to
 // read, what to look for, and what to return, writing nothing itself.
 func Brief(c Close) string {
 	if len(c.Files) == 0 {
 		return fmt.Sprintf("no session files%s: there is nothing to read\n", c.scope())
 	}
-	files := "- " + strings.Join(c.Files, "\n- ")
-	return strings.NewReplacer("{owner}", c.Owner, "{scope}", c.scope(), "{files}", files).Replace(brief)
+	files := make([]string, len(c.Files))
+	for i, f := range c.Files {
+		files[i] = fmt.Sprintf("- %s (%s)", f.Path, f.Person)
+	}
+	return strings.NewReplacer("{scope}", c.scope(), "{files}", strings.Join(files, "\n")).Replace(brief)
 }
 
 // brief is written for the fresh agent, which knows nothing of the talk.
 const brief = `# Closing read
 
-You are a fresh reader, sent to read this project's design record against the talk it came from. You weren't in the talk, so go by what is written. {owner} is the owner; Claude talked with {owner} and kept the record.
+You are a fresh reader, sent to read this project's design record against the talk it came from. You weren't in the talk, so go by what is written. Each session file is one person's day of talk with Claude, who kept the record as they talked. The project has no owner: its people are equals.
 
 ## Read
-Each session file{scope}, whole:
+Each session file{scope}, whole, with the person whose talk it holds:
 {files}
+
+An entry may say it settled in another person's file, as when one person records what another said: ` + "`ledger show ID`" + ` prints the file and heading each entry names.
 
 Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" + `; ` + "`ledger area NAME`" + ` and ` + "`ledger show ID`" + ` for what the files touch; ` + "`ledger search WORDS`" + ` to find an entry by its words.
 
 ## Look for
-- Said and settled in the talk, but never recorded: a decision with no entry, or an answer {owner} gave that never landed.
-- An entry that misstates or overstates what was said: a detail no one discussed, a pushback of {owner}'s softened, a point still being thought through recorded as a decision.
-- A decision recorded as {owner}'s that was Claude's: Claude proposed it and {owner} took it as it stood, or {owner} never agreed it, which makes it Claude's call.
+- Said and settled in the talk, but never recorded: a decision with no entry, or an answer a person gave that never landed.
+- An entry that misstates or overstates what was said: a detail no one discussed, a pushback softened, a point still being thought through recorded as a decision.
+- A decision recorded as a person's that was Claude's: Claude proposed it and the person took it as it stood, or no one agreed it, which makes it Claude's call.
+- An entry by someone other than the person who said it in the talk, Claude's entries aside.
 - A question left open that the talk answered or dropped.
 - product.md out of step with the record: a point missing a decision, saying more than its entries, or citing what is no longer in force.
 
 ## Return
 Each finding, on its own:
-- where it was said: sessions/<date>.md#<section>;
+- where it was said: the session file's path and the section's heading, as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>;
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 

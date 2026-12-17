@@ -33,7 +33,7 @@ func newSearchCommand(deps Deps) *cobra.Command {
 				}
 				return writeJSON(deps.Out, r)
 			}
-			out := &lines{w: deps.Out}
+			out := &lines{w: deps.Out, people: state.Rules().People}
 			writeListed(out, hs)
 			return out.err
 		},

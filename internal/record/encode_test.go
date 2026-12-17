@@ -45,8 +45,9 @@ func TestTheMapperKeepsEveryField(t *testing.T) {
 		Why: "w", RulesOut: []string{"a"}, Alternatives: []string{"b"}, Grounds: []string{"g"},
 		Replaces: []ID{"D2"}, Updates: []ID{"D3"}, Reason: ReasonWasWrong, ReliesOn: []ID{"F1"}, PartOf: "Q2",
 		Decision: "D4", Decisions: []ID{"D5"}, Dropped: "moot", Sources: []ID{"R6"}, Evidence: []string{"e"},
-		Agreed: []Person{"Lee"}, Related: []ID{"E1"}, Cites: []string{said}, ProductWide: true,
-		Origin: jsontext.Value(`{"id":"d-1"}`),
+		Specs: []SpecName{"keys"}, Agreed: []Person{"Lee"}, Related: []ID{"E1"}, Cites: []Place{said, {Frozen: "history/a.md#b"}},
+		ProductWide: true,
+		Origin:      jsontext.Value(`{"id":"d-1"}`),
 	}
 
 	got, err := entryFromJSON(entryToJSON(e))
@@ -58,7 +59,7 @@ func TestTheMapperKeepsEveryField(t *testing.T) {
 
 func TestOriginIsKeptAsItCameButForItsSpacing(t *testing.T) {
 	w := newWorld(t)
-	input := `{"type":"question","by":"Lee","said":"` + said + `","area":"ipad","text":"x",` +
+	input := `{"type":"question","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"ipad","text":"x",` +
 		`"origin": { "id": "q-1",  "carried": [ "from", "f8x" ], "at": {"z": 1, "a": null} }}`
 
 	if _, err := w.adder().Add(t.Context(), []byte(input)); err != nil {
@@ -84,7 +85,7 @@ func TestFieldsAreTheLinesInItsOrder(t *testing.T) {
 	for _, f := range fields {
 		got = append(got, f.Name+"="+string(f.Value))
 	}
-	want := []string{`type="answer"`, `id="Q1"`, `date="2026-12-11"`, `by="Lee"`, `said="` + said + `"`, `decisions=["D1","D2"]`}
+	want := []string{`type="answer"`, `id="Q1"`, `date="2026-12-11"`, `by="Lee"`, `said={"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`, `decisions=["D1","D2"]`}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("Fields() = %q, %v; want %q", got, err, want)
 	}

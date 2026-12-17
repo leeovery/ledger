@@ -3,13 +3,13 @@
 `ledger init` refuses, and writes nothing, in either of these cases:
 
 ```console
-$ ledger init --owner Sam
+$ ledger init --name Sam
 ledger: ledger isn't on the PATH, so the git hooks init writes would have nothing to call, and it wrote nothing
 fix: put ledger on the PATH, then ledger init
 ```
 
 ```console
-$ ~/bin/ledger init --owner Sam
+$ ~/bin/ledger init --name Sam
 ledger: the ledger first on the PATH is /opt/homebrew/bin/ledger, not this one, /Users/sam/bin/ledger, so the git hooks init writes would run another, and it wrote nothing
 fix: run ledger init as the ledger on the PATH, or put this one first on it
 ```

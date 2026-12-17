@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 )
@@ -62,18 +61,17 @@ type Guard struct {
 }
 
 // LockedError is an edit of a log refused as the record is locked on the
-// machine: a line of the log no key here opens.
+// machine: a line of the log no key here opens. Its Fix is how the machine
+// gets access.
 type LockedError struct {
 	Lock project.Lock // the log's first such line
+	project.AccessFix
 }
 
 func (e *LockedError) Error() string {
 	return fmt.Sprintf("the record is written only by ledger add, never by editing %s, and %s: %s",
 		project.LogPath, project.LockedHere, e.Lock.Where())
 }
-
-// Fix is how the machine gets a key that opens the record.
-func (*LockedError) Fix() string { return access.GetAccess }
 
 // ErrAddOnly is why the guard refuses a write to the record's log.
 var ErrAddOnly = errors.New("the record is written only by ledger add: pipe the entry to it as one JSON object, and never edit " + project.LogPath)
@@ -96,18 +94,20 @@ func (g Guard) Refusal(ctx context.Context, input []byte) error {
 		return fmt.Errorf("the record is written only by ledger add, never by editing %s, and it is format %d, newer than this Ledger, "+
 			"which can't add to it: upgrade Ledger, then use ledger add", project.LogPath, v.newer)
 	case v.lock.Locked():
-		return &LockedError{Lock: v.lock}
+		return &LockedError{Lock: v.lock, AccessFix: v.access}
 	}
 	return ErrAddOnly
 }
 
 // verdict is what the guard makes of a write to a log: whether it lets it
 // through, and, where it doesn't, the record's format where it is newer
-// than this Ledger's, else 0, and where the log is locked on the machine.
+// than this Ledger's, else 0, and where the log is locked on the machine,
+// and how the machine gets access.
 type verdict struct {
 	through bool
 	newer   int
 	lock    project.Lock
+	access  project.AccessFix
 }
 
 // judge is the guard's verdict on a write to the log of the repository at
@@ -143,7 +143,7 @@ func (g Guard) judge(ctx context.Context, root string) verdict {
 	case err != nil:
 		return verdict{through: true}
 	case lock.Locked():
-		return verdict{lock: lock}
+		return verdict{lock: lock, access: p.AccessFix()}
 	}
 	if keys != nil {
 		p = p.WithKeys(keys)

@@ -15,35 +15,58 @@ import (
 	"github.com/leeovery/ledger/internal/markdown"
 )
 
-// said is where the builders' entries were said: a heading of session.
-const said = "sessions/2026-12-01.md#the-ipad-key"
+// leesFirst is Lee's session file of 1 Dec, which holds session.
+var leesFirst = Session{Day: "2026-12-01", Person: lee}
+
+// said is where the builders' entries were said: a heading of leesFirst.
+var said = SectionAt(leesFirst, "the-ipad-key")
+
+// saidJSON is said as a line of the log holds it.
+var saidJSON = obj{"day": "2026-12-01", "person": string(lee), "heading": "the-ipad-key"}
 
 const session = "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n"
 
 // today is the day the test clock gives.
 var today = time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
 
-// world is a record, its files and its rules: owner Lee, and Dalia among
-// the people.
+// The people and the contact of the world's record, by id.
+const (
+	lee     Person  = "p4tq8n"
+	dalia   Person  = "p7dxw2"
+	counsel Contact = "c7hw2d"
+)
+
+// people are the world's: Lee and Dalia, and counsel among the contacts.
+func people() People {
+	return NewPeople(
+		[]Named[Person]{{ID: lee, Name: "Lee"}, {ID: dalia, Name: "Dalia"}},
+		[]Named[Contact]{{ID: counsel, Name: "counsel"}},
+	)
+}
+
+// world is a record, its files and its rules: Lee and Dalia among the
+// people, and counsel among the contacts. Lee is at the keyboard, unless a
+// test seats another.
 type world struct {
 	t     *testing.T
 	log   *memoryLog
 	files *fakeFiles
 	rules Rules
+	// keyboard is the machine's person, whose session adds entries.
+	keyboard Person
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	rules, err := NewRules("Lee", []Person{"Dalia"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := &fakeFiles{text: map[string]string{"sessions/2026-12-01.md": session}, reports: NewReports(6)}
-	return &world{t: t, log: &memoryLog{}, files: files, rules: rules}
+	files := &fakeFiles{text: map[string]string{leesFirst.Path(): session}, reports: NewReports(6)}
+	return &world{t: t, log: &memoryLog{}, files: files, rules: NewRules(people()), keyboard: lee}
 }
 
 func (w *world) adder() Adder {
-	return Adder{Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today }, NewID: numbered(w.log, w.rules.Kinds)}
+	return Adder{
+		Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today },
+		NewID: numbered(w.log, w.rules.Kinds), Keyboard: w.keyboard,
+	}
 }
 
 // numbered is a source of new ids that gives the number after the highest
@@ -146,20 +169,20 @@ func (o obj) with(kv ...any) obj {
 }
 
 func dec(kv ...any) obj {
-	return obj{"type": "decision", "by": "Lee", "said": said, "area": "ipad", "title": "t", "text": "x"}.with(kv...)
+	return obj{"type": "decision", "by": "Lee", "said": saidJSON, "area": "ipad", "title": "t", "text": "x"}.with(kv...)
 }
 
 func question(kv ...any) obj {
-	return obj{"type": "question", "by": "Lee", "said": said, "area": "ipad", "text": "t"}.with(kv...)
+	return obj{"type": "question", "by": "Lee", "said": saidJSON, "area": "ipad", "text": "t"}.with(kv...)
 }
 
 func finding(kv ...any) obj {
-	return obj{"type": "finding", "by": "Claude", "said": said, "area": "ipad", "text": "Media keys reach Fumi hidden.", "known": "measured"}.with(kv...)
+	return obj{"type": "finding", "by": "Claude", "said": saidJSON, "area": "ipad", "text": "Media keys reach Fumi hidden.", "known": "measured"}.with(kv...)
 }
 
 func exp(kv ...any) obj {
 	return obj{
-		"type": "experiment", "by": "Claude", "said": said, "area": "ipad", "title": "Media keys",
+		"type": "experiment", "by": "Claude", "said": saidJSON, "area": "ipad", "title": "Media keys",
 		"question": "Do the media keys reach Fumi hidden?", "method": "Logged each press.", "status": "planned",
 	}.with(kv...)
 }
@@ -170,7 +193,7 @@ func designed(kv ...any) obj {
 }
 
 func change(t string, kv ...any) obj {
-	return obj{"type": t, "by": "Lee", "said": said}.with(kv...)
+	return obj{"type": t, "by": "Lee", "said": saidJSON}.with(kv...)
 }
 
 func retag(kv ...any) obj {

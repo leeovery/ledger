@@ -10,25 +10,29 @@ ledger migrate
 ```
 
 ```text
-format 6: wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead
-migrated the record from format 5 to format 6
-format 6 brings random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, so a branch merges or rebases as the project does, with nothing renumbered
-next: stage and commit .ledger/.gitattributes and .ledger.toml
+format 7: gave Sam the person's id p8nbdy, in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dana c36vfx; moved 1 session file into .ledger/sessions/<year>/<month>/<day>-p8nbdy.md, as Sam's; rewrote 3 lines of the log to name the people by id, the sections of session files and the specs by name, and the session files evidence names by the paths they moved to
+migrated the record from format 6 to format 7
+format 7 brings people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name
+staged .ledger/.gitattributes, .ledger/people.toml, .ledger/record.jsonl, .ledger/sessions/2026/12/16-p8nbdy.md, .ledger/sessions/2026-12-16.md and .ledger.toml; next: commit them
+then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
+then each person joins at their first session after this, as the summary says, this machine's among them, as git's config names no ledger.person
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
 ```
 
-The output comes in six parts:
+The output comes in eight parts:
 
 1. a line for each migration it applies, with any next steps;
 2. the formats it moved between;
 3. what each format applied brings, in a line or two for Claude;
 4. a `report:` line for each file of the record that git ignores, if any;
-5. a `next:` line naming the files it wrote or removed, to stage and commit;
-6. one line telling Claude to run `ledger agent` again, and reread the practice.
+5. the files it staged, which you then commit;
+6. a line saying each branch made before this commit migrates itself before it merges;
+7. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
+8. one line telling Claude to run `ledger agent` again, and reread the practice.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 6, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 7, the format this Ledger writes`.
 
 ## Usage
 
@@ -41,11 +45,39 @@ ledger migrate [--json]
 | `--json` | Prints the formats before and after, and each migration applied with what its format brings, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 7
+
+The migration to format 7 names people by id, and drops the owner. In the example above, Sam was the owner, Dana was in `people`, and the log held a question for Dana and a finding by Dana. The migration:
+
+- gives Sam a person's id, and Dana a contact's id, each made from the name, so every machine makes the same one;
+- writes them into `.ledger/people.toml`, and takes `owner` and `people` out of `.ledger.toml`;
+- makes a contact of any other name the log uses, such as someone since removed;
+- rewrites each log line that named a person by name to name them by id;
+- turns a question for Dana into Sam's, asking Dana, and an entry by Dana into Sam's, from Dana;
+- gives each of Claude's entries Sam in `with`, and each question for no one Sam in `for`;
+- rewrites each `said` into its day, Sam and its heading, and each spec path in `evidence` into `specs`;
+- moves each session file, with `git mv`, to `sessions/<year>/<month>/<day>-<Sam's id>.md`;
+- renames a live spec that has a built spec's name, such as `specs/keys.md` beside `specs/built/keys.md`, to the first free name, `keys-2`;
+- names `CLAUDE.md` and each page that still names a session file the old way, such as `sessions/<date>.md`, for you to bring up to date.
+
+In an encrypted record, the migration names Sam's access file by Sam's id too. It refuses any other access file before changing anything, saying how to mend it by hand. The migration joins no machine to the project: at the first session after it, Claude onboards whoever is at the keyboard, offering the people listed.
+
+If Dana uses Ledger later, `ledger join --name Dana` is refused, because Dana is a contact's name:
+
+```text
+ledger: Dana is a contact's name, as c36vfx, and a person and a contact never share one
+fix: join under a name of your own, such as your full name
+```
+
+Dana joins under a name of their own instead, such as `Dana Reed`. The contact Dana keeps the words recorded before, such as the finding now `by Sam, from Dana`.
+
+Each branch made before the migration runs `ledger migrate` itself, and commits, before it merges. Every machine rewrites the log the same way, so the branch then merges as one. Migrate the default branch before you merge a migrated branch into it. [The record is at an older format](../troubleshooting/older-format.md) shows what is refused until then.
+
 ## The move to format 6
 
 The migration to format 6 writes two union lines into `.ledger/.gitattributes`, beside any lines there, and rewrites nothing else. Numbered ids stay valid. Format 6 brings random ids, which a Ledger from before it can't read. So that Ledger now asks you to upgrade, instead of calling the log broken.
 
-Land your design branches first. A branch made earlier conflicts once if it merges the default branch, as [Formats: the record keeps up with Ledger](../formats.md) says.
+A branch made before format 6 migrates itself to format 7 before it merges, like any branch made before format 7.
 
 ## The move to format 5
 
@@ -82,19 +114,16 @@ The fix depends on the two files:
 
 ## How a migration runs
 
-`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes. Until you run it, every command that reads or writes the record names it:
+`ledger migrate` runs each numbered migration in turn. It starts from the format in `.ledger.toml`, and ends at the one this Ledger writes.
 
-| If the command | Then |
-|---|---|
-| Writes, such as `ledger add` | It refuses, and its fix says to migrate now, then run it again |
-| Reads, such as `ledger show` | It prints what you asked, with a notice on stderr to migrate now |
+Until you run it, every command that reads or writes the record refuses, naming it, and the git hooks refuse every commit. The summary says only to migrate, and the filter runs as before. [The record is at an older format](../troubleshooting/older-format.md) lists what still runs. A record locked on this machine is the one exception, because this machine can't migrate it.
 
-Claude runs `ledger migrate` at once when any command names it, without asking you. [The record is at an older format](../troubleshooting/older-format.md) shows both messages.
+Claude runs `ledger migrate` at once when any command names it, without asking you. [The record is at an older format](../troubleshooting/older-format.md) shows the messages.
 
 A migration writes all or nothing:
 
-- it runs the migrations in memory first, and the log they leave must load;
-- it then writes every file it changed together, the `format` line of `.ledger.toml` last;
+- it runs the migrations in memory first, and the log and settings they leave must load;
+- it then writes every file it changed and removes every file it removed together, `.ledger.toml` last;
 - if any step fails, it writes nothing, and names the migration and why.
 
 It prints a line for each migration it applies, the formats it moved between, and what each format brings. With `--json`, each migration applied has `format`, `did` and `brings`. A `reports` list holds each report, if there are any.

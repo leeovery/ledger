@@ -1,5 +1,6 @@
 E1 experiment, 2026-12-11, by Claude, in keys
-said: sessions/2026-12-01.md#the-ipad-key
+with: Lee
+said: .ledger/sessions/2026/12/01-p4tq8n.md#the-ipad-key
 title: Media keys
 question: Do media keys reach Fumi hidden?
 method: Log each press.
@@ -9,7 +10,7 @@ rule: Ship if 20 of 20 arrive.
 
 running, 2026-12-11, by Claude
 note, 2026-12-11, by Claude: The audio moved.
-  evidence: research/06-willow.md; https://example.com/run/7
+  evidence: .ledger/research/06-willow.md; https://example.com/run/7
   sources: R6
   related: D1; Q1
 done, 2026-12-11, by Claude: 20 of 20 arrived.

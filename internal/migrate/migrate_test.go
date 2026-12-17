@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -90,7 +91,7 @@ func changing(to int, parts []migrate.Part, files []string, c migrate.Change) mi
 
 func TestMigrateAppliesEachMigrationInOrderOfItsFormat(t *testing.T) {
 	p := newProject(t, 3)
-	m := migrate.Migrator{Migrations: []migrate.Migration{renameIn(3, `"two"`, `"three"`), renameIn(2, `"one"`, `"two"`)}}
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{renameIn(3, `"two"`, `"three"`), renameIn(2, `"one"`, `"two"`)}}
 
 	r, err := m.Migrate(t.Context(), p)
 
@@ -109,7 +110,7 @@ func TestMigrateAppliesEachMigrationInOrderOfItsFormat(t *testing.T) {
 func TestMigrateChangesOnlyTheFormatOfTheSettingsNoMigrationRewrites(t *testing.T) {
 	p := newProject(t, 2)
 	write(t, p.Root, settings.File, "# Ledger's settings\nowner = \"Lee\"   # the owner\nformat = 1 # moved on by migrate\nfrozen = [\".ledger/history/\"]\n")
-	m := migrate.Migrator{Migrations: []migrate.Migration{renameIn(2, `"one"`, `"two"`)}}
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{renameIn(2, `"one"`, `"two"`)}}
 
 	if _, err := m.Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
@@ -148,7 +149,7 @@ func TestMigrateHandsAMigrationOnlyThePartsItReads(t *testing.T) {
 func TestMigrateHandsAMigrationTheSettingsAndEachOfItsFilesThereIs(t *testing.T) {
 	p := newProject(t, 2)
 	var handed migrate.Texts
-	m := migrate.Migrator{Migrations: []migrate.Migration{{
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{{
 		To:    2,
 		Reads: []migrate.Part{migrate.Settings},
 		Files: []string{productFile, ".ledger/now.md"},
@@ -171,7 +172,7 @@ func TestMigrateHandsAMigrationTheSettingsAndEachOfItsFilesThereIs(t *testing.T)
 func TestMigrateMovesAFileAndRewritesTheSettingsBeyondTheirFormat(t *testing.T) {
 	p := newProject(t, 2)
 	moved := ".ledger/moved.md"
-	m := migrate.Migrator{Migrations: []migrate.Migration{changing(2, []migrate.Part{migrate.Settings}, []string{productFile, moved}, migrate.Change{
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{changing(2, []migrate.Part{migrate.Settings}, []string{productFile, moved}, migrate.Change{
 		Write:  migrate.Texts{moved: []byte("# Product\n\n- One (D1).\n"), settings.File: []byte(settings1 + "frozen = [\".ledger/history/\"]\n")},
 		Remove: []string{productFile},
 	})}}
@@ -197,7 +198,7 @@ func TestMigrateKeepsAFilesModeThroughEachMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, second := ".ledger/first.md", ".ledger/second.md"
-	m := migrate.Migrator{Migrations: []migrate.Migration{
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{
 		changing(2, nil, []string{productFile, first}, migrate.Change{Move: map[string]string{productFile: first}}),
 		changing(3, nil, []string{first, second}, migrate.Change{Move: map[string]string{first: second}}),
 	}}
@@ -224,7 +225,7 @@ func TestMigrateHandsALaterMigrationTheFilesAnEarlierOneLeft(t *testing.T) {
 	p := newProject(t, 3)
 	moved := ".ledger/moved.md"
 	var handed []string
-	m := migrate.Migrator{Migrations: []migrate.Migration{
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{
 		changing(2, nil, []string{productFile, moved}, migrate.Change{Write: migrate.Texts{moved: []byte("# Moved\n")}, Remove: []string{productFile}}),
 		{
 			To:    3,
@@ -250,7 +251,7 @@ func TestMigrateRemovesNothingWhenAFileCannotBeWritten(t *testing.T) {
 		t.Skip("a folder's permissions don't hold root back")
 	}
 	p := newProject(t, 2)
-	m := migrate.Migrator{Migrations: []migrate.Migration{changing(2, nil, []string{productFile, ".ledger/now.md"}, migrate.Change{
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{changing(2, nil, []string{productFile, ".ledger/now.md"}, migrate.Change{
 		Write:  migrate.Texts{".ledger/now.md": []byte("# Product\n\n- One (D1).\n")},
 		Remove: []string{productFile},
 	})}}
@@ -267,6 +268,30 @@ func TestMigrateRemovesNothingWhenAFileCannotBeWritten(t *testing.T) {
 	}
 	if after := snapshot(t, p.Root); !maps.Equal(after, before) {
 		t.Errorf("Migrate() that couldn't write left the files\n%q\nwant them as they were\n%q", after, before)
+	}
+}
+
+func TestMigrateTakesOutTheFoldersItMadeWhenAFileCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a folder's permissions don't hold root back")
+	}
+	p := newProject(t, 2)
+	moved := ".ledger/new/deeper/product.md"
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{
+		changing(2, nil, []string{productFile, moved}, migrate.Change{Move: map[string]string{productFile: moved}}),
+	}}
+	if err := os.Chmod(p.Root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(p.Root, 0o755) })
+
+	_, err := m.Migrate(t.Context(), p)
+
+	if err == nil {
+		t.Fatal("Migrate() where the settings, last, can't be written error = nil, want it refused")
+	}
+	if _, err := os.Stat(filepath.Join(p.Root, ".ledger", "new")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folder made for %s is there after the failure: %v; want it taken out", moved, err)
 	}
 }
 
@@ -369,7 +394,7 @@ func TestMigrateWritesNothingWhenItFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newProject(t, 4)
 			before := snapshot(t, p.Root)
-			m := migrate.Migrator{Migrations: tt.migrations}
+			m := migrate.Migrator{Git: newStager(), Migrations: tt.migrations}
 
 			_, err := m.Migrate(t.Context(), p)
 
@@ -380,6 +405,27 @@ func TestMigrateWritesNothingWhenItFails(t *testing.T) {
 				t.Errorf("Migrate() that failed left the files\n%q\nwant them as they were\n%q", after, before)
 			}
 		})
+	}
+}
+
+func TestMigrateReplaysTheRecordByTheRulesOfTheSettingsItLeaves(t *testing.T) {
+	p := newProject(t, 7)
+	write(t, p.Root, settings.File, "format = 6\nowner = \"Lee\"\n")
+	write(t, p.Root, logFile, `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`+"\n")
+	before := snapshot(t, p.Root)
+	leavesNoWith := changing(7, []migrate.Part{migrate.Settings}, []string{settings.PeopleFile}, migrate.Change{Write: migrate.Texts{
+		settings.File:       []byte("format = 6\n"),
+		settings.PeopleFile: []byte("people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"),
+	}})
+
+	_, err := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{leavesNoWith}}.Migrate(t.Context(), p)
+
+	want := "the record migrated from format 6 to 7 doesn't load: .ledger/record.jsonl:1: with is missing: each of Claude's entries names the person whose session made it, as ledger add gives it; nothing was written"
+	if err == nil || err.Error() != want {
+		t.Errorf("Migrate() leaving one of Claude's entries with no with at format 7 error = %v, want %q", err, want)
+	}
+	if after := snapshot(t, p.Root); !maps.Equal(after, before) {
+		t.Error("Migrate() that failed changed the files")
 	}
 }
 
@@ -394,7 +440,7 @@ func TestMigrateRunsNoMigrationAfterOneThatFails(t *testing.T) {
 			return migrate.Change{Write: in, Did: "ran"}, nil
 		},
 	}
-	m := migrate.Migrator{Migrations: []migrate.Migration{failing(2, "no"), after}}
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{failing(2, "no"), after}}
 
 	if _, err := m.Migrate(t.Context(), p); err == nil {
 		t.Fatal("Migrate() with a failing migration = nil, want its error")
@@ -408,7 +454,7 @@ func TestMigrateRunsNoMigrationAfterOneThatFails(t *testing.T) {
 func TestMigrateLeavesARecordOfTheFormatThisLedgerWrites(t *testing.T) {
 	p := newProject(t, 1)
 	before := snapshot(t, p.Root)
-	m := migrate.Migrator{Migrations: []migrate.Migration{failing(2, "never run")}}
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{failing(2, "never run")}}
 
 	r, err := m.Migrate(t.Context(), p)
 
@@ -424,7 +470,7 @@ func TestMigrateRefusesARecordNewerThanThisLedgerBeforeASettingItDoesNotKnow(t *
 	p := newProject(t, 2)
 	write(t, p.Root, settings.File, "format = 3\nowner = \"Lee\"\nlenses = [\"a setting only format 3 knows\"]\n")
 	before := snapshot(t, p.Root)
-	m := migrate.Migrator{Migrations: []migrate.Migration{renameIn(2, `"one"`, `"two"`)}}
+	m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{renameIn(2, `"one"`, `"two"`)}}
 
 	_, err := m.Migrate(t.Context(), p)
 
@@ -455,7 +501,7 @@ func TestMigrateReadsTheFormatUnderTheLock(t *testing.T) {
 			synctest.Wait()
 			close(release)
 		}()
-		m := migrate.Migrator{Migrations: []migrate.Migration{renameIn(2, `"one"`, `"two"`)}}
+		m := migrate.Migrator{Git: newStager(), Migrations: []migrate.Migration{renameIn(2, `"one"`, `"two"`)}}
 
 		r, err := m.Migrate(t.Context(), p)
 
@@ -544,4 +590,54 @@ func fixOf(err error) string {
 		return f.Fix()
 	}
 	return ""
+}
+
+func remove(t *testing.T, root, name string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// index is git's listing of the index under specs, literal pathspecs from
+// the top, in the repository at root: each file there on disk, but those
+// untracked.
+func (s *stager) index(root string, specs []string) git.Result {
+	var out strings.Builder
+	for _, spec := range specs {
+		f := strings.TrimPrefix(spec, ":(top,literal)")
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); err == nil && !slices.Contains(s.untracked, f) {
+			fmt.Fprintf(&out, "100644 %s 0\t%s\x00", strings.Repeat("1", 40), f)
+		}
+	}
+	return git.Result{Stdout: []byte(out.String())}
+}
+
+// stager is git as Migrate runs it: it answers git add and git rm as they
+// answer where they stage, recording the arguments of each; lists the index
+// as tracking each file asked for that is on disk, but those untracked; and
+// lists the working tree as gittest does.
+type stager struct {
+	listing   *gittest.Runner
+	untracked []string // from the repository's root
+	mu        sync.Mutex
+	staged    [][]string
+}
+
+func newStager() *stager { return &stager{listing: gittest.New()} }
+
+// indexListing is the start of git's listing of the index.
+const indexListing = "ls-files --stage --full-name -z --"
+
+func (s *stager) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	if args := strings.Join(cmd.Args, " "); strings.HasPrefix(args, indexListing) {
+		return s.index(cmd.Dir, strings.Fields(strings.TrimPrefix(args, indexListing))), nil
+	}
+	if cmd.Args[0] != "add" && cmd.Args[0] != "rm" {
+		return s.listing.Run(ctx, cmd)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.staged = append(s.staged, cmd.Args)
+	return git.Result{}, nil
 }

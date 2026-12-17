@@ -42,9 +42,9 @@ func newRefsCommand(deps Deps) *cobra.Command {
 			if asJSON {
 				return writeJSON(deps.Out, refsResult(found))
 			}
-			out := &lines{w: deps.Out}
+			out := &lines{w: deps.Out, people: state.Rules().People}
 			for _, r := range found {
-				out.say("%s %s", r.ID, whereRefStands(r))
+				out.say("%s %s", r.ID, out.whereRefStands(r))
 			}
 			return out.err
 		},
@@ -168,12 +168,12 @@ func updaterIDs(list []record.Updater) []string {
 
 // whereRefStands words where an id refs found stands: as the reads word an
 // entry's standing, or a research report, or not found.
-func whereRefStands(r refs.Ref) string {
+func (l *lines) whereRefStands(r refs.Ref) string {
 	switch {
 	case r.Report:
 		return "research report"
 	case r.History == nil:
 		return "not found"
 	}
-	return strings.Join(standing(*r.History), ", ")
+	return strings.Join(l.standing(*r.History), ", ")
 }

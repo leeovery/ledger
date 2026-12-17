@@ -1,6 +1,6 @@
 # `ledger overview`: every area at a glance
 
-`ledger overview` prints one line for each area, then what waits on the owner. Run it to see how much of the design is settled and what needs your word.
+`ledger overview` prints one line for each area, then what waits on the person at the keyboard. Run it to see how much of the design is settled and what needs your word.
 
 ## Example
 
@@ -14,11 +14,11 @@ billing: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment
 
 waiting on Sam:
 open questions for Sam: Q3arcf
-Claude's calls not agreed: D89cwm
+Claude's calls from their sessions, not agreed: D89cwm
 affected: E8493a
 ```
 
-Each area line counts what's in force, open and running there, and the lists after it wait on the owner.
+Each area line counts what's in force, open and running there, and the lists after it wait on Sam, at the keyboard. If the person at the keyboard hasn't joined, the lists wait on no one, and the overview names `ledger join`.
 
 ## Usage
 
@@ -28,15 +28,15 @@ ledger overview [--json]
 
 | Flag | What it does |
 |---|---|
-| `--json` | Prints the overview as JSON |
+| `--json` | Prints the overview as JSON. `waiting.person` is the id of whom the lists wait on |
 | `--help` | Prints the help |
 
-## What waits on the owner
+## What waits on the person at the keyboard
 
 The overview names three lists:
 
-- open questions the owner answers;
-- decisions Claude made that the owner hasn't agreed;
+- open questions for the person at the keyboard;
+- calls Claude made in their sessions that no one has agreed;
 - entries affected, because they rely on something since replaced or withdrawn.
 
 If more than ten decisions wait on agreement, the line gives the count, the first ten ids, and `ledger list --unagreed`, which lists them all. The affected line does the same, naming `ledger affected`.

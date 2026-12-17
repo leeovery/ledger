@@ -6,18 +6,19 @@
 
 ```sh
 # The summary, and the first line of the practice
-ledger agent | head -n 12
+ledger agent | head -n 13
 ```
 
 ```text
 # Where the record stands
-read first: .ledger/now.md, then .ledger/sessions/2026-12-16.md, the latest session file
-today's session file: .ledger/sessions/2026-12-16.md, started
+at the keyboard: Sam
+read first: .ledger/now.md, then .ledger/sessions/2026/12/16-p545sb.md, Sam's latest session file
+today's session file: .ledger/sessions/2026/12/17-p545sb.md, not started
 in the record: 2 decisions in force, 1 question open, 1 finding in force, 1 experiment running
 waiting on Sam:
 open questions for Sam: 1, all below
 - Q3arcf: Do refunds pro-rate?
-Claude's calls not agreed: D89cwm
+Claude's calls from their sessions, not agreed: D89cwm
 affected: E8493a
 live specs: none
 
@@ -38,13 +39,15 @@ ledger agent spec
 
 The summary says:
 
-- whether the record is locked on this machine, with the fix: ask someone who can read the record for access;
-- what to read first;
-- whether today's session file is started;
+- who is at the keyboard, or, if the person at the keyboard hasn't joined, that Claude onboards them first;
+- whether the record is locked on this machine, with how access comes to you: join, wait on your request, or bring your key here. Of a locked record, the summary gives only what to read first and the lines on the hooks below, as it can't read the rest;
+- what to read first: `now.md`, your latest session file, then those others wrote since;
+- your session file for today, and whether it is started;
+- who is waiting for access, if you can grant it;
 - whether the git hooks are off, and what to do;
 - whether Ledger's Claude Code hooks or `CLAUDE.md` section are missing, naming `ledger init` as the fix;
 - how much is in force and running;
-- what waits on the owner, with the first ten open questions, Claude's calls and affected entries;
+- what waits on the person at the keyboard: the first ten open questions for them, the calls from their sessions, and affected entries;
 - every live spec, each with the decision signing it off and the open questions it cites;
 - the pages past their limit, if any, in one line.
 
@@ -52,7 +55,9 @@ The practice follows. It covers:
 
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
-- when to record, and bringing in an area's past when work first touches that area;
+- who is at the keyboard: onboarding someone new, granting access, and adding a contact;
+- who speaks: whose agreement a call waits on, who answers and signs off, and saying whose decision it was before changing it;
+- when to record, pulling first, and bringing in an area's past when work first touches that area;
 - when to write a spec;
 - how to keep each file and page;
 - keeping an encrypted record as usual, and recording nothing while it is locked;
@@ -85,11 +90,12 @@ fix: ledger setup
 
 - what settled in the talk but was never recorded;
 - entries that misstate what was said;
-- a decision recorded as the owner's that was Claude's;
+- a decision recorded as a person's that was Claude's;
+- an entry by someone other than who said it;
 - questions the talk answered or dropped;
 - places `product.md` is out of step with the record.
 
-The agent writes nothing itself, and the session that sent it records what it finds.
+The brief lists each session file with the name of its person. The agent writes nothing itself, and the session that sent it records what it finds.
 
 | Flag | Which session files the brief covers |
 |---|---|

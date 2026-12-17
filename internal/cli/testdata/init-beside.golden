@@ -1,6 +1,8 @@
-set up Ledger, owned by Dalia
+set up Ledger, its first person Dalia, as p2newz
+set ledger.person = p2newz in the global git config: every project knows this machine's person by it
 created .ledger.toml
 created .ledger/record.jsonl
+created .ledger/people.toml
 created .ledger/.gitattributes
 created .ledger/sessions/
 created .ledger/research/

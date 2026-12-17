@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/record"
@@ -19,15 +20,57 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-const said = "sessions/2026-12-01.md#the-ipad-key"
+// said is where the tests' entries were said: a heading of Lee's session
+// file of 1 Dec, which newProject writes.
+const said = `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`
+
+// lee is the one person of the projects these tests add to, at the keyboard.
+const lee record.Person = "p4tq8n"
+
+// leeAlone lists lee as the one person, as the people file does from
+// format 7.
+const leeAlone = "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n"
 
 func TestOpenReadsTheProjectAtTheCheckoutsRoot(t *testing.T) {
-	root := newProject(t, "format = 1\nowner = \"Dalia\"\npeople = [\"Lee\"]\n")
+	root := newPeopleProject(t, "format = 7\n", "people = [\n  { id = \"p4tq8n\", name = \"Dalia\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"counsel\" },\n]\n")
 
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 
-	if err != nil || p.Root != root || p.Rules().Owner != "Dalia" || !slices.Equal(p.Rules().People, []record.Person{"Lee"}) {
-		t.Errorf("Open() = %+v, %v; want the project at %s, owned by Dalia", p, err, root)
+	people := p.Rules().People
+	if err != nil || p.Root != root || !people.Has("p4tq8n") || people.Name("p4tq8n") != "Dalia" || people.Name("c7hw2d") != "counsel" {
+		t.Errorf("Open() = %+v, %v; want the project at %s, Dalia among its people and counsel its contacts", p, err, root)
+	}
+}
+
+func TestKeyboardIsTheMachinesPersonAsGitReadsIt(t *testing.T) {
+	tests := []struct {
+		name      string
+		set       string // ledger.person as git reads it; "" for unset
+		wantKnown bool
+	}{
+		{"one of the people", "p4tq8n", true},
+		{"someone the project doesn't know", "p5zzzz", false},
+		{"none set", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := Open(t.Context(), repoAt(newPeopleProject(t, "format = 7\n", leeAlone)), record.Format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fake := gittest.New()
+			if tt.set == "" {
+				fake.Exit("config --show-scope --get ledger.person", 1)
+			} else {
+				fake.Stdout("config --show-scope --get ledger.person", "global\t"+tt.set+"\n")
+			}
+
+			got, known, err := p.Keyboard(t.Context(), fake)
+
+			if err != nil || string(got) != tt.set || known != tt.wantKnown {
+				t.Errorf("Keyboard() = %q, %v, %v; want %q, known %v", got, known, err, tt.set, tt.wantKnown)
+			}
+		})
 	}
 }
 
@@ -119,7 +162,7 @@ func TestOpenRefusesSettingsItCannotUse(t *testing.T) {
 		want     string
 	}{
 		{"settings missing the owner", "format = 1\n", ".ledger.toml: owner is missing: whose agreement Claude's calls wait on"},
-		{"Claude as the owner", "format = 1\nowner = \"Claude\"\n", ".ledger.toml: the owner can't be Claude: Claude's calls wait on the owner's agreement"},
+		{"people in the settings", "format = 7\n[[people]]\nid = \"p4tq8n\"\nname = \"Lee\"\n", ".ledger.toml: people and contacts are listed in .ledger/people.toml from format 7, never here"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -141,8 +184,46 @@ func TestAsReadsTheSettingsTheTreeHolds(t *testing.T) {
 
 	got, ok, err := p.As(tree, "the index")
 
-	if err != nil || !ok || len(got.Rules().People) != 0 || !got.Pages().Holds("docs/a.md") || got.Root != p.Root {
-		t.Errorf("As() = %+v, %v, %v; want the project at %s, by the tree's settings: no people, and docs/a.md a page", got, ok, err, p.Root)
+	if err != nil || !ok || got.Rules().People.Has("Dalia") || !got.Pages().Holds("docs/a.md") || got.Root != p.Root {
+		t.Errorf("As() = %+v, %v, %v; want the project at %s, by the tree's settings: no Dalia, and docs/a.md a page", got, ok, err, p.Root)
+	}
+}
+
+func TestARecordBeforeFormat7HasNoPeopleUntilMigrated(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")), record.Format)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	people := p.Rules().People
+
+	if len(people.Persons()) != 0 || len(people.Contacts()) != 0 {
+		t.Errorf("the people of a format 6 record = %v, contacts %v; want none: only the migration reads a record's people by name", people.Persons(), people.Contacts())
+	}
+}
+
+func TestAsReadsThePeopleTheTreeHolds(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newPeopleProject(t, "format = 7\n", leeAlone)), record.Format)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := fstest.MapFS{
+		settings.File:       {Data: []byte("format = 7\n")},
+		settings.PeopleFile: {Data: []byte("people = [\n  { id = \"p7dxw2\", name = \"Dalia\" },\n]\n")},
+	}
+
+	got, ok, err := p.As(tree, "the index")
+
+	if people := got.Rules().People; err != nil || !ok || people.Has(lee) || people.Name("p7dxw2") != "Dalia" || !got.Rules().WithRequired {
+		t.Errorf("As() = %+v, %v, %v; want the tree's people, Dalia alone, and with required", got, ok, err)
+	}
+}
+
+func TestAProjectWithNoPeopleFileListsNoOne(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 7\n")), record.Format)
+
+	if err != nil || len(p.Rules().People.Persons()) != 0 {
+		t.Errorf("Open() with no people file = %v, people %v; want it open, with no one", err, p.Rules().People.Persons())
 	}
 }
 
@@ -176,23 +257,53 @@ func TestLocateReadsNoSettings(t *testing.T) {
 	}
 }
 
-func TestSessionFilesAreTheMarkdownFilesInSessions(t *testing.T) {
-	tree := fstest.MapFS{
-		SessionsDir + "/2026-12-02.md":  {},
-		SessionsDir + "/2026-12-01.md":  {},
-		SessionsDir + "/notes.txt":      {},
-		SessionsDir + "/old/2026-11.md": {},
-		Dir + "/product.md":             {},
+func TestSessionFilesAreThoseInTheLayoutByDayThenPersonAndTheRestApart(t *testing.T) {
+	files := []string{
+		Dir + "/product.md",
+		SessionsDir + "/.DS_Store",
+		SessionsDir + "/2026-12-01.md",
+		SessionsDir + "/2026/.cache/01-p4tq8n.md",
+		SessionsDir + "/2026/11/30-p4tq8n.md",
+		SessionsDir + "/2026/12/.02-p4tq8n.md.swp",
+		SessionsDir + "/2026/12/01-p4tq8n.md",
+		SessionsDir + "/2026/12/01-p7dxw2.md",
+		SessionsDir + "/2026/12/02-p4tq8n.md",
+		SessionsDir + "/2026/12/notes.txt",
+		SessionsDir + "/2026/13/01-p4tq8n.md",
 	}
 
-	got, err := SessionFiles(tree)
+	got := SessionFiles(files)
 
-	want := []string{SessionsDir + "/2026-12-01.md", SessionsDir + "/2026-12-02.md"}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("SessionFiles() = %q, %v; want %q", got, err, want)
+	wantSessions := record.Sessions{
+		{Day: "2026-11-30", Person: lee}, {Day: "2026-12-01", Person: lee}, {Day: "2026-12-01", Person: "p7dxw2"}, {Day: "2026-12-02", Person: lee},
 	}
-	if got, err := SessionFiles(fstest.MapFS{}); err != nil || len(got) != 0 {
-		t.Errorf("SessionFiles() of a tree with no sessions folder = %q, %v; want none", got, err)
+	wantOutside := []string{SessionsDir + "/2026-12-01.md", SessionsDir + "/2026/12/notes.txt", SessionsDir + "/2026/13/01-p4tq8n.md"}
+	if !slices.Equal(got.Sessions, wantSessions) || !slices.Equal(got.Outside, wantOutside) {
+		t.Errorf("SessionFiles() = %+v;\nwant sessions %+v, and outside %q, each dotfile passed over", got, wantSessions, wantOutside)
+	}
+}
+
+func TestSessionFilesOfNoneAreNone(t *testing.T) {
+	if got := SessionFiles(nil); len(got.Sessions)+len(got.Outside) != 0 {
+		t.Errorf("SessionFiles() of no files = %+v; want none", got)
+	}
+}
+
+func TestIsSessionIsAPathInTheLayout(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{".ledger/sessions/2026/12/16-p4tq8n.md", true},
+		{".ledger/sessions/2026-12-16.md", false},
+		{"sessions/2026/12/16-p4tq8n.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := IsSession(tt.path); got != tt.want {
+				t.Errorf("IsSession(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -226,7 +337,7 @@ func TestTheLockIsInTheGitCommonDirectory(t *testing.T) {
 }
 
 func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
-	root := newProject(t, "format = 6\nowner = \"Lee\"\n")
+	root := newPeopleProject(t, "format = 7\n", leeAlone)
 	p, err := Open(t.Context(), repoAt(root), record.Format)
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +348,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, session := range []Project{p, other, p, other} {
-		adder := session.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)))
+		adder := session.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee)
 		wg.Go(func() {
 			if _, err := adder.Add(t.Context(), []byte(decision)); err != nil {
 				t.Errorf("Add() error = %v", err)
@@ -257,7 +368,7 @@ func TestAddersInOneCheckoutNeverTakeTheSameID(t *testing.T) {
 }
 
 func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
-	root := newProject(t, "format = 6\nowner = \"Lee\"\nfrozen = [\".ledger/history/\"]\n")
+	root := newPeopleProject(t, "format = 7\nfrozen = [\".ledger/history/\"]\n", leeAlone)
 	write(t, filepath.Join(root, ".ledger", "history", "old.md"), "# Old\n\n## Decision\n")
 	write(t, filepath.Join(root, "src", "main.go"), "package main\n")
 	p, err := Open(t.Context(), repoAt(root), record.Format)
@@ -265,11 +376,11 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := `{"type":"decision","by":"Lee","said":"history/old.md#old/decision","area":"a","title":"t","text":"x",` +
-		`"sources":["R6","R7"],"evidence":["../src/main.go","src/main.go"],"cites":["sessions/2026-12-01.md#nowhere"]}`
+		`"sources":["R6","R7"],"evidence":["../src/main.go","src/main.go"],"cites":[{"day":"2026-12-01","heading":"nowhere"}]}`
 
-	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile))).Add(t.Context(), []byte(input))
+	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(input))
 
-	want := `new entry: cites sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
+	want := `new entry: cites .ledger/sessions/2026/12/01-p4tq8n.md#nowhere, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)` + "\n" +
 		"new entry: evidence src/main.go is not in the working tree: a path in the record is read from .ledger/, so this names .ledger/src/main.go; " +
 		"the repository's src/main.go is ../src/main.go from there\n" +
 		"new entry: sources R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md"
@@ -278,32 +389,98 @@ func TestAddChecksSaidSourcesAndEvidenceAgainstTheFiles(t *testing.T) {
 	}
 }
 
-func TestARecordOfAnOlderFormatIsReadButNotWritten(t *testing.T) {
+// olderFormat is how Ledger refuses a record at format 1, to read it or
+// write it, where it writes format 2.
+const olderFormat = ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it neither reads nor writes it until it's migrated"
+
+func TestARecordOfAnOlderFormatIsNeitherWrittenNorRead(t *testing.T) {
 	root := newProject(t, "format = 1\nowner = \"Lee\"\n")
-	write(t, filepath.Join(root, ".ledger", "record.jsonl"),
-		`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"`+said+`","area":"a","title":"t","text":"x"}`+"\n")
 	p, err := Open(t.Context(), repoAt(root), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile))).Add(t.Context(), []byte(decision))
+	_, err = p.Adder(gittest.New(), fixedNow, recordtest.Numbered(t, filepath.Join(root, Dir, record.LogFile)), lee).Add(t.Context(), []byte(decision))
 
-	want := ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated"
-	if fix := fixOf(err); err == nil || err.Error() != want || fix != migrateFix {
-		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, want, migrateFix)
+	if fix := fixOf(err); err == nil || err.Error() != olderFormat || fix != migrateFix {
+		t.Errorf("Add() error = %v, fix %q; want %q, fix %q", err, fix, olderFormat, migrateFix)
 	}
-	if s, err := p.Loader().Load(t.Context()); err != nil || len(s.Lines()) != 1 {
-		t.Errorf("Load() = %v; want the record read", err)
+	if err := p.Readable(Lock{}); err == nil || err.Error() != olderFormat || fixOf(err) != migrateFix {
+		t.Errorf("Readable() = %v; want %q, fix %q", err, olderFormat, migrateFix)
+	}
+}
+
+func TestARecordOfAnOlderFormatLockedHereIsReadAsFarAsItOpens(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 1\nowner = \"Lee\"\n")), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = p.Readable(Lock{File: LogPath, Line: 1, Key: "k7x2"})
+
+	if err != nil {
+		t.Errorf("Readable() of an older record locked here = %v, want nil: a machine that can't open it can't migrate it", err)
+	}
+}
+
+func TestARecordAtTheFormatThisLedgerWritesIsReadable(t *testing.T) {
+	p, err := Open(t.Context(), repoAt(newProject(t, "format = 2\nowner = \"Lee\"\n")), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.Readable(Lock{}); err != nil {
+		t.Errorf("Readable() = %v, want nil", err)
 	}
 }
 
 // migrateFix is the fix a writer gives for a record at an older format.
 const migrateFix = "run ledger migrate now, do the steps it prints, and commit, then run this command again"
 
-func TestOlderNoticeSaysNothingOfAFormatNotRead(t *testing.T) {
-	if got := OlderNotice(0, 2); got != "" {
-		t.Errorf("OlderNotice(0, 2) = %q, want nothing", got)
+// migrationWaitsText is how a machine on which an older record is locked
+// gets access, as AccessFix words it.
+const migrationWaitsText = "its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+
+func TestOlderIsAFormatReadBelowTheOneWrittenAndSetsHowALockedMachineGetsAccess(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		older  bool
+		fix    string
+	}{
+		{"an older record", 1, true, migrationWaitsText},
+		{"a record at this Ledger's format", 2, false, access.GetAccess},
+		{"a newer record", 3, false, access.GetAccess},
+		{"a format not read", 0, false, access.GetAccess},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, fix := Older(tt.format, 2), (AccessFix{Older: Older(tt.format, 2)}).Fix(); got != tt.older || fix != tt.fix {
+				t.Errorf("Older(%d, 2) = %t, its AccessFix %q; want %t, %q", tt.format, got, fix, tt.older, tt.fix)
+			}
+		})
+	}
+}
+
+func TestARecordMigratesHereOnlyWhereItIsOlderAndOpenOnThisMachine(t *testing.T) {
+	locked := Lock{File: LogPath, Line: 1, Key: "k7x2"}
+	tests := []struct {
+		name   string
+		format int
+		lock   Lock
+		want   bool
+	}{
+		{"older, open here", 1, Lock{}, true},
+		{"older, locked here", 1, locked, false},
+		{"at this Ledger's format", 2, Lock{}, false},
+		{"a format not read", 0, Lock{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MigratesHere(tt.format, 2, tt.lock); got != tt.want {
+				t.Errorf("MigratesHere(%d, 2, %+v) = %t, want %t", tt.format, tt.lock, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -326,25 +503,72 @@ func TestOlderHookNoticeSaysToMigrateWithNothingToRunAgain(t *testing.T) {
 	}
 }
 
-func TestOlderNoticeSaysToMigrateNowOnlyForAnOlderRecord(t *testing.T) {
+func TestOlderCommitNoticeSaysTheCommitIsRefused(t *testing.T) {
 	tests := []struct {
 		name   string
 		format int
 		want   string
 	}{
-		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2: run ledger migrate now, do the steps it prints, and commit, then run this command again"},
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2, so the commit is refused: run ledger migrate now, do the steps it prints, and commit"},
 		{"a record at this Ledger's format", 2, ""},
+		{"a format not read", 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
-			p, err := Open(t.Context(), repoAt(root), 2)
+			if got := OlderCommitNotice(tt.format, 2); got != tt.want {
+				t.Errorf("OlderCommitNotice(%d, 2) = %q, want %q", tt.format, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOlderLockedNoticeSaysTheMigrationWaitsOnSomeoneWithAccess(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		want   string
+	}{
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, so " + migrationWaitsText},
+		{"a record at this Ledger's format", 2, ""},
+		{"a format not read", 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := OlderLockedNotice(tt.format, 2); got != tt.want {
+				t.Errorf("OlderLockedNotice(%d, 2) = %q, want %q", tt.format, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnOlderRecordLockedHereIsWritableOnlyOnceSomeoneWithAccessMigratesIt(t *testing.T) {
+	locked := Lock{File: LogPath, Line: 1, Key: "k7x2"}
+	tests := []struct {
+		name    string
+		format  int
+		lock    Lock
+		want    string
+		wantFix string
+	}{
+		{"older, locked here", 1, locked, ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, and locked on this machine, which can't migrate it", migrationWaitsText},
+		{"older, open here", 1, Lock{}, olderFormat, migrateFix},
+		{"at this Ledger's format, locked here", 2, locked, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := Open(t.Context(), repoAt(newProject(t, fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))), 2)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if got := p.OlderNotice(); got != tt.want {
-				t.Errorf("OlderNotice() = %q, want %q", got, tt.want)
+			err = p.WritableHere(tt.lock)
+
+			var got string
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.want || fixOf(err) != tt.wantFix {
+				t.Errorf("WritableHere() = %v, fix %q; want %q, fix %q", err, fixOf(err), tt.want, tt.wantFix)
 			}
 		})
 	}
@@ -368,8 +592,8 @@ func TestOpenRefusesARecordOfANewerFormat(t *testing.T) {
 			_, err := Open(t.Context(), repoAt(root), 1)
 
 			newer, ok := errors.AsType[*NewerFormatError](err)
-			if !ok || err.Error() != newerFormat || fixOf(err) != "upgrade Ledger" || newer.Owner != "Sam" {
-				t.Errorf("Open() error = %v; want %q, fix upgrade Ledger, owner Sam", err, newerFormat)
+			if !ok || err.Error() != newerFormat || fixOf(err) != "upgrade Ledger" || newer.Format != 2 {
+				t.Errorf("Open() error = %v; want %q, fix upgrade Ledger", err, newerFormat)
 			}
 		})
 	}
@@ -390,7 +614,7 @@ func TestFormatWritableRefusesAFormatOtherThanLedgersOwn(t *testing.T) {
 		},
 		{
 			name: "an older record", format: 1, writes: 2,
-			want:    ".ledger.toml: the record is format 1, older than this Ledger, which writes format 2, so it can be read but not written until it's migrated",
+			want:    olderFormat,
 			wantFix: migrateFix,
 		},
 	}
@@ -464,7 +688,7 @@ func TestFilesFrozen(t *testing.T) {
 		{"specs/first.md", false},
 		{"history.md", false},
 		{"older.md", false},
-		{"sessions/2026-12-01.md", false},
+		{"sessions/2026/12/01-p4tq8n.md", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -497,6 +721,30 @@ func TestFilesReportsAreNumberedByTheirNames(t *testing.T) {
 	}
 }
 
+func TestSharedReportsAreTheNumbersTwoOrMoreReportFilesHave(t *testing.T) {
+	files := []string{
+		".ledger/research/07-survey.md",
+		".ledger/research/06-willow.md",
+		".ledger/research/12-b.md",
+		".ledger/research/006-alder.md",
+		".ledger/research/12-a.md",
+		".ledger/research/notes.md",
+		".ledger/research/09-folder/09-inside.md",
+		".ledger/research/09-other.md",
+		"docs/07-survey.md",
+	}
+
+	got := SharedReports(files)
+
+	want := []SharedReport{
+		{ID: "R6", Files: []string{".ledger/research/006-alder.md", ".ledger/research/06-willow.md"}},
+		{ID: "R12", Files: []string{".ledger/research/12-a.md", ".ledger/research/12-b.md"}},
+	}
+	if !slices.EqualFunc(got, want, func(a, b SharedReport) bool { return a.ID == b.ID && slices.Equal(a.Files, b.Files) }) {
+		t.Errorf("SharedReports() = %+v, want %+v", got, want)
+	}
+}
+
 func TestFilesStayInsideTheCheckout(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
@@ -516,7 +764,7 @@ func TestFilesStayInsideTheCheckout(t *testing.T) {
 }
 
 // decision is add's input for a decision said in the fixture's session.
-const decision = `{"type":"decision","by":"Lee","said":"` + said + `","area":"a","title":"t","text":"x"}`
+const decision = `{"type":"decision","by":"Lee","said":` + said + `,"area":"a","title":"t","text":"x"}`
 
 func fixedNow() time.Time { return time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC) }
 
@@ -527,11 +775,20 @@ func newProject(t *testing.T, settings string) string {
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".ledger.toml"), settings)
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
-	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
+	write(t, filepath.Join(root, ".ledger", "sessions", "2026", "12", "01-p4tq8n.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	write(t, filepath.Join(root, ".ledger", "research", "06-willow.md"), "report\n")
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+// newPeopleProject is a project as newProject makes it, whose people file
+// lists people.
+func newPeopleProject(t *testing.T, settings, people string) string {
+	t.Helper()
+	root := newProject(t, settings)
+	write(t, filepath.Join(root, ".ledger", "people.toml"), people)
 	return root
 }
 
@@ -587,29 +844,9 @@ func repoAt(root string) fakeRepo {
 	return fakeRepo{checkout: git.Checkout{TopLevel: root, CommonDir: filepath.Join(root, ".git")}}
 }
 
-func TestSessionDaysAreTheDaysWithASessionFileOldestFirst(t *testing.T) {
-	tree := fstest.MapFS{
-		".ledger/sessions/2026-12-11.md":   {Data: []byte("# A day\n")},
-		".ledger/sessions/2026-12-02.md":   {Data: []byte("# A day\n")},
-		".ledger/sessions/notes.md":        {Data: []byte("# Notes\n")},
-		".ledger/sessions/2026-13-01.md":   {Data: []byte("# No day\n")},
-		".ledger/sessions/2026-12-05.txt":  {Data: []byte("text\n")},
-		".ledger/sessions/2026-12-07.md/x": {Data: []byte("a folder\n")},
-	}
-
-	got, err := SessionDays(tree)
-
-	if want := []record.Date{"2026-12-02", "2026-12-11"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("SessionDays() = %v, %v; want %v", got, err, want)
-	}
-	if got, err := SessionDays(fstest.MapFS{}); err != nil || len(got) != 0 {
-		t.Errorf("SessionDays() with no sessions folder = %v, %v; want none", got, err)
-	}
-}
-
-func TestSessionFileIsTheDaysFileInSessions(t *testing.T) {
-	if got, want := SessionFile("2026-12-11"), ".ledger/sessions/2026-12-11.md"; got != want {
-		t.Errorf("SessionFile(2026-12-11) = %q, want %q", got, want)
+func TestSessionFileIsItsPathFromTheRoot(t *testing.T) {
+	if got, want := SessionFile(record.Session{Day: "2026-12-11", Person: lee}), ".ledger/sessions/2026/12/11-p4tq8n.md"; got != want {
+		t.Errorf("SessionFile(Lee's of 11 Dec) = %q, want %q", got, want)
 	}
 }
 

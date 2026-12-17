@@ -326,3 +326,27 @@ func TestHeldIdentitiesOpenWhatEachKeyHeldOpens(t *testing.T) {
 		t.Errorf("Identities() = %d keys, opening a file for the extra key: %v; want both keys, and it opened", len(held.Identities()), err)
 	}
 }
+
+func TestMadeReportsWhetherTheFolderIsThere(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"a folder", root, true},
+		{"nothing", filepath.Join(root, "keys"), false},
+		{"a file", file, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := keys.Folder(tt.path).Made(); got != tt.want {
+				t.Errorf("Made() of %s = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}

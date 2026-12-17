@@ -30,27 +30,28 @@ type Disabled struct {
 	// CheckedOut are the files it checked out again, opened, by path from
 	// the repository's root, before it staged them plain.
 	CheckedOut []string
-	// Cut are the access files it cut to their public keys, by name, kept
-	// so that turning encryption on again locks the new ring for each.
-	Cut []string
+	// Cut are the people whose access files it cut to their public keys,
+	// kept so that turning encryption on again locks the new ring for each.
+	Cut []record.Person
 }
 
 // Disable turns encryption off for p's record (D103). It refuses a record
-// not encrypted, a file in .ledger/access that isn't an access file, a file
-// of the record a merge left unmerged, and one git tracks that is gone from
-// disk, writing nothing. Then it checks out again what a checkout left
-// sealed that a key here opens, as the Reopener does with keys, and refuses
-// a record still holding lines a checkout left sealed, so ciphertext is
-// never stored as plain text, and one another command is reopening. Then it
-// takes the filter's lines out of the record's attributes, leaving every
-// other, as the union lines (D121), and stages them, cuts each access file
-// to its public key, stages .ledger/ again, which git now stores as it is
-// on disk, plain, and last sets encrypt to false in the settings and stages
-// them. Where any step of those fails, it puts back what it wrote, and the
-// index under .ledger/ and the settings, even where it was interrupted, so
-// encryption stays on and Disable can be run again. It commits nothing.
-// What it checked out again stays checked out, opened, whatever stops it
-// after, and Disabled names it with the error.
+// not encrypted, as reading .ledger/access does, a file of the record a
+// merge left unmerged, and one git tracks that is gone from disk, writing
+// nothing. Then it checks out again what a checkout left sealed that a key
+// here opens, as the Reopener does with keys, and refuses a record still
+// holding lines a checkout left sealed, so ciphertext is never stored as
+// plain text, and one another command is reopening. Then it takes the
+// filter's lines out of the record's attributes, leaving every other, as the
+// union lines (D121), and stages them, cuts each access file to its public
+// key, leaving each request as it is, which turning encryption on again
+// never locks the ring for (D34w9t), stages .ledger/ again, which git now
+// stores as it is on disk, plain, and last sets encrypt to false in the
+// settings and stages them. Where any step of those fails, it puts back what
+// it wrote, and the index under .ledger/ and the settings, even where it was
+// interrupted, so encryption stays on and Disable can be run again. It
+// commits nothing. What it checked out again stays checked out, opened,
+// whatever stops it after, and Disabled names it with the error.
 func (d Disabler) Disable(ctx context.Context, p project.Project, keys Keyring) (Disabled, error) {
 	pl, err := d.plan(ctx, p, keys)
 	if err != nil {
@@ -109,11 +110,11 @@ func turnOff(ctx context.Context, w *writing, pl offPlan) *stoppedError {
 
 // offPlan is what Disable writes, decided before it writes anything.
 type offPlan struct {
-	checkedOut []string // the files it checked out again first
-	attributes file     // the record's attributes, the filter's lines taken out
-	access     []file   // each access file, cut to its public key
-	cut        []string // their names
-	settings   file     // encrypt turned off
+	checkedOut []string        // the files it checked out again first
+	attributes file            // the record's attributes, the filter's lines taken out
+	access     []file          // each access file, cut to its public key
+	cut        []record.Person // whose they are
+	settings   file            // encrypt turned off
 }
 
 // plan plans turning encryption off for p's record, refusing as Disable
@@ -135,7 +136,7 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 	if err != nil {
 		return offPlan{}, err
 	}
-	files, err := readAccess(p.Root)
+	entries, err := readAccess(p)
 	if err != nil {
 		return offPlan{}, err
 	}
@@ -157,9 +158,12 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 		return offPlan{checkedOut: reopened.CheckedOut}, err
 	}
 	pl := offPlan{checkedOut: reopened.CheckedOut, attributes: attrs, settings: file{settings.File, turnedOff}}
-	for _, f := range files {
-		pl.access = append(pl.access, file{accessPath(f.name), f.file.Cut().Encode()})
-		pl.cut = append(pl.cut, f.name)
+	for _, e := range entries {
+		if e.Request {
+			continue
+		}
+		pl.access = append(pl.access, file{e.Path(), e.file.Cut().Encode()})
+		pl.cut = append(pl.cut, e.Person)
 	}
 	return pl, nil
 }

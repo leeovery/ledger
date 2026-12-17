@@ -3,5 +3,6 @@ format 3: retitled two as three
 migrated the record from format 1 to format 3
 format 2 brings entries titled two
 format 3 brings entries titled three
-next: stage and commit .ledger/record.jsonl and .ledger.toml
+staged .ledger/record.jsonl and .ledger.toml; next: commit them
+then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
 once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on

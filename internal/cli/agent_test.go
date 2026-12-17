@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/agent"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/record/recordtest"
 )
 
@@ -27,9 +29,9 @@ func TestAgentWithWorkWaiting(t *testing.T) {
 	l := newLedger(t)
 	history(l)
 	for i := range 10 {
-		l.add(entry("question", "by", q("Claude"), "said", q(said), "area", q("keys"), "text", q(fmt.Sprintf("Key %d?", i+1))))
+		l.add(entry("question", "by", q("Claude"), "said", said, "area", q("keys"), "text", q(fmt.Sprintf("Key %d?", i+1))))
 	}
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n")
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
@@ -45,7 +47,7 @@ func TestAgentListsEveryOpenQuestionWhenTenOrFewer(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	want := "open questions for Lee: 1, all below\n- Q2: And on a keyboard without one?\nClaude's calls not agreed: D2\n"
+	want := "open questions for Lee: 1, all below\n- Q2: And on a keyboard without one?\nClaude's calls from their sessions, not agreed: D2\n"
 	if !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with one open question:\n%s\nwant it to hold %q", stdout, want)
 	}
@@ -70,13 +72,13 @@ func TestTheSummaryAndOverviewListTheFirstTenCallsAndAffected(t *testing.T) {
 		{
 			name:  "ten",
 			calls: 10,
-			want: "Claude's calls not agreed: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n" +
+			want: "Claude's calls from their sessions, not agreed: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n" +
 				"affected: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11\n",
 		},
 		{
 			name:  "eleven",
 			calls: 11,
-			want: "Claude's calls not agreed: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger list --unagreed lists them all\n" +
+			want: "Claude's calls from their sessions, not agreed: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger list --unagreed lists them all\n" +
 				"affected: 11, the first 10: D2, D3, D4, D5, D6, D7, D8, D9, D10, D11; ledger affected lists them all\n",
 		},
 	}
@@ -127,14 +129,64 @@ func TestAgentSaysWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 	checkGolden(t, "agent-claude-setup-missing", stdout)
 }
 
-func TestAgentWordsThePracticeForTheProjectsOwner(t *testing.T) {
+// summaryOf is the summary ledger agent printed as stdout, the practice
+// after it cut away.
+func summaryOf(stdout string) string {
+	summary, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+	return summary
+}
+
+func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Sam\"\n")
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \"p8nbdy\", name = \"Sam\" },\n]\n")
+	l.git.Stdout(personRead, "global\tp8nbdy\n")
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "Sam is the owner") {
-		t.Errorf("ledger agent for Sam's project:\n%s\nwant Sam named the owner, and Lee nowhere", stdout)
+	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "at the keyboard: Sam\n") || !strings.Contains(stdout, "You're talking with Sam, the person at the keyboard: speak to Sam by name.") {
+		t.Errorf("ledger agent at Sam's keyboard:\n%s\nwant Sam at the keyboard, the practice spoken to Sam, and Lee nowhere", stdout)
+	}
+}
+
+func TestTheSummaryNamesEachPersonTheSessionFilesToReadAcrossAMonthsEnd(t *testing.T) {
+	sessionOf := func(day, who string) string { return ".ledger/sessions/2026/" + day + "-" + who + ".md" }
+	tests := []struct {
+		name  string
+		me    string
+		read  string
+		today string
+	}{
+		{
+			name: "Lee, whose latest is last month's, and Dalia's since it",
+			me:   lee,
+			read: "read first: .ledger/now.md, then " + sessionOf("11/28", lee) + ", Lee's latest session file, then those others wrote since: " +
+				sessionOf("11/30", dalia) + " (Dalia), " + sessionOf("12/02", dalia) + " (Dalia)",
+			today: "today's session file: " + sessionOf("12/11", lee) + ", not started",
+		},
+		{
+			name:  "Dalia, whose latest is the newest",
+			me:    dalia,
+			read:  "read first: .ledger/now.md, then " + sessionOf("12/02", dalia) + ", Dalia's latest session file",
+			today: "today's session file: " + sessionOf("12/11", dalia) + ", not started",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			if err := os.Remove(filepath.Join(l.root, filepath.FromSlash(sessionPath))); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{sessionOf("11/20", lee), sessionOf("11/28", lee), sessionOf("11/27", dalia), sessionOf("11/30", dalia), sessionOf("12/02", dalia)} {
+				write(t, filepath.Join(l.root, filepath.FromSlash(f)), session)
+			}
+			l.git.Stdout(personRead, "global\t"+tt.me+"\n")
+
+			_, stdout, _ := l.run(t.Context(), "", "agent")
+
+			if want := "\n" + tt.read + "\n" + tt.today + "\n"; !strings.Contains(stdout, want) {
+				t.Errorf("ledger agent:\n%s\nwant it to hold %q", stdout, want)
+			}
+		})
 	}
 }
 
@@ -144,14 +196,16 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
 	// The ids the practice names, then those its examples draw.
 	l.ids = recordtest.Drawn(t, "D7k2mx", "D4hq9r", "Q3vb8n", "Q9fz2c", "F5tw7p", "E8mj3d", "D9pq5s", "Q7hk4w", "F3xc6v", "E2gd8z")
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \""+lee+"\", name = \"Lee\" },\n  { id = \""+dana+"\", name = \"Dana\" },\n]\n\ncontacts = [\n  { id = \""+counsel+"\", name = \"counsel\" },\n]\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+dana+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	l.add(
 		dec(), // D7k2mx, Lee's
 		dec("by", q("Claude"), "title", q("Hold")), // D4hq9r, Claude's call
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal?")),
-		entry("finding", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
-		entry("experiment", "by", q("Claude"), "said", q(said), "area", q("ipad"), "title", q("Media keys"),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("A pedal?")),
+		entry("finding", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("Keys arrive."), "known", q("measured")),
+		entry("experiment", "by", q("Claude"), "said", said, "area", q("ipad"), "title", q("Media keys"),
 			"question", q("Do they arrive?"), "method", q("Log them."), "status", q("planned"),
 			"prediction", q("They do."), "rule", q("Ship if they do.")),
 	)
@@ -170,6 +224,43 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
 			t.Errorf("ledger add %s = %d: %s", e, code, stderr)
 		}
+	}
+}
+
+// dana is the person the practice's examples name a place in the session
+// file of, beside Lee at the keyboard.
+const dana = "p3dnav"
+
+// Where the record knows no one at the keyboard, the practice's examples
+// name them by a placeholder that ledger add takes for no one, so Claude
+// never records an example as someone else.
+func TestThePracticesExamplesToNoOneTheRecordKnowsAreRefusedByAdd(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"the practice", agent.Practice("", record.DefaultKinds())},
+		{"the spec practice", agent.Spec("")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
+
+			var named int
+			for line := range strings.Lines(tt.text) {
+				if !strings.HasPrefix(line, `{"type":`) || !strings.Contains(line, agent.Placeholder) {
+					continue
+				}
+				named++
+				if code, _, stderr := l.run(t.Context(), line, "add"); code != 1 || !strings.Contains(stderr, agent.Placeholder) {
+					t.Errorf("ledger add %s = %d, stderr %q; want it refused, naming %s", line, code, stderr, agent.Placeholder)
+				}
+			}
+			if named == 0 || strings.Contains(tt.text, `"by":"`+agent.AtKeyboard+`"`) {
+				t.Errorf("%s names no one by %s, or names %q in an example", tt.name, agent.Placeholder, agent.AtKeyboard)
+			}
+		})
 	}
 }
 
@@ -196,12 +287,12 @@ func TestAgentClose(t *testing.T) {
 		{golden: "agent-close-nothing", args: []string{"agent", "close", "--since", "2026-12-12"}},
 	}
 	l := newLedger(t)
-	for _, day := range []string{"2026-12-02", "2026-12-03", "2026-12-05"} {
-		write(t, filepath.Join(l.root, ".ledger", "sessions", day+".md"), "# A day\n\n## The keys\n")
+	for _, day := range []string{"02", "03", "05"} {
+		write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", day+"-"+lee+".md"), "# A day\n\n## The keys\n")
 	}
 	l.add(
 		dec(),
-		dec("area", q("keys"), "said", q("sessions/2026-12-05.md#the-keys"), "cites", `["sessions/2026-12-02.md#the-keys"]`),
+		dec("area", q("keys"), "said", `{"day":"2026-12-05","heading":"the-keys"}`, "cites", `[{"day":"2026-12-02","heading":"the-keys"}]`),
 	)
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
@@ -230,7 +321,7 @@ func TestAgentSpec(t *testing.T) {
 // can copy any of them.
 func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026-12-11.md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n")
 	// The ids the spec practice names, the sign-off its first example draws
 	// among them, then the scrapping's.
@@ -238,7 +329,7 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l.add(
 		dec(), // D7k2mx
 		dec(), // D4hq9r
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")
 
@@ -372,7 +463,7 @@ func TestAgentNamesEachPagePastItsOwnLimitInOneLineAfterTheLiveSpecs(t *testing.
 
 func TestAgentLeavesThePagesPastTheirLimitOutWithNone(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 6\nowner = \"Lee\"\npage_limits = { \".ledger/now.md\" = 50 }\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), settingsWith("page_limits = { \".ledger/now.md\" = 50 }\n"))
 	write(t, filepath.Join(l.root, ".ledger", "now.md"), strings.Repeat("- A thread.\n", 45))
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
@@ -394,10 +485,11 @@ func TestAgentNamesThePageOfWhatIsInFlightAtTheRecordsFormat(t *testing.T) {
 		t.Run(tt.page, func(t *testing.T) {
 			l := newLedger(t)
 			write(t, filepath.Join(l.root, ".ledger.toml"), fmt.Sprintf("format = %d\nowner = \"Lee\"\n", tt.format))
+			l.writes = tt.format
 
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 
-			want := "\nread first: " + tt.page + ", then .ledger/sessions/2026-12-01.md, the latest session file\n"
+			want := "\nread first: " + tt.page + ","
 			if !strings.Contains(stdout, want) {
 				t.Errorf("ledger agent at format %d:\n%s\nwant it to hold %q", tt.format, stdout, want)
 			}

@@ -2,10 +2,10 @@ decisions in force:
 D2 (Claude's call) 2026-12-11, updated by D4, now D5: Globe key by default
 D3 2026-12-11: Hold, not toggle
 D5 2026-12-11: Either key
-  cited by specs: specs/ipad.md, specs/built/first.md
+  cited by specs: .ledger/specs/ipad.md, .ledger/specs/built/first.md
 D6 2026-12-11: Dalia's own
 D7 2026-12-11: The iPad spec signed off
 
 questions open:
 Q2 2026-12-11, for Lee: And on a keyboard without one?
-  cited by specs: specs/billing.md, specs/ipad.md
+  cited by specs: .ledger/specs/billing.md, .ledger/specs/ipad.md

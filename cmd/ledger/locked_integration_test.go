@@ -128,12 +128,13 @@ func TestAKeylessCloneSaysTheRecordIsLockedReadsOnAndRefusesToAdd(t *testing.T) 
 
 	_, summary, _ := f.ledger("", "agent")
 	listCode, listed, listStderr := f.ledger("", "list")
-	addCode, _, addStderr := f.ledger(`{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"second","text":"x"}`, "add")
+	addCode, _, addStderr := f.ledger(`{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"second","text":"x"}`, "add")
 
 	wantSummary := "# Where the record stands\n" +
-		"the record is locked on this machine, so what follows is only what it can read: " + where + "\n" +
-		"fix: ask someone who can read the record to give your key access; your keys are in " + folder +
-		", where ledger key new makes one, and ledger key list prints its public key\n"
+		"at the keyboard: Lee\n" +
+		"the record is locked on this machine, so the summary leaves out what the record holds until it opens here: " + where + "\n" +
+		"fix: .ledger/access/" + lee + ", your access file, is for a key on another machine: bring that key into your keys folder, " + folder +
+		", which you make first with mkdir -m 700 -p " + folder + "; ledger key list on that machine names it\n"
 	if !strings.HasPrefix(summary, wantSummary) {
 		t.Errorf("ledger agent in the keyless clone = %q; want it opening %q", summary, wantSummary)
 	}

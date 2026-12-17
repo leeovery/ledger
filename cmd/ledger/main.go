@@ -18,6 +18,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
+	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/setup"
@@ -42,10 +43,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	repo := git.Repo{Runner: git.Exec{}}
 	writes := record.Format // the record's format this Ledger writes, given to all that read or write it
+	migrations := migrate.Migrations()
 	binary, at := onPath(), self()
 	folder := keysFolder()
 	machine := setup.Machine{Git: git.Exec{}, Binary: binary, Self: at}
 	reopener := encryption.Reopener{Git: git.Exec{}}
+	grants := encryption.Access{Git: git.Exec{}, Now: time.Now}
 	deps := cli.Deps{
 		Version:     version,
 		Open:        func(ctx context.Context) (project.Project, error) { return project.Open(ctx, repo, writes) },
@@ -55,18 +58,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Out:         stdout,
 		Err:         stderr,
 		ReadFile:    os.ReadFile,
-		Checker:     check.Checker{Git: git.Exec{}},
-		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at},
+		Checker:     check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION")},
+		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},
-		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrate.Migrations()},
+		Migrator:    migrate.Migrator{Git: git.Exec{}, Migrations: migrations},
 		Keys:        folder,
 		LedgerKey:   keys.Given(os.Getenv("LEDGER_KEY")),
 		Machine:     machine,
 		Enabler:     encryption.Enabler{Git: git.Exec{}, Keys: folder, Machine: machine, Now: time.Now},
 		Disabler:    encryption.Disabler{Git: git.Exec{}, Reopener: reopener},
-		Access:      encryption.Access{Git: git.Exec{}, Now: time.Now},
+		Access:      grants,
 		Reopener:    reopener,
+		Joiner:      people.Joiner{Git: git.Exec{}, NewPerson: record.RandomPerson, Keys: folder, Access: grants},
+		NewContact:  record.RandomContact,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(stdin)

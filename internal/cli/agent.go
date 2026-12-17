@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,8 +19,8 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// firstQuestions is how many of the owner's open questions the summary
-// lists, so it stays under about a page.
+// firstQuestions is how many of the open questions for the person at the
+// keyboard the summary lists, so it stays under about a page.
 const firstQuestions = 10
 
 // newAgentCommand is ledger agent, its summary opening the project by deps,
@@ -31,10 +30,12 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 		Use:   "agent",
 		Short: "Print where the record stands, then how to keep it: what Claude reads at each session's start",
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
-			"hooks are off or Ledger's Claude Code setup incomplete, what is in force and running, what waits on the owner, with the first ten of their open " +
+			"hooks are off or Ledger's Claude Code setup incomplete, who is at the keyboard, or that they're still to join, who is waiting for access to an encrypted record, " +
+			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
 			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
-			"where it stands, and still prints the practice. " +
+			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
+			"unless the record is locked on this machine, which can't migrate it. " +
 			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -49,12 +50,17 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // project the working folder is in: where the record stands, then the
 // practice. Where the record doesn't load, it says why in place of where it
 // stands, and still prints the practice, so the session learns both; where
-// the settings don't, there's no owner to word the practice for, so it says
-// why alone. Where the record's format is newer than this Ledger knows, it
-// says so in place of where the record stands, then prints the practice;
-// where it is older, it says so after. Where git holds settings the
-// working tree doesn't, it says so, and what to do, alone. Its error is a folder not set up for
-// Ledger, or a failure to ask git or to write.
+// the settings don't, there are no people to word the practice for, so it
+// says why alone. Where the log holds lines from before format 7, it says
+// so in place of where the record stands, as a check does. Where the
+// record's format is newer than this Ledger knows, or older, it says so,
+// and only that, in place of where the record stands, then prints the
+// practice; but a record locked on this machine, which
+// can't migrate it, is summed up as far as it opens, with no onboarding and
+// no way to access but its migration, which it says after. Where git holds
+// settings the working tree doesn't, it says so, and what to do, alone. Its
+// error is a folder not set up for Ledger, or a failure to ask git or to
+// write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	out := &lines{w: deps.Out}
 	p, err := deps.Open(ctx)
@@ -66,10 +72,20 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 		return writeSettingsElsewhere(ctx, out, deps, err)
 	case isNewer:
 		writeInstead(out, newer)
-		writePractice(out, cmp.Or(newer.Owner, "the owner"), record.DefaultKinds())
+		writePractice(out, keyboard{}, record.DefaultKinds())
 		return out.err
 	case err != nil:
 		writeUnreadable(out, err)
+		return out.err
+	}
+	lock, err := lockIfOlder(ctx, deps, p)
+	if err != nil {
+		writeUnreadable(out, err)
+		return out.err
+	}
+	if err := p.Readable(lock); err != nil {
+		writeOlder(out, err)
+		writePractice(out, keyboard{}, record.DefaultKinds())
 		return out.err
 	}
 	repo := p.Git(deps.Git)
@@ -77,16 +93,94 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...))
+	me, err := keyboardOf(ctx, deps, p)
 	if err != nil {
+		return err
+	}
+	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
+		writeUnreadable(out, err)
+	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
 		writeUnreadable(out, err)
 		writeRebasing(ctx, out, repo)
 	} else {
+		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
+		if st.lock.Locked() {
+			st.mine = readMyAccess(deps, p, me)
+		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
-	writeFormat(out, p)
-	writePractice(out, p.Settings.Owner, p.Rules().Kinds)
+	writeFormat(out, p, lock)
+	writePractice(out, me, p.Rules().Kinds)
 	return out.err
+}
+
+// keyboard is the machine's person: their id in git's config, "" for none,
+// and whether they're one of the people; or, where git's config holds a
+// ledger.person that isn't a person's id, the refusal of it, and no id.
+type keyboard struct {
+	id      record.Person
+	known   bool
+	people  record.People
+	misread error
+}
+
+// name is the keyboard's person's current name, or how the practice names
+// them where they're none of the people.
+func (k keyboard) name() string {
+	if !k.known {
+		return agent.AtKeyboard
+	}
+	return k.people.Name(string(k.id))
+}
+
+// spoken is the name the practice speaks to the keyboard's person by, or
+// "" where they're none of the people, whom it names by no name.
+func (k keyboard) spoken() string {
+	if !k.known {
+		return ""
+	}
+	return k.name()
+}
+
+// waitsOn is whom what waits waits on: the keyboard's person, or no one
+// where they aren't one of the people.
+func (k keyboard) waitsOn() record.Person {
+	if !k.known {
+		return ""
+	}
+	return k.id
+}
+
+// handle is what a command takes to name the keyboard's person: their
+// name, or their id where another shares it, as one shell word.
+func (k keyboard) handle() string {
+	return handle(k.people, string(k.id))
+}
+
+// keyboardOf is p's person at the machine's keyboard. A ledger.person in
+// git's config that isn't a person's id it holds as misread, to say in
+// place of the person.
+func keyboardOf(ctx context.Context, deps Deps, p project.Project) (keyboard, error) {
+	id, known, err := p.Keyboard(ctx, deps.Git)
+	if _, misread := errors.AsType[*project.PersonSettingError](err); misread {
+		return keyboard{people: p.Rules().People, misread: err}, nil
+	}
+	return keyboard{id: id, known: known, people: p.Rules().People}, err
+}
+
+// askingForAccess are the people of p whose access files ask for access to
+// its encrypted record, where the record opens on this machine, so the
+// person here can grant it; none otherwise. A file it can't read is left to
+// the commands that change access, which say why.
+func askingForAccess(deps Deps, p project.Project, lock project.Lock) []record.Person {
+	if !p.Settings.Encrypt || lock.Locked() {
+		return nil
+	}
+	asking, err := deps.Access.Waiting(p)
+	if err != nil {
+		return nil
+	}
+	return asking
 }
 
 // writeSettingsElsewhere says where the record stands in a checkout whose
@@ -107,7 +201,8 @@ func writeSettingsElsewhere(ctx context.Context, out *lines, deps Deps, elsewher
 
 // writeInstead says, where the summary would be, why the record can't be
 // summed up from here, and what to do: the record at a format newer than
-// this Ledger knows, or the settings in git but not in the working tree.
+// this Ledger knows, or older, waiting on its migration, or the settings in
+// git but not in the working tree.
 func writeInstead(out *lines, err error) {
 	out.say("# Where the record stands")
 	out.say("%s", messageOf(err))
@@ -115,12 +210,23 @@ func writeInstead(out *lines, err error) {
 }
 
 // writeFormat says, where the record's format is older than the one this
-// Ledger writes, that it can't be written until it's migrated, and how.
-func writeFormat(out *lines, p project.Project) {
-	if err := p.Writable(); err != nil {
+// Ledger writes, as only a record locked on this machine, as lock says, is
+// summed up at, that this machine can't migrate it, and how the record
+// moves on.
+func writeFormat(out *lines, p project.Project, lock project.Lock) {
+	if err := p.WritableHere(lock); err != nil {
 		out.say("%s", messageOf(err))
 		out.say("fix: %s", fixOf(err))
 	}
+}
+
+// writeOlder says, in place of the summary, that the record is at an older
+// format, which waits on its migration, and to run ledger agent again once
+// it is migrated, as the summary is no command to run again itself.
+func writeOlder(out *lines, err error) {
+	out.say("# Where the record stands")
+	out.say("%s", messageOf(err))
+	out.say("fix: %s, then run ledger agent again and reread the practice", project.MigrateNow)
 }
 
 // writeRebasing says, where a rebase is under way, to finish it before
@@ -134,13 +240,17 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 
 // standingView is what the summary shows: where the record is locked on
 // this machine, if it is, the record replayed as far as the machine can read
-// it, the days with a session file, the live specs, the pages past their
-// limits, and what's wrong with git's hooks, Ledger's Claude Code setup or
-// the default branch, a line each.
+// it, the session files, the live specs, the pages past their limits, and
+// what's wrong with git's hooks, Ledger's Claude Code setup or the default
+// branch, a line each.
 type standingView struct {
+	me        keyboard
+	mine      myAccess        // where me's access file stands, where the record is locked here
+	older     bool            // whether the record is at an older format, as only one locked here is summed up at
+	asking    []record.Person // the people asking for access, which this machine can grant
 	lock      project.Lock
 	state     *record.State
-	days      []record.Date
+	sessions  record.Sessions
 	specs     project.Specs
 	inFlight  string // the page of what is in flight, at the record's format
 	pastLimit []check.PastLimit
@@ -149,8 +259,8 @@ type standingView struct {
 
 // readStanding finds where the project's record is locked on this machine,
 // whose keys open as opener does, if it is; then, as far as those keys open
-// the record, replays it and reads the live specs; and finds the days with a
-// session file and the pages past their limits. Reports are what's wrong
+// the record, replays it and reads the live specs; and finds the session
+// files and the pages past their limits. Reports are what's wrong
 // with git's hooks, Ledger's Claude Code setup or the default branch.
 func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener project.Opener, reports []string) (standingView, error) {
 	lock, err := p.LockOnDisk(ctx, opener)
@@ -162,7 +272,7 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener 
 	if err != nil {
 		return standingView{}, err
 	}
-	days, err := project.SessionDays(p.WorkingTree())
+	folder, err := p.WorkingSessions(ctx, repo.Runner)
 	if err != nil {
 		return standingView{}, err
 	}
@@ -174,7 +284,9 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener 
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{lock: lock, state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
+	return standingView{
+		lock: lock, state: state, sessions: folder.Sessions, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports,
+	}, nil
 }
 
 // writeUnreadable says, where the summary would be, that the record or one
@@ -188,38 +300,125 @@ func writeUnreadable(out *lines, err error) {
 	}
 }
 
-// writePractice prints the practice, worded for the owner and the kinds of
-// entry, after a blank line.
-func writePractice(out *lines, owner string, kinds record.Kinds) {
+// writePractice prints the practice, spoken to me by name where they're one
+// of the people, else to someone to onboard, with the kinds of entry, after
+// a blank line.
+func writePractice(out *lines, me keyboard, kinds record.Kinds) {
 	out.say("")
-	out.say("%s", strings.TrimSuffix(agent.Practice(owner, kinds), "\n"))
+	out.say("%s", strings.TrimSuffix(agent.Practice(me.spoken(), kinds), "\n"))
 }
 
 // writeStanding shows where the record stands for a session starting on
-// today, first saying where it is locked on this machine, if it is, and how
-// access comes, naming the keys folder.
+// today: first who is at the keyboard, or, where the machine's person isn't
+// one of the people, how to onboard them, unless the record is older, which
+// no one joins; then where it is locked on this machine, if it is, and how
+// access comes, naming the keys folder. A record locked here it sums up no
+// further than what to read first and the reports, as what it holds, and
+// so its counts, what waits, the specs' sign-offs and the pages' sizes,
+// can't be read.
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
+	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
+	if st.me.known || !st.older {
+		writeKeyboard(out, st.me)
+	}
 	if st.lock.Locked() {
-		writeLocked(out, st.lock, folder)
+		writeLocked(out, st, folder)
 	}
-	if len(st.days) == 0 {
-		out.say("read first: %s; there's no session file yet", st.inFlight)
-	} else {
-		out.say("read first: %s, then %s, the latest session file", st.inFlight, project.SessionFile(st.days[len(st.days)-1]))
-	}
-	started := "not started"
-	if slices.Contains(st.days, today) {
-		started = "started"
-	}
-	out.say("today's session file: %s, %s", project.SessionFile(today), started)
+	writeReadFirst(out, st.inFlight, st.sessions.ToRead(st.me.waitsOn()))
+	writeToday(out, st, today)
 	for _, report := range st.reports {
 		out.say("%s", report)
 	}
+	if st.lock.Locked() {
+		return
+	}
+	for _, who := range st.asking {
+		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
+	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
-	writeWaiting(out, st.state.Waiting(), firstQuestionsListed)
+	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
+}
+
+// writeReadFirst says what to read first: the page of what is in flight,
+// inFlight, then the session files r names, each by its path from the
+// repository's root, another's with their name (D9wxqa).
+func writeReadFirst(out *lines, inFlight string, r record.Reading) {
+	others := make([]string, len(r.Others))
+	for i, s := range r.Others {
+		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.name(string(s.Person)))
+	}
+	switch {
+	case r.Own.IsZero() && len(others) == 0:
+		out.say("read first: %s; there's no session file yet", inFlight)
+	case r.Own.IsZero():
+		out.say("read first: %s, then the latest session files: %s", inFlight, strings.Join(others, ", "))
+	case len(others) == 0:
+		out.say("read first: %s, then %s, %s's latest session file", inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)))
+	default:
+		out.say("read first: %s, then %s, %s's latest session file, then those others wrote since: %s",
+			inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)), strings.Join(others, ", "))
+	}
+}
+
+// writeToday names today's session file of the person at the keyboard, as
+// st has them, its path built from the layout, and whether it is started,
+// unless the record is locked here, where it can be neither read nor
+// written; or, where the machine's person isn't one of the people, that it
+// waits on their joining, and, of a record at an older format, that joining
+// waits on its migration.
+func writeToday(out *lines, st standingView, today record.Date) {
+	switch {
+	case !st.me.known && st.older:
+		out.say("today's session file: none until this machine's person joins, and %s", project.JoinWaits)
+		return
+	case !st.me.known:
+		out.say("today's session file: none until this machine's person joins")
+		return
+	case st.lock.Locked():
+		return
+	}
+	s := record.Session{Day: today, Person: st.me.id}
+	started := "not started"
+	if st.sessions.Has(s) {
+		started = "started"
+	}
+	out.say("today's session file: %s, %s", project.SessionFile(s), started)
+}
+
+// writeKeyboard names the person at the keyboard, or, where the machine's
+// person isn't one of the people, says so first, and how Claude onboards
+// them, offering the people listed (D3hvyr).
+func writeKeyboard(out *lines, me keyboard) {
+	switch {
+	case me.known:
+		out.say("at the keyboard: %s", me.name())
+		return
+	case me.misread != nil:
+		out.say("onboard first: %s", messageOf(me.misread))
+		out.say("fix: %s", fixOf(me.misread))
+		return
+	}
+	why := "git's config names no ledger.person"
+	if me.id != "" {
+		why = fmt.Sprintf("git's config names %s, whom the project doesn't know", me.id)
+	}
+	offer := "ask their name"
+	if names := personNames(me.people); len(names) > 0 {
+		offer = "ask their name, offering " + record.OrList(names) + ", or someone new"
+	}
+	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
+}
+
+// personNames are the names of the people, in the order listed.
+func personNames(people record.People) []string {
+	var out []string
+	for _, p := range people.Persons() {
+		out = append(out, p.Name)
+	}
+	return out
 }
 
 // writePastLimit names each page past its limit, with its length and its
@@ -236,8 +435,8 @@ func writePastLimit(out *lines, past []check.PastLimit) {
 }
 
 // writeLiveSpecs counts the live specs, then lists every one, a line each:
-// its path from .ledger/, the decision signing it off, and the open
-// questions it cites.
+// its path from the repository's root, the decision signing it off, and
+// the open questions it cites.
 func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
 	if len(specs) == 0 {
 		out.say("live specs: none")
@@ -245,7 +444,7 @@ func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
 	}
 	out.say("live specs: %d, all below", len(specs))
 	for _, s := range specs {
-		out.say("- %s: %s", s.Path, specStanding(s, state))
+		out.say("- %s: %s", fromRoot(s.Path), specStanding(s, state))
 	}
 }
 
@@ -263,21 +462,27 @@ func specStanding(s project.Spec, state *record.State) string {
 	return words
 }
 
-// firstQuestionsListed counts the owner's open questions, then lists the
-// first of them, id and text, a line each.
+// firstQuestionsListed counts the open questions for the person at the
+// keyboard, then lists the first of them, id and text, and the contact each
+// asks, if any, a line each.
 func firstQuestionsListed(out *lines, w record.Waiting) {
 	questions := w.Questions
+	who := out.name(string(w.On))
 	switch {
 	case len(questions) == 0:
-		out.say("open questions for %s: none", w.Owner)
+		out.say("open questions for %s: none", who)
 	case len(questions) > firstQuestions:
-		out.say("open questions for %s: %d, the first %d below", w.Owner, len(questions), firstQuestions)
+		out.say("open questions for %s: %d, the first %d below", who, len(questions), firstQuestions)
 		questions = questions[:firstQuestions]
 	default:
-		out.say("open questions for %s: %d, all below", w.Owner, len(questions))
+		out.say("open questions for %s: %d, all below", who, len(questions))
 	}
 	for _, q := range questions {
-		out.say("- %s: %s", q.Entry.ID, oneLine(q.Entry.Label()))
+		ask := ""
+		if q.Answering != nil && q.Answering.Ask != "" {
+			ask = " (ask " + out.name(string(q.Answering.Ask)) + ")"
+		}
+		out.say("- %s%s: %s", q.Entry.ID, ask, oneLine(q.Entry.Label()))
 	}
 }
 
@@ -310,13 +515,13 @@ func newCloseCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			days, err := closeDays(cmd.Context(), p, c)
+			sessions, err := closeSessions(cmd.Context(), p, deps.Git, c)
 			if err != nil {
 				return err
 			}
-			c.Owner = p.Settings.Owner
-			for _, d := range days {
-				c.Files = append(c.Files, project.SessionFile(d))
+			people := p.Rules().People
+			for _, s := range sessions {
+				c.Files = append(c.Files, agent.File{Path: project.SessionFile(s), Person: people.Name(string(s.Person))})
 			}
 			out := &lines{w: deps.Out}
 			out.say("%s", strings.TrimSuffix(agent.Brief(c), "\n"))
@@ -328,10 +533,9 @@ func newCloseCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-// closeDays are the days whose session files the closing read covers: those
-// the area's entries name, where it has one, else each with a session file
-// from its Since on.
-func closeDays(ctx context.Context, p project.Project, c agent.Close) ([]record.Date, error) {
+// closeSessions are the session files the closing read covers: those the
+// area's entries name, where it has one, else each from its Since on.
+func closeSessions(ctx context.Context, p project.Project, r git.Runner, c agent.Close) (record.Sessions, error) {
 	if c.Area != "" {
 		state, err := p.Loader().Load(ctx)
 		if err != nil {
@@ -339,16 +543,16 @@ func closeDays(ctx context.Context, p project.Project, c agent.Close) ([]record.
 		}
 		return state.AreaSessions(c.Area)
 	}
-	days, err := project.SessionDays(p.WorkingTree())
+	folder, err := p.WorkingSessions(ctx, r)
 	// Dates written as 2026-12-11 sort as the days do.
-	return slices.DeleteFunc(days, func(d record.Date) bool { return d < c.Since }), err
+	return slices.DeleteFunc(folder.Sessions, func(s record.Session) bool { return s.Day < c.Since }), err
 }
 
 func newSpecCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "spec",
 		Short: "Print how a spec is audited, written, signed off, built and scrapped",
-		Long: "Print the practice of specs, which Claude reads when the owner agrees to build or a spec is live: the audit " +
+		Long: "Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit " +
 			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a " +
 			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.",
 		Args: cobra.NoArgs,
@@ -357,8 +561,12 @@ func newSpecCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			me, err := keyboardOf(cmd.Context(), deps, p)
+			if err != nil {
+				return err
+			}
 			out := &lines{w: deps.Out}
-			out.say("%s", strings.TrimSuffix(agent.Spec(p.Settings.Owner), "\n"))
+			out.say("%s", strings.TrimSuffix(agent.Spec(me.spoken()), "\n"))
 			return out.err
 		},
 	}

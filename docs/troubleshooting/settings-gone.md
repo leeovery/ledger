@@ -12,7 +12,7 @@ fix: restore it with git restore .ledger.toml
 
 ## Cause: .ledger.toml was deleted
 
-The last commit holds `.ledger.toml`, but the file isn't in your working tree. Someone deleted it, or a command removed it. Without it, Ledger has no owner and no format to read the record by.
+The last commit holds `.ledger.toml`, but the file isn't in your working tree. Someone deleted it, or a command removed it. Without it, Ledger has no format to read the record by.
 
 ## Fix: restore it from git
 

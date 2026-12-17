@@ -16,11 +16,14 @@ type Entry struct {
 	ID   ID
 	Date Date
 	By   Person
-	Said string // where it was said: a session heading, or a frozen file's heading path
+	With Person  // whose session made an entry of Claude's (D8vx7x)
+	From Contact // whose word the entry records, where a contact's (D5pgvw)
+	Said Place   // where it was said: a session file's section, or a frozen file's heading path
 	Area Area
 
-	IDs []ID   // what an agree, assign or retag changes
-	For Person // who answers a question
+	IDs []ID    // what an agree, assign or retag changes
+	For Person  // who answers a question
+	Ask Contact // whom a question's person asks, where a contact (D5pgvw)
 
 	Title, Text string
 
@@ -45,9 +48,10 @@ type Entry struct {
 
 	Sources     []ID // research reports
 	Evidence    []string
+	Specs       []SpecName // specs, by name, live or built (D2raru)
 	Agreed      []Person
 	Related     []ID
-	Cites       []string // further places, in said's form
+	Cites       []Place // further places, in said's form
 	ProductWide bool
 	// Origin is free-form provenance from an import, kept and shown. Only
 	// its was is read, by OldID; nothing else of it ever is.
@@ -121,6 +125,39 @@ func (e *Entry) idLists() []idList {
 	}
 }
 
+// personField is a field of an entry naming one of the people, and
+// whether it may name Claude.
+type personField struct {
+	field  string
+	who    Person
+	claude bool
+}
+
+// persons are e's fields that name one of the people, by id, each with the
+// field's name in the log: by and for, which may name Claude, with, and each
+// in agreed. A said or cites names a person too, whose session file it is,
+// but as a place, which stays theirs once they leave (D90), so it is none
+// of these.
+func (e Entry) persons() []personField {
+	out := []personField{{"by", e.By, true}, {"for", e.For, true}, {"with", e.With, false}}
+	for _, a := range e.Agreed {
+		out = append(out, personField{"agreed", a, false})
+	}
+	return out
+}
+
+// contactField is a field of an entry naming one of the contacts.
+type contactField struct {
+	field string
+	who   Contact
+}
+
+// contacts are e's fields naming one of the contacts, by their names in the
+// log.
+func (e Entry) contacts() []contactField {
+	return []contactField{{"ask", e.Ask}, {"from", e.From}}
+}
+
 // About are the ids the entry makes or changes.
 func (e Entry) About() []ID {
 	if e.ID != "" {
@@ -142,6 +179,7 @@ func (e Entry) clone() Entry {
 	e.Decisions = slices.Clone(e.Decisions)
 	e.Sources = slices.Clone(e.Sources)
 	e.Evidence = slices.Clone(e.Evidence)
+	e.Specs = slices.Clone(e.Specs)
 	e.Agreed = slices.Clone(e.Agreed)
 	e.Related = slices.Clone(e.Related)
 	e.Cites = slices.Clone(e.Cites)

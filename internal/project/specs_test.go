@@ -72,9 +72,9 @@ func TestSpecsCitingAreEverySpecLiveOrBuiltCitingTheID(t *testing.T) {
 		id   record.ID
 		want []string
 	}{
-		{"D1", []string{"specs/keys.md", "specs/built/first.md"}},
-		{"Q3", []string{"specs/keys.md"}},
-		{"D2", []string{"specs/keys.md", "specs/built/2026/second.md"}},
+		{"D1", []string{".ledger/specs/keys.md", ".ledger/specs/built/first.md"}},
+		{"Q3", []string{".ledger/specs/keys.md"}},
+		{"D2", []string{".ledger/specs/keys.md", ".ledger/specs/built/2026/second.md"}},
 		{"D9", []string{}},
 	}
 	specs := readSpecs(t)

@@ -8,7 +8,7 @@ import (
 )
 
 func TestAttributesPinTheFiltersLinesInTheRecordsAttributes(t *testing.T) {
-	want := "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
+	want := "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\npeople.toml -filter -diff\n"
 
 	if got := string(filter.Attributes()); got != want {
 		t.Errorf("Attributes() = %q, want %q", got, want)
@@ -38,6 +38,7 @@ func TestSealsTheFilesTheAttributesSendThroughTheFilter(t *testing.T) {
 		{".ledger/.gitattributes", false},
 		{".ledger/research/.gitattributes", false},
 		{".ledger/access/lee", false},
+		{".ledger/people.toml", false},
 		{".ledger/accessible.md", true},
 		{"docs/notes.md", false},
 		{".ledger.toml", false},

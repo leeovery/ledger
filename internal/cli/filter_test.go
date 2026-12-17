@@ -31,9 +31,25 @@ func TestFilterKeepsGitsStdoutToTheProtocolAndSaysWhyItRefusesOnStderr(t *testin
 
 	wantOut := packets("git-filter-server", "version=2") + packets("capability=clean", "capability=smudge") + packets("status=error")
 	wantErr := "ledger: can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored\n" +
-		"fix: ask someone who can read the record to give your key access; where this machine has no key, ledger key new makes one, and ledger key list prints its public key\n"
+		"fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder\n"
 	if code != 0 || stdout != wantOut || stderr != wantErr {
 		t.Errorf("ledger filter with no key, cleaning a plain line = %d, stdout %q, stderr %q; want 0, %q and %q", code, stdout, stderr, wantOut, wantErr)
+	}
+}
+
+func TestFilterRefusingAPlainLineOfAnOlderRecordSaysItsMigrationWaits(t *testing.T) {
+	l := newLedger(t)
+	l.writes = 8
+	l.git.Stdout("rev-parse --path-format=absolute --git-path index", filepath.Join(l.root, ".git", "index")+"\n").Index(map[string]string{})
+	git := packets("git-filter-client", "version=2") + packets("capability=clean", "capability=smudge") +
+		packets("command=clean", "pathname=.ledger/now.md") + packets("a plain line")
+
+	code, stdout, stderr := l.run(t.Context(), git, "filter")
+
+	wantErr := "ledger: can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored\nfix: " + migrationWaits + "\n"
+	if code != 0 || stderr != wantErr {
+		t.Errorf("ledger filter with no key, cleaning a plain line of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 0 and %q",
+			code, stdout, stderr, wantErr)
 	}
 }
 
@@ -63,7 +79,7 @@ func TestFilterChecksOutWhatItCanWhereLEDGER_KEYIsntAKeyAndSaysHowToMendIt(t *te
 func encryptedLedger(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 6\nencrypt = true\nowner = \"Lee\"\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), settingsWith("encrypt = true\n"))
 	return l
 }
 

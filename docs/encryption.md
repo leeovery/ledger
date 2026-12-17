@@ -20,19 +20,31 @@ git commit -m "Encrypt the record"
 `ledger encrypt on` makes the project key, encrypts it for Sam's key and stages the record again:
 
 ```text
-made the project key e5a6b5f0, locked for your key sam
-wrote .ledger/access/sam, .ledger/.gitattributes, .ledger.toml
+made the project key 058f303a, locked for your key sam
+wrote .ledger/access/p545sb, .ledger/.gitattributes, .ledger.toml
 staged what git tracks of .ledger/ again, encrypted, and .ledger.toml
 next: commit .ledger.toml and .ledger/, which git stores encrypted, and keeps plain on disk
 ```
 
+`.ledger/access/p545sb` is Sam's access file, named by Sam's id.
+
 `ledger key new` says to keep a copy of the key itself somewhere safe, and a password manager is a good place for it.
 
-To let Dana read the record, Dana runs `ledger key new dana` and sends Sam the public key it prints. Sam saves that public key as `dana.pub`, then gives it access:
+To read the record, Dana clones the repository and joins. Joining makes Dana a key, if Dana has none, and writes a request for access holding its public key:
 
 ```sh
-# Give Dana's public key access
-ledger access add dana "$(cat dana.pub)"
+# Join, which asks for access
+ledger join --name Dana
+
+# Commit the request, and share it
+git commit -m "Dana joins" && git push
+```
+
+Once Sam pulls it, the summary says `Dana is waiting for access: ledger access add Dana`. Sam grants the request:
+
+```sh
+# Grant Dana's request
+ledger access add Dana
 
 # Commit the access file, and share it
 git commit -m "Give Dana access" && git push
@@ -46,12 +58,13 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 
 ## What happens
 
-- Git stores each line of the record's files in `.ledger/` as a sealed line, such as `L1:e5a6b5f0:WkqGoYgpRyxB1EuoxNZi3buWqkDO`, except `.gitattributes` and the access files.
+- Git stores each line of the record's files in `.ledger/` as a sealed line, such as `L1:058f303a:WkqGoYgpRyxB1EuoxNZi3buWqkDO`. Only `.gitattributes`, the access files and the requests stay plain.
 - On disk, in `git diff` and in `git log -p`, the record reads as plain text on every machine with a key.
 - A one-line edit changes one stored line, so commits stay as small as before.
 - In a clone without a key, the summary says the record is locked, and Claude records nothing.
 - A commit or a push holding a plain line is refused, as [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md) shows.
-- `ledger access remove dana` takes Dana off, and new lines seal with a new project key from then on.
+- A request gives no access until someone grants it, even if encryption is turned off and on again.
+- `ledger access remove Dana` takes Dana off, and new lines seal with a new project key from then on.
 
 ## Good to know
 
@@ -71,7 +84,9 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 | `ledger key list` | Lists your keys, each with its public key |
 | `ledger encrypt on` | Encrypts the record in git |
 | `ledger encrypt off` | Keeps the record plain in git again |
-| `ledger access add NAME KEY` | Gives a public key access |
+| `ledger join --name NAME` | Joins the project, and asks for access |
+| `ledger access add NAME` | Grants the request of `NAME` |
+| `ledger access add NAME KEY` | Gives a public key access, for one of the people |
 | `ledger access remove NAME` | Takes access away, with a new project key |
 | `ledger access rotate` | Adds a new project key, removing no one |
 | `ledger access list` | Lists who has access |
