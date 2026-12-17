@@ -35,7 +35,7 @@ func TestAMergeOntoABranchNotYetMigratedNamesTheOtherBranchToMergeAgain(t *testi
 }
 
 func TestAMergeMadeWithoutTheHooksIsUndoneByAResetToBeforeIt(t *testing.T) {
-	const undo = "where the merge isn't pushed yet, undo it, keeping what isn't committed, with git reset --keep HEAD^; then "
+	const undo = "undo the merge before it's pushed, keeping what isn't committed, with git reset --keep HEAD^; then "
 	tests := []struct {
 		name, ref string
 		format    int // the format the branch merged into was at

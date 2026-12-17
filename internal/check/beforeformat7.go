@@ -272,7 +272,7 @@ func mergedIn(ref string) *beforeFormat7Error {
 // which the fix gives only for a merge not yet pushed; then the side that
 // hadn't migrated migrates, and the two merge again.
 func hooklessMerge(format int, ref string) *beforeFormat7Error {
-	const undo = "where the merge isn't pushed yet, undo it, keeping what isn't committed, with git reset --keep HEAD^; then "
+	const undo = "undo the merge before it's pushed, keeping what isn't committed, with git reset --keep HEAD^; then "
 	if beforePeople(format) {
 		return &beforeFormat7Error{
 			what: fmt.Sprintf("holds lines from before format 7, this branch's own, as it was at format %d, not yet migrated, when a merge made without Ledger's hooks joined %s, which had migrated",
