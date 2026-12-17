@@ -24,7 +24,8 @@ func newGitHubCommand(deps Deps) *cobra.Command {
 }
 
 func newGitHubOnCommand(deps Deps) *cobra.Command {
-	return &cobra.Command{
+	var in github.On
+	cmd := &cobra.Command{
 		Use:   "on",
 		Short: "Check each pull request on GitHub, and each push to the default branch, with ledger check",
 		Long: "Write " + github.WorkflowPath + ", a GitHub Actions workflow that runs ledger check --commit HEAD on each pull request, at the commit merging it would make, " +
@@ -42,7 +43,6 @@ func newGitHubOnCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var in github.On
 			if p.Settings.Encrypt {
 				held, err := readKeys(deps)
 				if err != nil {
@@ -57,6 +57,8 @@ func newGitHubOnCommand(deps Deps) *cobra.Command {
 			return writeGitHubOn(deps.Out, done, deps.GitHubOn.Version)
 		},
 	}
+	cmd.Flags().StringVar(&in.Repo, "repo", "", "the repository on GitHub, as OWNER/NAME, where origin reaches it by a name of its own, such as an ssh host alias")
+	return cmd
 }
 
 // writeGitHubOn says what setting the check up did, at Ledger's version,
@@ -80,7 +82,8 @@ func writeGitHubOn(w io.Writer, done github.Enabled, version string) error {
 }
 
 func newGitHubOffCommand(deps Deps) *cobra.Command {
-	return &cobra.Command{
+	var in github.Off
+	cmd := &cobra.Command{
 		Use:   "off",
 		Short: "Stop checking pull requests on GitHub: the workflow, the service and its secret taken away",
 		Long: "Take " + github.WorkflowPath + " out, and stage its removal. Where .ledger/people.toml lists the service " + github.ServiceName +
@@ -95,7 +98,6 @@ func newGitHubOffCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var in github.Off
 			if p.Settings.Encrypt {
 				held, err := readKeys(deps)
 				if err != nil {
@@ -112,6 +114,8 @@ func newGitHubOffCommand(deps Deps) *cobra.Command {
 			return err
 		},
 	}
+	cmd.Flags().StringVar(&in.Repo, "repo", "", "the repository on GitHub, as OWNER/NAME, where origin reaches it by a name of its own, such as an ssh host alias")
+	return cmd
 }
 
 // writeGitHubOff says what taking the check away did, naming each holder by

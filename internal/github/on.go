@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -54,9 +55,12 @@ type Enabler struct {
 	Version string
 }
 
-// On is the machine's keys, which open an encrypted record's ring.
+// On is the machine's keys, which open an encrypted record's ring, and the
+// repository on GitHub, as owner/name, where it's named rather than read
+// from origin.
 type On struct {
 	Held []age.Identity
+	Repo string
 }
 
 // Enabled is what setting up the check did.
@@ -96,11 +100,11 @@ func (e Enabler) Enable(ctx context.Context, p project.Project, in On) (Enabled,
 		}
 	}
 	repo := p.Git(e.Git)
-	name, err := onGitHub(ctx, repo)
+	name, err := onGitHub(ctx, repo, in.Repo)
 	if err != nil {
 		return Enabled{}, err
 	}
-	branch, err := repo.DefaultNameOn(ctx, "origin")
+	branch, err := defaultBranch(ctx, repo)
 	if err != nil {
 		return Enabled{}, err
 	}
@@ -136,8 +140,10 @@ func (e Enabler) serve(ctx context.Context, p project.Project, in On, done Enabl
 }
 
 // grant makes a key in memory, gives it access to p's record as the
-// service, and sets the secret of repo, on GitHub, to it. Where the secret
-// can't be set, it takes the grant back.
+// service, and sets the secret of repo, on GitHub, to it. Where giving it
+// access fails having written anything, or the secret can't be set, it
+// takes the grant back, whatever ended ctx: so no access file is left
+// locked for a key no one holds.
 func (e Enabler) grant(ctx context.Context, p project.Project, in On, repo string) (people.ServiceChanged, error) {
 	key, err := age.GenerateHybridIdentity()
 	if err != nil {
@@ -147,47 +153,59 @@ func (e Enabler) grant(ctx context.Context, p project.Project, in On, repo strin
 	if err != nil {
 		return people.ServiceChanged{}, err
 	}
+	undo := func(cause error, fix string) error {
+		changed, err := before.restore(context.WithoutCancel(ctx))
+		if !changed && err == nil {
+			return cause
+		}
+		return &takenBackError{err: cause, undo: err, fix: fix}
+	}
 	granted, err := e.Service.Add(ctx, p, people.AddService{Name: ServiceName, Key: key.Recipient().String(), Held: in.Held})
 	if err != nil {
-		return people.ServiceChanged{}, err
+		return people.ServiceChanged{}, undo(err, "")
 	}
 	if err := e.GitHub.SetSecret(ctx, repo, SecretName, []byte(key.String()+"\n")); err != nil {
-		return people.ServiceChanged{}, &unsetError{repo: repo, err: err, undo: before.restore(ctx, granted.Service.ID)}
+		unset := fmt.Errorf("can't set the %s secret of %s: %w", SecretName, repo, err)
+		return people.ServiceChanged{}, undo(unset, "check gh can set the repository's secrets, as gh secret list --repo "+repo+" shows, then run ledger github on again")
 	}
 	return granted, nil
 }
 
-// unsetError is the repository's secret that couldn't be set, once the
-// service was given access, and whatever stopped the grant being taken
-// back.
-type unsetError struct {
-	repo string
+// takenBackError is a grant that failed, and was taken back, or whatever
+// stopped it being taken back.
+type takenBackError struct {
 	err  error
 	undo error
+	fix  string // how to go on once the grant is taken back; "" for the failure's own
 }
 
-func (e *unsetError) Error() string {
+func (e *takenBackError) Error() string {
 	if e.undo != nil {
-		return fmt.Sprintf("can't set the %s secret of %s: %v; and can't take the access given to %s back: %v",
-			SecretName, e.repo, e.err, ServiceName, e.undo)
+		return fmt.Sprintf("%v; and can't take the access given to %s back: %v", e.err, ServiceName, e.undo)
 	}
-	return fmt.Sprintf("can't set the %s secret of %s: %v; so took the access given to %s back, and nothing is written",
-		SecretName, e.repo, e.err, ServiceName)
+	return fmt.Sprintf("%v; so took the access given to %s back, and nothing is written", e.err, ServiceName)
 }
 
-func (e *unsetError) Unwrap() []error {
+func (e *takenBackError) Unwrap() []error {
 	if e.undo == nil {
 		return []error{e.err}
 	}
 	return []error{e.err, e.undo}
 }
 
-// Fix is how to set the secret.
-func (e *unsetError) Fix() string {
+// Fix is how to put the files back by hand, where the grant couldn't be
+// taken back, else how to go on.
+func (e *takenBackError) Fix() string {
 	if e.undo != nil {
 		return "put " + settings.PeopleFile + " and " + access.Dir + "/ back as they were, as git restore --staged --worktree does, then run ledger github on again"
 	}
-	return "check gh can set the repository's secrets, as gh secret list --repo " + e.repo + " shows, then run ledger github on again"
+	if f, ok := errors.AsType[interface {
+		error
+		Fix() string
+	}](e.err); ok && e.fix == "" {
+		return f.Fix()
+	}
+	return e.fix
 }
 
 // signedIn refuses where gh is missing or signed out, saying how to set it
@@ -219,24 +237,6 @@ func (e *ghError) Fix() string {
 	return "sign gh in to GitHub with gh auth login, then run the command again"
 }
 
-// onGitHub is the repository on GitHub repo's origin names, as owner/name,
-// refusing where it names none.
-func onGitHub(ctx context.Context, repo git.Repo) (string, error) {
-	origin, there, err := repo.Setting(ctx, "remote.origin.url")
-	if err != nil {
-		return "", err
-	}
-	name, ok := RepoOf(origin.Value)
-	if !there || !ok {
-		why := "this repository's remote, origin, isn't on GitHub"
-		if !there {
-			why = "this repository has no remote named origin, so isn't on GitHub"
-		}
-		return "", &refusedError{why: why, fix: "push it to GitHub, with origin naming it there, as git remote add origin git@github.com:OWNER/NAME.git does"}
-	}
-	return name, nil
-}
-
 // writeWorkflow writes text as the workflow in p, making its folders where
 // they're missing, and stages it.
 func writeWorkflow(ctx context.Context, p project.Project, repo git.Repo, text []byte) error {
@@ -253,42 +253,94 @@ func writeWorkflow(ctx context.Context, p project.Project, repo git.Repo, text [
 	return nil
 }
 
-// savedGrant is the people file and the index under it and the access
-// files, as they were before a service was given access.
+// savedGrant is the people file and the access files, and the index
+// under them, as they were before a service was given access.
 type savedGrant struct {
-	root   string
-	repo   git.Repo
-	people []byte
-	perm   fs.FileMode
-	index  git.SavedIndex
+	root  string
+	repo  git.Repo
+	files map[string]savedFile // each by its path from the repository's root
+	index git.SavedIndex
 }
 
-// saveGrant is p's people file and index as they are, for restore to put
-// back.
+// savedFile is a file's text and permissions.
+type savedFile struct {
+	data []byte
+	perm fs.FileMode
+}
+
+// saveGrant is p's people file, access files and index as they are, for
+// restore to put back.
 func saveGrant(ctx context.Context, p project.Project, r git.Runner) (savedGrant, error) {
 	repo := p.Git(r)
-	at := filepath.Join(p.Root, filepath.FromSlash(settings.PeopleFile))
-	text, err := os.ReadFile(at)
+	files, err := accessFilesIn(p.Root)
 	if err != nil {
 		return savedGrant{}, err
 	}
-	index, err := repo.SaveIndex(ctx, []string{settings.PeopleFile, access.Dir})
-	if err != nil {
+	s := savedGrant{root: p.Root, repo: repo, files: make(map[string]savedFile)}
+	for _, f := range append(files, settings.PeopleFile) {
+		at := s.onDisk(f)
+		data, err := os.ReadFile(at)
+		if err != nil {
+			return savedGrant{}, err
+		}
+		s.files[f] = savedFile{data: data, perm: atomicfile.PermOf(at)}
+	}
+	if s.index, err = repo.SaveIndex(ctx, []string{settings.PeopleFile, access.Dir}); err != nil {
 		return savedGrant{}, err
 	}
-	return savedGrant{root: p.Root, repo: repo, people: text, perm: atomicfile.PermOf(at), index: index}, nil
+	return s, nil
 }
 
-// restore takes back the access given to service: it removes its access
-// file, which giving it access made, puts the people file back as it was,
-// and the index under both.
-func (s savedGrant) restore(ctx context.Context, service record.Service) error {
-	file := filepath.Join(s.root, filepath.FromSlash(access.Path(record.Holder(service))))
-	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+// restore puts the people file and the access files back as they were,
+// removing each access file made since, then the index under them, and
+// reports whether it changed a file.
+func (s savedGrant) restore(ctx context.Context) (bool, error) {
+	now, err := accessFilesIn(s.root)
+	if err != nil {
+		return false, err
 	}
-	if err := atomicfile.Write(filepath.Join(s.root, filepath.FromSlash(settings.PeopleFile)), s.people, s.perm); err != nil {
-		return err
+	changed := false
+	for _, f := range now {
+		if _, saved := s.files[f]; !saved {
+			if err := os.Remove(s.onDisk(f)); err != nil {
+				return changed, err
+			}
+			changed = true
+		}
 	}
-	return s.repo.RestoreIndex(ctx, s.index)
+	for f, was := range s.files {
+		data, err := os.ReadFile(s.onDisk(f))
+		if err == nil && bytes.Equal(data, was.data) {
+			continue
+		}
+		if err := atomicfile.Write(s.onDisk(f), was.data, was.perm); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
+	return changed, s.repo.RestoreIndex(ctx, s.index)
+}
+
+// onDisk is where f, a path from the repository's root, is.
+func (s savedGrant) onDisk(f string) string {
+	return filepath.Join(s.root, filepath.FromSlash(f))
+}
+
+// accessFilesIn are the files in the access folder of the repository at
+// root, by their paths from its root; none where there's no folder.
+func accessFilesIn(root string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(access.Dir)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			files = append(files, access.Dir+"/"+e.Name())
+		}
+	}
+	return files, nil
 }

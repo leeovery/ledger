@@ -25,7 +25,8 @@ type fakeGh struct {
 
 // withFakeGh puts a stand-in for gh first on the machine's PATH, and gives
 // the flow's origin a URL on GitHub, acme/shop, which git reads as its
-// remote on disk.
+// remote on disk, whose HEAD names the branch checked out, as GitHub's
+// names the default branch.
 func (f *flow) withFakeGh() fakeGh {
 	f.t.Helper()
 	bin, kept := f.t.TempDir(), f.t.TempDir()
@@ -45,6 +46,8 @@ func (f *flow) withFakeGh() fakeGh {
 	f.setenv("PATH", bin+string(os.PathListSeparator)+f.getenv("PATH"))
 	f.git("remote", "set-url", "origin", "git@github.com:acme/shop.git")
 	f.git("config", "url."+f.remote+".insteadOf", "git@github.com:acme/shop.git")
+	branch := strings.TrimSpace(f.git("branch", "--show-current"))
+	f.git("-C", f.remote, "symbolic-ref", "HEAD", "refs/heads/"+branch)
 	return gh
 }
 
@@ -325,5 +328,23 @@ func TestOnGitHubActionsAnUnrotatedMergeIsMendedOnAMachineWithTheHooks(t *testin
 		"where the merge is on the default branch already, run ledger access rotate there, commit it, and push"
 	if code != 1 || !strings.Contains(stdout, crossingRefused) || !strings.Contains(stdout, mend) || strings.Contains(stdout, "git reset") {
 		t.Errorf("ledger check --commit HEAD of an unrotated merge on GitHub Actions = %d, %q; want 1, saying %q", code, stdout, mend)
+	}
+}
+
+// With no origin/HEAD, as after git init -b trunk, a remote added and a
+// push, github on asks origin which branch its HEAD names, and the workflow
+// checks the pushes to trunk.
+func TestGitHubOnChecksThePushesToTheBranchOriginsHEADNames(t *testing.T) {
+	t.Parallel()
+	f := newFlowOn(t, "trunk", "origin")
+	f.commit("first")
+	f.git("push", "-q", "origin", "trunk")
+	f.withFakeGh()
+
+	stdout := f.mustLedger("github", "on")
+
+	if !strings.HasPrefix(stdout, "wrote "+workflowFile+", which checks each pull request, and each push to trunk,") ||
+		!strings.Contains(f.read(workflowFile), "branches: [\"trunk\"]") {
+		t.Errorf("ledger github on with trunk the default branch = %q, the workflow %q; want pushes to trunk checked", stdout, f.read(workflowFile))
 	}
 }

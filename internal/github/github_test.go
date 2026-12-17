@@ -33,7 +33,9 @@ const (
 // to stage the workflow and its removal.
 const (
 	originRead     = "config --show-scope --get remote.origin.url"
+	originURL      = "remote get-url origin"
 	originHead     = "symbolic-ref --quiet --short refs/remotes/origin/HEAD"
+	askOriginHead  = "ls-remote --symref origin HEAD"
 	stageWorkflow  = "add -- :(top,literal)" + github.WorkflowPath
 	stageTakenFlow = "rm --cached --quiet --ignore-unmatch -- :(top,literal)" + github.WorkflowPath
 )
@@ -68,7 +70,6 @@ func newWorld(t *testing.T, beside string) *world {
 	fake := gittest.New().
 		Stdout("rev-parse --path-format=absolute --show-toplevel --git-common-dir", root+"\n"+filepath.Join(root, ".git")+"\n").
 		Stdout(originRead, "local\tgit@github.com:acme/shop.git\n").
-		Stdout("remote", "origin\n").
 		Stdout(originHead, "origin/main\n").
 		Stdout(stageWorkflow, "").
 		Stdout(stageTakenFlow, "").
@@ -230,6 +231,10 @@ func TestRepoOf(t *testing.T) {
 		{"https://sam@github.com/acme/shop.git/", "acme/shop", true},
 		{"ssh://git@github.com/acme/shop.git", "acme/shop", true},
 		{"ssh://git@GitHub.com:22/acme/shop.git", "acme/shop", true},
+		{"ssh://git@ssh.github.com:443/acme/shop.git", "acme/shop", true},
+		{"http://github.com/acme/shop", "acme/shop", true},
+		{"https://www.github.com/acme/shop.git", "acme/shop", true},
+		{"git@github-work:acme/shop.git", "", false},
 		{"git@gitlab.com:acme/shop.git", "", false},
 		{"https://github.example.com/acme/shop.git", "", false},
 		{"/srv/git/shop.git", "", false},

@@ -28,9 +28,12 @@ type Disabler struct {
 	Service serviceRemover
 }
 
-// Off is the machine's keys, which open an encrypted record's ring.
+// Off is the machine's keys, which open an encrypted record's ring, and the
+// repository on GitHub, as owner/name, where it's named rather than read
+// from origin.
 type Off struct {
 	Held []age.Identity
+	Repo string
 }
 
 // Disabled is what taking the check away did.
@@ -96,7 +99,7 @@ func (d Disabler) Disable(ctx context.Context, p project.Project, in Off) (Disab
 // knows the secret can be deleted after: where p's origin is on GitHub and
 // gh is signed in.
 func (d Disabler) remove(ctx context.Context, p project.Project, in Off, service record.Named[record.Service]) (Disabled, error) {
-	repo, err := onGitHub(ctx, p.Git(d.Git))
+	repo, err := onGitHub(ctx, p.Git(d.Git), in.Repo)
 	if err != nil {
 		return Disabled{}, err
 	}

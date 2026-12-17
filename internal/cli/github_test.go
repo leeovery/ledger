@@ -48,7 +48,6 @@ const (
 // whose HEAD names main.
 func (l *ledger) onGitHub() *ledger {
 	l.git.Stdout(originRead, "local\tgit@github.com:acme/shop.git\n").
-		Stdout("remote", "origin\n").
 		Stdout("symbolic-ref --quiet --short refs/remotes/origin/HEAD", "origin/main\n").
 		Stdout(stageWorkflow, "").
 		Stdout(stageWorkflowOut, "")
@@ -120,10 +119,11 @@ func TestGitHubOnRefusesAndWritesNothing(t *testing.T) {
 			func(t *testing.T) *ledger {
 				t.Helper()
 				l := newLedger(t).onGitHub()
-				l.git.Stdout(originRead, "local\t/srv/git/shop.git\n")
+				l.git.Stdout(originRead, "local\t/srv/git/shop.git\n").Stdout("remote get-url origin", "/srv/git/shop.git\n")
 				return l
 			},
-			"ledger: this repository's remote, origin, isn't on GitHub\nfix: push it to GitHub, with origin naming it there, as git remote add origin git@github.com:OWNER/NAME.git does\n",
+			"ledger: this repository's remote, origin, /srv/git/shop.git, isn't on GitHub\n" +
+				"fix: point origin at GitHub with git remote set-url origin git@github.com:OWNER/NAME.git, or, where origin reaches GitHub through an ssh host alias, name the repository there with --repo OWNER/NAME\n",
 		},
 		{
 			"gh signed out, on an encrypted record",

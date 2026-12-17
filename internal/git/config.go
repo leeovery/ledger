@@ -111,3 +111,17 @@ func (r Repo) RunsConfigHooks(ctx context.Context) (bool, error) {
 	}
 	return slices.Contains(strings.Split(string(out), "\n"), "ledger-probe"), nil
 }
+
+// RemoteURL is the URL of remote, by its name, as git reads it, rewritten
+// by any url.<base>.insteadOf, and whether the repository has such a
+// remote.
+func (r Repo) RemoteURL(ctx context.Context, remote string) (string, bool, error) {
+	out, err := r.git(ctx, "remote", "get-url", remote)
+	if err != nil && ctx.Err() == nil && exitedWith(err, 2) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return strings.TrimSuffix(string(out), "\n"), true, nil
+}

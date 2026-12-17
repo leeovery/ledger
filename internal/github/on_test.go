@@ -11,6 +11,7 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/github"
 	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
@@ -23,6 +24,9 @@ import (
 // refusal, writing nothing.
 type adding struct {
 	refusal error
+	// failing is what it fails with once it has written the files, as a
+	// people file that can't be written after the access file was.
+	failing error
 	in      []people.AddService
 }
 
@@ -43,6 +47,9 @@ func (a *adding) Add(_ context.Context, p project.Project, in people.AddService)
 		os.WriteFile(filepath.Join(dir, githubChecks), []byte("recipient: "+in.Key+"\n"), 0o644),
 		os.WriteFile(filepath.Join(p.Root, ".ledger", "people.toml"), []byte(serving("")), 0o644),
 	)
+	if a.failing != nil {
+		return people.ServiceChanged{}, errors.Join(err, a.failing)
+	}
 	return added, err
 }
 
@@ -137,7 +144,8 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 		name    string
 		beside  string
 		version string
-		origin  string
+		repo    string
+		git     func(g *gittest.Runner)
 		gh      *fakeGitHub
 		service *adding
 		want    string
@@ -147,12 +155,25 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 			want: "this Ledger is a development build, version dev, which the check on GitHub can't install",
 		},
 		{
-			name: "an origin not on GitHub", origin: "local\tgit@gitlab.com:acme/shop.git\n", gh: &fakeGitHub{}, service: &adding{},
-			want: "this repository's remote, origin, isn't on GitHub",
+			name: "an origin not on GitHub, read either way", gh: &fakeGitHub{}, service: &adding{},
+			git: func(g *gittest.Runner) {
+				g.Stdout(originRead, "local\tgit@gitlab.com:acme/shop.git\n").Stdout(originURL, "git@gitlab.com:acme/shop.git\n")
+			},
+			want: "this repository's remote, origin, git@gitlab.com:acme/shop.git, isn't on GitHub",
 		},
 		{
-			name: "no origin", origin: "-", gh: &fakeGitHub{}, service: &adding{},
+			name: "no origin", gh: &fakeGitHub{}, service: &adding{},
+			git:  func(g *gittest.Runner) { g.Exit(originRead, 1).Exit(originURL, 2) },
 			want: "this repository has no remote named origin, so isn't on GitHub",
+		},
+		{
+			name: "a repository named otherwise than OWNER/NAME", repo: "shop", gh: &fakeGitHub{}, service: &adding{},
+			want: "--repo shop names no repository on GitHub",
+		},
+		{
+			name: "origin's default branch unknown", gh: &fakeGitHub{}, service: &adding{},
+			git:  func(g *gittest.Runner) { g.Exit(originHead, 1).Stdout(askOriginHead, "") },
+			want: "origin's default branch isn't known: this clone has no origin/HEAD, and origin named none when asked",
 		},
 		{
 			name: "gh signed out, on an encrypted record", beside: encrypted, gh: &fakeGitHub{signedOut: errors.New("gh is not signed in to GitHub")}, service: &adding{},
@@ -166,12 +187,8 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t, tt.beside)
-			switch tt.origin {
-			case "":
-			case "-":
-				w.git.Exit(originRead, 1)
-			default:
-				w.git.Stdout(originRead, tt.origin)
+			if tt.git != nil {
+				tt.git(w.git)
 			}
 			e := w.enabler(tt.gh, tt.service)
 			if tt.version != "" {
@@ -179,7 +196,7 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 			}
 			before := w.files(t)
 
-			_, err := e.Enable(t.Context(), w.project(t), github.On{})
+			_, err := e.Enable(t.Context(), w.project(t), github.On{Repo: tt.repo})
 
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("Enable() = %v, want it refused, saying %q", err, tt.want)
@@ -189,6 +206,59 @@ func TestOnRefusesAndWritesNothing(t *testing.T) {
 				t.Errorf("Enable(), refused, asked gh %q and ran %q; want no secret set and nothing staged", tt.gh.calls, w.ran())
 			}
 		})
+	}
+}
+
+func TestOnFindsTheRepositoryOnGitHub(t *testing.T) {
+	tests := []struct {
+		name string
+		repo string
+		git  func(g *gittest.Runner)
+		want string
+	}{
+		{
+			name: "origin set to a host alias that insteadOf reads as GitHub",
+			git: func(g *gittest.Runner) {
+				g.Stdout(originRead, "local\twork:acme/shop.git\n").Stdout(originURL, "git@github.com:acme/shop.git\n")
+			},
+			want: "acme/shop",
+		},
+		{
+			name: "origin through ssh.github.com, port 443",
+			git:  func(g *gittest.Runner) { g.Stdout(originRead, "local\tssh://git@ssh.github.com:443/acme/shop.git\n") },
+			want: "acme/shop",
+		},
+		{
+			name: "named with --repo, origin an ssh host alias",
+			repo: "acme/stock",
+			git:  func(g *gittest.Runner) { g.Stdout(originRead, "local\tgit@github-work:acme/shop.git\n") },
+			want: "acme/stock",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, "")
+			tt.git(w.git)
+
+			done, err := w.enabler(&fakeGitHub{}, &adding{}).Enable(t.Context(), w.project(t), github.On{Repo: tt.repo})
+
+			if err != nil || done.Repo != tt.want {
+				t.Errorf("Enable() = %+v, %v; want the repository %s", done, err, tt.want)
+			}
+		})
+	}
+}
+
+// With no origin/HEAD, as after git init -b trunk and a push, origin is
+// asked which branch its HEAD names, and the workflow checks pushes there.
+func TestOnAsksOriginForItsDefaultBranchWhereThisCloneDoesntKnow(t *testing.T) {
+	w := newWorld(t, "")
+	w.git.Exit(originHead, 1).Stdout(askOriginHead, "ref: refs/heads/trunk\tHEAD\n0123456789abcdef0123456789abcdef01234567\tHEAD\n")
+
+	done, err := w.enabler(&fakeGitHub{}, &adding{}).Enable(t.Context(), w.project(t), github.On{})
+
+	if got, _ := w.workflow(t); err != nil || done.Branch != "trunk" || got != string(github.Workflow("1.4.1", "trunk")) {
+		t.Errorf("Enable() = %+v, %v, the workflow %q; want pushes to trunk checked", done, err, got)
 	}
 }
 
@@ -220,4 +290,53 @@ func mustIdentity(t *testing.T) age.Identity {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func TestOnTakesTheGrantBackWhereGivingAccessFailsHavingWrittenIt(t *testing.T) {
+	w := newWorld(t, encrypted)
+	gh, service := &fakeGitHub{}, &adding{failing: errors.New("can't list it as a service in .ledger/people.toml")}
+	before := w.files(t)
+
+	_, err := w.enabler(gh, service).Enable(t.Context(), w.project(t), github.On{})
+
+	want := "can't list it as a service in .ledger/people.toml; so took the access given to GitHub checks back, and nothing is written"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Enable() with giving access failing = %v, want %q", err, want)
+	}
+	sameFiles(t, w, before, "Enable(), giving access failing,")
+	if slices.ContainsFunc(gh.calls, func(c string) bool { return strings.HasPrefix(c, "set") }) {
+		t.Errorf("Enable() with giving access failing asked gh %q; want no secret set", gh.calls)
+	}
+}
+
+// cancelling is a fake of gh, signed in, whose secret set is interrupted,
+// as by Ctrl-C while it runs: it ends the context, and fails with it.
+type cancelling struct {
+	fakeGitHub
+	cancel context.CancelFunc
+}
+
+func (c *cancelling) SetSecret(ctx context.Context, _, _ string, _ []byte) error {
+	c.cancel()
+	return ctx.Err()
+}
+
+// Ctrl-C during gh secret set ends the command's context: the grant is
+// taken back all the same, the index with it.
+func TestOnTakesTheGrantBackWhenInterruptedSettingTheSecret(t *testing.T) {
+	w := newWorld(t, encrypted)
+	ctx, cancel := context.WithCancel(t.Context())
+	gh := &cancelling{cancel: cancel}
+	before := w.files(t)
+	p := w.project(t)
+
+	_, err := github.Enabler{Git: w.git, GitHub: gh, Service: &adding{}, Version: "1.4.1"}.Enable(ctx, p, github.On{})
+
+	if !errors.Is(err, context.Canceled) || !strings.HasSuffix(err.Error(), "so took the access given to GitHub checks back, and nothing is written") {
+		t.Fatalf("Enable() interrupted setting the secret = %v; want context.Canceled, the grant taken back", err)
+	}
+	sameFiles(t, w, before, "Enable(), interrupted,")
+	if ran := w.ran(); ran[len(ran)-1] != "ls-files --stage --full-name -z -- :(top,literal).ledger/people.toml :(top,literal).ledger/access" {
+		t.Errorf("Enable(), interrupted, last ran %q; want the index under the people file and the access files read again, to put it back", ran[len(ran)-1])
+	}
 }

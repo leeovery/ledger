@@ -196,6 +196,27 @@ func (r Repo) defaultName(ctx context.Context, remote string) (string, error) {
 	return "main", nil
 }
 
+// RemoteDefault is the default branch of remote, by its name: the branch
+// its HEAD names as this clone knows it, as git clone sets it, else as the
+// remote itself answers, asked; and whether either names one.
+func (r Repo) RemoteDefault(ctx context.Context, remote string) (string, bool, error) {
+	name, named, err := r.remoteHead(ctx, remote)
+	if err != nil || named {
+		return name, named, err
+	}
+	out, err := r.git(ctx, "ls-remote", "--symref", remote, "HEAD")
+	if err != nil {
+		return "", false, err
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if after, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+			name, _, _ := strings.Cut(after, "\t")
+			return name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // remoteHead is the branch remote's HEAD names, as this clone knows it, and
 // whether it names one: git clone sets it, and git remote add doesn't.
 func (r Repo) remoteHead(ctx context.Context, remote string) (string, bool, error) {
