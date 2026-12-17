@@ -23,7 +23,6 @@ diff_exclude = [
     '**/*_test.go',
     '**/testdata/**',
     'internal/git/gittest/**',
-    'internal/recordtest/**',
     ".tick/",
     ".ledger.toml",
     ".golangci.yml",
