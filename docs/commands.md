@@ -1,6 +1,6 @@
 # Commands: every `ledger` command, by job
 
-Ledger has 21 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+Ledger has 22 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
 
 ```sh
 # List the commands
@@ -27,6 +27,7 @@ ledger list --help
 ## Checking
 
 - [`ledger check`: hold the record to its rules](commands/check.md)
+- [`ledger github`: check each pull request on GitHub](commands/github.md)
 
 ## Setting up
 

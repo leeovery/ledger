@@ -14,6 +14,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Built spec:** a spec whose work is built, moved into `.ledger/specs/built/` with `git mv`. A built spec is frozen, so Ledger no longer checks what it cites. Later decisions replace the decisions it draws on without touching the built spec.
 
+**Check on GitHub:** the workflow `ledger github on` writes, `.github/workflows/ledger.yml`, which runs `ledger check` on each pull request and each push to the default branch. On an encrypted record it runs as the service GitHub checks, whose key is kept only as the repository's `LEDGER_KEY` secret. `ledger github off` takes it away.
+
 **Clash:** two different entries with one id, most often one from each side of a merge or rebase. `ledger check` and the git hooks refuse it, naming the line to rename, and you mend it by hand. [Two entries with one id after a merge or rebase](troubleshooting/duplicate-ids.md) has the steps.
 
 **Claude's call:** a decision Claude made that no person has agreed. It waits on the person whose session made it, named in `with`. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
