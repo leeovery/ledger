@@ -136,8 +136,11 @@ func (r Rules) agreer(who Person) (Person, error) {
 // people now, in by, for, agreed or with, Claude aside in by and for; or
 // someone who isn't one of the contacts now, in ask or from. A said or cites
 // is no such name: the session file it names stays its person's once they
-// leave. Its callers hold only a new entry to it: one already in the record
-// keeps whoever it names, though they have since left (D90).
+// leave. Its callers hold only a new line to it: one already in the record
+// keeps whoever it names (D90). One of the people who has left is still one
+// of them, so a line made while they were on the project merges in after
+// they leave; only add holds a new entry to those still on it, as
+// EnsureStaying does.
 func (r Rules) EnsurePeople(e Entry) error {
 	for _, n := range e.persons() {
 		if n.who != "" && (!n.claude || n.who != Claude) && !r.People.Has(n.who) {
@@ -147,6 +150,40 @@ func (r Rules) EnsurePeople(e Entry) error {
 	for _, n := range e.contacts() {
 		if n.who != "" && !r.People.HasContact(n.who) {
 			return &UnknownNameError{Field: n.field, Word: string(n.who), Contact: true}
+		}
+	}
+	return nil
+}
+
+// EnsureStaying refuses e, a new entry, with *LeftError, where it names one
+// of the people who has left, in by, for, agreed or with (D3nyz2).
+func (r Rules) EnsureStaying(e Entry) error {
+	for _, n := range e.persons() {
+		if left := r.People.left(n.who); left != nil {
+			left.Field = n.field
+			return left
+		}
+	}
+	return nil
+}
+
+// EnsureListed refuses e, any entry of a record at format 7 or later, with
+// *UnlistedError, where it names by id a person whom the people don't list,
+// in by, for, agreed or with, or as the person of a section its said or
+// cites names: a person's line never goes, as leaving marks it (D3nyz2).
+// Claude, and a frozen file's place, name no one.
+func (r Rules) EnsureListed(e Entry) error {
+	named := e.persons()
+	for field, p := range e.places() {
+		// A section's person not shaped as an id is refused by Places, as
+		// the place's form.
+		if p.Frozen == "" && personPattern.MatchString(string(p.Section.Person)) {
+			named = append(named, personField{field: field, who: p.Section.Person})
+		}
+	}
+	for _, n := range named {
+		if n.who != "" && n.who != Claude && !r.People.Has(n.who) {
+			return &UnlistedError{Field: n.field, ID: n.who}
 		}
 	}
 	return nil

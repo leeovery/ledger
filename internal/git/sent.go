@@ -41,6 +41,23 @@ func (r Repo) ChangesSent(ctx context.Context, local, held, remote string, paths
 	return changes(string(out)), nil
 }
 
+// MergesSent are the merge commits a push of local, a commit, sends, oldest
+// first, that no remote holds, by any of its refs as fetched, nor held, the
+// commit the remote pushed to holds at the ref: a merge another remote
+// holds is published already, and the push brings it nowhere new.
+func (r Repo) MergesSent(ctx context.Context, local, held string) ([]string, error) {
+	args := []string{"rev-list", "--merges", "--reverse", local, "--not", "--remotes"}
+	known, err := r.holdsCommit(ctx, held)
+	if err != nil {
+		return nil, err
+	}
+	if known {
+		args = append(args, held)
+	}
+	out, err := r.git(ctx, args...)
+	return strings.Fields(string(out)), err
+}
+
 // RemoteHolds reports whether remote, by its name, holds commit, as this
 // repository last fetched it: a ref of it is at the commit or after it. A
 // remote given by its URL holds nothing so.

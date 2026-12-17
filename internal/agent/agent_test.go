@@ -53,17 +53,196 @@ func TestPracticeSaysToPullBeforeRecordingAndPushAfterCommitting(t *testing.T) {
 	}
 }
 
-func TestPracticeOnboardsAPersonAndAddsAContact(t *testing.T) {
+// What a session rarely needs lives in topics of ledger agent, and the
+// practice keeps a line saying when to read each (D63r33).
+func TestPracticeSendsClaudeToEachTopicWhenItIsNeeded(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
-		"When the summary says to onboard first, ask their name, offering the people it lists, run `ledger join --name NAME`, commit and push if it says to, then run `ledger agent` again, and `ledger agent spec` if you had read it. They type no command. Record nothing until they've joined.",
-		"When the talk needs a contact the record lacks, someone outside Ledger whose answer or word it carries, confirm their name with Sam, run `ledger contact add NAME`, commit and push, and carry on. People are added only by joining.",
-		"When the summary says someone is waiting for access, grant it with the command it gives once Sam says to; then commit and push.",
+		"When the summary says to onboard first, read `ledger agent people` and onboard them as it says. Record nothing until they've joined.",
+		"Read it too when the summary says someone is waiting for access, or when the talk needs a contact the record lacks or someone leaves the project.",
+		"Turning encryption on, or changing who holds access, starts with `ledger agent encryption`.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
 		}
+	}
+	for _, gone := range []string{"`ledger join --name NAME`", "`ledger contact add NAME`", "`ledger access add"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("Practice() still teaches %s, which its topic holds", gone)
+		}
+	}
+}
+
+func TestPeopleOnboardsAPersonAndAddsAContactOnlyOnceConfirmed(t *testing.T) {
+	got := agent.People("Sam")
+
+	for _, want := range []string{
+		"Run `ledger join --name NAME` yourself. They type no command",
+		"record nothing until they've joined",
+		"Then run `ledger agent` again, and `ledger agent spec` if you had read it",
+		"confirm their name with Sam",
+		"run `ledger contact add NAME`, commit .ledger/people.toml and push, and carry on",
+		"People are added only by joining",
+		"A contact never becomes a person.",
+		`which shows as "by Sam, from counsel"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("People() never says %q", want)
+		}
+	}
+}
+
+func TestPeopleGrantsAccessOnlyOnTheWordOfThePersonAtTheKeyboard(t *testing.T) {
+	got := agent.People("Sam")
+
+	for _, want := range []string{
+		"Run it only once Sam says to",
+		"never make them another",
+	} {
+		if !strings.Contains(strings.ToLower(got), strings.ToLower(want)) {
+			t.Errorf("People() never says %q", want)
+		}
+	}
+}
+
+func TestPeopleMarksSomeoneLeavingAndNeverTakesTheirLineOut(t *testing.T) {
+	got := agent.People("Sam")
+
+	for _, want := range []string{
+		"run `ledger leave NAME` once Sam says to",
+		"Never take a person's line out of people.toml",
+		`{ id = "p3t6h5", name = "Dana", left = 2026-12-17 },`,
+		"Each open question goes to whoever Sam says, with an assign entry.",
+		"It takes their access file and their request too, on every record",
+		"its fix is `ledger access remove NAME`",
+		`Its fix is to put the line back as it was, with "left" if they had left; then, if they hadn't, to run ` + "`ledger leave NAME`",
+		"a branch of theirs, made while they were on the project, merges as any other",
+		"If the summary says Sam has left this project, it gives no fix. Record nothing on this machine: whether Sam comes back is for the people still on it",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("People() never says %q", want)
+		}
+	}
+}
+
+func TestPeopleChangesANameByHandKeepingTheLayout(t *testing.T) {
+	got := agent.People("Sam")
+
+	for _, want := range []string{
+		"A name is changed by hand in .ledger/people.toml: there is no command for it.",
+		"each person and contact on one line, with a blank line after it, and both lists written even when empty",
+		"Keep the line with the name they go by now",
+		`keep one line holding both: the name they go by now, and "left" with the earlier day`,
+		"Two leavings on different days get the same mend.",
+		"renames of two people on two branches merge cleanly",
+		"Two people added on two branches sit together, with no blank line between, until Ledger next writes the file",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("People() never says %q", want)
+		}
+	}
+}
+
+func TestEncryptionTurnsItOnAndChangesAccessOnlyOnTheWordOfThePersonAtTheKeyboard(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	for _, want := range []string{
+		"## Turning it on\nOnly when Sam asks.",
+		"Run `ledger encrypt on`",
+		"Commit what it staged, .ledger.toml and .ledger/, as one commit, then push.",
+		"Change it only when Sam says to.",
+		"`ledger access rotate`",
+		"LEDGER_KEY",
+		`[filter "ledger"]`,
+		"A key file, or what it holds: never committed",
+		"Only a public key goes on a command line",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never says %q", want)
+		}
+	}
+}
+
+func TestEncryptionHoldsNoAccessForSomeoneWhoHasLeft(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	for _, want := range []string{
+		"A person who has left reads nothing recorded after, except lines on a branch cut before they left, until it merges.",
+		"Someone who has left holds no access file and no request.",
+		"The fix is `ledger access remove NAME`",
+		"If the summary says this machine's person has left, it gives no fix for access",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never says %q", want)
+		}
+	}
+}
+
+// Access changed on two branches is settled by a rotate in the merge,
+// which locks both rings itself (D3vqfn): nothing is left to take by hand.
+func TestEncryptionSettlesAccessChangedOnTwoBranchesWithARotateInTheMerge(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	for _, want := range []string{
+		"When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge.",
+		"Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. " +
+			"Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.",
+		"A change of access committed here, behind the remote, is brought up to date with a merge, `git pull --no-rebase`, never a rebase. " +
+			"A rebase most often locks someone out: a grant replayed onto a rotate locks the ring from before it, short of the new key. " +
+			"More rarely, it leaves someone who has left holding the newest key.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never says %q", want)
+		}
+	}
+	for _, gone := range []string{"Take both rings", "git rm, since nothing locks a ring"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("Encryption() says %q, which a rotate in the merge does itself", gone)
+		}
+	}
+}
+
+func TestEncryptionSaysWhatEachLockedFixLineMeans(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	for _, want := range []string{
+		`"joining asks for access too"`,
+		`"ledger join --name NAME asks for access"`,
+		`"your request ... waits on someone with access"`,
+		`"... is for a key on another machine: bring that key into ..."`,
+		`"its migration waits on someone with access"`,
+		`"your access opens here, but lacks key ..."`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never explains the fix line %s", want)
+		}
+	}
+}
+
+func TestTopicsSpeakToThePersonAtTheKeyboardAndLeaveNoPlaceholder(t *testing.T) {
+	tests := []struct {
+		name string
+		text func(string) string
+	}{
+		{"people", agent.People},
+		{"encryption", agent.Encryption},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, person := range []string{"Sam", ""} {
+				got := tt.text(person)
+				if left := regexp.MustCompile(`\{[a-zA-Z]+\}`).FindAllString(got, -1); len(left) > 0 {
+					t.Errorf("%s(%q) leaves the placeholders %q", tt.name, person, left)
+				}
+				if strings.Contains(got, "Lee") || strings.Contains(got, "owner") {
+					t.Errorf("%s(%q) names Lee or an owner:\n%s", tt.name, person, got)
+				}
+			}
+			if !strings.Contains(tt.text("Sam"), "Sam") {
+				t.Errorf("%s(Sam) never names Sam", tt.name)
+			}
+		})
 	}
 }
 
@@ -418,6 +597,7 @@ func TestPracticeAndSpecToNoOneTheRecordKnowsReadAsProseAndUseAPlaceholder(t *te
 	}{
 		{"the practice", agent.Practice("", record.DefaultKinds())},
 		{"the spec practice", agent.Spec("")},
+		{"the people topic", agent.People("")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

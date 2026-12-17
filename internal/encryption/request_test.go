@@ -92,6 +92,17 @@ func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 			want: encryption.RequestedAlready,
 		},
 		{
+			name: "the person has asked already, in a merge that left access files in conflict",
+			arrange: func(t *testing.T, e *encryptedWorld) keys.Held {
+				t.Helper()
+				k := e.newKey(t, "laptop")
+				e.ask(t, k.Recipient())
+				e.accessInConflict(t)
+				return keys.Held{Keys: []keys.Key{k}}
+			},
+			want: encryption.RequestedAlready,
+		},
+		{
 			name: "the person has neither, though another has asked",
 			arrange: func(t *testing.T, e *encryptedWorld) keys.Held {
 				t.Helper()
@@ -107,7 +118,7 @@ func TestAskingFindsWhetherARequestIsNeededAndWritesNothing(t *testing.T) {
 			held := tt.arrange(t, e)
 			before := e.accessFiles(t)
 
-			got, err := e.access().Asking(e.project(t), held, sam)
+			got, err := e.access().Asking(t.Context(), e.project(t), held, sam)
 
 			if err != nil || got != tt.want {
 				t.Errorf("Asking(Sam) = %v, %v; want %v", got, err, tt.want)
@@ -148,7 +159,7 @@ func TestAskingRefusesAPersonWhoseAccessFileOrRequestIsForAKeyElsewhere(t *testi
 			e := newEncryptedWorld(t)
 			tt.arrange(t, e)
 
-			_, err := e.access().Asking(e.project(t), keys.Held{Keys: []keys.Key{e.newKey(t, "laptop")}}, sam)
+			_, err := e.access().Asking(t.Context(), e.project(t), keys.Held{Keys: []keys.Key{e.newKey(t, "laptop")}}, sam)
 
 			if err == nil || err.Error() != tt.want || fixOf(err) != fix {
 				t.Errorf("Asking(Sam) = %v, fix %q; want %q, fix %q", err, fixOf(err), tt.want, fix)

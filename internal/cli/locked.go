@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
@@ -111,24 +112,52 @@ func checkedLocked(lock project.Lock) string {
 type lockedError struct {
 	command string // the command refused, as ledger add names add
 	lock    project.Lock
-	project.AccessFix
+	fix     string
 }
 
 func (e *lockedError) Error() string {
 	return fmt.Sprintf("%s, so ledger %s can't write it: %s", project.LockedHere, e.command, e.lock.Where())
 }
 
+// Fix is how the machine gets access.
+func (e *lockedError) Fix() string { return e.fix }
+
 // ensureUnlocked refuses command, which writes p's record, where the record
-// is locked on this machine.
+// is locked on this machine: as the machine's person has left, where they
+// have, as asking for access, the lock's fix, would only be refused
+// (D3nyz2); as locked otherwise, with how access comes for them: where a
+// key here opens their access, at the format this Ledger writes, its ring
+// lacks the lock's key, as lacking says.
 func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command string) error {
 	lock, err := p.LockOnDisk(ctx, keyring(deps, p))
 	if err != nil {
 		return err
 	}
-	if lock.Locked() {
-		return &lockedError{command: command, lock: lock, AccessFix: p.AccessFix()}
+	if !lock.Locked() {
+		return nil
 	}
-	return nil
+	fix := p.AccessFix().Fix()
+	// A machine's person git's config can't give leaves the lock's refusal
+	// to stand, as it did before anyone could leave.
+	if me, err := keyboardOf(ctx, deps, p); err == nil && me.known {
+		if left, ok := errors.AsType[*record.LeftError](me.people.Joined(me.id)); ok {
+			return left
+		}
+		if !p.Older() && readMyAccess(ctx, deps, p, me).stands == accessShort {
+			fix = lacking(lock.Key)
+		}
+	}
+	return &lockedError{command: command, lock: lock, fix: fix}
+}
+
+// lacking is how access comes where a key here opens the access of the
+// person at the keyboard, and its ring lacks key, which the record is locked
+// by: a key change on another branch crossed a change of their access, as
+// when a grant is rebased onto a rotate. A rotate by someone whose ring
+// holds it locks it for them (D3vqfn).
+func lacking(key crypt.KeyID) string {
+	return fmt.Sprintf("your access opens here, but lacks key %s, added on another branch: someone with access runs ledger access rotate, "+
+		"which locks every key they hold for you; once you pull that, the record opens here", key)
 }
 
 // beforeTheirMigration is err, where it names someone who isn't one of the
@@ -173,17 +202,18 @@ type myAccess struct {
 type accessStanding int
 
 const (
-	accessUnread    accessStanding = iota // none read, or their access file is for a key here
+	accessUnread    accessStanding = iota // none read
 	accessNone                            // they have neither an access file nor a request
 	accessAsking                          // their request is for a key here
 	accessElsewhere                       // their access file or request is for a key on another machine
+	accessShort                           // their access file is for a key here, though the record is locked here
 )
 
 // readMyAccess is where me's access file or request stands in p's record,
 // as asking for access finds it with the keys held here, so the summary
 // and join judge it alike. What can't be read is unread, leaving how
 // access comes in general.
-func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
+func readMyAccess(ctx context.Context, deps Deps, p project.Project, me keyboard) myAccess {
 	if !me.known {
 		return myAccess{}
 	}
@@ -191,7 +221,7 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 	if err != nil {
 		return myAccess{}
 	}
-	asking, err := deps.Access.Asking(p, held, record.Named[record.Person]{ID: me.id, Name: me.name()})
+	asking, err := deps.Access.Asking(ctx, p, held, record.Named[record.Person]{ID: me.id, Name: me.name()})
 	if elsewhere, ok := errors.AsType[*encryption.KeyElsewhereError](err); ok {
 		return myAccess{stands: accessElsewhere, file: elsewhere.Path, request: elsewhere.Request}
 	}
@@ -202,6 +232,8 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 		return myAccess{stands: accessNone}
 	case asking == encryption.RequestedAlready:
 		return myAccess{stands: accessAsking, file: access.RequestPath(me.id), request: true}
+	case asking == encryption.RequestedHeld:
+		return myAccess{stands: accessShort}
 	}
 	return myAccess{}
 }
@@ -210,16 +242,19 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 // machine, and where, as st says, then how access comes for st's person at
 // the keyboard, as their access stands, naming the keys folder: a person
 // not yet one of the people joins, and so asks; one with neither an access
-// file nor a request asks; one whose request waits is granted; and one
-// whose file is for a key on another machine brings that key here, never
-// making another (D101). Each command names them as people.Handle does. A
+// file nor a request asks; one whose request waits is granted; one whose
+// file is for a key on another machine brings that key here, never making
+// another (D101); and one whose access opens here, its ring short of the
+// lock's key, has it locked for them by a rotate (D3vqfn). Each command
+// names them as people.Handle does. A
 // record at an older format gets access only once it is migrated, which the
-// summary says after.
+// summary says after; and one who has left gets none, as the summary says
+// before (D3nyz2).
 func writeLocked(out *lines, st standingView, folder keys.Folder) {
 	me, mine := st.me, st.mine
 	out.say("%s, so the summary leaves out what the record holds until it opens here: %s", project.LockedHere, st.lock.Where())
 	switch {
-	case st.older:
+	case st.older, me.left():
 	case !me.known:
 		out.say("fix: joining asks for access too, with your key or one it makes, for someone with access to grant; %s", keysAt(folder))
 	case mine.stands == accessNone:
@@ -228,6 +263,8 @@ func writeLocked(out *lines, st standingView, folder keys.Folder) {
 		out.say("fix: your request, %s, waits on someone with access, who grants it with ledger access add %s; once you pull that, the record opens here", mine.file, me.handle())
 	case mine.stands == accessElsewhere:
 		out.say("fix: %s, your %s, is for a key on another machine: bring that key into %s; ledger key list on that machine names it", mine.file, mine.what(), bringInto(folder))
+	case mine.stands == accessShort:
+		out.say("fix: %s", lacking(st.lock.Key))
 	default:
 		out.say("fix: %s; %s", access.GetAccess, keysAt(folder))
 	}

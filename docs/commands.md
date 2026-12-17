@@ -1,6 +1,6 @@
 # Commands: every `ledger` command, by job
 
-Ledger has 19 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
+Ledger has 20 commands. Claude runs most of them as you talk, and you can run any of them yourself. Each links to a short doc with its flags, exit codes and an example.
 
 ```sh
 # List the commands
@@ -38,10 +38,11 @@ You paste the setup prompt into Claude Code, and Claude follows `ledger setup`, 
 
 ## People
 
-Claude runs `ledger join` for you at your first session in a project someone else set up, and `ledger contact add` once you confirm a name.
+Claude runs `ledger join` for you at your first session in a project someone else set up, and `ledger contact add` once you confirm a name. `ledger leave` marks someone who stops working on the design.
 
 - [`ledger join`: join a project as the person at the keyboard](commands/join.md)
 - [`ledger contact`: add someone outside Ledger](commands/contact.md)
+- [`ledger leave`: mark someone as having left the project](commands/leave.md)
 
 ## Encrypting
 

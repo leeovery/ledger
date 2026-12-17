@@ -3,55 +3,40 @@ package encryption
 import (
 	"fmt"
 
-	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // whom is the one of people that word names, by their name or their id, as
-// access is given only to one of the people (D34w9t). It refuses as find
-// does, and a word naming none of them, who joins first.
+// access is given only to one of the people still on the project (D34w9t,
+// D3nyz2). It refuses as findPerson does, a word naming none of them, who
+// joins first, and one who has left.
 func whom(people record.People, word string) (record.Named[record.Person], error) {
-	return findPerson(people, word, &refusedError{
+	person, err := findPerson(people, word, &refusedError{
 		why: fmt.Sprintf("%s isn't one of the people, and access is given only to one of them", word),
 		fix: word + " joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME",
 	})
+	if err != nil {
+		return record.Named[record.Person]{}, err
+	}
+	if err := people.Staying(person.ID); err != nil {
+		return record.Named[record.Person]{}, err
+	}
+	return person, nil
 }
 
-// whomOrTakenOut is whom word names, or, where word is the id of a person
-// who isn't one of the people, as someone taken out of them is, that id, as
-// their name: their access file stays until their access is taken away. It
-// refuses as findPerson does, and any other word, as naming no one with
-// access, naming the ids of takenOut, those taken out whose access files
-// are here, as a name they went by names no one once their line is gone.
-func whomOrTakenOut(people record.People, word string, takenOut []access.Entry) (record.Named[record.Person], error) {
-	if id, ok := record.AnyPersonID(word); ok && !people.Has(id) {
-		return record.Named[record.Person]{ID: id, Name: string(id)}, nil
+// holder is the one of people that word names, by their name or their id,
+// those who have left among them, to take their access away. It refuses as
+// findPerson does, and a word naming none of them, as no one else has an
+// access file: a person's line never leaves the people (D3nyz2), so a
+// person's id they don't list is a line taken out by hand, to put back.
+func holder(people record.People, word string) (record.Named[record.Person], error) {
+	fix := "name one of the people, by their name or their id, as " + record.PeopleFile + " lists them"
+	if id, err := record.ParsePersonID(word); err == nil {
+		fix = record.UnlistedFix(id)
 	}
-	return findPerson(people, word, &refusedError{
-		why: fmt.Sprintf("%s isn't one of the people, so has no access to take away", word),
-		fix: nameWithAccess(takenOut),
-	})
-}
-
-// nameWithAccess is the fix of a word naming no one with access: to name one
-// of the people, or someone taken out by their id, naming the ids of
-// takenOut, the access files of those taken out.
-func nameWithAccess(takenOut []access.Entry) string {
-	const fix = "name one of the people, or someone taken out of them by the id their access file"
-	if len(takenOut) == 0 {
-		return fix + " in " + access.Dir + " is named by"
-	}
-	ids := make([]string, len(takenOut))
-	for i, e := range takenOut {
-		ids[i] = string(e.Person)
-	}
-	whose := "that"
-	if len(ids) > 1 {
-		whose = "those"
-	}
-	return fmt.Sprintf("%s is named by: %s holds %s of %s", fix, access.Dir, whose, record.AndList(ids))
+	return findPerson(people, word, &refusedError{why: fmt.Sprintf("%s isn't one of the people, so has no access to take away", word), fix: fix})
 }
 
 // findPerson is the one of people that word names, by their name or their id. It

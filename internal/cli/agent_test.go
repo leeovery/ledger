@@ -241,6 +241,7 @@ func TestThePracticesExamplesToNoOneTheRecordKnowsAreRefusedByAdd(t *testing.T) 
 	}{
 		{"the practice", agent.Practice("", record.DefaultKinds())},
 		{"the spec practice", agent.Spec("")},
+		{"the people topic", agent.People("")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -346,6 +347,59 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
 			t.Errorf("ledger add %s = %d: %s", e, code, stderr)
 		}
+	}
+}
+
+func TestAgentTopics(t *testing.T) {
+	for _, topic := range []string{"people", "encryption"} {
+		t.Run(topic, func(t *testing.T) {
+			l := newLedger(t)
+
+			code, stdout, stderr := l.run(t.Context(), "", "agent", topic)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger agent %s = %d, stderr %q", topic, code, stderr)
+			}
+			checkGolden(t, "agent-"+topic, stdout)
+		})
+	}
+}
+
+// Each example a topic gives is one ledger add takes, so Claude can copy
+// any of them. The encryption topic records nothing, so gives none.
+func TestTheTopicsExamplesAreEntriesAddAccepts(t *testing.T) {
+	tests := []struct {
+		topic string
+		want  int
+	}{
+		{"people", 3},
+		{"encryption", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.topic, func(t *testing.T) {
+			l := newLedger(t)
+			// The question the people topic hands on, then the ids its
+			// examples draw.
+			l.ids = recordtest.Drawn(t, "Q9fz2c", "Q7hk4w", "D9pq5s")
+			write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
+			l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "for", q("Dalia"), "text", q("Which key?")))
+			_, text, _ := l.run(t.Context(), "", "agent", tt.topic)
+
+			var examples []string
+			for line := range strings.Lines(text) {
+				if strings.HasPrefix(line, `{"type":`) {
+					examples = append(examples, line)
+				}
+			}
+			if len(examples) != tt.want {
+				t.Fatalf("ledger agent %s gives %d examples, want %d", tt.topic, len(examples), tt.want)
+			}
+			for _, e := range examples {
+				if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
+					t.Errorf("ledger add %s = %d: %s", e, code, stderr)
+				}
+			}
+		})
 	}
 }
 

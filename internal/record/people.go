@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 type (
@@ -131,7 +133,24 @@ func (e *IDShapedError) Error() string {
 type Named[T ~string] struct {
 	ID   T
 	Name string
+	// Left is the day one of the people left the project, as PeopleFile
+	// marks their line; "" for one still on it, and for every contact, as
+	// only people leave (D3nyz2).
+	Left Date
 }
+
+// HasLeft reports whether n is one of the people marked as having left the
+// project: the one test of it, wherever it is asked (D3nyz2).
+func (n Named[T]) HasLeft() bool { return n.Left != "" }
+
+// PeopleFile lists a project's people and contacts, by its path from the
+// repository's root (D6qbqw). A person's line never leaves it: leaving
+// marks it (D3nyz2).
+const PeopleFile = Dir + "/people.toml"
+
+// leftNote is the word Ledger prints beside the name of one of the people
+// who has left, as Name and NameIn print it (D3nyz2).
+const leftNote = "left"
 
 // People are a project's people, who use Ledger, and its contacts, outside
 // it, each an id with a name, as .ledger/people.toml lists them (D5pgvw).
@@ -160,19 +179,61 @@ func (p People) Persons() []Named[Person] { return slices.Clone(p.persons) }
 // Contacts are the contacts, in the order listed.
 func (p People) Contacts() []Named[Contact] { return slices.Clone(p.contacts) }
 
-// Has reports whether id is one of the people.
+// Has reports whether id is one of the people, those who have left among
+// them.
 func (p People) Has(id Person) bool {
-	return slices.ContainsFunc(p.persons, func(n Named[Person]) bool { return n.ID == id })
+	_, ok := p.person(id)
+	return ok
+}
+
+// HasLeft reports whether id is one of the people who has left the project
+// (D3nyz2).
+func (p People) HasLeft(id Person) bool {
+	n, ok := p.person(id)
+	return ok && n.HasLeft()
+}
+
+// person is the one of the people with id, if one is.
+func (p People) person(id Person) (Named[Person], bool) {
+	if i := slices.IndexFunc(p.persons, func(n Named[Person]) bool { return n.ID == id }); i >= 0 {
+		return p.persons[i], true
+	}
+	return Named[Person]{}, false
 }
 
 // Joined refuses keyboard, the machine's person, where they aren't one of
 // the people, with *UnjoinedError: nothing then says whose session this is
-// (D3hvyr).
+// (D3hvyr); and where they have left, with *LeftError, as nothing new is
+// recorded in their name (D3nyz2).
 func (p People) Joined(keyboard Person) error {
-	if p.Has(keyboard) {
+	if !p.Has(keyboard) {
+		return &UnjoinedError{Keyboard: keyboard}
+	}
+	if left := p.left(keyboard); left != nil {
+		left.Keyboard = true
+		return left
+	}
+	return nil
+}
+
+// Staying refuses id, one of the people, where they have left, with
+// *LeftError: only those still on the project join, hold access, or are
+// named by a new entry (D3nyz2). Anyone else it passes.
+func (p People) Staying(id Person) error {
+	if left := p.left(id); left != nil {
+		return left
+	}
+	return nil
+}
+
+// left is the refusal of id where they are one of the people who has left;
+// nil for anyone else.
+func (p People) left(id Person) *LeftError {
+	n, ok := p.person(id)
+	if !ok || !n.HasLeft() {
 		return nil
 	}
-	return &UnjoinedError{Keyboard: keyboard}
+	return &LeftError{Person: n, Handle: p.Handle(string(id))}
 }
 
 // CheckPersonName refuses name for a new person where a contact goes by
@@ -222,12 +283,31 @@ func (p People) HasContact(id Contact) bool {
 	return slices.ContainsFunc(p.contacts, func(n Named[Contact]) bool { return n.ID == id })
 }
 
-// Name is the current name of the person or contact with id, Claude for
-// Claude, and id itself where no one listed has it, as for someone since
-// taken out, or named by name before people had ids (D90).
-func (p People) Name(id string) string {
-	if i := slices.IndexFunc(p.persons, func(n Named[Person]) bool { return string(n.ID) == id }); i >= 0 {
-		return p.persons[i].Name
+// Name is how Ledger prints the person or contact with id: their current
+// name, marked where they have left, as "Dana (left)"; Claude for Claude;
+// and id itself where no one listed has it, as for a line taken out by
+// hand, which the check refuses (D3nyz2).
+func (p People) Name(id string) string { return p.noted(id, " (", ")") }
+
+// NameIn is Name for a place inside brackets of its own, as "Dana, left".
+func (p People) NameIn(id string) string { return p.noted(id, ", ", "") }
+
+// noted is the current name of id, with leftNote after it, between before
+// and after, where they have left.
+func (p People) noted(id, before, after string) string {
+	if p.HasLeft(Person(id)) {
+		return p.Label(id) + before + leftNote + after
+	}
+	return p.Label(id)
+}
+
+// Label is the current name of the person or contact with id, as their line
+// gives it, with no note of their leaving: how Claude speaks to the person
+// at the keyboard. Claude for Claude, and id itself where no one listed has
+// it.
+func (p People) Label(id string) string {
+	if n, ok := p.person(Person(id)); ok {
+		return n.Name
 	}
 	if i := slices.IndexFunc(p.contacts, func(n Named[Contact]) bool { return string(n.ID) == id }); i >= 0 {
 		return p.contacts[i].Name
@@ -238,7 +318,7 @@ func (p People) Name(id string) string {
 // Handle is the word a printed command takes to name the person or contact
 // with id: their name, or their id where another shares the name.
 func (p People) Handle(id string) string {
-	name := p.Name(id)
+	name := p.Label(id)
 	if len(matching(p.persons, name))+len(matching(p.contacts, name)) > 1 {
 		return id
 	}
@@ -269,41 +349,20 @@ func (p People) Person(field, word string) (Person, error) {
 }
 
 // SectionPerson reads word, given in field as the person of a session
-// file's section, as their id: an id as AnyPersonID reads it, as a session
-// file stays its person's once they leave; or the name of one of the
-// people now. Claude it reads as Claude,
+// file's section, as one of the people, by their id: the id their session
+// file is named for, or their name. Those who have left are among them, as
+// their session files stay theirs (D3nyz2). Claude it reads as Claude,
 // whose section Places refuses, as Claude keeps no session file.
 func (p People) SectionPerson(field, word string) (Person, error) {
 	if IsClaude(word) {
 		return Claude, nil
 	}
-	if id, ok := AnyPersonID(word); ok {
-		return id, nil
-	}
 	found := matching(p.persons, word)
 	if len(found) == 0 {
-		return "", fmt.Errorf("%s names %s, who isn't one of the people now: a section names its person by the id their session file is named for, such as p4tq8n, or by the name of one of the people now",
+		return "", fmt.Errorf("%s names %s, who isn't one of the people: a section names its person by the id their session file is named for, such as p4tq8n, or by their name",
 			field, word)
 	}
 	return one(field, word, found)
-}
-
-// Anyone reads word, given in field, as a person, by their id: a person's
-// id as AnyPersonID reads it; else as Person reads it.
-func (p People) Anyone(field, word string) (Person, error) {
-	if id, ok := AnyPersonID(word); ok {
-		return id, nil
-	}
-	return p.Person(field, word)
-}
-
-// AnyPersonID reads word as a person's id as it is, whether or not they are
-// one of the people now: someone taken out keeps their entries, their
-// session files, and their access file until their access is taken away
-// (D90).
-func AnyPersonID(word string) (Person, bool) {
-	id, err := ParsePersonID(word)
-	return id, err == nil
 }
 
 // Contact reads word, a name or an id, as one of the contacts, by their id.
@@ -371,4 +430,77 @@ func (e *UnknownNameError) Error() string {
 		return fmt.Sprintf("%s names %s, who isn't one of the people, nor Claude", e.Field, e.Word)
 	}
 	return fmt.Sprintf("%s names %s, who isn't one of the people", e.Field, e.Word)
+}
+
+// LeftError is one of the people who has left the project, where only those
+// still on it may be: named in a new entry's field, at the keyboard, joining,
+// or given access (D3nyz2). Entries already in the record keep naming them,
+// and the check holds those to nothing more (D90).
+type LeftError struct {
+	Person Named[Person]
+	Handle string // the word a printed command takes to name them, as People.Handle gives it
+	// Field is the new entry's field naming them; "" for none.
+	Field string
+	// Keyboard is whether they are the machine's person, whose session it
+	// would be.
+	Keyboard bool
+}
+
+func (e *LeftError) Error() string {
+	who, day := e.Person.Name, e.Person.Left
+	switch {
+	case e.Field != "":
+		return fmt.Sprintf("%s names %s, who left the project on %s: a new entry names only Claude and the people still on it", e.Field, who, day)
+	case e.Keyboard:
+		return fmt.Sprintf("%s has left this project, so record nothing on this machine; whether %[1]s comes back is for the people still on it, one of whom takes left off their line", who)
+	}
+	return fmt.Sprintf("%s left the project on %s, and only the people still on it join or hold access", who, day)
+}
+
+// Fix is to come back to the project, then join again; or, for a new
+// entry, to name someone still on it. At the keyboard of one who has left
+// there is none: their coming back is for the people still on the project,
+// never their own word, which a fix would act on.
+func (e *LeftError) Fix() string {
+	if e.Keyboard {
+		return ""
+	}
+	back := fmt.Sprintf("if %s is back on the project, take left = %s off their line in %s, commit it and push; then they join again with ledger join --name %s",
+		e.Person.Name, e.Person.Left, PeopleFile, shellword.Quote(e.Handle))
+	if e.Field != "" {
+		return "name one of the people still on the project, or Claude; " + back
+	}
+	return back
+}
+
+// UnlistedError is a person's id the record uses that PeopleFile doesn't
+// list, as a line taken out by hand leaves it: a person's line never goes,
+// as leaving marks it (D3nyz2).
+type UnlistedError struct {
+	Field string // where the record uses it
+	ID    Person
+}
+
+func (e *UnlistedError) Error() string {
+	return e.Field + " names " + UnlistedWhy(e.ID)
+}
+
+// Fix is to put their line back.
+func (e *UnlistedError) Fix() string {
+	return UnlistedFix(e.ID)
+}
+
+// UnlistedWhy is why the record may not use id, a person's id PeopleFile
+// doesn't list, as each refusal of it words it after naming where it is
+// used.
+func UnlistedWhy(id Person) string {
+	return fmt.Sprintf("%s, whom %s doesn't list, and a person's line never leaves it", id, PeopleFile)
+}
+
+// UnlistedFix is the fix of id, a person's id the record uses that
+// PeopleFile doesn't list: their line put back as it was, marked left where
+// they had left; then, where they hadn't, marked by ledger leave.
+func UnlistedFix(id Person) string {
+	return fmt.Sprintf("put their line back in %s as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave %s",
+		PeopleFile, id)
 }

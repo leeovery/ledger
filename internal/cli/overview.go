@@ -82,7 +82,8 @@ func summaryCounts(parts []record.SummaryPart) string {
 // the summary and the overview list by id, so neither line runs to hundreds.
 const firstWaiting = 10
 
-// writeWaiting shows what waits on the person at the keyboard: their open
+// writeWaiting shows what waits on the person at the keyboard, by their bare
+// name, even where they have left, which the summary says: their open
 // questions, as questions words them, then the calls their sessions made and
 // what is affected, by id. Where the machine's person isn't one of the
 // people, it says nothing waits on anyone, and then joining, how they join,
@@ -97,7 +98,7 @@ func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Wa
 		out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), "ledger affected"))
 		return
 	}
-	out.say("waiting on %s:", out.name(string(w.On)))
+	out.say("waiting on %s:", out.people.Label(string(w.On)))
 	questions(out, w)
 	out.say("Claude's calls from their sessions, not agreed: %s", firstIDs(record.IDsOf(w.Calls), "ledger list --unagreed"))
 	out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), "ledger affected"))
@@ -116,5 +117,5 @@ func firstIDs(list []record.ID, command string) string {
 // questionIDs words the open questions for the person at the keyboard by
 // id.
 func questionIDs(out *lines, w record.Waiting) {
-	out.say("open questions for %s: %s", out.name(string(w.On)), idList(record.IDsOf(w.Questions)))
+	out.say("open questions for %s: %s", out.people.Label(string(w.On)), idList(record.IDsOf(w.Questions)))
 }

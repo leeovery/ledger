@@ -6,11 +6,16 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
@@ -144,21 +149,22 @@ type Checker struct {
 // holds a line from before format 7, held or not, that is the one problem
 // it finds, saying where the lines came from and how to undo them, as
 // beforeFormat7 says. Otherwise it finds every problem there is, what
-// .ledger/access holds against it among them, and reports a request asking
-// for nothing there, a page past its limit, a heading, an
-// evidence path or a research report the log names that isn't there, what of
-// the record git ignores, and git hooks not turned on, or Ledger's Claude
-// Code setup incomplete. Where the index or the commit keeps the record
-// encrypted, by its own settings, it refuses a file of it that git stored
-// with a line left plain (D104), read as git stores it; but a commit checked
-// by git's pre-push hook leaves them to StoredPlainSent, which reads every
-// commit the push sends, as history keeps them. What it reads out of git of
-// a record kept encrypted is opened with c.Keys first, as is the working
-// tree where the subject is it; where a line of either stays sealed, the
-// record is locked on this machine, and it checks none of its content,
-// finding only plain lines, what git ignores and the hooks, and names the
-// first such line, in path order, in Lock. Its error is a failure to look,
-// never a problem found.
+// .ledger/access holds against it among them, and a merge whose sides both
+// changed its access files with no rotate run in it, as crossing says, and
+// reports a request asking for nothing there, a page past its limit, a
+// heading, an evidence path or a research report the log names that isn't
+// there, what of the record git ignores, and git hooks not turned on, or
+// Ledger's Claude Code setup incomplete. Where the index or the commit keeps
+// the record encrypted, by its own settings, it refuses a file of it that
+// git stored with a line left plain (D104), read as git stores it; but a
+// commit checked by git's pre-push hook leaves them to StoredPlainSent,
+// which reads every commit the push sends, as history keeps them. What it
+// reads out of git of a record kept encrypted is opened with c.Keys first,
+// as is the working tree where the subject is it; where a line of either
+// stays sealed, the record is locked on this machine, and it checks none of
+// its content, finding only plain lines, what git ignores and the hooks, and
+// names the first such line, in path order, in Lock. Its error is a failure
+// to look, never a problem found.
 func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Result, error) {
 	repo := p.Git(c.Git)
 	if !s.isCommit() {
@@ -226,8 +232,12 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	crossed, err := c.crossing(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
-		Problems:  slices.Concat(v.plain, accessProblems, found.problems),
+		Problems:  slices.Concat(v.plain, accessProblems, crossed, found.problems),
 		Reports:   slices.Concat(accessReports, found.reports, ignored, hooks),
 		Format:    v.format,
 		Encrypted: v.p.Settings.Encrypt,
@@ -286,9 +296,10 @@ func unset(v subjectView, held lineage) (Result, error) {
 }
 
 // conflictedAt is what a check of the working tree or the index of p finds
-// where the index holds paths unmerged: the conflict, alone; but where a
-// rebase under way stopped on it, having replayed lines from before format
-// 7, those, as rebasedInConflict says, as git rebase --abort undoes both.
+// where the index holds paths unmerged: the conflict, alone, as inConflict
+// says; but where a rebase under way stopped on it, having replayed lines
+// from before format 7, those, as rebasedInConflict says, as git rebase
+// --abort undoes both.
 func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths []string) (Result, error) {
 	problem, err := rebasedInConflict(ctx, repo, p.WorkingTree())
 	if err != nil {
@@ -297,12 +308,34 @@ func conflictedAt(ctx context.Context, repo git.Repo, p project.Project, paths [
 	if problem != nil {
 		return Result{Problems: []Finding{problem.finding()}}, nil
 	}
-	return Result{Problems: []Finding{inConflict(paths)}}, nil
+	merging, err := repo.Merging(ctx)
+	if err != nil || !merging {
+		return Result{Problems: []Finding{inConflict(paths, nil, "")}}, err
+	}
+	held := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return path.Dir(p) != access.Dir })
+	text, err := os.ReadFile(filepath.Join(p.Root, settings.File))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Result{}, err
+	}
+	return Result{Problems: []Finding{inConflict(paths, held, access.Settling(settingsIn(text)))}}, nil
 }
 
-func inConflict(paths []string) Finding {
-	return Finding{Text: fmt.Sprintf("the index has unmerged entries, a conflict in %s: resolve it, then check again",
-		strings.Join(paths, ", "))}
+// inConflict is the problem with an index holding paths unmerged, which are
+// resolved by hand, but for those of held: access files a merge under way
+// left in conflict, settled as settling says, as access.Settling words it
+// for the merged settings (D3vqfn).
+func inConflict(paths, held []string, settling string) Finding {
+	byHand := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(held, p) })
+	text := "the index has unmerged entries, a conflict in " + strings.Join(paths, ", ") + ": "
+	switch {
+	case len(held) == 0:
+		text += "resolve it, then check again"
+	case len(byHand) == 0:
+		text += settling + ", then commit the merge"
+	default:
+		text += "resolve " + strings.Join(byHand, ", ") + " by hand; for the access files, " + settling + ", then commit the merge"
+	}
+	return Finding{Text: text}
 }
 
 // subjectView is what a check judges: the subject's files, the project by

@@ -59,6 +59,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 | Finding | F | F5tw7p |
 | Experiment | E | E8mj3d |
 
+**Left:** marked as having left the project, by `ledger leave`. Their line in `.ledger/people.toml` keeps its id and name, and gains `left`, the day they left. Ledger prints them as Dana (left), and no new entry names them. They hold no access file and no request, so they read nothing recorded after, except lines on a branch cut before they left, until it merges. The summary lists what still waits on them.
+
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
 **Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
@@ -84,7 +86,7 @@ Ledger checks every id a page cites before each commit.
 
 **Part:** a question that belongs to a larger one, naming it in `part_of`. `ledger show` lists a question's parts, and `ledger area` indents each part under its question.
 
-**Person:** someone who uses Ledger: they join, and talk with Claude in sessions of their own. A person has an id starting with p, such as p545sb, and a name as a label, listed in `.ledger/people.toml`. Ledger prints the current name, so renaming someone changes one line. People are equals: there is no owner.
+**Person:** someone who uses Ledger: they join, and talk with Claude in sessions of their own. A person has an id starting with p, such as p545sb, and a name as a label, listed in `.ledger/people.toml`. Ledger prints the current name, so renaming someone changes one line. A person's line stays there for good, even once they've left. People are equals: there is no owner.
 
 **Person at the keyboard:** the person this machine belongs to, by the id `ledger.person` gives in git's config. Claude talks to them by name, and the summary lists what waits on them. A question that names no one is for them, and they sign off a spec. If the id names no one in the project, Claude onboards them with `ledger join` first.
 
@@ -133,6 +135,8 @@ Ledger checks every id a page cites before each commit.
 **The record:** the log, the session files and the research reports in `.ledger/`, and the pages that cite them. A page can live outside `.ledger/`, such as `CLAUDE.md`.
 
 **The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit.
+
+**Topic:** guidance Claude reads only in a session that needs it, printed by `ledger agent people` or `ledger agent encryption`. The practice says when to read each one.
 
 **Type:** what an entry is, named in its `type` field. There are twelve. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made.
 

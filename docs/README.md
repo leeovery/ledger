@@ -20,7 +20,7 @@ Each doc covers one job. Start with setting up and the record, then read the fea
 
 ## Reference
 
-- [Commands: every `ledger` command, by job](commands.md): the 19 commands, each with a doc of its own.
+- [Commands: every `ledger` command, by job](commands.md): the 20 commands, each with a doc of its own.
 - [Settings: what `.ledger.toml` holds](settings.md): the five settings, the one that's required, and the people in `people.toml`.
 - [Entries: every field `ledger add` takes](entries.md): the fields of each entry type, and what `ledger add` refuses.
 - [Formats: the record keeps up with Ledger](formats.md): what the format number means, and when to run `ledger migrate`.

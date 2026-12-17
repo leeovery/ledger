@@ -390,24 +390,28 @@ func TestCheckOfACommitThatDoesNotExistFails(t *testing.T) {
 	}
 }
 
+// daliaLeft lists Lee, and Dalia, who has left.
+const daliaLeft = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\", left = 2026-12-05 },\n]\n"
+
 func TestTheIndexAndACommitAreJudgedByThePeopleTheyHold(t *testing.T) {
 	r := newRepo(t, plainSettings)
-	r.write(peopleFile, leeAlone)
+	r.write(peopleFile, "people = [\n  { id = \""+lee+"\", name = \"Lee\" },\n]\n")
 	r.commit()
 	r.git("checkout", "-q", "-b", "feature")
 	r.stage(logPath, dec("D1", "by", q(dalia)))
 	r.write(peopleFile, leeAndDalia)
-	dalia := []Finding{{File: logPath, Line: 1, Text: "by names p7dxw2, who isn't one of the people, nor Claude"}}
+	unlisted := []Finding{{File: logPath, Line: 1, Text: "by names " + dalia + ", whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
+		"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave " + dalia}}
 
 	if got := r.problems(WorkingTree()); len(got) != 0 {
 		t.Errorf("Check(working tree), its people file naming Dalia = %+v, want no problems", got)
 	}
-	if got := r.problems(Index()); !reflect.DeepEqual(got, dalia) {
-		t.Errorf("Check(index), its people file naming no Dalia = %+v, want %+v", got, dalia)
+	if got := r.problems(Index()); !reflect.DeepEqual(got, unlisted) {
+		t.Errorf("Check(index), its people file not listing Dalia = %+v, want %+v", got, unlisted)
 	}
 	r.git("commit", "-q", "--no-verify", "-m", "Dalia's decision")
-	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, dalia) {
-		t.Errorf("Check(commit HEAD), its people file naming no Dalia = %+v, want %+v", got, dalia)
+	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, unlisted) {
+		t.Errorf("Check(commit HEAD), its people file not listing Dalia = %+v, want %+v", got, unlisted)
 	}
 }
 
@@ -483,25 +487,27 @@ func TestAPushedTipOfTheDefaultBranchKeepsWhatTheRemoteHeld(t *testing.T) {
 	}
 }
 
-func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *testing.T) {
+// A line naming someone who has left, new to a branch, passes: it may have
+// been made while they were on the project, and only ledger add holds a
+// new entry to the people still on it (D90, D3nyz2).
+func TestEntriesBySomeoneWhoHasLeftStayValidAndSoDoLinesNewToABranch(t *testing.T) {
 	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1", "by", q(dalia))+question("Q1", "for", q(dalia)))
 	r.commit()
 	r.branchOff()
-	r.write(peopleFile, leeAlone)
+	r.write(peopleFile, daliaLeft)
 	r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude"), "with", q(lee)))
 	r.git("add", "-A")
 
 	eachSubject(t, r, Result{Format: record.Format})
 
 	r.write(logPath, r.read(logPath)+dec("D3", "by", q(dalia)))
-	want := []Finding{{File: logPath, Line: 4, Text: "by names p7dxw2, who isn't one of the people, nor Claude"}}
-	if got := r.problems(WorkingTree()); !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(working tree) of a new entry by Dalia = %+v, want %+v", got, want)
+	if got := r.problems(WorkingTree()); len(got) != 0 {
+		t.Errorf("Check(working tree) of a line by Dalia new to the branch = %+v, want none", got)
 	}
 	r.git("commit", "-qam", "x", "--no-verify")
-	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(commit HEAD) of a new entry by Dalia on a branch = %+v, want %+v", got, want)
+	if got := r.problems(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(commit HEAD) of a line by Dalia new to the branch = %+v, want none", got)
 	}
 	r.git("checkout", "-q", "main")
 	r.git("merge", "-q", "--ff-only", "feature")
@@ -511,7 +517,7 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidButNewOnesAreRefused(t *tes
 	}
 }
 
-func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testing.T) {
+func TestEntriesBySomeoneWhoHasLeftStayValidOnAMainNeverPushed(t *testing.T) {
 	const zeros = "0000000000000000000000000000000000000000"
 	for _, tt := range []struct {
 		name    string
@@ -528,12 +534,12 @@ func TestEntriesBySomeoneTakenOutOfThePeopleStayValidOnAMainNeverPushed(t *testi
 			}
 			r.write(logPath, dec("D1", "by", q(dalia)))
 			r.commit()
-			r.write(peopleFile, leeAlone)
+			r.write(peopleFile, daliaLeft)
 			r.write(logPath, r.read(logPath)+dec("D2", "by", q("Claude"), "with", q(lee)))
 			r.commit()
 
 			if got := r.problems(tt.subject); len(got) != 0 {
-				t.Errorf("Check(%+v) of main with Dalia taken out = %+v, want none: main holds every line it has", tt.subject, got)
+				t.Errorf("Check(%+v) of main with Dalia having left = %+v, want none: main holds every line it has", tt.subject, got)
 			}
 		})
 	}

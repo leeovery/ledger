@@ -186,7 +186,7 @@ func (e Enabler) plan(ctx context.Context, p project.Project, on On) (plan, erro
 	if err := ensureNoneDeleted(ctx, repo, encryptOn); err != nil {
 		return plan{}, err
 	}
-	kept, err := readAccess(p)
+	kept, err := readAccess(ctx, repo, p)
 	if err != nil {
 		return plan{}, err
 	}

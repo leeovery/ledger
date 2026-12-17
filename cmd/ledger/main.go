@@ -71,6 +71,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Access:      grants,
 		Reopener:    reopener,
 		Joiner:      people.Joiner{Git: git.Exec{}, NewPerson: record.RandomPerson, Keys: folder, Access: grants},
+		Leaver:      people.Leaver{Git: git.Exec{}, Now: time.Now, Access: grants},
 		NewContact:  record.RandomContact,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext

@@ -136,11 +136,11 @@ func (d Disabler) plan(ctx context.Context, p project.Project, keys Keyring) (of
 	if err != nil {
 		return offPlan{}, err
 	}
-	entries, err := readAccess(p)
+	repo := p.Git(d.Git)
+	entries, err := readAccess(ctx, repo, p)
 	if err != nil {
 		return offPlan{}, err
 	}
-	repo := p.Git(d.Git)
 	if err := ensureNoneUnmerged(ctx, repo); err != nil {
 		return offPlan{}, err
 	}

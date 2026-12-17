@@ -72,7 +72,7 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 		t.Fatalf("ledger add on Sam's machine before joining = %d, stderr %q; want 1, naming ledger join", code, stderr)
 	}
 	_, onboarding, _ := sam.ledger("", "agent")
-	if want := "# Where the record stands\nonboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Lee, or someone new"; !strings.HasPrefix(onboarding, want) {
+	if want := "# Where the record stands\nonboard first, as ledger agent people says: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Lee, or someone new"; !strings.HasPrefix(onboarding, want) {
 		t.Fatalf("ledger agent on Sam's machine before joining:\n%s\nwant it opening %q", onboarding, want)
 	}
 	id := join(t, sam)
@@ -159,12 +159,12 @@ func withDalia(t *testing.T) *flow {
 	return f
 }
 
-// daliaLeaves takes Dalia out of the people on main, and commits and pushes
-// it.
+// daliaLeaves marks Dalia as having left on main, with ledger leave, and
+// commits and pushes it.
 func (f *flow) daliaLeaves() {
 	f.t.Helper()
 	f.git("checkout", "-q", "main")
-	write(f.t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
+	f.mustLedger("leave", "Dalia")
 	f.commit("Dalia leaves")
 	f.git("push", "-q", "origin", "main")
 }
@@ -187,13 +187,18 @@ func TestABranchMadeBeforeSomeoneLeftComesTogetherWithMainAndPushes(t *testing.T
 			f := withDalia(t)
 			f.git("checkout", "-q", "-b", "side")
 			write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
-			f.commit("Dalia's talk on side")
+			// Her entries, made while she was on the project, are new to main
+			// when side comes onto it, after she has left (D90).
+			daliasKeys := `{"day":"2026-12-02","person":"Dalia","heading":"keys"}`
+			f.add(`{"type":"decision","by":"Dalia","said":` + daliasKeys + `,"area":"a","title":"Dalia's","text":"x"}`)
+			f.add(`{"type":"question","by":"Lee","said":` + daliasKeys + `,"area":"a","text":"Which key?","for":"Dalia"}`)
+			f.commit("Dalia's talk and entries on side")
 			f.daliaLeaves()
 			f.git("checkout", "-q", "side")
 
 			for _, args := range tt.together {
 				if out, err := f.gitMay(args...); err != nil {
-					t.Fatalf("git %s, Dalia's session file on side and Dalia gone from main = %v, %q; want it through, the hooks passing",
+					t.Fatalf("git %s, Dalia's session file and entries on side and Dalia gone from main = %v, %q; want it through, the hooks passing",
 						strings.Join(args, " "), err, out)
 				}
 			}
@@ -218,7 +223,7 @@ func TestASessionFileOfSomeoneWhoLeftCommitsAsAnyOtherDoes(t *testing.T) {
 	f.git("add", "-A")
 
 	if out, err := f.gitMay("commit", "-q", "-m", "Dalia's file"); err != nil {
-		t.Errorf("git commit of a session file of Dalia's, who has left = %v, %q; want it through: nothing compares its id with the people", err, out)
+		t.Errorf("git commit of a session file of Dalia's, who has left = %v, %q; want it through: her line stays, marked", err, out)
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
 		t.Errorf("git push of it = %v, %q; want the pre-push check to pass", err, out)
@@ -278,7 +283,7 @@ func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpe
 
 	lee.git("pull", "-q", "--ff-only", "origin", "main")
 	_, summary, _ := lee.ledger("", "agent")
-	if want := "\nSam is waiting for access: ledger access add Sam\n"; !strings.Contains(summary, want) {
+	if want := "\nSam is waiting for access, to grant as ledger agent people says: ledger access add Sam\n"; !strings.Contains(summary, want) {
 		t.Fatalf("Lee's summary after the pull:\n%s\nwant it to hold %q", summary, want)
 	}
 	granted := lee.mustLedger("access", "add", "Sam")

@@ -18,7 +18,7 @@ func TestEachPrintedCommandQuotesANameWithASpace(t *testing.T) {
 
 		_, stdout, _ := l.run(t.Context(), "", "agent")
 
-		if want := "\nDalia Ruiz is waiting for access: ledger access add 'Dalia Ruiz'\n"; !strings.Contains(stdout, want) {
+		if want := "\nDalia Ruiz is waiting for access, to grant as ledger agent people says: ledger access add 'Dalia Ruiz'\n"; !strings.Contains(stdout, want) {
 			t.Errorf("ledger agent:\n%s\nwant it to hold %q", stdout, want)
 		}
 	})

@@ -121,7 +121,7 @@ type asking struct {
 	key     string
 }
 
-func (a *asking) Asking(project.Project, keys.Held, record.Named[record.Person]) (encryption.Requested, error) {
+func (a *asking) Asking(context.Context, project.Project, keys.Held, record.Named[record.Person]) (encryption.Requested, error) {
 	return a.found, a.refusal
 }
 

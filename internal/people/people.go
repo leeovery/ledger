@@ -49,13 +49,18 @@ func ensureNew(name string, shared func(string) error, fix string) error {
 // end of the contacts in the people file, every other line kept as
 // written, and stages it. It commits nothing (D123). It refuses a name a
 // contact goes by already, one no one can go by, one of the people's, and a
-// record of another format than the one this Ledger writes.
+// record of another format than the one this Ledger writes; and a machine
+// whose person has left, as ledger add does, as nothing is recorded there
+// (D3nyz2).
 func AddContact(ctx context.Context, p project.Project, r git.Runner, name string, newID func() record.Contact) (record.Named[record.Contact], error) {
 	if err := p.Writable(); err != nil {
 		return record.Named[record.Contact]{}, err
 	}
-	name = strings.TrimSpace(name)
 	people := p.Rules().People
+	if err := ensureNotLeft(ctx, p.Git(r), people); err != nil {
+		return record.Named[record.Contact]{}, err
+	}
+	name = strings.TrimSpace(name)
 	if err := ensureNew(name, people.CheckContactName, "give the contact a name of their own, such as their full name or their role"); err != nil {
 		return record.Named[record.Contact]{}, err
 	}
@@ -71,6 +76,18 @@ func AddContact(ctx context.Context, p project.Project, r git.Runner, name strin
 		return record.Named[record.Contact]{}, fmt.Errorf("add %s to the contacts in %s: %w", name, settings.PeopleFile, err)
 	}
 	return c, nil
+}
+
+// ensureNotLeft refuses a machine whose person, as git's config in repo
+// names them, is one of people who has left, as people.Joined refuses
+// them. A machine with no person, or one not yet of the people, it passes,
+// as a contact needs no person.
+func ensureNotLeft(ctx context.Context, repo git.Repo, people record.People) error {
+	machine, err := project.MachinePerson(ctx, repo)
+	if err != nil || !people.HasLeft(machine) {
+		return err
+	}
+	return people.Joined(machine)
 }
 
 // contactNamed is the contact going by name, case aside, if one does.

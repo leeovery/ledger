@@ -438,8 +438,14 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 	if merging {
 		return r.BranchAt(ctx, merged)
 	}
-	verb, rest, _ := strings.Cut(action, " ")
-	args := slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
+	return r.branchActing(ctx, action)
+}
+
+// branchActing is the branch action, GIT_REFLOG_ACTION as git sets it for
+// the hooks of a merge, names, as MergedBranch reads it before git has
+// written MERGE_HEAD.
+func (r Repo) branchActing(ctx context.Context, action string) (string, error) {
+	verb, args := readAction(action)
 	switch {
 	case verb == "merge" && len(args) == 1:
 		return r.branchNamed(ctx, args[0])
@@ -453,6 +459,14 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 		return ref, err
 	}
 	return "", nil
+}
+
+// readAction reads action, GIT_REFLOG_ACTION as git sets it for the hooks
+// of a merge, as the command, such as "merge" or "pull", and its arguments,
+// its options aside.
+func readAction(action string) (verb string, args []string) {
+	verb, rest, _ := strings.Cut(action, " ")
+	return verb, slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
 }
 
 // BranchAt is the one local branch at commit, else the one remote

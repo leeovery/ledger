@@ -100,6 +100,7 @@ func newLedger(t *testing.T) *ledger {
 	fake := gittest.New().
 		Stdout(unmerged, "").
 		Exit("rev-parse --verify --quiet --end-of-options HEAD^{commit}", 1).
+		Stdout("rev-parse --path-format=absolute --git-path MERGE_HEAD", filepath.Join(root, ".git", "MERGE_HEAD")+"\n").
 		Exit(folderIgnored, 1).
 		Exit(filesIgnored, 1).
 		Stdout(ignoredUnder, "").
@@ -193,6 +194,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Reopener:    encryption.Reopener{Git: l.git},
 		Access:      access,
 		Joiner:      people.Joiner{Git: l.git, NewPerson: l.newPerson, Keys: l.keys, Access: access},
+		Leaver:      people.Leaver{Git: l.git, Now: now, Access: access},
 		NewContact:  l.newContact,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext

@@ -394,13 +394,14 @@ func TestAddFillsInTheSectionASaidLeavesOut(t *testing.T) {
 		{"another person's file, by their name", dalia, obj{"day": "2026-12-01", "person": "Lee", "heading": "the-ipad-key"},
 			`{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
 		{"the whole section", dalia, saidJSON, `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`},
-		{"the file of someone no longer among the people, by their id", lee, obj{"day": "2026-12-11", "person": "p9gxne", "heading": "billing"},
+		{"the file of one of the people who has left, by their id", lee, obj{"day": "2026-12-11", "person": "p9gxne", "heading": "billing"},
 			`{"day":"2026-12-11","person":"p9gxne","heading":"billing"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.keyboard = tt.keyboard
+			w.rules.People = people().With(Named[Person]{ID: "p9gxne", Name: "Natasha", Left: "2026-12-05"})
 			for _, who := range []Person{lee, dalia, "p9gxne"} {
 				w.files.text[Session{Day: "2026-12-11", Person: who}.Path()] = "# 11 Dec 2026\n\n## Billing\n"
 			}

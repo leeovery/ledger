@@ -24,6 +24,13 @@ const said = `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`
 // its files on disk beside the trees the tests judge.
 func newProject(t *testing.T, toml string) project.Project {
 	t.Helper()
+	return newProjectListing(t, toml, leeAndDalia)
+}
+
+// newProjectListing is a project of toml, its settings, whose people file is
+// people.
+func newProjectListing(t *testing.T, toml, people string) project.Project {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".ledger.toml"), []byte(toml), 0o644); err != nil {
 		t.Fatal(err)
@@ -31,7 +38,7 @@ func newProject(t *testing.T, toml string) project.Project {
 	if err := os.MkdirAll(filepath.Join(root, ".ledger"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(peopleFile)), []byte(leeAndDalia), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(peopleFile)), []byte(people), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p, err := project.Open(t.Context(), locator{root: root}, record.Format)
@@ -65,7 +72,13 @@ const peopleFile = ".ledger/people.toml"
 const (
 	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n]\n"
 	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n"
+	// withNatashaLeft lists Lee and Dalia, and Natasha, who has left.
+	withNatashaLeft = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n" +
+		"  { id = \"" + natasha + "\", name = \"Natasha\", left = 2026-12-05 },\n]\n"
 )
+
+// natasha is one of the people who has left, where a project lists her.
+const natasha = "p2ntsh"
 
 // locator is git finding the checkout at root.
 type locator struct{ root string }

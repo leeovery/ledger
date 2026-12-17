@@ -18,7 +18,7 @@ import (
 // requester asks for access to an encrypted record: Asking finds whether a
 // request is needed, writing nothing, and Request writes one.
 type requester interface {
-	Asking(p project.Project, held keys.Held, person record.Named[record.Person]) (encryption.Requested, error)
+	Asking(ctx context.Context, p project.Project, held keys.Held, person record.Named[record.Person]) (encryption.Requested, error)
 	Request(ctx context.Context, p project.Project, person record.Person, recipient string) error
 }
 
@@ -68,6 +68,9 @@ type Joined struct {
 //     id;
 //   - with a machine's person p knows, it changes nothing of the people.
 //
+// It refuses joining as one of the people who has left, whether in.Name or
+// the machine's person names them (D3nyz2).
+//
 // It sets ledger.person in the global git config where it holds none, even
 // where the repository's git config names the person, and never changes one
 // set. Where p's record is encrypted and no key here opens it, it asks for
@@ -95,7 +98,7 @@ func (j Joiner) Join(ctx context.Context, p project.Project, in Join) (Joined, e
 		return Joined{}, err
 	}
 	if p.Settings.Encrypt {
-		who.Access, err = j.Access.Asking(p, in.Held, who.Person)
+		who.Access, err = j.Access.Asking(ctx, p, in.Held, who.Person)
 		if elsewhere, ok := errors.AsType[*encryption.KeyElsewhereError](err); ok {
 			return Joined{}, j.away(ctx, p, &who, elsewhere)
 		}
@@ -227,7 +230,10 @@ func done(who Joined) string {
 // already, or are to be.
 func whoJoins(people record.People, name string, machine record.Person, newPerson func() record.Person) (Joined, error) {
 	if machine != "" && people.Has(machine) {
-		return Joined{Person: record.Named[record.Person]{ID: machine, Name: people.Name(string(machine))}, Known: true}, nil
+		if err := people.Joined(machine); err != nil {
+			return Joined{}, err
+		}
+		return Joined{Person: people.Lookup(string(machine))[0], Known: true}, nil
 	}
 	found := people.Lookup(name)
 	if len(found) == 0 {
@@ -247,6 +253,9 @@ func whoJoins(people record.People, name string, machine record.Person, newPerso
 			fix: "join with the id of the one you are: ledger join --name ID",
 		}
 	case len(found) == 1:
+		if err := people.Staying(found[0].ID); err != nil {
+			return Joined{}, err
+		}
 		return Joined{Person: found[0]}, nil
 	case machine == "":
 		return Joined{Person: record.Named[record.Person]{ID: newPerson(), Name: name}, Listed: true}, nil

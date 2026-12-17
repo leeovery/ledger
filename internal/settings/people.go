@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -23,7 +25,7 @@ const PeopleFormat = 7
 // by union as the log is, so two people joining on one day keep both
 // (D6qbqw). It is kept plain where the record is encrypted, so a machine
 // with no key can join.
-const PeopleFile = record.Dir + "/people.toml"
+const PeopleFile = record.PeopleFile
 
 // Who are the people and the contacts PeopleFile lists.
 type Who struct {
@@ -31,21 +33,36 @@ type Who struct {
 	Contacts []record.Named[record.Contact]
 }
 
-// namedTOML is a person or a contact as PeopleFile lists them.
+// namedTOML is a contact as PeopleFile lists them.
 type namedTOML struct {
 	ID   string `toml:"id"`
 	Name string `toml:"name"`
 }
 
-// whoTOML is PeopleFile as it is read.
-type whoTOML struct {
-	People   []namedTOML `toml:"people"`
-	Contacts []namedTOML `toml:"contacts"`
+// personTOML is one of the people as PeopleFile lists them: a contact's
+// fields, and the day they left, where they have, as a TOML date, which
+// the decoder reads as a time.Time in its own location for dates (D3nyz2).
+type personTOML struct {
+	ID   string `toml:"id"`
+	Name string `toml:"name"`
+	Left any    `toml:"left"`
 }
 
+// whoTOML is PeopleFile as it is read.
+type whoTOML struct {
+	People   []personTOML `toml:"people"`
+	Contacts []namedTOML  `toml:"contacts"`
+}
+
+// tomlDate is the name of the location the TOML decoder gives a time.Time
+// read from a date alone, such as 2026-12-17, with no time of day.
+const tomlDate = "date-local"
+
 // ParsePeople reads the people and the contacts from the text of
-// PeopleFile, naming every problem it finds: a key it doesn't know, an id
-// of the wrong shape or listed twice, and a name that's empty or Claude's.
+// PeopleFile, naming every problem it finds: a key it doesn't know, a
+// contact's left among them, as only people leave; an id of the wrong shape
+// or listed twice; a name that's empty or Claude's; and a left that isn't
+// a date.
 func ParsePeople(text []byte) (Who, error) {
 	var w whoTOML
 	meta, err := toml.Decode(string(text), &w)
@@ -56,7 +73,13 @@ func ParsePeople(text []byte) (Who, error) {
 	for _, key := range meta.Undecoded() {
 		problems = append(problems, fmt.Sprintf("unknown key %q", key.String()))
 	}
-	persons, personProblems := named("people", w.People, record.ParsePersonID)
+	persons, personProblems := named("people", personsNamed(w.People), record.ParsePersonID)
+	for i, p := range w.People {
+		var err error
+		if persons[i].Left, err = leftOn(p.Left); err != nil {
+			personProblems = append(personProblems, fmt.Sprintf("people: %s: %v", p.ID, err))
+		}
+	}
 	contacts, contactProblems := named("contacts", w.Contacts, record.ParseContactID)
 	problems = slices.Concat(problems, personProblems, contactProblems, twice(persons, contacts))
 	if len(problems) > 0 {
@@ -67,6 +90,32 @@ func ParsePeople(text []byte) (Who, error) {
 		return Who{}, errors.Join(errs...)
 	}
 	return Who{People: persons, Contacts: contacts}, nil
+}
+
+// personsNamed are people, each by their id and name, as a contact is read.
+func personsNamed(people []personTOML) []namedTOML {
+	out := make([]namedTOML, len(people))
+	for i, p := range people {
+		out[i] = namedTOML{ID: p.ID, Name: p.Name}
+	}
+	return out
+}
+
+// leftOn reads left, as a person's line gives it, as the day they left: ""
+// where it gives none. It refuses anything but a TOML date, and words text
+// in its quotes, which a date never has.
+func leftOn(left any) (record.Date, error) {
+	if left == nil {
+		return "", nil
+	}
+	if t, ok := left.(time.Time); ok && t.Location().String() == tomlDate {
+		return record.DateOf(t), nil
+	}
+	given := fmt.Sprint(left)
+	if text, ok := left.(string); ok {
+		given = strconv.Quote(text)
+	}
+	return "", fmt.Errorf("left is %s, and is the day they left, as a date, with no quotes, such as left = 2026-12-17", given)
 }
 
 // EncodePeople is the text of PeopleFile listing w: each person, then each
@@ -96,15 +145,19 @@ func writeList(w io.Writer, key string, items []string) {
 func lines[T ~string](list []record.Named[T]) []string {
 	out := make([]string, len(list))
 	for i, n := range list {
-		out[i] = line(string(n.ID), n.Name)
+		out[i] = line(string(n.ID), n.Name, n.Left)
 	}
 	return out
 }
 
 // line is one person or contact as PeopleFile lists them: an inline table
-// of their id and their name, with a comma after it, as every item has.
-func line(id, name string) string {
-	return fmt.Sprintf("  { id = %s, name = %s },", quoted(id), quoted(name))
+// of their id, their name, and the day they left, a date, where they have,
+// with a comma after it, as every item has.
+func line(id, name string, left record.Date) string {
+	if left == "" {
+		return fmt.Sprintf("  { id = %s, name = %s },", quoted(id), quoted(name))
+	}
+	return fmt.Sprintf("  { id = %s, name = %s, left = %s },", quoted(id), quoted(name), left)
 }
 
 // quoted is s as a TOML basic string.
@@ -138,6 +191,24 @@ func AddPerson(text []byte, p record.Named[record.Person]) ([]byte, error) {
 // last of the contacts, the whole file written as EncodePeople writes it.
 func AddContact(text []byte, c record.Named[record.Contact]) ([]byte, error) {
 	return rewrite(text, func(w *Who) { w.Contacts = append(w.Contacts, c) })
+}
+
+// MarkLeft is text, the text of PeopleFile, with the line of the person
+// with id marked as having left on day, the whole file written as
+// EncodePeople writes it (D3nyz2). It refuses an id none of the people has.
+func MarkLeft(text []byte, id record.Person, day record.Date) ([]byte, error) {
+	var listed bool
+	out, err := rewrite(text, func(w *Who) {
+		for i, p := range w.People {
+			if p.ID == id {
+				w.People[i].Left, listed = day, true
+			}
+		}
+	})
+	if err == nil && !listed {
+		return nil, fmt.Errorf("%s lists no one of the people as %s", PeopleFile, id)
+	}
+	return out, err
 }
 
 // rewrite is text, the text of PeopleFile, read, changed by change, and
@@ -206,13 +277,15 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 			continue
 		}
 		var names []string
+		var left record.Date
 		for _, m := range all[i:] {
 			if m.ID == n.ID {
 				names = append(names, m.Name)
+				left = earlier(left, m.Left)
 			}
 		}
 		if len(names) > 1 {
-			problems = append(problems, listedTwice(n.ID, names, "keep the line with the name they go by now"))
+			problems = append(problems, listedTwice(n.ID, names, keepOne(left)))
 		}
 	}
 	people := record.NewPeople(slices.DeleteFunc(slices.Clone(persons), func(p record.Named[record.Person]) bool { return unread(asString(p)) }), nil)
@@ -225,6 +298,29 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 		}
 	}
 	return problems
+}
+
+// earlier is the earlier of two days someone left, either "" where they
+// hadn't.
+func earlier(a, b record.Date) record.Date {
+	switch {
+	case a == "":
+		return b
+	case b == "" || a < b: // dates written as 2026-12-17 sort as the days do
+		return a
+	}
+	return b
+}
+
+// keepOne is the mend of one person or contact listed twice: one line kept,
+// with the name they go by now; and where either line marks them as having
+// left, left kept too, at the earlier day, so the merge that listed them
+// twice never undoes a leaving (D3nyz2).
+func keepOne(left record.Date) string {
+	if left == "" {
+		return "keep the line with the name they go by now"
+	}
+	return fmt.Sprintf("keep one line, with the name they go by now and left = %s, the earlier day they left", left)
 }
 
 // unread reports whether n is an entry whose id didn't read, or whose name
@@ -252,7 +348,7 @@ func asStrings[T ~string](list []record.Named[T]) []record.Named[string] {
 
 // asString is a person or a contact, their id as a string.
 func asString[T ~string](n record.Named[T]) record.Named[string] {
-	return record.Named[string]{ID: string(n.ID), Name: n.Name}
+	return record.Named[string]{ID: string(n.ID), Name: n.Name, Left: n.Left}
 }
 
 // encoder writes TOML to w as a person writes .ledger.toml by hand: each

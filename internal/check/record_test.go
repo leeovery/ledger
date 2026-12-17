@@ -39,30 +39,70 @@ func TestJudgePassesASoundRecord(t *testing.T) {
 	}
 }
 
-func TestJudgeHoldsOnlyTheSubjectsOwnLinesToThePeopleNow(t *testing.T) {
-	natashas := `{"day":"2026-12-01","person":"p2ntsh","heading":"the-ipad-key"}`
+// A line made while they were on the project, as on a branch merged after
+// they leave, stays valid: the check holds every line only to its people
+// being listed, and leaves staying to ledger add (D90, D3nyz2).
+func TestJudgePassesEveryLineNamingOneWhoHasLeftHeldOrAdded(t *testing.T) {
+	natashas := `{"day":"2026-12-01","person":"` + natasha + `","heading":"the-ipad-key"}`
 	tree := ledgerTree([]string{
-		dec("D1", "by", q("Natasha")),
-		question("Q1", "for", q("Natasha")),
-		dec("D2", "by", q("Claude"), "with", q(lee), "said", natashas),
-		dec("D3", "by", q("Natasha")),
-		question("Q2", "for", q("Natasha")),
-		// A section names a session file, which stays its person's once they
-		// leave (D90), so it is no name of one of the people now.
-		dec("D4", "said", natashas),
-		dec("D5", "cites", "["+natashas+"]"),
-	})
-	v := inCommit(newProject(t, plainSettings), tree)
+		dec("D1", "by", q(natasha)),
+		question("Q1", "for", q(natasha)),
+		dec("D2", "by", q("Claude"), "with", q(natasha)),
+		dec("D3", "by", q(natasha)),
+		question("Q2", "for", q(natasha)),
+		dec("D4", "by", q("Claude"), "with", q(natasha), "agreed", "["+q(natasha)+"]"),
+		dec("D5", "said", natashas),
+		dec("D6", "cites", "["+natashas+"]"),
+	}, ".ledger/sessions/2026/12/01-"+natasha+".md", session)
+	v := inCommit(newProjectListing(t, plainSettings, withNatashaLeft), tree)
 	v.held = map[int]bool{1: true, 2: true, 3: true}
 
 	got, err := judge(t.Context(), v)
 
+	if err != nil || len(got.problems) != 0 {
+		t.Errorf("judge() = %+v, %v; want every line passed", got.problems, err)
+	}
+}
+
+func TestJudgeRefusesEveryLineNamingAPersonsIDThePeopleDontList(t *testing.T) {
+	gone := `{"day":"2026-12-01","person":"p9zzzz","heading":"the-ipad-key"}`
+	tree := ledgerTree([]string{
+		dec("D1", "by", q("p9zzzz")),
+		question("Q1", "for", q("p9zzzz")),
+		dec("D2", "by", q("Claude"), "with", q("p9zzzz")),
+		dec("D3", "by", q("Claude"), "with", q(lee), "agreed", `["p9zzzz"]`),
+		dec("D4", "said", gone),
+		dec("D5", "cites", "["+gone+"]"),
+	}, ".ledger/sessions/2026/12/01-p9zzzz.md", session)
+	v := inCommit(newProject(t, plainSettings), tree)
+	v.held = map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true}
+
+	got, err := judge(t.Context(), v)
+
+	const unlisted = " names p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
+		"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz"
 	want := []Finding{
-		{File: logPath, Line: 4, Text: "by names Natasha, who isn't one of the people, nor Claude"},
-		{File: logPath, Line: 5, Text: "for names Natasha, who isn't one of the people, nor Claude"},
+		{File: logPath, Line: 1, Text: "by" + unlisted},
+		{File: logPath, Line: 2, Text: "for" + unlisted},
+		{File: logPath, Line: 3, Text: "with" + unlisted},
+		{File: logPath, Line: 4, Text: "agreed" + unlisted},
+		{File: logPath, Line: 5, Text: "said" + unlisted},
+		{File: logPath, Line: 6, Text: "cites" + unlisted},
+		{File: ".ledger/sessions/2026/12/01-p9zzzz.md", Text: "is the session file of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " +
+			"put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
-		t.Errorf("judge() = %+v, %v;\nwant %+v", got.problems, err, want)
+		t.Errorf("judge() = %+v, %v;\nwant %+v: every line, held or not", got.problems, err, want)
+	}
+}
+
+func TestJudgeLeavesIDsThePeopleDontListToACommitBeforeFormat7(t *testing.T) {
+	v := inCommit(newProject(t, plainSettings), ledgerTree([]string{dec("D1", "by", q("p9zzzz"))}, ".ledger/sessions/2026/12/02-p9zzzz.md", "# 2 Dec\n"))
+	v.format = 6
+	v.held = map[int]bool{1: true}
+
+	if got, err := judge(t.Context(), v); err != nil || len(got.problems) != 0 {
+		t.Errorf("judge() of a commit at format 6 = %+v, %v; want nothing refused: only format 7 commits list every person", got.problems, err)
 	}
 }
 
@@ -336,11 +376,11 @@ func TestJudgeRefusesALiveSpecNamedAsABuiltSpecIs(t *testing.T) {
 	}
 }
 
-func TestJudgeComparesNoSessionFilesPersonWithThePeopleNow(t *testing.T) {
-	tree := ledgerTree(nil, ".ledger/sessions/2026/12/02-p9zzzz.md", "# 2 Dec\n")
+func TestJudgeTakesTheSessionFileOfOneWhoHasLeft(t *testing.T) {
+	v := inCommit(newProjectListing(t, plainSettings, withNatashaLeft), ledgerTree(nil, ".ledger/sessions/2026/12/02-"+natasha+".md", "# 2 Dec\n"))
 
-	if got := problems(t, tree); len(got) != 0 {
-		t.Errorf("judge() of the session file of someone no longer listed = %+v, want no problems: it stays theirs (D90)", got)
+	if got, err := judge(t.Context(), v); err != nil || len(got.problems) != 0 {
+		t.Errorf("judge() of the session file of Natasha, who has left = %+v, %v; want no problems: it stays hers", got.problems, err)
 	}
 }
 
@@ -348,12 +388,12 @@ func TestJudgeCountsALineACommitBeforeTheFormatHeldAsHeldByEveryRule(t *testing.
 	before := []string{
 		question("Q1", "for", q(lee)),
 		change("answer", "by", q("Claude"), "with", q(lee), "id", q("Q1"), "dropped", q("moot")),
-		dec("D1", "by", q("Natasha")),
+		question("Q3", "ask", q("c9zzzz")),
 	}
 	tree := ledgerTree(append(slices.Clone(before),
 		question("Q2", "for", q(lee)),
 		change("answer", "by", q("Claude"), "with", q(lee), "id", q("Q2"), "dropped", q("moot")),
-		dec("D2", "by", q("Natasha")),
+		question("Q4", "ask", q("c9zzzz")),
 	))
 	v := inCommit(newProject(t, plainSettings), tree)
 	asked := 0
@@ -369,7 +409,7 @@ func TestJudgeCountsALineACommitBeforeTheFormatHeldAsHeldByEveryRule(t *testing.
 	got, err := judge(t.Context(), v)
 
 	want := []Finding{
-		{File: logPath, Line: 6, Text: "by names Natasha, who isn't one of the people, nor Claude"},
+		{File: logPath, Line: 6, Text: "ask names c9zzzz, who isn't one of the contacts"},
 		{File: logPath, Line: 5, Text: "an answer by Claude to Q2, which is for Lee: Claude answers only a question for Claude, so Lee answers it, or assigns it to Claude"},
 	}
 	if err != nil || !reflect.DeepEqual(got.problems, want) {
@@ -393,7 +433,7 @@ func TestJudgeAsksWhatCommitsBeforeTheFormatHeldOnlyOfALineARuleRefuses(t *testi
 }
 
 func TestJudgeSaysWhereWhatCommitsBeforeTheFormatHeldCantBeRead(t *testing.T) {
-	v := inCommit(newProject(t, plainSettings), ledgerTree([]string{dec("D1", "by", q("Natasha"))}))
+	v := inCommit(newProject(t, plainSettings), ledgerTree([]string{question("Q1", "ask", q("c9zzzz"))}))
 	v.lineage.earlier = func() (map[string]bool, error) { return nil, errors.New("git log failed") }
 
 	if _, err := judge(t.Context(), v); err == nil || err.Error() != "git log failed" {

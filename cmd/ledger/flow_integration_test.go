@@ -189,7 +189,7 @@ func TestTheHooksPassWithAWarningWhereLedgerIsGone(t *testing.T) {
 	}
 }
 
-func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *testing.T) {
+func TestTheFirstPushOfMainPassesEntriesBySomeoneWhoHasSinceLeft(t *testing.T) {
 	t.Parallel()
 	f := newFlow(t)
 	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndDalia)
@@ -198,7 +198,7 @@ func TestTheFirstPushOfMainPassesEntriesBySomeoneSinceTakenOutOfThePeople(t *tes
 		t.Fatalf("ledger add by Dalia = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	f.commit("D1")
-	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), strings.Replace(leeAndDalia, `name = "Dalia" }`, `name = "Dalia", left = 2026-12-05 }`, 1))
 	f.decide("second", "the-ipad-key", "")
 	f.commit("D2")
 

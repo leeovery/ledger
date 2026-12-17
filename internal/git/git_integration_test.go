@@ -959,6 +959,160 @@ func TestMergedBranchIsTheOneGitSaysForSure(t *testing.T) {
 	}
 }
 
+func TestTheCommitsAMergeUnderWayJoinsAreMergeHeadsOrThoseTheActionNames(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	runGit(t, repo, "push", "-q", "-u", "origin", "main")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(repo, "a.md"), "feature\n")
+	commitAll(t, repo, "feature")
+	runGit(t, repo, "push", "-q", "origin", "feature")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "other", "main")
+	writeFile(t, filepath.Join(repo, "c.md"), "other\n")
+	commitAll(t, repo, "other")
+	other := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "ahead", "feature")
+	writeFile(t, filepath.Join(repo, "e.md"), "ahead\n")
+	commitAll(t, repo, "ahead")
+	ahead := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	runGit(t, repo, "tag", "v1", "feature")
+	writeFile(t, filepath.Join(repo, "d.md"), "main\n")
+	commitAll(t, repo, "main's own")
+	main := commitOf(t, r, "HEAD")
+
+	tests := []struct {
+		action string
+		want   []string // none where git names no commit for sure
+	}{
+		{"merge feature", []string{feature}},
+		{"merge feature ahead", []string{ahead}},
+		{"merge v1", []string{feature}},
+		{"merge " + feature, []string{feature}},
+		{"merge origin/feature", []string{feature}},
+		{"merge feature other", []string{feature, other}},
+		{"merge feature nowhere", nil},
+		{"pull origin feature", []string{feature}},
+		{"pull", nil}, // origin/main is behind HEAD, so nothing is merged
+		{"rebase (pick)", nil},
+		{"", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.action, func(t *testing.T) {
+			got, ok, err := r.MergeSides(t.Context(), tt.action)
+			joined := slices.Concat([]string{got.Theirs}, got.Others)
+			if err != nil || ok != (tt.want != nil) || (ok && (got.Ours != main || !slices.Equal(joined, tt.want))) {
+				t.Errorf("MergeSides(%q) = %+v, %t, %v; want HEAD joining %q", tt.action, got, ok, err, tt.want)
+			}
+		})
+	}
+
+	writeFile(t, filepath.Join(repo, "a.md"), "main\n")
+	commitAll(t, repo, "main")
+	_, _ = (git.Exec{}).Run(t.Context(), git.Command{Dir: repo, Args: []string{"merge", "-q", "feature"}}) // conflicts, as it means to
+	if got, ok, err := r.MergeSides(t.Context(), ""); err != nil || !ok || got.Theirs != feature || len(got.Others) != 0 {
+		t.Errorf("MergeSides() in a merge stopped in conflict = %+v, %t, %v; want MERGE_HEAD, %s", got, ok, err, feature)
+	}
+	runGit(t, repo, "merge", "--abort")
+	runGit(t, repo, "reset", "-q", "--hard", main)
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-commit", "--no-ff", "v1", "other")
+	if got, ok, err := r.MergeSides(t.Context(), ""); err != nil || !ok || got.Theirs != feature || !slices.Equal(got.Others, []string{other}) {
+		t.Errorf("MergeSides() in a merge of two branches under way = %+v, %t, %v; want each line of MERGE_HEAD, %s and %s", got, ok, err, feature, other)
+	}
+}
+
+func TestTheSidesOfAMergeAreHeadAndTheCommitsItJoinsOrAMergeCommitsParents(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	base := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	writeFile(t, filepath.Join(repo, "b.md"), "feature\n")
+	commitAll(t, repo, "feature")
+	feature := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "other", "main")
+	writeFile(t, filepath.Join(repo, "c.md"), "other\n")
+	commitAll(t, repo, "other")
+	other := commitOf(t, r, "HEAD")
+	runGit(t, repo, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(repo, "a.md"), "main\n")
+	commitAll(t, repo, "main")
+	main := commitOf(t, r, "HEAD")
+	same := func(got, want git.Sides) bool {
+		return got.Ours == want.Ours && got.Theirs == want.Theirs && got.Base == want.Base && slices.Equal(got.Others, want.Others)
+	}
+
+	if _, merging, err := r.MergeSides(t.Context(), ""); err != nil || merging {
+		t.Errorf("MergeSides() with no merge under way = %t, %v; want none", merging, err)
+	}
+	if got, ok, err := r.MergeSides(t.Context(), "merge feature"); err != nil || !ok || !same(got, git.Sides{Ours: main, Theirs: feature, Base: base}) {
+		t.Errorf("MergeSides(merge feature) as pre-merge-commit runs = %+v, %t, %v; want HEAD, feature and their base", got, ok, err)
+	}
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "feature")
+	merged := commitOf(t, r, "HEAD")
+	if got, ok, err := r.ParentSides(t.Context(), merged); err != nil || !ok || !same(got, git.Sides{Ours: main, Theirs: feature, Base: base}) {
+		t.Errorf("ParentSides(the merge) = %+v, %t, %v; want its parents and their base", got, ok, err)
+	}
+	if _, ok, err := r.ParentSides(t.Context(), main); err != nil || ok {
+		t.Errorf("ParentSides(a commit of one parent) = %t, %v; want none", ok, err)
+	}
+	runGit(t, repo, "reset", "-q", "--hard", main)
+	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "feature", "other")
+	octopus := commitOf(t, r, "HEAD")
+	if got, ok, err := r.ParentSides(t.Context(), octopus); err != nil || !ok || !same(got, git.Sides{Ours: main, Theirs: feature, Others: []string{other}, Base: base}) {
+		t.Errorf("ParentSides(an octopus merge) = %+v, %t, %v; want each parent, and where they all parted", got, ok, err)
+	}
+
+	baseTree, ours, theirs, err := r.SideTrees(t.Context(), git.Sides{Ours: main, Theirs: feature}, []string{"."})
+	if err != nil || len(baseTree.Files()) != 0 || !slices.Equal(ours.Files(), []string{"a.md"}) || !slices.Equal(theirs.Files(), []string{"a.md", "b.md"}) {
+		t.Errorf("SideTrees() of sides sharing no base = %q, %q, %q, %v; want none for the base, and each side's files", baseTree.Files(), ours.Files(), theirs.Files(), err)
+	}
+}
+
+func TestMergesSentAreTheMergeCommitsNoRefOfTheRemoteHolds(t *testing.T) {
+	repo := realRepo(t)
+	remote := realRepo(t)
+	runGit(t, remote, "config", "receive.denyCurrentBranch", "ignore")
+	runGit(t, repo, "remote", "add", "origin", remote)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	merge := func(branch, file string) string {
+		runGit(t, repo, "checkout", "-q", "-b", branch, "main~0")
+		writeFile(t, filepath.Join(repo, file), branch+"\n")
+		commitAll(t, repo, branch)
+		runGit(t, repo, "checkout", "-q", "main")
+		writeFile(t, filepath.Join(repo, "a.md"), branch+" on main\n")
+		commitAll(t, repo, "main beside "+branch)
+		runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", branch)
+		return commitOf(t, r, "HEAD")
+	}
+	writeFile(t, filepath.Join(repo, "a.md"), "one\n")
+	commitAll(t, repo, "one")
+	pushed := merge("first", "b.md")
+	runGit(t, repo, "push", "-q", "-u", "origin", "main")
+	second := merge("second", "c.md")
+	third := merge("third", "d.md")
+	writeFile(t, filepath.Join(repo, "a.md"), "on top\n")
+	commitAll(t, repo, "on top")
+	tip := commitOf(t, r, "HEAD")
+
+	got, err := r.MergesSent(t.Context(), tip, pushed)
+
+	if err != nil || !slices.Equal(got, []string{second, third}) {
+		t.Errorf("MergesSent() = %q, %v; want the two merges no remote holds, oldest first, %q", got, err, []string{second, third})
+	}
+	runGit(t, repo, "push", "-q", "origin", "main")
+	if got, err := r.MergesSent(t.Context(), tip, "0000000000000000000000000000000000000000"); err != nil || len(got) != 0 {
+		t.Errorf("MergesSent() of what origin holds, pushed to a remote that holds nothing = %q, %v; want none, as a remote holds them", got, err)
+	}
+}
+
 func TestRemoteFetchedIsWhetherTheRepositoryHoldsRefsOfIt(t *testing.T) {
 	repo := realRepo(t)
 	remote := realRepo(t)

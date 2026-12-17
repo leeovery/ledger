@@ -44,7 +44,7 @@ func TestEntriesKeepsTheOrderOfTheNamesGiven(t *testing.T) {
 }
 
 func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
-	for _, name := range []string{"lee", "laptop", "P4TQ8N", "p9zzzz.request", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
+	for _, name := range []string{"lee", "laptop", "P4TQ8N", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
 		t.Run(name, func(t *testing.T) {
 			got := access.Entries([]string{name}, people)
 
@@ -60,17 +60,50 @@ func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
 	}
 }
 
-func TestEntriesRefusesTheAccessFileOfSomeoneTakenOutNamingTheCommandThatTakesTheirAccessAway(t *testing.T) {
-	got := access.Entries([]string{"p4tq8n", "p9zzzz"}, people)
-
-	want := access.Fault{
-		Path: ".ledger/access/p9zzzz",
-		Why:  "is the access file of p9zzzz, who isn't one of the people, and their key opens the record while it is here",
-		Fix:  "take their access away with ledger access remove p9zzzz, which takes the file out and makes a new project key, so their key opens nothing recorded after",
+func TestEntriesRefusesTheAccessFileOrRequestOfAnIDThePeopleDontListSayingToPutTheLineBack(t *testing.T) {
+	tests := []struct {
+		name string
+		file access.Entry
+		kind string
+	}{
+		{"an access file", access.Entry{Person: "p9zzzz"}, "an access file"},
+		{"a request", access.Entry{Person: "p9zzzz", Request: true}, "a request for access"},
 	}
-	if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{{Person: "p9zzzz"}}) ||
-		len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
-		t.Errorf("Entries(Lee's and p9zzzz's) = %+v, refusing %+v; want Lee's read, and p9zzzz's unlisted, refused as %+v", got, got.Refused(), want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := access.Entries([]string{"p4tq8n", tt.file.Name()}, people)
+
+			want := access.Fault{
+				Path: tt.file.Path(),
+				Why:  "is " + tt.kind + " of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it",
+				Fix:  "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz",
+			}
+			if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{tt.file}) ||
+				len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
+				t.Errorf("Entries(Lee's and %s) = %+v, refusing %+v; want Lee's read, and %s unlisted, refused as %+v", tt.file.Name(), got, got.Refused(), tt.file.Name(), want)
+			}
+		})
+	}
+}
+
+func TestEntriesRefusesEachAccessFileAndRequestOfOneWhoHasLeftSayingToRemoveThem(t *testing.T) {
+	dana := record.Named[record.Person]{ID: "p3t6h5", Name: "Dana", Left: "2026-12-05"}
+	got := access.Entries([]string{"p3t6h5", "p3t6h5.request", "p4tq8n"}, people.With(dana))
+
+	fault := func(path, kind string) access.Fault {
+		return access.Fault{
+			Path: path,
+			Why:  "is " + kind + ": Dana left the project on 2026-12-05, and only the people still on it join or hold access",
+			Fix:  "take it out with ledger access remove Dana, which makes a new project key on an encrypted record, which their key doesn't open",
+		}
+	}
+	want := []access.Fault{fault(".ledger/access/p3t6h5", "an access file"), fault(".ledger/access/p3t6h5.request", "a request for access")}
+	theirs := []access.Entry{{Person: "p3t6h5"}, {Person: "p3t6h5", Request: true}}
+	if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Refused(), want) || !slices.Equal(got.DepartedOf("p3t6h5"), theirs) {
+		t.Errorf("Entries(Dana's, Dana having left, and Lee's) = %+v, refusing %+v; want Lee's alone read, and Dana's refused as %+v", got, got.Refused(), want)
+	}
+	if refused := got.RefusedBut("p3t6h5"); len(refused) != 0 {
+		t.Errorf("RefusedBut(Dana) = %+v, want none: taking Dana's away reads them", refused)
 	}
 }
 

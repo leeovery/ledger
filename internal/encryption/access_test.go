@@ -252,67 +252,74 @@ func TestRemoveTakesTheFileAwayAndLocksANewRingForEveryoneLeft(t *testing.T) {
 	}
 }
 
-func TestRemoveTakesAwayTheAccessOfSomeoneTakenOutOfThePeopleByTheirID(t *testing.T) {
+func TestRemoveTakesAwayTheAccessOfOneWhoHasLeft(t *testing.T) {
 	e := newEncryptedWorld(t)
-	gone := newIdentity(t)
-	e.lock(t, "p9zzzz", gone.Recipient().String())
+	e.kimLeft(t)
+	e.lock(t, kimID, newIdentity(t).Recipient().String())
 
-	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "p9zzzz")
-	if err != nil {
-		t.Fatalf("Remove(p9zzzz) error = %v", err)
-	}
+	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Kim")
 
-	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "p9zzzz")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("p9zzzz's access file after Remove(p9zzzz): %v, want it gone", err)
-	}
-	if !slices.Equal(got.Locked, []record.Person{leeID}) || got.Removed != "p9zzzz" {
-		t.Errorf("Remove(p9zzzz) = %+v, want Lee locked again, p9zzzz removed", got)
-	}
-	after := e.opens(t, leeID, e.lee.Identity())
-	line := sealed(t, after, "# Now, after the removal\n")
-	if opened, _, left := e.ring.Opened([]byte(line)); !left || strings.Contains(string(opened), "after the removal") {
-		t.Errorf("a line sealed after Remove(p9zzzz) opens with the ring p9zzzz's key opened as %q; want it left sealed to them", opened)
+	if err != nil || got.Removed != kimID || !slices.Equal(got.Locked, []record.Person{leeID}) {
+		t.Errorf("Remove(Kim), Kim having left = %+v, %v; want Kim's access file removed, and Lee locked again", got, err)
 	}
 }
 
-func TestRemoveOfANameNoOneGoesByNamesTheIDsOfThoseTakenOutWithAccess(t *testing.T) {
-	tests := []struct {
-		name    string
-		gone    []string
-		wantFix string
-	}{
-		{"one", []string{"p9zzzz"}, "name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds that of p9zzzz"},
-		{"two", []string{"p8zzzz", "p9zzzz"}, "name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds those of p8zzzz and p9zzzz"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newEncryptedWorld(t)
-			for _, id := range tt.gone {
-				e.lock(t, id, newIdentity(t).Recipient().String())
-			}
+func TestRemoveOfANameNoOneGoesBySaysToNameOneOfThePeople(t *testing.T) {
+	e := newEncryptedWorld(t)
 
-			_, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Dana")
+	_, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Dana")
 
-			if want := "Dana isn't one of the people, so has no access to take away"; err == nil || err.Error() != want || fixOf(err) != tt.wantFix {
-				t.Errorf("Remove(Dana) = %v, fix %q; want %q, fix %q", err, fixOf(err), want, tt.wantFix)
-			}
-		})
+	want, wantFix := "Dana isn't one of the people, so has no access to take away", "name one of the people, by their name or their id, as .ledger/people.toml lists them"
+	if err == nil || err.Error() != want || fixOf(err) != wantFix {
+		t.Errorf("Remove(Dana) = %v, fix %q; want %q, fix %q", err, fixOf(err), want, wantFix)
 	}
 }
 
-func TestTheAccessFileOfSomeoneTakenOutRefusesEveryOtherChangeOfAccessNamingRemove(t *testing.T) {
-	for name, act := range map[string]act{"rotate": rotate, "add": add("Sam", newIdentity(t).Recipient().String()), "remove another": remove("Lee")} {
+func TestTheAccessFileOfAnIDThePeopleDontListRefusesEveryChangeOfAccessNamingLeave(t *testing.T) {
+	for name, act := range map[string]act{"rotate": rotate, "add": add("Sam", newIdentity(t).Recipient().String()), "remove another": remove("Lee"), "remove it": remove("p9zzzz")} {
 		t.Run(name, func(t *testing.T) {
 			e := newEncryptedWorld(t)
 			e.lock(t, "p9zzzz", newIdentity(t).Recipient().String())
 
 			err := act(t.Context(), e.access(), e.project(t), e.held())
 
-			if want := "take their access away with ledger access remove p9zzzz"; !strings.Contains(fixOf(err), want) {
+			if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, with left if they had left; then, if they hadn't, run ledger leave p9zzzz"; !strings.Contains(fixOf(err), want) {
 				t.Errorf("%s with p9zzzz's access file here = %v, fix %q; want the fix naming %q", name, err, fixOf(err), want)
 			}
 		})
 	}
+}
+
+func TestAddAndGrantRefuseOneWhoHasLeft(t *testing.T) {
+	grant := func(ctx context.Context, a encryption.Access, p project.Project, held []age.Identity) error {
+		_, err := a.Grant(ctx, p, held, "Kim")
+		return err
+	}
+	for name, act := range map[string]act{"add": add("Kim", newIdentity(t).Recipient().String()), "grant": grant} {
+		t.Run(name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.kimLeft(t)
+			writeFile(t, filepath.Join(e.root, ".ledger", "access", kimID+".request"), "recipient: "+newIdentity(t).Recipient().String()+"\n")
+			before := e.accessFiles(t)
+
+			err := act(t.Context(), e.access(), e.project(t), e.held())
+
+			want := "Kim left the project on 2026-12-17, and only the people still on it join or hold access"
+			wantFix := "if Kim is back on the project, take left = 2026-12-17 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Kim"
+			if err == nil || err.Error() != want || fixOf(err) != wantFix {
+				t.Errorf("%s Kim, Kim having left = %v, fix %q; want %q, fix %q", name, err, fixOf(err), want, wantFix)
+			}
+			if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {
+				t.Errorf("%s Kim, refused, changed .ledger/access, or ran %q; want nothing changed", name, ran(e.git))
+			}
+		})
+	}
+}
+
+// kimLeft marks Kim, in e's people file, as having left on 17 Dec.
+func (w *world) kimLeft(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(w.root, ".ledger", "people.toml"), strings.Replace(peopleText, `name = "Kim" }`, `name = "Kim", left = 2026-12-17 }`, 1))
 }
 
 func TestAChangeOfAccessLeavesARequestForAccessUngranted(t *testing.T) {
@@ -437,7 +444,7 @@ func TestTheChangesOfAccessPassOverARequestBesideItsPersonsAccessFile(t *testing
 			switch change {
 			case "list":
 				var got []encryption.Holder
-				got, err = a.List(p)
+				got, err = a.List(t.Context(), p)
 				if slices.ContainsFunc(got, func(h encryption.Holder) bool { return h.Request }) {
 					t.Errorf("List() = %+v, want Sam's access file alone, the request passed over", got)
 				}
@@ -677,7 +684,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			name:    "removing someone not one of the people",
 			act:     remove("laptop"),
 			want:    "laptop isn't one of the people, so has no access to take away",
-			wantFix: "name one of the people, or someone taken out of them by the id their access file in .ledger/access is named by",
+			wantFix: "name one of the people, by their name or their id, as .ledger/people.toml lists them",
 		},
 		{
 			name:     "removing where the record is locked",
@@ -933,7 +940,7 @@ func TestListNamesEachAccessFileAndRequestAndItsPublicKeyPassingOverDotfiles(t *
 	e.ask(t, sam)
 	writeFile(t, filepath.Join(e.root, ".ledger", "access", ".DS_Store"), "a file manager's\n")
 
-	got, err := e.access().List(e.project(t))
+	got, err := e.access().List(t.Context(), e.project(t))
 
 	want := []encryption.Holder{
 		{Name: leeID, Person: leeID, Recipient: e.lee.Recipient()},
@@ -948,7 +955,7 @@ func TestListRefusesARecordThatIsntEncrypted(t *testing.T) {
 	e := newEncryptedWorld(t)
 	writeFile(t, filepath.Join(e.root, ".ledger.toml"), settingsText)
 
-	got, err := e.access().List(e.project(t))
+	got, err := e.access().List(t.Context(), e.project(t))
 
 	if want := "the record isn't encrypted: .ledger.toml doesn't set encrypt = true"; err == nil || err.Error() != want {
 		t.Errorf("List() = %+v, %v; want %q", got, err, want)

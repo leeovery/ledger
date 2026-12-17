@@ -36,13 +36,14 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
 			"unless the record is locked on this machine, which can't migrate it. " +
-			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs.",
+			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
+			"Two topics hold what a session rarely needs: ledger agent people, on joining, access, contacts, leaving and names, and ledger agent encryption, on turning encryption on and who holds access.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
 		},
 	}
-	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads))
+	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads), newPeopleTopicCommand(reads), newEncryptionTopicCommand(reads))
 	return cmd
 }
 
@@ -105,7 +106,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	} else {
 		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
 		if st.lock.Locked() {
-			st.mine = readMyAccess(deps, p, me)
+			st.mine = readMyAccess(ctx, deps, p, me)
 		}
 		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
 	}
@@ -124,13 +125,20 @@ type keyboard struct {
 	misread error
 }
 
-// name is the keyboard's person's current name, or how the practice names
-// them where they're none of the people.
+// name is the keyboard's person's current name, bare, as Claude speaks to
+// them even where they have left, which the summary says; or how the
+// practice names them where they're none of the people.
 func (k keyboard) name() string {
 	if !k.known {
 		return agent.AtKeyboard
 	}
-	return k.people.Name(string(k.id))
+	return k.people.Label(string(k.id))
+}
+
+// left reports whether the keyboard's person is one of the people who has
+// left.
+func (k keyboard) left() bool {
+	return k.known && k.people.HasLeft(k.id)
 }
 
 // spoken is the name the practice speaks to the keyboard's person by, or
@@ -315,7 +323,9 @@ func writePractice(out *lines, me keyboard, kinds record.Kinds) {
 // access comes, naming the keys folder. A record locked here it sums up no
 // further than what to read first and the reports, as what it holds, and
 // so its counts, what waits, the specs' sign-offs and the pages' sizes,
-// can't be read.
+// can't be read. Where the machine's person has left, it lists nothing
+// waiting, on them or on anyone else who has left: nothing is recorded on
+// their machine, and the others hand it on from theirs (D3nyz2).
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
@@ -333,13 +343,51 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	if st.lock.Locked() {
 		return
 	}
-	for _, who := range st.asking {
-		out.say("%s is waiting for access: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
+	if !st.me.left() {
+		writeAsking(out, st.asking)
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
-	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
+	if !st.me.left() {
+		writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
+		writeLeftWaiting(out, st.state)
+	}
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
+}
+
+// writeAsking says, a line each, who is waiting for access, and how it is
+// granted.
+func writeAsking(out *lines, asking []record.Person) {
+	for _, who := range asking {
+		out.say("%s is waiting for access, to grant as ledger agent people says: ledger access add %s", out.name(string(who)), handle(out.people, string(who)))
+	}
+}
+
+// writeLeftWaiting says what waits on each of the people who has left, a
+// line each, so it is handed on: their open questions, each assigned to
+// someone else, and Claude's calls from their sessions, each agreed by
+// anyone, replaced or withdrawn (D3nyz2). Of one with nothing waiting, it
+// says nothing.
+func writeLeftWaiting(out *lines, state *record.State) {
+	for _, p := range out.people.Persons() {
+		if !p.HasLeft() {
+			continue
+		}
+		w := state.Waiting(p.ID)
+		questions, calls := record.IDsOf(w.Questions), record.IDsOf(w.Calls)
+		var waiting, handing []string
+		if len(questions) > 0 {
+			waiting = append(waiting, "open questions for them: "+firstIDs(questions, "ledger list --for "+handle(out.people, string(p.ID))))
+			handing = append(handing, "assign each question")
+		}
+		if len(calls) > 0 {
+			waiting = append(waiting, "Claude's calls from their sessions, not agreed: "+firstIDs(calls, "ledger list --unagreed"))
+			handing = append(handing, "agree, replace or withdraw each call")
+		}
+		if len(waiting) > 0 {
+			out.say("%s has left: %s; %s, as ledger agent people says", out.people.Label(string(p.ID)), strings.Join(waiting, "; "), strings.Join(handing, "; "))
+		}
+	}
 }
 
 // writeReadFirst says what to read first: the page of what is in flight,
@@ -348,7 +396,7 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	others := make([]string, len(r.Others))
 	for i, s := range r.Others {
-		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.name(string(s.Person)))
+		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.people.NameIn(string(s.Person)))
 	}
 	switch {
 	case r.Own.IsZero() && len(others) == 0:
@@ -356,19 +404,19 @@ func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	case r.Own.IsZero():
 		out.say("read first: %s, then the latest session files: %s", inFlight, strings.Join(others, ", "))
 	case len(others) == 0:
-		out.say("read first: %s, then %s, %s's latest session file", inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)))
+		out.say("read first: %s, then %s, %s's latest session file", inFlight, project.SessionFile(r.Own), out.people.Label(string(r.Own.Person)))
 	default:
 		out.say("read first: %s, then %s, %s's latest session file, then those others wrote since: %s",
-			inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)), strings.Join(others, ", "))
+			inFlight, project.SessionFile(r.Own), out.people.Label(string(r.Own.Person)), strings.Join(others, ", "))
 	}
 }
 
 // writeToday names today's session file of the person at the keyboard, as
 // st has them, its path built from the layout, and whether it is started,
 // unless the record is locked here, where it can be neither read nor
-// written; or, where the machine's person isn't one of the people, that it
-// waits on their joining, and, of a record at an older format, that joining
-// waits on its migration.
+// written, or they have left, and record nothing; or, where the machine's
+// person isn't one of the people, that it waits on their joining, and, of
+// a record at an older format, that joining waits on its migration.
 func writeToday(out *lines, st standingView, today record.Date) {
 	switch {
 	case !st.me.known && st.older:
@@ -377,7 +425,7 @@ func writeToday(out *lines, st standingView, today record.Date) {
 	case !st.me.known:
 		out.say("today's session file: none until this machine's person joins")
 		return
-	case st.lock.Locked():
+	case st.lock.Locked(), st.me.left():
 		return
 	}
 	s := record.Session{Day: today, Person: st.me.id}
@@ -388,16 +436,21 @@ func writeToday(out *lines, st standingView, today record.Date) {
 	out.say("today's session file: %s, %s", project.SessionFile(s), started)
 }
 
-// writeKeyboard names the person at the keyboard, or, where the machine's
-// person isn't one of the people, says so first, and how Claude onboards
-// them, offering the people listed (D3hvyr).
+// writeKeyboard names the person at the keyboard, and, where they have
+// left, that nothing is recorded on this machine, with no fix: whether they
+// come back is for the people still on the project (D3nyz2); or, where the
+// machine's person isn't one of the people, says so first, and how Claude
+// onboards them, offering the people listed (D3hvyr).
 func writeKeyboard(out *lines, me keyboard) {
 	switch {
 	case me.known:
 		out.say("at the keyboard: %s", me.name())
+		if left := me.people.Joined(me.id); left != nil {
+			out.say("%s", messageOf(left))
+		}
 		return
 	case me.misread != nil:
-		out.say("onboard first: %s", messageOf(me.misread))
+		out.say("onboard first, as ledger agent people says: %s", messageOf(me.misread))
 		out.say("fix: %s", fixOf(me.misread))
 		return
 	}
@@ -409,14 +462,17 @@ func writeKeyboard(out *lines, me keyboard) {
 	if names := personNames(me.people); len(names) > 0 {
 		offer = "ask their name, offering " + record.OrList(names) + ", or someone new"
 	}
-	out.say("onboard first: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
+	out.say("onboard first, as ledger agent people says: this machine's person isn't one of the project's people, as %s; %s, run ledger join --name NAME, commit and push if it says to, then run ledger agent again", why, offer)
 }
 
-// personNames are the names of the people, in the order listed.
+// personNames are the names of the people still on the project, in the
+// order listed: one who has left joins only once they are back (D3nyz2).
 func personNames(people record.People) []string {
 	var out []string
 	for _, p := range people.Persons() {
-		out = append(out, p.Name)
+		if !p.HasLeft() {
+			out = append(out, p.Name)
+		}
 	}
 	return out
 }
@@ -467,7 +523,7 @@ func specStanding(s project.Spec, state *record.State) string {
 // asks, if any, a line each.
 func firstQuestionsListed(out *lines, w record.Waiting) {
 	questions := w.Questions
-	who := out.name(string(w.On))
+	who := out.people.Label(string(w.On))
 	switch {
 	case len(questions) == 0:
 		out.say("open questions for %s: none", who)
@@ -549,13 +605,38 @@ func closeSessions(ctx context.Context, p project.Project, r git.Runner, c agent
 }
 
 func newSpecCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "spec", agent.Spec,
+		"Print how a spec is audited, written, signed off, built and scrapped",
+		"Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit "+
+			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a "+
+			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.")
+}
+
+func newPeopleTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "people", agent.People,
+		"Print how Claude brings people on and off the project, and adds contacts",
+		"Print what Claude reads in the rare session that changes who works on the project: onboarding the person at the "+
+			"keyboard; a second machine, and a key held on another; access asked for and granted; contacts, with ask and from; "+
+			"someone leaving, with ledger leave; and changing a name by hand in .ledger/people.toml.")
+}
+
+func newEncryptionTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "encryption", agent.Encryption,
+		"Print how Claude turns encryption on and changes who holds access",
+		"Print what Claude reads when the person at the keyboard asks to encrypt the record or change who holds access: "+
+			"what encryption does, and the keys; turning it on; granting, removing and rotating access; a record locked on "+
+			"this machine, and what its fix lines mean; LEDGER_KEY for a cloud session; the filter in the git config; and what "+
+			"never goes in the repository or on a command line.")
+}
+
+// newTopicCommand is ledger agent use, printing text spoken to the person
+// at the keyboard of the project deps opens.
+func newTopicCommand(deps Deps, use string, text func(person string) string, short, long string) *cobra.Command {
 	return &cobra.Command{
-		Use:   "spec",
-		Short: "Print how a spec is audited, written, signed off, built and scrapped",
-		Long: "Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit " +
-			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a " +
-			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.",
-		Args: cobra.NoArgs,
+		Use:   use,
+		Short: short,
+		Long:  long,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())
 			if err != nil {
@@ -566,7 +647,7 @@ func newSpecCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			out := &lines{w: deps.Out}
-			out.say("%s", strings.TrimSuffix(agent.Spec(me.spoken()), "\n"))
+			out.say("%s", strings.TrimSuffix(text(me.spoken()), "\n"))
 			return out.err
 		},
 	}

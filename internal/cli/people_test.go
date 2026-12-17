@@ -138,7 +138,7 @@ func TestTheSummaryNamesEachPersonWaitingForAccess(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if want := "\nDalia is waiting for access: ledger access add Dalia\n"; !strings.Contains(stdout, want) {
+	if want := "\nDalia is waiting for access, to grant as ledger agent people says: ledger access add Dalia\n"; !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with Dalia's request:\n%s\nwant it to hold %q", stdout, want)
 	}
 }
@@ -151,7 +151,7 @@ func TestTheSummaryNamesAPersonWaitingForAccessByIDWhereTheirNameIsShared(t *tes
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if want := "\nDalia is waiting for access: ledger access add " + dalia + "\n"; !strings.Contains(stdout, want) {
+	if want := "\nDalia is waiting for access, to grant as ledger agent people says: ledger access add " + dalia + "\n"; !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with the request of one of two Dalias:\n%s\nwant it to hold %q", stdout, want)
 	}
 }
@@ -174,7 +174,7 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 			_, stdout, _ := l.run(t.Context(), "", "agent")
 
 			want := "# Where the record stands\n" +
-				"onboard first: this machine's person isn't one of the project's people, as " + tt.why +
+				"onboard first, as ledger agent people says: this machine's person isn't one of the project's people, as " + tt.why +
 				"; ask their name, offering Lee or Dalia, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again\n"
 			waiting := "waiting on: no one, as this machine's person isn't one of the people\n"
 			summary := summaryOf(stdout)
@@ -420,18 +420,6 @@ func TestJoinWithNoNameIsAUsageError(t *testing.T) {
 	}
 }
 
-func TestListForTakesTheIDOfSomeoneTakenOutOfThePeople(t *testing.T) {
-	l := newLedger(t)
-	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "for", q("Dalia")))
-	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, "  { id = \""+dalia+"\", name = \"Dalia\" },\n", "", 1))
-
-	code, stdout, stderr := l.run(t.Context(), "", "list", "--for", dalia)
-
-	if code != 0 || !strings.Contains(stdout, "Which key?") || stderr != "" {
-		t.Errorf("ledger list --for %s, Dalia taken out = %d, stdout %q, stderr %q; want 0 and Dalia's question listed", dalia, code, stdout, stderr)
-	}
-}
-
 // The fix unsets ledger.person in the config holding it, as git config
 // --unset alone unsets only the repository's own.
 func TestTheSummaryJoinAndAddSayTheSameOfALedgerPersonThatIsntAnID(t *testing.T) {
@@ -453,7 +441,7 @@ func TestTheSummaryJoinAndAddSayTheSameOfALedgerPersonThatIsntAnID(t *testing.T)
 			_, _, joined := l.run(t.Context(), "", "join", "--name", "Lee")
 			_, _, added := l.run(t.Context(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")), "add")
 
-			if want := "# Where the record stands\nonboard first: " + why + "\nfix: " + tt.fix + "\n"; !strings.HasPrefix(summary, want) {
+			if want := "# Where the record stands\nonboard first, as ledger agent people says: " + why + "\nfix: " + tt.fix + "\n"; !strings.HasPrefix(summary, want) {
 				t.Errorf("ledger agent with ledger.person = lee in the %s config:\n%s\nwant it opening %q", tt.scope, summary, want)
 			}
 			for command, stderr := range map[string]string{"join": joined, "add": added} {

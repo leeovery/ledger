@@ -33,6 +33,8 @@ It prints the summary, then the practice, which this example cuts after its head
 ledger agent
 ledger agent close [--area NAME | --since DATE]
 ledger agent spec
+ledger agent people
+ledger agent encryption
 ```
 
 ## The summary and the practice
@@ -55,12 +57,12 @@ The practice follows. It covers:
 
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
-- who is at the keyboard: onboarding someone new, granting access, and adding a contact;
+- when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;
 - who speaks: whose agreement a call waits on, who answers and signs off, and saying whose decision it was before changing it;
 - when to record, pulling first, and bringing in an area's past when work first touches that area;
 - when to write a spec;
 - how to keep each file and page;
-- keeping an encrypted record as usual, and recording nothing while it is locked;
+- keeping an encrypted record as usual, recording nothing while it is locked, and reading `ledger agent encryption` first to turn encryption on or change who holds access;
 - what to do when a page runs past its limit;
 - whose decision it is;
 - how to read the record, and the note for a decision built but cited by no spec;
@@ -119,6 +121,35 @@ It covers:
 - scrapping a piece of work, naming the last commit that held its live spec.
 
 [Specs: build from a document you signed off](../specs.md) shows a spec from start to sign-off.
+
+## Topics for rare sessions
+
+Two topics hold what most sessions never need, so it costs no tokens at each session start. The practice keeps one line for each, saying when Claude reads it:
+
+| Topic | Claude reads it when |
+|---|---|
+| `ledger agent people` | Someone joins, asks for access or leaves, or the talk needs a contact |
+| `ledger agent encryption` | You ask to encrypt the record, or to change who holds access |
+
+`ledger agent people` covers:
+
+- onboarding the person at the keyboard;
+- a second machine, and a key held on another machine;
+- access asked for and granted;
+- contacts, with `ask` and `from`;
+- someone leaving, with `ledger leave`;
+- changing a name by hand in `.ledger/people.toml`.
+
+`ledger agent encryption` covers:
+
+- what encryption does, and the keys;
+- turning it on;
+- granting, removing and rotating access;
+- a record locked on this machine, and what each fix line means;
+- `LEDGER_KEY` for a cloud session, and the filter in the git config;
+- what never goes in the repository or on a command line.
+
+Each topic speaks to the person at the keyboard by name, and every example entry in it is one `ledger add` takes.
 
 ## Exit codes
 

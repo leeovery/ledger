@@ -7,7 +7,7 @@ Several people can shape one design with Ledger, each in their own Claude Code s
 Sam set the project up, so Sam is its first person. Dana clones it, and pastes the setup prompt from the README into Claude Code. Dana has used Ledger on another project, so their machine knows them as `p57dyh`. Claude runs `ledger init`, which writes the git hooks a clone lacks. The summary then tells Claude to onboard Dana:
 
 ```text
-onboard first: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
+onboard first, as ledger agent people says: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
 ```
 
 Claude asks Dana's name, then joins them:
@@ -38,6 +38,7 @@ read first: .ledger/now.md, then .ledger/sessions/2026/12/16-p545sb.md, Sam's la
 - The summary lists what waits on the person at the keyboard: the questions for them, and the calls Claude made in their sessions.
 - Anyone may change anyone's decision, but Claude brings the change to you first, saying whose it was, such as "Sam made this decision".
 - There is no owner, so any person may agree a Claude's call, and the person at the keyboard signs off a spec.
+- Claude reads its guidance on joining, access, contacts and leaving in `ledger agent people`, only in a session that needs it.
 
 ## Contacts: someone outside Ledger
 
@@ -49,18 +50,23 @@ Q2auf3 2026-12-16, billing, open, for Sam, ask counsel: Must a refund show VAT?
 
 An entry recording what counsel said names them in `from`, and `ledger show` prints it as `by Sam, from counsel`.
 
+## Leaving: their name stays on what they made
+
+When someone stops working on the design, `ledger leave Dana` marks their line in `.ledger/people.toml` with the day they left. Ledger then prints them as `Dana (left)`, so every entry they made still names them. No new entry names them, and the summary lists what waits on them, for someone to hand on.
+
+`ledger leave` also takes their access file and request, and on an encrypted record makes a new project key. Never take a line out by hand: `ledger check` refuses every id the record uses that `people.toml` doesn't list.
+
 ## Good to know
 
 - `.ledger/people.toml` lists each person and contact on a line of their own. Git merges it by union, so two joins on one day both stay, and so do a rename and a join.
-- Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file. A rename of each of them on two more branches in that time lists both twice.
-- One person renamed two ways on two branches is listed twice. Every command refuses that until you keep the line with the name they go by now.
-- To take someone out, delete their line on the default branch, while nothing waits to merge. A change beside their line on another branch can bring them back.
-- In an encrypted record, `ledger join` asks for access. To take someone out, run `ledger access remove NAME` before you delete their line, so their key opens nothing recorded after.
+- One person changed on two branches, such as renamed two ways, is listed twice. Every command refuses that until you keep one line, as [Settings: what `.ledger.toml` holds](settings.md) shows.
+- In an encrypted record, `ledger join` asks for access.
 
 ## Reference
 
 - [`ledger join`: join a project as the person at the keyboard](commands/join.md)
 - [`ledger contact`: add someone outside Ledger](commands/contact.md)
+- [`ledger leave`: mark someone as having left the project](commands/leave.md)
 - [Settings: what `.ledger.toml` holds](settings.md): the people in `people.toml`.
 - [Glossary](glossary.md): person, contact and the person at the keyboard.
 

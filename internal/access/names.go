@@ -3,9 +3,11 @@ package access
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // requestSuffix ends the name of a request for access, after its person's
@@ -50,6 +52,15 @@ func nameOf(name string) (id string, request, ok bool) {
 	return id, request, true
 }
 
+// EntryNamed is what name, a file's in Dir, reads as by its shape: the
+// access file, or the request, of the person whose id it names; not ok
+// where it names no person's id, or is Ignored.
+func EntryNamed(name string) (Entry, bool) {
+	id, request, ok := nameOf(name)
+	person, err := record.ParsePersonID(id)
+	return Entry{Person: person, Request: request}, ok && err == nil
+}
+
 // Entry is a file in Dir, as its name reads: one person's access file, or
 // their request for access.
 type Entry struct {
@@ -80,11 +91,15 @@ type Listing struct {
 	// Entries are the people's access files, and their requests not yet
 	// granted.
 	Entries []Entry
-	// Unlisted are the access files named by the id of someone who isn't
-	// one of the people, as taking them out of the people leaves theirs:
-	// their key opens the record until ledger access remove takes the file
-	// out and makes a new project key.
+	// Unlisted are the access files and requests named by a person's id
+	// that the people don't list, as a line taken out of the people by hand
+	// leaves them: a person's line never goes, as leaving marks it
+	// (D3nyz2).
 	Unlisted []Entry
+	// Departed are the access files and requests of the people who have
+	// left: only those still on the project hold access or ask for it
+	// (D3nyz2).
+	Departed []Departure
 	// Misnamed are the other files named as no one's access file or
 	// request.
 	Misnamed []Fault
@@ -94,38 +109,70 @@ type Listing struct {
 	Answered []Fault
 }
 
-// Refused are the faults of the files l refuses: each unlisted access
-// file, then each misnamed file.
+// Departure is an access file or request of one of the people who has
+// left, and the fault that refuses it.
+type Departure struct {
+	Entry
+	Fault Fault
+}
+
+// Refused are the faults of the files l refuses: each unlisted access file
+// or request, each of someone who has left, then each misnamed file.
 func (l Listing) Refused() []Fault {
-	out := make([]Fault, 0, len(l.Unlisted)+len(l.Misnamed))
+	out := make([]Fault, 0, len(l.Unlisted)+len(l.Departed)+len(l.Misnamed))
 	for _, e := range l.Unlisted {
 		out = append(out, unlisted(e))
+	}
+	for _, d := range l.Departed {
+		out = append(out, d.Fault)
 	}
 	return append(out, l.Misnamed...)
 }
 
+// RefusedBut are the faults of the files l refuses, but those of person's
+// that departed holds, as taking them away takes.
+func (l Listing) RefusedBut(person record.Person) []Fault {
+	without := l
+	without.Departed = slices.DeleteFunc(slices.Clone(l.Departed), func(d Departure) bool { return d.Person == person })
+	return without.Refused()
+}
+
+// DepartedOf are the access file and request of person, one of the people
+// who has left, that l holds.
+func (l Listing) DepartedOf(person record.Person) []Entry {
+	var out []Entry
+	for _, d := range l.Departed {
+		if d.Person == person {
+			out = append(out, d.Entry)
+		}
+	}
+	return out
+}
+
 // Entries reads names, those of the files in Dir, as the people's access
 // files and requests, in the order given, passing over those Ignored. An
-// access file named by a person's id that isn't one of people's is
-// unlisted, and any other name that is neither one of people's ids nor one
-// with ".request" after it is misnamed. A request beside its person's
+// access file or request named by a person's id that people don't list is
+// unlisted; one of someone who has left is departed; and any other name
+// that is neither one of people's ids nor one with ".request" after it is
+// misnamed. A request beside its person's
 // access file is answered, and left out of the entries.
 func Entries(names []string, people record.People) Listing {
 	var l Listing
 	var read []Entry
 	granted := make(map[record.Person]bool)
 	for _, name := range names {
-		id, request, ok := nameOf(name)
-		_, shaped := record.ParsePersonID(id)
+		e, shaped := EntryNamed(name)
 		switch {
-		case !ok:
-		case !people.Has(record.Person(id)) && !request && shaped == nil:
-			l.Unlisted = append(l.Unlisted, Entry{Person: record.Person(id)})
-		case !people.Has(record.Person(id)):
+		case Ignored(name):
+		case shaped && !people.Has(e.Person):
+			l.Unlisted = append(l.Unlisted, e)
+		case !shaped || !people.Has(e.Person):
 			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
+		case people.HasLeft(e.Person):
+			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people)})
 		default:
-			read = append(read, Entry{Person: record.Person(id), Request: request})
-			granted[record.Person(id)] = granted[record.Person(id)] || !request
+			read = append(read, e)
+			granted[e.Person] = granted[e.Person] || !e.Request
 		}
 	}
 	for _, e := range read {
@@ -181,12 +228,20 @@ func takeOut(path string) string {
 	return "take it out with git rm " + path + ", then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after"
 }
 
-// unlisted is e, the access file of someone who isn't one of the people.
+// unlisted is e, the access file or request of a person's id the people
+// don't list.
 func unlisted(e Entry) Fault {
+	return Fault{Path: e.Path(), Why: fmt.Sprintf("is %s of %s", e.kind(), record.UnlistedWhy(e.Person)), Fix: record.UnlistedFix(e.Person)}
+}
+
+// departed is e, the access file or request of one of people who has left:
+// it gives them access, or asks for it, which only those still on the
+// project have (D3nyz2).
+func departed(e Entry, people record.People) Fault {
 	return Fault{
 		Path: e.Path(),
-		Why:  fmt.Sprintf("is the access file of %s, who isn't one of the people, and their key opens the record while it is here", e.Person),
-		Fix:  fmt.Sprintf("take their access away with ledger access remove %s, which takes the file out and makes a new project key, so their key opens nothing recorded after", e.Person),
+		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(e.Person)),
+		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Person))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
 	}
 }
 

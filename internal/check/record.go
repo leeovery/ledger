@@ -22,12 +22,15 @@ type judged struct {
 
 // judge judges the record as the subject holds it: the log replays; each
 // entry's said and cites are in a place's form, naming a session file's
-// section or a heading in a frozen file, and the ids it names exist; each
-// line the subject adds names only the people the settings know now; no
-// session file uses a heading twice; from format 7, each file under
-// sessions/ is a session file, named for a person's id, no live spec is
-// named as a built spec is, and no two research reports have one number,
-// as fileProblems says; and each page cites only what is in force or open.
+// section or a heading in a frozen file, and the ids it names exist; from
+// format 7, every line names only the people the people file lists; each
+// line the subject adds names only the people and contacts the settings
+// know now, one who has left among them, as only add holds a new entry to
+// those still on the project; no session file uses a heading twice;
+// from format 7, each file under sessions/ is a session file, named for the
+// id of one of the people listed, no live spec is named as a built spec is,
+// and no two research reports have one number, as fileProblems says; and
+// each page cites only what is in force or open.
 // It reports a heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
@@ -66,10 +69,13 @@ type logJudged struct {
 	missing  []Finding
 }
 
-// judgeLog judges the subject's log and what its entries name, holding each
-// line the subject adds, as ifAdded says, to the people its rules know now
-// and to who speaks. It gives the record replayed, or nil where it doesn't
-// replay, and the research reports.
+// judgeLog judges the subject's log and what its entries name, holding
+// every line, from format 7, to the people the people file lists, as a
+// person's line never goes (D3nyz2), and each line the subject adds, as
+// ifAdded says, to the people and contacts its rules know now, and who
+// speaks: a line naming one who has left passes, as a branch of theirs
+// merges after they leave. It gives the record replayed, or nil where it
+// doesn't replay, and the research reports.
 func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.State, record.Reports, logJudged, error) {
 	rules := v.p.Rules()
 	log, err := read(v.tree, project.LogPath)
@@ -86,8 +92,13 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	texts := record.LineTexts(log.data)
 	var j logJudged
+	listed := !beforePeople(v.format)
 	for _, l := range lines {
 		j.problems = append(j.problems, logProblems(record.Places(l, files.Frozen)...)...)
+		if unlisted, ok := errors.AsType[*record.UnlistedError](rules.EnsureListed(l.Entry)); listed && ok {
+			j.problems = append(j.problems, Finding{File: project.LogPath, Line: l.Num, Text: unlisted.Error() + "; " + unlisted.Fix()})
+			continue
+		}
 		var refused []error
 		if err := rules.EnsurePeople(l.Entry); err != nil {
 			refused = append(refused, &record.LineError{Num: l.Num, Err: err})
@@ -184,13 +195,12 @@ func logProblems(errs ...error) []Finding {
 
 // fileProblems are the problems with the record's files in v: each heading
 // a session file uses twice; and, from format 7, each file under sessions/
-// outside the layout, by year, month and a person's id, each live spec
-// named as a built spec is, and each research report sharing its number. A
-// commit before format 7, read through the migrations, keeps the files its
-// own format let it hold, such as a note under sessions/, so it is held to
-// the first rule alone, as accessFindings holds its access files to none.
-// Nothing compares a session file's person with the people now: someone
-// taken out keeps their session files, as their entries stay valid (D90).
+// outside the layout, by year, month and a person's id, each session file
+// of an id the people file doesn't list, each live spec named as a built
+// spec is, and each research report sharing its number. A commit before
+// format 7, read through the migrations, keeps the files its own format let
+// it hold, such as a note under sessions/, so it is held to the first rule
+// alone, as accessFindings holds its access files to none.
 func fileProblems(v subjectView) ([]Finding, error) {
 	folder := project.SessionFiles(v.tree.Files())
 	var problems []Finding
@@ -204,7 +214,23 @@ func fileProblems(v subjectView) ([]Finding, error) {
 	if beforePeople(v.format) {
 		return problems, nil
 	}
-	return slices.Concat(problems, outsideLayout(folder.Outside), specNames(v.tree), sharedReports(v.tree)), nil
+	return slices.Concat(problems, outsideLayout(folder.Outside), unlistedSessions(folder.Sessions, v.p.Rules().People), specNames(v.tree), sharedReports(v.tree)), nil
+}
+
+// unlistedSessions are the problems with sessions, those under sessions/,
+// whose person people don't list, as a line taken out by hand leaves them:
+// a person's line never goes, as leaving marks it, and their session files
+// stay theirs (D3nyz2).
+func unlistedSessions(sessions record.Sessions, people record.People) []Finding {
+	var problems []Finding
+	for _, s := range sessions {
+		if people.Has(s.Person) {
+			continue
+		}
+		problems = append(problems, Finding{File: project.SessionFile(s), Text: fmt.Sprintf(
+			"is the session file of %s; %s", record.UnlistedWhy(s.Person), record.UnlistedFix(s.Person))})
+	}
+	return problems
 }
 
 // outsideLayout are the problems with files, those under sessions/ outside

@@ -57,6 +57,7 @@ func TestParsePeopleReadsBackWhatEncodePeopleWrote(t *testing.T) {
 		{"no one", Who{}},
 		{"Lee, Dalia and counsel", listedWho},
 		{"a name holding quotes and a tab", Who{People: []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee \"the first\"\tand \\ more"}}}},
+		{"one who has left", Who{People: []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p3t6h5", Name: "Dana", Left: "2026-12-17"}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,6 +108,16 @@ func TestParsePeopleRefuses(t *testing.T) {
 			want: ".ledger/people.toml: p4tq8n is listed 3 times, as Lee, Leo and Lew: keep the line with the name they go by now",
 		},
 		{
+			name: "an id listed twice, renamed on one branch and marked as having left on another",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Sam\", left = 2026-12-17 },\n  { id = \"p4tq8n\", name = \"Samantha\" },\n]\n",
+			want: ".ledger/people.toml: p4tq8n is listed twice, as Sam and Samantha: keep one line, with the name they go by now and left = 2026-12-17, the earlier day they left",
+		},
+		{
+			name: "an id listed twice, marked as having left on two days",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Sam\", left = 2026-12-18 },\n  { id = \"p4tq8n\", name = \"Sam\", left = 2026-12-17 },\n]\n",
+			want: ".ledger/people.toml: p4tq8n is listed twice, as Sam and Sam: keep one line, with the name they go by now and left = 2026-12-17, the earlier day they left",
+		},
+		{
 			name: "a person and a contact of one name",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Dalia\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"dalia\" },\n]\n",
 			want: ".ledger/people.toml: Dalia is listed twice, as p4tq8n and c7hw2d: keep one line",
@@ -121,6 +132,21 @@ func TestParsePeopleRefuses(t *testing.T) {
 			name: "a person and a contact with no name",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"\" },\n]\n",
 			want: ".ledger/people.toml: people: p4tq8n: no name is given\n.ledger/people.toml: contacts: c7hw2d: no name is given",
+		},
+		{
+			name: "a contact marked as having left",
+			text: "contacts = [\n  { id = \"c7hw2d\", name = \"counsel\", left = 2026-12-17 },\n]\n",
+			want: `.ledger/people.toml: unknown key "contacts.left"`,
+		},
+		{
+			name: "left given as text",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\", left = \"2026-12-17\" },\n]\n",
+			want: ".ledger/people.toml: people: p4tq8n: left is \"2026-12-17\", and is the day they left, as a date, with no quotes, such as left = 2026-12-17",
+		},
+		{
+			name: "left given as a time of day",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\", left = 2026-12-17T10:00:00Z },\n]\n",
+			want: ".ledger/people.toml: people: p4tq8n: left is 2026-12-17 10:00:00 +0000 UTC, and is the day they left, as a date, with no quotes, such as left = 2026-12-17",
 		},
 		{
 			name: "a name shaped as an id",
@@ -229,5 +255,35 @@ func TestAddContactRefuses(t *testing.T) {
 				t.Errorf("AddContact() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// withDaliaLeft is listed with Dalia marked as having left, written whole as
+// EncodePeople writes it.
+const withDaliaLeft = "people = [\n" +
+	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+	"  { id = \"p7dxw2\", name = \"Dalia\", left = 2026-12-17 },\n\n" +
+	"]\n\n" +
+	"contacts = [\n" +
+	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n"
+
+func TestMarkLeftKeepsTheLineAndAddsTheDayAsADate(t *testing.T) {
+	got, err := MarkLeft([]byte(listedTight), "p7dxw2", "2026-12-17")
+
+	if err != nil || string(got) != withDaliaLeft {
+		t.Fatalf("MarkLeft(p7dxw2) = %q, %v; want %q", got, err, withDaliaLeft)
+	}
+	who, err := ParsePeople(got)
+	if want := (record.Named[record.Person]{ID: "p7dxw2", Name: "Dalia", Left: "2026-12-17"}); err != nil || who.People[1] != want {
+		t.Errorf("ParsePeople(MarkLeft()) = %+v, %v; want Dalia read back as %+v", who.People, err, want)
+	}
+}
+
+func TestMarkLeftRefusesAnIDNoneOfThePeopleHas(t *testing.T) {
+	for _, id := range []record.Person{"p9gxne", "c7hw2d"} {
+		if _, err := MarkLeft([]byte(listed), id, "2026-12-17"); err == nil || err.Error() != ".ledger/people.toml lists no one of the people as "+string(id) {
+			t.Errorf("MarkLeft(%s) error = %v, want it refused, as none of the people", id, err)
+		}
 	}
 }
