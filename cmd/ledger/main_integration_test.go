@@ -79,7 +79,7 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 7\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
-	if got, want := read(t, filepath.Join(root, filepath.FromSlash(peopleFile))), "people = [\n  { id = \"p938es\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"; got != want {
+	if got, want := read(t, filepath.Join(root, filepath.FromSlash(peopleFile))), "people = [\n  { id = \"p938es\", name = \"Lee\" },\n\n]\n\ncontacts = [\n]\n"; got != want {
 		t.Errorf("%s reads %q, want %q", peopleFile, got, want)
 	}
 	if got := read(t, filepath.Join(root, ".ledger", "now.md")); got != "# Plan\n\n## Where we are\n" {

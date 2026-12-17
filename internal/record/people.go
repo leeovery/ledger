@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/leeovery/ledger/internal/shellword"
 )
 
 type (
@@ -94,6 +92,40 @@ func ParseContactID(s string) (Contact, error) {
 	return Contact(s), nil
 }
 
+// CheckName refuses a name no one can go by, person or contact: none, once
+// spaces are trimmed; Claude's, as no one but Claude goes by it; and one
+// shaped as a person's or a contact's id, with *IDShapedError, as a name
+// given where an id may be would read as that id (D2pdsm).
+func CheckName(name string) error {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return errors.New("no name is given")
+	case IsClaude(name):
+		return errors.New("no one but Claude goes by the name Claude")
+	case personPattern.MatchString(name):
+		return &IDShapedError{Name: name}
+	case contactPattern.MatchString(name):
+		return &IDShapedError{Name: name, Contact: true}
+	}
+	return nil
+}
+
+// IDShapedError is a name shaped as a person's id, or a contact's, which no
+// one can go by.
+type IDShapedError struct {
+	Name    string
+	Contact bool // shaped as a contact's id
+}
+
+func (e *IDShapedError) Error() string {
+	kind := "a person's"
+	if e.Contact {
+		kind = "a contact's"
+	}
+	return fmt.Sprintf("%s is shaped as %s id, and no one goes by an id as their name", e.Name, kind)
+}
+
 // Named is an id with the name it goes by: a person, or a contact. The name
 // is a label, and the id what the record holds (D2pdsm).
 type Named[T ~string] struct {
@@ -113,6 +145,15 @@ func NewPeople(persons []Named[Person], contacts []Named[Contact]) People {
 	return People{persons: slices.Clone(persons), contacts: slices.Clone(contacts)}
 }
 
+// With is p with person listed last among the people, where they aren't
+// one already.
+func (p People) With(person Named[Person]) People {
+	if p.Has(person.ID) {
+		return p
+	}
+	return People{persons: append(slices.Clone(p.persons), person), contacts: p.contacts}
+}
+
 // Persons are the people, in the order listed.
 func (p People) Persons() []Named[Person] { return slices.Clone(p.persons) }
 
@@ -122,6 +163,58 @@ func (p People) Contacts() []Named[Contact] { return slices.Clone(p.contacts) }
 // Has reports whether id is one of the people.
 func (p People) Has(id Person) bool {
 	return slices.ContainsFunc(p.persons, func(n Named[Person]) bool { return n.ID == id })
+}
+
+// Joined refuses keyboard, the machine's person, where they aren't one of
+// the people, with *UnjoinedError: nothing then says whose session this is
+// (D3hvyr).
+func (p People) Joined(keyboard Person) error {
+	if p.Has(keyboard) {
+		return nil
+	}
+	return &UnjoinedError{Keyboard: keyboard}
+}
+
+// CheckPersonName refuses name for a new person where a contact goes by
+// it, with *SharedNameError: a person and a contact never share a name, as
+// one name naming both reads as either (D5pgvw).
+func (p People) CheckPersonName(name string) error {
+	return sharedName(named(p.contacts, name), true)
+}
+
+// CheckContactName refuses name for a new contact where one of the people
+// goes by it, as CheckPersonName refuses a contact's for a person.
+func (p People) CheckContactName(name string) error {
+	return sharedName(named(p.persons, name), false)
+}
+
+// sharedName refuses a name going, those listed by it, contacts where
+// contacts, go by already; nil where none do.
+func sharedName[T ~string](going []Named[T], contacts bool) error {
+	if len(going) == 0 {
+		return nil
+	}
+	ids := make([]string, len(going))
+	for i, n := range going {
+		ids[i] = string(n.ID)
+	}
+	return &SharedNameError{Name: going[0].Name, IDs: ids, Contact: contacts}
+}
+
+// SharedNameError is a name for someone new that one of the other kind
+// goes by: a person and a contact never share one (D5pgvw).
+type SharedNameError struct {
+	Name    string   // as listed
+	IDs     []string // of each going by it
+	Contact bool     // whether those going by it are contacts
+}
+
+func (e *SharedNameError) Error() string {
+	kind := "the name of one of the people"
+	if e.Contact {
+		kind = "a contact's name"
+	}
+	return fmt.Sprintf("%s is %s, as %s, and a person and a contact never share one", e.Name, kind, AndList(e.IDs))
 }
 
 // HasContact reports whether id is one of the contacts.
@@ -143,14 +236,13 @@ func (p People) Name(id string) string {
 }
 
 // Handle is the word a printed command takes to name the person or contact
-// with id: their name, or their id where another shares the name, as one
-// shell word.
+// with id: their name, or their id where another shares the name.
 func (p People) Handle(id string) string {
 	name := p.Name(id)
 	if len(matching(p.persons, name))+len(matching(p.contacts, name)) > 1 {
 		return id
 	}
-	return shellword.Quote(name)
+	return name
 }
 
 // Lookup are the people word names: the one with word as their id, or else
@@ -177,15 +269,15 @@ func (p People) Person(field, word string) (Person, error) {
 }
 
 // SectionPerson reads word, given in field as the person of a session
-// file's section, as their id: an id as it is, whether or not they are one
-// of the people now, as a session file stays its person's once they leave
-// (D90); or the name of one of the people now. Claude it reads as Claude,
+// file's section, as their id: an id as AnyPersonID reads it, as a session
+// file stays its person's once they leave; or the name of one of the
+// people now. Claude it reads as Claude,
 // whose section Places refuses, as Claude keeps no session file.
 func (p People) SectionPerson(field, word string) (Person, error) {
 	if IsClaude(word) {
 		return Claude, nil
 	}
-	if id, err := ParsePersonID(word); err == nil {
+	if id, ok := AnyPersonID(word); ok {
 		return id, nil
 	}
 	found := matching(p.persons, word)
@@ -194,6 +286,24 @@ func (p People) SectionPerson(field, word string) (Person, error) {
 			field, word)
 	}
 	return one(field, word, found)
+}
+
+// Anyone reads word, given in field, as a person, by their id: a person's
+// id as AnyPersonID reads it; else as Person reads it.
+func (p People) Anyone(field, word string) (Person, error) {
+	if id, ok := AnyPersonID(word); ok {
+		return id, nil
+	}
+	return p.Person(field, word)
+}
+
+// AnyPersonID reads word as a person's id as it is, whether or not they are
+// one of the people now: someone taken out keeps their entries, their
+// session files, and their access file until their access is taken away
+// (D90).
+func AnyPersonID(word string) (Person, bool) {
+	id, err := ParsePersonID(word)
+	return id, err == nil
 }
 
 // Contact reads word, a name or an id, as one of the contacts, by their id.
@@ -229,9 +339,15 @@ func matching[T ~string](list []Named[T], word string) []Named[T] {
 	if i := slices.IndexFunc(list, func(n Named[T]) bool { return string(n.ID) == word }); i >= 0 {
 		return list[i : i+1]
 	}
+	return named(list, word)
+}
+
+// named are those in list going by name, case and the spaces around it
+// aside.
+func named[T ~string](list []Named[T], name string) []Named[T] {
 	var out []Named[T]
 	for _, n := range list {
-		if strings.EqualFold(n.Name, word) {
+		if strings.EqualFold(strings.TrimSpace(n.Name), strings.TrimSpace(name)) {
 			out = append(out, n)
 		}
 	}
@@ -255,12 +371,4 @@ func (e *UnknownNameError) Error() string {
 		return fmt.Sprintf("%s names %s, who isn't one of the people, nor Claude", e.Field, e.Word)
 	}
 	return fmt.Sprintf("%s names %s, who isn't one of the people", e.Field, e.Word)
-}
-
-// Fix is the command that adds them.
-func (e *UnknownNameError) Fix() string {
-	if e.Contact {
-		return "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add " + shellword.Quote(e.Word)
-	}
-	return "a person joins with ledger join --name NAME, on their own machine; someone outside Ledger is a contact, added with ledger contact add NAME, and named in ask or from"
 }

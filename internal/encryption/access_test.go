@@ -252,6 +252,69 @@ func TestRemoveTakesTheFileAwayAndLocksANewRingForEveryoneLeft(t *testing.T) {
 	}
 }
 
+func TestRemoveTakesAwayTheAccessOfSomeoneTakenOutOfThePeopleByTheirID(t *testing.T) {
+	e := newEncryptedWorld(t)
+	gone := newIdentity(t)
+	e.lock(t, "p9zzzz", gone.Recipient().String())
+
+	got, err := e.access().Remove(t.Context(), e.project(t), e.held(), "p9zzzz")
+	if err != nil {
+		t.Fatalf("Remove(p9zzzz) error = %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", "p9zzzz")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("p9zzzz's access file after Remove(p9zzzz): %v, want it gone", err)
+	}
+	if !slices.Equal(got.Locked, []record.Person{leeID}) || got.Removed != "p9zzzz" {
+		t.Errorf("Remove(p9zzzz) = %+v, want Lee locked again, p9zzzz removed", got)
+	}
+	after := e.opens(t, leeID, e.lee.Identity())
+	line := sealed(t, after, "# Now, after the removal\n")
+	if opened, _, left := e.ring.Opened([]byte(line)); !left || strings.Contains(string(opened), "after the removal") {
+		t.Errorf("a line sealed after Remove(p9zzzz) opens with the ring p9zzzz's key opened as %q; want it left sealed to them", opened)
+	}
+}
+
+func TestRemoveOfANameNoOneGoesByNamesTheIDsOfThoseTakenOutWithAccess(t *testing.T) {
+	tests := []struct {
+		name    string
+		gone    []string
+		wantFix string
+	}{
+		{"one", []string{"p9zzzz"}, "name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds that of p9zzzz"},
+		{"two", []string{"p8zzzz", "p9zzzz"}, "name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds those of p8zzzz and p9zzzz"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			for _, id := range tt.gone {
+				e.lock(t, id, newIdentity(t).Recipient().String())
+			}
+
+			_, err := e.access().Remove(t.Context(), e.project(t), e.held(), "Dana")
+
+			if want := "Dana isn't one of the people, so has no access to take away"; err == nil || err.Error() != want || fixOf(err) != tt.wantFix {
+				t.Errorf("Remove(Dana) = %v, fix %q; want %q, fix %q", err, fixOf(err), want, tt.wantFix)
+			}
+		})
+	}
+}
+
+func TestTheAccessFileOfSomeoneTakenOutRefusesEveryOtherChangeOfAccessNamingRemove(t *testing.T) {
+	for name, act := range map[string]act{"rotate": rotate, "add": add("Sam", newIdentity(t).Recipient().String()), "remove another": remove("Lee")} {
+		t.Run(name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.lock(t, "p9zzzz", newIdentity(t).Recipient().String())
+
+			err := act(t.Context(), e.access(), e.project(t), e.held())
+
+			if want := "take their access away with ledger access remove p9zzzz"; !strings.Contains(fixOf(err), want) {
+				t.Errorf("%s with p9zzzz's access file here = %v, fix %q; want the fix naming %q", name, err, fixOf(err), want)
+			}
+		})
+	}
+}
+
 func TestAChangeOfAccessLeavesARequestForAccessUngranted(t *testing.T) {
 	for _, change := range []string{"rotate", "remove"} {
 		t.Run(change, func(t *testing.T) {
@@ -551,7 +614,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			name:    "adding for someone not yet one of the people",
 			act:     add("Pat", other.Recipient().String()),
 			want:    "Pat isn't one of the people, and access is given only to one of them",
-			wantFix: "Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat",
+			wantFix: "Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME",
 		},
 		{
 			name: "adding for one of the people who has an access file already",
@@ -611,11 +674,10 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			wantFix: "to turn the request down, take it out with git rm .ledger/access/" + samID + ".request",
 		},
 		{
-			name: "removing someone not one of the people",
-			act:  remove("laptop"),
-			want: "laptop isn't one of the people, and access is given only to one of them",
-			wantFix: "laptop joins first, on their own machine, with ledger join --name laptop, which asks for access; " +
-				"then grant it with ledger access add laptop",
+			name:    "removing someone not one of the people",
+			act:     remove("laptop"),
+			want:    "laptop isn't one of the people, so has no access to take away",
+			wantFix: "name one of the people, or someone taken out of them by the id their access file in .ledger/access is named by",
 		},
 		{
 			name:     "removing where the record is locked",
@@ -651,7 +713,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			files: map[string]string{"desk": request},
 			act:   rotate,
 			want:  ".ledger/access/desk names no one: an access file is named by the id of one of the people, and a request by their id and .request",
-			wantFix: "take it out with git rm .ledger/access/desk; whoever it was for joins with ledger join, for someone with access to grant them; " +
+			wantFix: "take it out with git rm .ledger/access/desk, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them; " +
 				"then run the command again",
 		},
 		{
@@ -659,7 +721,7 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			files: map[string]string{samID + ".request": lockedFor(t, other)},
 			act:   rotate,
 			want:  ".ledger/access/" + samID + ".request holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-			wantFix: "take it out with git rm .ledger/access/" + samID + ".request; whoever it is for asks again with ledger join, for someone with access to grant them; " +
+			wantFix: "take it out with git rm .ledger/access/" + samID + ".request, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it is for asks again with ledger join, for someone with access to grant them; " +
 				"then run the command again",
 		},
 		{

@@ -1969,6 +1969,18 @@ func TestTheWorkingTreeAndTheIndexOfAnOlderRecordFindOnlyThatItWaitsOnItsMigrati
 	}
 }
 
+func TestAHookSaysTheCommitOfAnOlderRecordIsRefused(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.git("add", "-A")
+
+	got, err := Checker{Git: git.Exec{}, Migrations: migrate.Migrations(), ByHook: true}.Check(t.Context(), r.project(), Index())
+
+	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: " + project.MigrateNow}}
+	if err != nil || !reflect.DeepEqual(got.Problems, want) {
+		t.Errorf("Check(index) by a hook of a format 6 record = %+v, %v; want only %+v", got.Problems, err, want)
+	}
+}
+
 func TestAnOlderIndexLockedHereIsCheckedAsFarAsItOpens(t *testing.T) {
 	r, ring := newEncryptedRepo(t)
 	r.write(".ledger.toml", "format = 6\nowner = \"Lee\"\nencrypt = true\n")
@@ -2000,6 +2012,19 @@ func TestACommitAtAnOlderFormatIsJudgedAsTheMigrationsReadIt(t *testing.T) {
 	}
 }
 
+func TestACommitAtAnOlderFormatHoldingWhatItsFormatAllowedPasses(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.write(".ledger/sessions/notes.md", "# Notes\n")
+	r.write(".ledger/research/01-alder.md", "# Alder\n")
+	r.write(".ledger/research/01-birch.md", "# Birch\n")
+	r.commit()
+	r.git("tag", "v1")
+
+	if got := r.problems(Commit("v1")); len(got) != 0 {
+		t.Errorf("Check(v1) of a format 6 commit with a note under sessions/ and two reports numbered 1 = %+v, want none: format 6 let it hold both", got)
+	}
+}
+
 func TestTheMigrationsOwnCommitPassesTheChecksOfItsIndexItselfAndItsPush(t *testing.T) {
 	r := format6Repo(t, leesQuestion+claudeAnswers)
 	r.commit()
@@ -2016,6 +2041,70 @@ func TestTheMigrationsOwnCommitPassesTheChecksOfItsIndexItselfAndItsPush(t *test
 		if got := r.problems(s); len(got) != 0 {
 			t.Errorf("Check(%+v) of the migration's commit = %+v, want none", s, got)
 		}
+	}
+}
+
+func TestALineNoLedgerWroteIsLeftByTheMigrationForTheCheckToRefuseByName(t *testing.T) {
+	r := format6Repo(t, leesQuestion+`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":{"day":"2026-12-01","person":"Lee","heading":"the-ipad-key"},"area":"ipad","title":"t","text":"x"}`+"\n")
+	r.commit()
+	r.migrated()
+
+	want := []Finding{{File: logPath, Line: 2, Text: `said's person must be a person's id, such as p4tq8n, not "Lee"`}}
+	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of the migration of a said naming its section's person by name = %+v, want only %+v", got, want)
+	}
+}
+
+// mergedWithoutHooks is a format 6 record on main, branched as old, which
+// adds Lee's Q2; main then migrated, and branch, checked out, merged into
+// from, by git alone, as a merge with --no-verify makes it.
+func mergedWithoutHooks(t *testing.T, branch, from string) *repo {
+	t.Helper()
+	r := format6Repo(t, leesQuestion)
+	r.commit()
+	r.git("branch", "old")
+	r.git("checkout", "-q", "old")
+	r.write(logPath, leesQuestion+leesOther)
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.migrated()
+	r.commit()
+	r.git("checkout", "-q", branch)
+	r.git("merge", "-q", "--no-verify", "--no-edit", from)
+	return r
+}
+
+func TestAMergeOfAMigratedBranchMadeWithoutTheHooksIsUndoneByAResetAndMergedAgainOnceMigrated(t *testing.T) {
+	r := mergedWithoutHooks(t, "old", "main")
+
+	want := []Finding{hooklessMerge(6, "refs/heads/main").finding()}
+	for _, s := range []Subject{WorkingTree(), Index()} {
+		if got := r.problems(s); !reflect.DeepEqual(got, want) {
+			t.Errorf("Check(%+v) once old, at format 6, merged main by git alone = %+v, want only %+v", s, got, want)
+		}
+	}
+
+	commit := hooklessMerge(6, "refs/heads/main")
+	commit.fix = "check out its branch, then " + commit.fix
+	if got, want := r.problems(Commit("HEAD")), []Finding{commit.finding()}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(HEAD) of the merge, as a push checks it = %+v, want only %+v: what a check of the working tree says", got, want)
+	}
+
+	r.git("reset", "-q", "--keep", "HEAD^")
+	r.migrated()
+	r.commit()
+	r.git("merge", "-q", "--no-edit", "main")
+
+	if got := r.problems(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(HEAD) of old migrated, then merging main again = %+v, want none", got)
+	}
+}
+
+func TestAMergeOfABranchNotYetMigratedMadeWithoutTheHooksNamesTheBranchToMigrate(t *testing.T) {
+	r := mergedWithoutHooks(t, "main", "old")
+
+	if got, want := r.problems(WorkingTree()), []Finding{hooklessMerge(7, "refs/heads/old").finding()}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(working tree) once main, migrated, merged old by git alone = %+v, want only %+v", got, want)
 	}
 }
 

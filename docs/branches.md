@@ -44,7 +44,7 @@ You rename the branch's entry by hand, or ask Claude to, as [Two entries with on
 
 - A clash is rare: about 1 in 300 for five people who each add 50 entries on branches before merging.
 - GitHub runs no hooks, and its merge button may not apply the union rule. If a pull request shows a conflict in the log, run `git merge origin/main` on the branch on your machine, then push.
-- A branch made before your record moved to format 7 runs `ledger migrate` itself before it merges. See [Formats: the record keeps up with Ledger](formats.md).
+- A branch made before your record moved to format 7 runs `ledger migrate` itself before it merges. Migrate the default branch first, before you merge a migrated branch into it. See [Formats: the record keeps up with Ledger](formats.md).
 - A squash merge on GitHub, then a rebase of a branch stacked on it, can repeat a section of a session file. See [A session file repeats a section](troubleshooting/repeated-section.md).
 
 ## Reference

@@ -16,17 +16,11 @@ func toFormat6() Migration {
 	return Migration{
 		To: 6,
 		Brings: "random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
-			"so a branch merges or rebases as the project does, with nothing renumbered",
+			"with nothing renumbered",
 		Files: []string{attributes.File},
 		Apply: applyFormat6,
 	}
 }
-
-// olderBranches is the step after writing the union lines: git reads them
-// from the branch checked out, so a branch made before they were written
-// lacks them until it holds this commit.
-const olderBranches = "; next, a branch made before this conflicts once, in the log and the session files, when it merges the default branch, " +
-	"because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead"
 
 // unionAt6 are the union lines format 6 brings: the log's and the session
 // files', as they were before format 7 added the people file's.
@@ -38,5 +32,5 @@ func applyFormat6(in Texts) (Change, error) {
 	if _, there := in[attributes.File]; there && bytes.Equal(after, before) {
 		return Change{Did: "nothing to rewrite: " + attributes.File + " holds the union lines"}, nil
 	}
-	return Change{Write: Texts{attributes.File: after}, Did: "wrote the union lines into " + attributes.File + olderBranches}, nil
+	return Change{Write: Texts{attributes.File: after}, Did: "wrote the union lines into " + attributes.File}, nil
 }

@@ -1,7 +1,6 @@
 package record
 
 import (
-	"errors"
 	"fmt"
 )
 
@@ -28,6 +27,9 @@ func (s *State) ensureAnswer(e Entry) error {
 	return nil
 }
 
+// claudeAgreesNothing is why an agree by Claude is refused (D2gns6).
+const claudeAgreesNothing = "Claude agrees nothing, as a person agrees Claude's calls"
+
 // Speaks are the problems with who speaks in the entry on line l, judged on
 // the record replayed: Claude answers only a question for Claude, as the
 // person a question is for answers it, and agrees nothing, as a person
@@ -39,7 +41,7 @@ func (s *State) Speaks(l Line) []error {
 		return nil
 	}
 	if e.Type == TypeAgree {
-		return []error{l.refuse(errors.New("an agree by Claude: Claude agrees nothing, as a person agrees Claude's calls"))}
+		return []error{l.refuse(fmt.Errorf("an agree by Claude: %s", claudeAgreesNothing))}
 	}
 	if a, ok := s.answers[e.ID]; ok && e.Type == TypeAnswer && s.lines[a.line].Num == l.Num && a.forWho != Claude {
 		whose := s.rules.People.Name(string(a.forWho))

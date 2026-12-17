@@ -41,13 +41,6 @@ type Settings struct {
 	Former Former
 }
 
-// Former is who the settings of a record before format 7 name: its owner,
-// whose agreement Claude's calls waited on, and the people beyond them.
-type Former struct {
-	Owner  string
-	People []string
-}
-
 // Freezes reports whether the settings freeze the file at p, a path from the
 // repository's root: it, or a folder holding it, is among Frozen.
 func (s Settings) Freezes(p string) bool {

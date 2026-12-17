@@ -44,19 +44,33 @@ func TestEntriesKeepsTheOrderOfTheNamesGiven(t *testing.T) {
 }
 
 func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
-	for _, name := range []string{"lee", "laptop", "P4TQ8N", "p9zzzz", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
+	for _, name := range []string{"lee", "laptop", "P4TQ8N", "p9zzzz.request", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
 		t.Run(name, func(t *testing.T) {
 			got := access.Entries([]string{name}, people)
 
 			want := access.Fault{
 				Path: ".ledger/access/" + name,
 				Why:  "names no one: an access file is named by the id of one of the people, and a request by their id and .request",
-				Fix:  "take it out with git rm .ledger/access/" + name + "; whoever it was for joins with ledger join, for someone with access to grant them",
+				Fix:  "take it out with git rm .ledger/access/" + name + ", then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them",
 			}
-			if len(got.Entries) != 0 || !slices.Equal(got.Misnamed, []access.Fault{want}) {
+			if len(got.Entries) != 0 || len(got.Unlisted) != 0 || !slices.Equal(got.Misnamed, []access.Fault{want}) || !slices.Equal(got.Refused(), []access.Fault{want}) {
 				t.Errorf("Entries(%q) = %+v; want none read, and it misnamed: %+v", name, got, want)
 			}
 		})
+	}
+}
+
+func TestEntriesRefusesTheAccessFileOfSomeoneTakenOutNamingTheCommandThatTakesTheirAccessAway(t *testing.T) {
+	got := access.Entries([]string{"p4tq8n", "p9zzzz"}, people)
+
+	want := access.Fault{
+		Path: ".ledger/access/p9zzzz",
+		Why:  "is the access file of p9zzzz, who isn't one of the people, and their key opens the record while it is here",
+		Fix:  "take their access away with ledger access remove p9zzzz, which takes the file out and makes a new project key, so their key opens nothing recorded after",
+	}
+	if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{{Person: "p9zzzz"}}) ||
+		len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
+		t.Errorf("Entries(Lee's and p9zzzz's) = %+v, refusing %+v; want Lee's read, and p9zzzz's unlisted, refused as %+v", got, got.Refused(), want)
 	}
 }
 
@@ -111,7 +125,7 @@ func TestReadRefusesAFileThatIsntWhatItsNameSays(t *testing.T) {
 			want: access.Fault{
 				Path: ".ledger/access/p8nbdy.request",
 				Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-				Fix:  "take it out with git rm .ledger/access/p8nbdy.request; whoever it is for asks again with ledger join, for someone with access to grant them",
+				Fix:  "take it out with git rm .ledger/access/p8nbdy.request, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it is for asks again with ledger join, for someone with access to grant them",
 			},
 		},
 		{

@@ -37,7 +37,8 @@ type Applied struct {
 
 // Report is what Migrate did: the record's format before and after, each
 // migration applied, in order, and the files it wrote or removed, from the
-// repository's root, the settings last. Where From is To, nothing was
+// repository's root, the settings last, but a file it moved from a path git
+// didn't track, which stays untracked. Where From is To, nothing was
 // written.
 type Report struct {
 	From    int
@@ -100,11 +101,37 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []str
 	if err := replays(p, after.texts, from, to); err != nil {
 		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
+	untracked, err := m.untrackedMoves(ctx, p, after.movedFrom)
+	if err != nil {
+		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
+	}
 	if err := writeAll(changed(p.Root, before, after)); err != nil {
 		return Report{}, nil, fmt.Errorf("write the migrated record: %w", err)
 	}
 	writes, removes := changedPaths(before, after)
+	tracked := func(files []string) []string {
+		return slices.DeleteFunc(files, func(f string) bool { return slices.Contains(untracked, f) })
+	}
+	writes, removes = tracked(writes), tracked(removes)
 	return Report{From: from, To: to, Applied: applied, Changed: slices.Concat(writes, removes, []string{settings.File})}, removes, nil
+}
+
+// untrackedMoves are the files the migrations moved, movedFrom giving the
+// path each lay at before by its new one, whose path before git didn't
+// track, as a draft of a spec: each at both its paths, as it stays
+// untracked, so is staged at neither.
+func (m Migrator) untrackedMoves(ctx context.Context, p project.Project, movedFrom map[string]string) ([]string, error) {
+	index, err := p.Git(m.Git).IndexTree(ctx, slices.Sorted(maps.Values(movedFrom)), func(string) bool { return false })
+	if err != nil {
+		return nil, fmt.Errorf("list what git tracks of the files the migration moves: %w", err)
+	}
+	var untracked []string
+	for to, from := range movedFrom {
+		if !index.Holds(from) {
+			untracked = append(untracked, to, from)
+		}
+	}
+	return untracked, nil
 }
 
 // Current is t, a tree read out of git and opened, at the format p writes:
@@ -212,9 +239,9 @@ type source struct {
 	parts map[Part]func() ([]string, error)
 }
 
-// working is the working tree as a source, as git sees it: the pages and
-// the files under sessions/ it sees, the log read as its store reads it,
-// and the access files on disk.
+// working is the working tree as a source, as git sees it: the pages, the
+// files under sessions/ and the specs it sees, the log read as its store
+// reads it, and the access files on disk.
 func (m Migrator) working(ctx context.Context, p project.Project) source {
 	work := p.WorkingTree()
 	return source{
@@ -233,13 +260,20 @@ func (m Migrator) working(ctx context.Context, p project.Project) source {
 				return folder.Outside, err
 			},
 			Access: func() ([]string, error) { return accessFiles(work) },
+			Specs: func() ([]string, error) {
+				seen, err := p.SeenWorkingTree(ctx, m.Git, []string{project.SpecsDir}, project.IsNamedSpec)
+				if err != nil {
+					return nil, err
+				}
+				return namedSpecs(seen.Files()), nil
+			},
 		},
 	}
 }
 
 // committed is t, a tree read out of git, whose settings are s, as a
-// source: the pages and the files under sessions/ it holds, and no access
-// file, as Current says.
+// source: the pages, the files under sessions/ and the specs it holds, and
+// no access file, as Current says.
 func committed(s settings.Settings, t git.Tree) source {
 	return source{
 		files: t,
@@ -253,6 +287,7 @@ func committed(s settings.Settings, t git.Tree) source {
 		parts: map[Part]func() ([]string, error){
 			Pages:    func() ([]string, error) { return project.PagesOf(s).In(t), nil },
 			Sessions: func() ([]string, error) { return project.SessionFiles(t.Files()).Outside, nil },
+			Specs:    func() ([]string, error) { return namedSpecs(t.Files()), nil },
 		},
 	}
 }
@@ -267,7 +302,7 @@ func readParts(src source, steps []Migration, settingsText []byte) (Texts, map[P
 	}
 	texts := Texts{record.LogPath: log, settings.File: settingsText}
 	parts := map[Part][]string{Log: {record.LogPath}, Settings: {settings.File}}
-	for _, part := range []Part{Pages, Sessions, Access} {
+	for _, part := range []Part{Pages, Sessions, Access, Specs} {
 		list, listed := src.parts[part]
 		if !listed || !anyReads(steps, part) {
 			continue
@@ -288,6 +323,11 @@ func readParts(src source, steps []Migration, settingsText []byte) (Texts, map[P
 		return nil, nil, err
 	}
 	return texts, parts, nil
+}
+
+// namedSpecs are those of files that are specs the record can name.
+func namedSpecs(files []string) []string {
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !project.IsNamedSpec(f) })
 }
 
 // accessFiles are the access files in tree, dotfiles aside.
@@ -339,7 +379,7 @@ func anyReads(steps []Migration, part Part) bool {
 
 // apply runs each step in turn on before, handing each the texts of the
 // files it reads as the steps before it left them, and gives the files they
-// leave. before is left as it is.
+// leave, and what each did. before is left as it is.
 func apply(before Texts, parts map[Part][]string, steps []Migration) (migrated, []Applied, error) {
 	files := migrated{texts: before.clone(), movedFrom: make(map[string]string)}
 	applied := make([]Applied, 0, len(steps))

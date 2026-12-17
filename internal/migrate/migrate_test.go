@@ -599,18 +599,40 @@ func remove(t *testing.T, root, name string) {
 	}
 }
 
+// index is git's listing of the index under specs, literal pathspecs from
+// the top, in the repository at root: each file there on disk, but those
+// untracked.
+func (s *stager) index(root string, specs []string) git.Result {
+	var out strings.Builder
+	for _, spec := range specs {
+		f := strings.TrimPrefix(spec, ":(top,literal)")
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); err == nil && !slices.Contains(s.untracked, f) {
+			fmt.Fprintf(&out, "100644 %s 0\t%s\x00", strings.Repeat("1", 40), f)
+		}
+	}
+	return git.Result{Stdout: []byte(out.String())}
+}
+
 // stager is git as Migrate runs it: it answers git add and git rm as they
-// answer where they stage, recording the arguments of each, and lists the
-// working tree as gittest does.
+// answer where they stage, recording the arguments of each; lists the index
+// as tracking each file asked for that is on disk, but those untracked; and
+// lists the working tree as gittest does.
 type stager struct {
-	listing *gittest.Runner
-	mu      sync.Mutex
-	staged  [][]string
+	listing   *gittest.Runner
+	untracked []string // from the repository's root
+	mu        sync.Mutex
+	staged    [][]string
 }
 
 func newStager() *stager { return &stager{listing: gittest.New()} }
 
+// indexListing is the start of git's listing of the index.
+const indexListing = "ls-files --stage --full-name -z --"
+
 func (s *stager) Run(ctx context.Context, cmd git.Command) (git.Result, error) {
+	if args := strings.Join(cmd.Args, " "); strings.HasPrefix(args, indexListing) {
+		return s.index(cmd.Dir, strings.Fields(strings.TrimPrefix(args, indexListing))), nil
+	}
 	if cmd.Args[0] != "add" && cmd.Args[0] != "rm" {
 		return s.listing.Run(ctx, cmd)
 	}

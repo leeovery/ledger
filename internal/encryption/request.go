@@ -37,9 +37,9 @@ func (a Access) Asking(p project.Project, held keys.Held, person record.Named[re
 	if err := ensureEncrypted(p); err != nil {
 		return RequestedUnknown, err
 	}
-	if _, err := opened(p, held.Identities()); err == nil {
+	if _, err := opened(p, held.Identities(), readAccess); err == nil {
 		return RequestedHeld, nil
-	} else if _, locked := errors.AsType[*refusedError](err); !locked {
+	} else if !errors.Is(err, errLockedHere) {
 		return RequestedUnknown, err
 	}
 	entries, err := readAccess(p)
@@ -112,7 +112,7 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 	if err != nil {
 		return Changed{}, err
 	}
-	cur, err := a.open(ctx, p, held)
+	cur, err := a.open(ctx, p, held, readAccess)
 	if err != nil {
 		return Changed{}, err
 	}

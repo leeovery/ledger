@@ -44,6 +44,9 @@ func newAddCommand(deps Deps) *cobra.Command {
 			if len(bytes.TrimSpace(input)) == 0 {
 				return usageError{errNoInput}
 			}
+			if err := p.Writable(); err != nil {
+				return err
+			}
 			keyboard, _, err := p.Keyboard(cmd.Context(), deps.Git)
 			if err != nil {
 				return err

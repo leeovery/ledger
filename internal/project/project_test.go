@@ -60,9 +60,9 @@ func TestKeyboardIsTheMachinesPersonAsGitReadsIt(t *testing.T) {
 			}
 			fake := gittest.New()
 			if tt.set == "" {
-				fake.Exit("config --get ledger.person", 1)
+				fake.Exit("config --show-scope --get ledger.person", 1)
 			} else {
-				fake.Stdout("config --get ledger.person", tt.set+"\n")
+				fake.Stdout("config --show-scope --get ledger.person", "global\t"+tt.set+"\n")
 			}
 
 			got, known, err := p.Keyboard(t.Context(), fake)
@@ -498,6 +498,25 @@ func TestOlderHookNoticeSaysToMigrateWithNothingToRunAgain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := OlderHookNotice(tt.format, 2); got != tt.want {
 				t.Errorf("OlderHookNotice(%d, 2) = %q, want %q", tt.format, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOlderCommitNoticeSaysTheCommitIsRefused(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		want   string
+	}{
+		{"an older record", 1, "the record is format 1, older than this Ledger, which writes format 2, so the commit is refused: run ledger migrate now, do the steps it prints, and commit"},
+		{"a record at this Ledger's format", 2, ""},
+		{"a format not read", 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := OlderCommitNotice(tt.format, 2); got != tt.want {
+				t.Errorf("OlderCommitNotice(%d, 2) = %q, want %q", tt.format, got, tt.want)
 			}
 		})
 	}

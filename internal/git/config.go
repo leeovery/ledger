@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -15,15 +16,27 @@ func (r Repo) UserName(ctx context.Context) (string, bool, error) {
 	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
+// Setting is a value git's config holds, with the scope of the config
+// holding it, as git config --show-scope names it: global, local, worktree,
+// system or command.
+type Setting struct {
+	Value string
+	Scope string
+}
+
 // Setting is the setting key holds as git reads it in the repository, the
-// repository's own config over the global one, and whether either holds
-// one: the last value, where it holds several.
-func (r Repo) Setting(ctx context.Context, key string) (string, bool, error) {
-	out, ok, err := r.query(ctx, "config", "--get", key)
+// repository's own config over the global one, and whether any holds one:
+// the last value, where it holds several.
+func (r Repo) Setting(ctx context.Context, key string) (Setting, bool, error) {
+	out, ok, err := r.query(ctx, "config", "--show-scope", "--get", key)
 	if !ok {
-		return "", false, err
+		return Setting{}, false, err
 	}
-	return strings.TrimSuffix(string(out), "\n"), true, nil
+	scope, value, found := strings.Cut(strings.TrimSuffix(string(out), "\n"), "\t")
+	if !found {
+		return Setting{}, false, fmt.Errorf("git config --show-scope --get %s printed %q, not a scope and a value", key, out)
+	}
+	return Setting{Value: value, Scope: scope}, true, nil
 }
 
 // GlobalSetting is the setting key holds in the person's global git config,

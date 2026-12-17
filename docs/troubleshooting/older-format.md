@@ -12,10 +12,14 @@ The git hooks refuse every commit, even one that holds only code:
 
 ```console
 $ git commit -m "Fix the invoice total"
-.ledger.toml: the record is format 6, older than this Ledger, which writes format 7: run ledger migrate now, do the steps it prints, and commit
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: run ledger migrate now, do the steps it prints, and commit
 ```
 
-The summary at each session start says the same, in place of where the record stands, then the practice follows. Only `ledger migrate`, `ledger init`, `ledger setup` and `ledger key` run as before.
+A few things still run:
+
+- `ledger agent` and the session-start hook, which print that refusal in place of where the record stands, then the practice;
+- `ledger migrate`, `ledger init`, `ledger setup` and `ledger key`, as before;
+- the filter, so git still reads and stores an encrypted record.
 
 ## Cause: you upgraded Ledger
 
@@ -37,8 +41,8 @@ You can also run it yourself:
 # Move the record to the format this Ledger writes
 ledger migrate
 
-# Commit what it changed
-git add -A && git commit -m "Migrate the record"
+# Commit what it staged
+git commit -m "Migrate the record"
 ```
 
 What the migration does depends on the format it starts from:
@@ -67,6 +71,14 @@ If a merge brings in lines from before format 7, the hooks and `ledger check` re
 ```
 
 A rebase, a cherry-pick, a squash or a popped stash is refused the same way, with an undo of its own. Every machine migrates a branch the same way, so the migrated branch then merges as one.
+
+A merge made without the hooks, such as one made with `git merge --no-verify`, is refused at the next check, commit or push. The undo resets to before the merge, so it works only before you push it:
+
+```text
+.ledger/record.jsonl: holds lines from before format 7, this branch's own, as it was at format 6, not yet migrated, when a merge made without Ledger's hooks joined main, which had migrated: undo the merge before it's pushed, keeping what isn't committed, with git reset --keep HEAD^; then run ledger migrate here and commit, and merge main again
+```
+
+To avoid it, migrate the branch you merge into before you merge a migrated branch into it.
 
 ## A record locked on this machine
 

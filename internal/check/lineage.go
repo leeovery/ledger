@@ -172,7 +172,7 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) 
 		if format, _ := project.FormatIn(t); project.Older(format, p.Writes()) {
 			// The migrations read files held leaves out, as the session
 			// files of the layout before format 7.
-			if t, err = repo.CommitTree(ctx, commit, paths, everything); err != nil {
+			if t, err = repo.ReadAll(ctx, t); err != nil {
 				return git.Tree{}, err
 			}
 		}

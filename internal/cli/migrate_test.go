@@ -195,6 +195,7 @@ func formatOne(t *testing.T) *ledger {
 	write(t, filepath.Join(l.root, ".ledger", "plan.md"), "# Plan\n\n## Where we are\n")
 	l.writes = 2
 	l.stages([]string{".ledger/now.md", ".ledger.toml"}, ".ledger/plan.md")
+	l.git.Stdout("ls-files --stage --full-name -z -- :(top,literal).ledger/plan.md", "100644 "+strings.Repeat("1", 40)+" 0\t.ledger/plan.md\x00")
 	return l
 }
 
@@ -226,7 +227,7 @@ func TestAFormat2RecordIsRefusedAKeepAndMigratesToFormat3RewritingNothing(t *tes
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	l.writes = 3
 	l.stages([]string{".ledger.toml"})
-	l.git.Stdout(personRead, "Lee\n")
+	l.git.Stdout(personRead, "global\tLee\n")
 	keep := entry("keep", "by", q("Lee"), "said", saidLine, "id", q("D3"), "relies_on", `["D4"]`)
 	log := read(t, l.root, ".ledger/record.jsonl")
 
@@ -259,7 +260,7 @@ func TestAFormat3RecordIsRefusedAWithdrawAndMigratesToFormat4RewritingNothing(t 
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	l.writes = 4
 	l.stages([]string{".ledger.toml"})
-	l.git.Stdout(personRead, "Lee\n")
+	l.git.Stdout(personRead, "global\tLee\n")
 	withdraw := entry("withdraw", "by", q("Lee"), "said", saidLine, "id", q("D1"), "why", q("Recorded before it was settled."))
 	log := read(t, l.root, ".ledger/record.jsonl")
 
@@ -321,11 +322,10 @@ func TestMigrateMovesAFormat5RecordToFormat6WritingTheUnionLinesAlone(t *testing
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
-	migrated := "format 6: wrote the union lines into .ledger/.gitattributes; next, a branch made before this conflicts once, in the log and the session files, " +
-		"when it merges the default branch, because git reads the union lines from the branch checked out: keep both sides' lines, or rebase the branch instead\n" +
+	migrated := "format 6: wrote the union lines into .ledger/.gitattributes\n" +
 		"migrated the record from format 5 to format 6\n" +
 		"format 6 brings random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
-		"so a branch merges or rebases as the project does, with nothing renumbered\n" +
+		"with nothing renumbered\n" +
 		staged(".ledger/.gitattributes and .ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {

@@ -436,7 +436,7 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 		return "", err
 	}
 	if merging {
-		return r.onlyBranchAt(ctx, merged)
+		return r.BranchAt(ctx, merged)
 	}
 	verb, rest, _ := strings.Cut(action, " ")
 	args := slices.DeleteFunc(strings.Fields(rest), func(a string) bool { return strings.HasPrefix(a, "-") })
@@ -455,10 +455,10 @@ func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
 	return "", nil
 }
 
-// onlyBranchAt is the one local branch at commit, else the one remote
+// BranchAt is the one local branch at commit, else the one remote
 // branch there, by its full ref; "" where there are several, or none. A
 // remote's HEAD, which names another of its branches, is skipped.
-func (r Repo) onlyBranchAt(ctx context.Context, commit string) (string, error) {
+func (r Repo) BranchAt(ctx context.Context, commit string) (string, error) {
 	out, err := r.git(ctx, "for-each-ref", "--points-at="+commit, "--format=%(refname) %(symref)", "refs/heads", "refs/remotes")
 	if err != nil {
 		return "", err

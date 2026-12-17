@@ -25,6 +25,8 @@ func TestTheMigrationRewritesExactlyTheLinesBeforeFormat7Tells(t *testing.T) {
 		{"Claude's entry with its person", `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","with":"p4tq8n",` + said7 + `,"area":"a","title":"t","text":"x","agreed":["p7dxw2"]}`, false},
 		{"a question for a person, asking a contact", `{"type":"question","id":"Q1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","for":"p4tq8n","ask":"c7hw2d","text":"q"}`, false},
 		{"a question for Claude", `{"type":"question","id":"Q1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","for":"Claude","text":"q"}`, false},
+		{"a section's person by name, which no Ledger wrote", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n","said":{"day":"2026-12-01","person":"Lee","heading":"keys"},"area":"a","title":"t","text":"x"}`, false},
+		{"a person by name in agreed, which no Ledger wrote", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","title":"t","text":"x","agreed":["Lee"]}`, false},
 		{"a frozen file's heading, code and another file as evidence", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n","said":"history/old.md#a","area":"a","title":"t","text":"x",` +
 			`"evidence":["../src/keys.go","sessions/notes.md"],"cites":["sessions/notes.md#a"]}`, false},
 		{"a person by name in by", `{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee",` + said7 + `,"area":"a","title":"t","text":"x"}`, true},
@@ -32,8 +34,6 @@ func TestTheMigrationRewritesExactlyTheLinesBeforeFormat7Tells(t *testing.T) {
 		{"a person by name in for", `{"type":"question","id":"Q1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","for":"Lee","text":"q"}`, true},
 		{"a question for no one", `{"type":"question","id":"Q1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","text":"q"}`, true},
 		{"Claude's entry with no one in with, nor a session file in said", `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"history/old.md#a","area":"a","title":"t","text":"x"}`, true},
-		{"a person by name in agreed", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","title":"t","text":"x","agreed":["Lee"]}`, true},
-		{"a section's person by name", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n","said":{"day":"2026-12-01","person":"Lee","heading":"keys"},"area":"a","title":"t","text":"x"}`, true},
 		{"a session file's heading by its path in said", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n",` + said6 + `,"area":"a","title":"t","text":"x"}`, true},
 		{"a session file's heading by its path in cites", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","title":"t","text":"x","cites":["sessions/2026-11-30.md#keys"]}`, true},
 		{"a spec's path in evidence", `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n",` + said7 + `,"area":"a","title":"t","text":"x","evidence":["specs/keys.md"]}`, true},
@@ -62,5 +62,17 @@ func TestTheMigrationRewritesExactlyTheLinesBeforeFormat7Tells(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTheMigrationNamesOnlyTheOwnerByIDInAgreedLeavingAnyOtherNameForTheCheck(t *testing.T) {
+	const line = `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"sessions/2026-12-01.md#keys","area":"a","title":"t","text":"x","agreed":["Lee","Dalia"]}`
+	m := newPeopleMove(settings.Former{Owner: "Lee", People: []string{"Dalia"}}, []string{"Lee", "Dalia"})
+
+	out, _, err := m.log([]byte(line + "\n"))
+
+	const want = `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","with":"p938es","said":{"day":"2026-12-01","person":"p938es","heading":"keys"},"area":"a","title":"t","text":"x","agreed":["p938es","Dalia"]}` + "\n"
+	if err != nil || string(out) != want {
+		t.Errorf("the migration wrote %q, %v; want %q: only the owner ever agreed, so Dalia's agreement is hand-written, and left", out, err, want)
 	}
 }

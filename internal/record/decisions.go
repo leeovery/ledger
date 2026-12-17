@@ -106,7 +106,10 @@ func (s *State) ensureAgree(e Entry) error {
 		if !made {
 			return fmt.Errorf("agreeing %s, which isn't recorded yet: an agree comes after the decisions it agrees", id)
 		}
-		if decision.By == e.By {
+		switch {
+		case decision.By == e.By && e.By == Claude:
+			return fmt.Errorf("agreeing %s, Claude's own call: %s", id, claudeAgreesNothing)
+		case decision.By == e.By:
 			return fmt.Errorf("agreeing %s, which is %s's own decision", id, s.rules.People.Name(string(e.By)))
 		}
 	}

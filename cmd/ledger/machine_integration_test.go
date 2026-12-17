@@ -69,8 +69,8 @@ const (
 // leeAlone lists Lee as the one person of a project of this Ledger's
 // format, as its people file does; leeAndDalia lists Dalia too.
 const (
-	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n"
-	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n]\n"
+	leeAlone    = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n\n]\n"
+	leeAndDalia = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n\n]\n"
 )
 
 // peopleFile is where a project of this Ledger's format lists its people.

@@ -339,11 +339,17 @@ func TestTwoPeopleJoiningOnOneDayMergeWithNoConflict(t *testing.T) {
 			if code, _, stderr := bob.ledger("", "check"); code != 0 {
 				t.Errorf("ledger check once %s = %d, stderr %q; want the people file read", tt.name, code, stderr)
 			}
+			if code, _, stderr := bob.ledger("", "contact", "add", "counsel"); code != 0 {
+				t.Fatalf("ledger contact add once %s = %d, stderr %q", tt.name, code, stderr)
+			}
+			if people := read(t, filepath.Join(bobsClone, filepath.FromSlash(peopleFile))); strings.Contains(people, "},\n  {") {
+				t.Errorf("%s once %s and a contact added reads\n%s\nwant a blank line after each entry again", peopleFile, tt.name, people)
+			}
 		})
 	}
 }
 
-func TestJoiningAsSomeoneWhoseKeyIsElsewhereIsRefusedAndWritesNothing(t *testing.T) {
+func TestJoiningAsSomeoneWhoseKeyIsElsewhereSetsTheMachinesPersonThenCarriesOnOnceTheKeyIsHere(t *testing.T) {
 	t.Parallel()
 	f := encryptedAndPushed(t)
 	laptop, clone := samsMachine(t, f)
@@ -351,15 +357,21 @@ func TestJoiningAsSomeoneWhoseKeyIsElsewhereIsRefusedAndWritesNothing(t *testing
 	code, stdout, stderr := laptop.ledger("", "join", "--name", "Lee")
 
 	want := "\nledger: Lee has access already: .ledger/access/" + lee + " locks the ring for a key on another machine, and no key here opens it\n" +
-		"fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it\n"
+		"fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it; " +
+		"this machine knows you as Lee, by ledger.person = " + lee + " in git's config, so once the key is here, carry on: the record opens\n"
 	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) {
 		t.Errorf("ledger join --name Lee on a second machine = %d, stdout %q, stderr %q; want 1, nothing, and stderr ending %q", code, stdout, stderr, want)
 	}
 	if status := laptop.gitAt(clone, "status", "--porcelain"); status != "" {
 		t.Errorf("git status after the refusal = %q, want nothing changed", status)
 	}
-	if out, _, err := laptop.gitMayAt(clone, "config", "--get", "ledger.person"); err == nil {
-		t.Errorf("ledger.person after the refusal = %q, want none set", out)
+	if got := strings.TrimSpace(laptop.gitAt(clone, "config", "--global", "--get", "ledger.person")); got != lee {
+		t.Errorf("the global ledger.person after the refusal = %q, want %s", got, lee)
+	}
+	keys := filepath.Join(laptop.getenv("XDG_CONFIG_HOME"), "ledger", "keys")
+	write(t, filepath.Join(keys, "lee"), read(t, filepath.Join(f.getenv("XDG_CONFIG_HOME"), "ledger", "keys", "lee")))
+	if summary := laptop.mustLedger("agent"); !strings.HasPrefix(summary, "# Where the record stands\nat the keyboard: Lee\nread first:") {
+		t.Errorf("ledger agent on the second machine once the key is here:\n%s\nwant Lee at the keyboard, and the record open", summary)
 	}
 }
 
@@ -386,7 +398,8 @@ func TestASecondMachineOfSomeoneWhoHasAskedIsToldToBringTheirKey(t *testing.T) {
 	code, stdout, stderr := second.ledger("", "join", "--name", "Kim")
 
 	want := "\nledger: Kim has asked for access already, from another machine: .ledger/access/" + id + ".request holds the public key of a key there, and no key here is it\n" +
-		"fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it\n"
+		"fix: bring that key to this machine, into your keys folder, as each person keeps one key; ledger key list on the other machine names it; " +
+		"this machine knows you as Kim, by ledger.person = " + id + " in git's config, so once the key is here, carry on: the record opens\n"
 	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, want) {
 		t.Errorf("ledger join --name Kim on a second machine = %d, stdout %q, stderr %q; want 1, nothing, and stderr ending %q", code, stdout, stderr, want)
 	}
@@ -436,7 +449,7 @@ func TestAccessGivenByKeyBeforeJoiningIsRefusedAndJoiningThenAsks(t *testing.T) 
 	code, stdout, stderr := f.ledger("", "access", "add", "Pat", made[2])
 
 	want := "ledger: Pat isn't one of the people, and access is given only to one of them\n" +
-		"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n"
+		"fix: Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Fatalf("ledger access add Pat KEY before Pat joins = %d, stdout %q, stderr %q; want 1 and %q", code, stdout, stderr, want)
 	}
@@ -446,28 +459,72 @@ func TestAccessGivenByKeyBeforeJoiningIsRefusedAndJoiningThenAsks(t *testing.T) 
 	}
 }
 
-func TestAPeopleFileUnionMergedToListOnePersonTwiceIsRefusedUntilMended(t *testing.T) {
+func TestOnePersonRenamedTwoWaysOnTwoBranchesIsRefusedUntilMended(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1")
+	f.git("push", "-q", "origin", "main")
+	other, clone := samsMachine(t, f)
+	rename(t, clone, "Lee", "Lew")
+	other.gitAt(clone, "add", "-A")
+	pushJoin(other, clone)
+	rename(t, f.root, "Lee", "Leo")
+	f.commit("Lee is Leo")
+
+	_, _, _ = f.gitMayAt(f.root, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+
+	want := lee + " is listed twice, as Leo and Lew: keep the line with the name they go by now"
+	code, stdout, stderr := f.ledger("", "check")
+	if code == 0 || !strings.Contains(stdout+stderr, want) {
+		t.Fatalf("ledger check once merged = %d, stdout %q, stderr %q; want it refused, saying %q", code, stdout, stderr, want)
+	}
+	people := f.read(peopleFile)
+	mended := regexp.MustCompile(`(?m)^  \{ id = "`+lee+`", name = "Lew" \},\n`).ReplaceAllString(people, "")
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), mended)
+	f.git("add", "-A")
+	if out, err := f.gitMay("commit", "-q", "--no-edit"); err != nil {
+		t.Errorf("git commit of the people file mended = %v, %q; want it through", err, out)
+	}
+	if code, stdout, stderr := f.ledger("", "check"); code != 0 {
+		t.Errorf("ledger check once mended = %d, stdout %q, stderr %q; want it to pass", code, stdout, stderr)
+	}
+}
+
+func TestRenamesAndJoinsOnTwoBranchesMergeThePeopleFileEachIDOnce(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
-		theirs func(t *testing.T, m *machine, clone string)
-		want   string
+		theirs func(t *testing.T, m *machine, clone string) // what the other branch does, Sam one of the people already where sam is
+		sam    bool
+		want   []string // the names the people file lists once merged
 	}{
 		{
-			name: "a rename against a join",
+			name: "a rename beside a join",
 			theirs: func(t *testing.T, m *machine, _ string) {
 				t.Helper()
-				joinAs(t, m, "Sam")
+				joinAs(t, m, "Kim")
 			},
-			want: lee + " is listed twice, as Leo and Lee: keep one line",
+			want: []string{"Leo", "Kim"},
 		},
 		{
-			name: "one person renamed two ways",
+			name: "two neighbours renamed",
+			theirs: func(t *testing.T, _ *machine, clone string) {
+				t.Helper()
+				rename(t, clone, "Sam", "Sammy")
+			},
+			sam:  true,
+			want: []string{"Leo", "Sammy"},
+		},
+		{
+			name: "a rename beside a rename and a join",
 			theirs: func(t *testing.T, m *machine, clone string) {
 				t.Helper()
-				rename(t, m, clone, "Lew")
+				rename(t, clone, "Sam", "Sammy")
+				joinAs(t, m, "Kim")
 			},
-			want: lee + " is listed twice, as Leo and Lew: keep one line",
+			sam:  true,
+			want: []string{"Leo", "Sammy", "Kim"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -477,38 +534,44 @@ func TestAPeopleFileUnionMergedToListOnePersonTwiceIsRefusedUntilMended(t *testi
 			f.commit("D1")
 			f.git("push", "-q", "origin", "main")
 			other, clone := samsMachine(t, f)
+			if tt.sam {
+				join(t, other)
+				pushJoin(other, clone)
+				f.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+				other.unseat()
+			}
 			tt.theirs(t, other, clone)
 			other.gitAt(clone, "add", "-A")
 			pushJoin(other, clone)
-			rename(t, f.machine, f.root, "Leo")
+			rename(t, f.root, "Lee", "Leo")
 			f.commit("Lee is Leo")
 
-			_, _, _ = f.gitMayAt(f.root, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
-
-			code, stdout, stderr := f.ledger("", "check")
-			if code == 0 || !strings.Contains(stdout+stderr, tt.want) {
-				t.Fatalf("ledger check once merged = %d, stdout %q, stderr %q; want it refused, saying %q", code, stdout, stderr, tt.want)
+			if _, stderr, err := f.gitMayAt(f.root, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main"); err != nil {
+				t.Fatalf("git pull of the other branch = %v, %q; want no conflict", err, stderr)
 			}
+
 			people := f.read(peopleFile)
-			mended := regexp.MustCompile(`(?m)^  \{ id = "`+lee+`", name = "(Lee|Lew)" \},\n`).ReplaceAllString(people, "")
-			write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), mended)
-			f.git("add", "-A")
-			if out, err := f.gitMay("commit", "-q", "--no-edit"); err != nil {
-				t.Errorf("git commit of the people file mended = %v, %q; want it through", err, out)
+			names := regexp.MustCompile(`name = "(\w+)"`).FindAllStringSubmatch(people, -1)
+			var got []string
+			for _, n := range names {
+				got = append(got, n[1])
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("%s once merged lists %q, want %q, each once:\n%s", peopleFile, got, tt.want, people)
 			}
 			if code, stdout, stderr := f.ledger("", "check"); code != 0 {
-				t.Errorf("ledger check once mended = %d, stdout %q, stderr %q; want it to pass", code, stdout, stderr)
+				t.Errorf("ledger check once merged = %d, stdout %q, stderr %q; want it to pass", code, stdout, stderr)
 			}
 		})
 	}
 }
 
-// rename renames Lee to name in the people file of clone, on m, as a
-// person does by hand.
-func rename(t *testing.T, m *machine, clone, name string) {
+// rename renames from to name in the people file of clone, as a person
+// does by hand.
+func rename(t *testing.T, clone, from, name string) {
 	t.Helper()
 	path := filepath.Join(clone, filepath.FromSlash(peopleFile))
-	write(t, path, strings.Replace(read(t, path), `name = "Lee"`, `name = "`+name+`"`, 1))
+	write(t, path, strings.Replace(read(t, path), `name = "`+from+`"`, `name = "`+name+`"`, 1))
 }
 
 // TestAccessByKeyAndARequestOnTwoBranchesLeaveTheRequestPassedOver: Lee

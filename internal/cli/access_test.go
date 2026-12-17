@@ -95,7 +95,7 @@ func TestAccessListRefusesAFileNamedForNoOne(t *testing.T) {
 	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
 
 	want := "ledger: .ledger/access/build names no one: an access file is named by the id of one of the people, and a request by their id and .request\n" +
-		"fix: take it out with git rm .ledger/access/build; whoever it was for joins with ledger join, for someone with access to grant them; then run the command again\n"
+		"fix: take it out with git rm .ledger/access/build, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after; whoever it was for joins with ledger join, for someone with access to grant them; then run the command again\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger access list with access/build = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
 	}
@@ -114,7 +114,7 @@ func TestAccessAddRefusesClaudeAContactAndSomeoneNotOneOfThePeopleAndWritesNothi
 		{
 			"someone not yet one of the people, with a key", []string{"Pat", "age1pq1x"},
 			"ledger: Pat isn't one of the people, and access is given only to one of them\n" +
-				"fix: Pat joins first, on their own machine, with ledger join --name Pat, which asks for access; then grant it with ledger access add Pat\n",
+				"fix: Pat joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME\n",
 		},
 	}
 	for _, tt := range tests {

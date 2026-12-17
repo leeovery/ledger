@@ -27,6 +27,15 @@ func IsBuiltSpec(f string) bool {
 	return strings.HasPrefix(path.Clean(f), BuiltSpecsDir+"/")
 }
 
+// IsNamedSpec reports whether f, a path from the repository's root, is a
+// spec the record can name by its name, record.SpecName: a live spec, or a
+// built spec directly in the built specs' folder.
+func IsNamedSpec(f string) bool {
+	rel, ok := strings.CutPrefix(f, Dir+"/")
+	_, named := record.SpecNameOf(rel)
+	return ok && named
+}
+
 // Freezes reports whether the file at f, a path from the repository's root,
 // never changes once committed: a built spec, or a file the settings s
 // freeze.

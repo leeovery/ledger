@@ -36,7 +36,7 @@ func TestEachPrintedCommandQuotesANameWithASpace(t *testing.T) {
 
 		_, _, stderr := l.run(t.Context(), "", "access", "add", "Pat Smith", publicKey(t))
 
-		if want := "fix: Pat Smith joins first, on their own machine, with ledger join --name 'Pat Smith', which asks for access; then grant it with ledger access add 'Pat Smith'\n"; !strings.HasSuffix(stderr, want) {
+		if want := "fix: Pat Smith joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME\n"; !strings.HasSuffix(stderr, want) {
 			t.Errorf("ledger access add 'Pat Smith' KEY: stderr %q, want it ending %q", stderr, want)
 		}
 	})

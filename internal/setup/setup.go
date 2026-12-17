@@ -250,31 +250,27 @@ func ensureMainCheckout(ctx context.Context, repo git.Repo) error {
 	return nil
 }
 
-// firstPerson is the machine's person, as ledger.person in git's config
-// names them, or a new one NewPerson draws where it names none; named name,
+// firstPerson is the machine's person, as project.MachinePerson reads them,
+// or a new one NewPerson draws where git's config names none; named name,
 // or else the first word of git's user.name. It refuses where neither names
-// them, a name Claude goes by, and a ledger.person that isn't a person's id.
+// them, a name no one can go by, and as MachinePerson does.
 func (in Initialiser) firstPerson(ctx context.Context, repo git.Repo, name string) (record.Named[record.Person], error) {
 	name, err := nameOf(ctx, repo, name)
 	if err != nil {
 		return record.Named[record.Person]{}, err
 	}
-	id, set, err := repo.Setting(ctx, project.PersonSetting)
-	if err != nil || !set {
-		return record.Named[record.Person]{ID: in.NewPerson(), Name: name}, err
+	id, err := project.MachinePerson(ctx, repo)
+	switch {
+	case err != nil:
+		return record.Named[record.Person]{}, err
+	case id == "":
+		id = in.NewPerson()
 	}
-	person, err := record.ParsePersonID(id)
-	if err != nil {
-		return record.Named[record.Person]{}, &refusedError{
-			why: fmt.Sprintf("git's config holds %s = %s, which isn't a person's id", project.PersonSetting, id),
-			fix: fmt.Sprintf("take it out with git config --unset %s, where it is set, then ledger init", project.PersonSetting),
-		}
-	}
-	return record.Named[record.Person]{ID: person, Name: name}, nil
+	return record.Named[record.Person]{ID: id, Name: name}, nil
 }
 
 // nameOf is the name given, or else the first word of git's user.name. It
-// refuses where neither names one, and the name Claude goes by.
+// refuses where neither names one, and as record.CheckName does.
 func nameOf(ctx context.Context, repo git.Repo, given string) (string, error) {
 	name := strings.TrimSpace(given)
 	if name == "" {
@@ -290,8 +286,8 @@ func nameOf(ctx context.Context, repo git.Repo, given string) (string, error) {
 	if name == "" {
 		return "", &refusedError{why: "no name: --name isn't given, and git's user.name is unset", fix: fix}
 	}
-	if record.IsClaude(name) {
-		return "", &refusedError{why: "a person can't be named Claude, the name Claude goes by", fix: fix}
+	if err := record.CheckName(name); err != nil {
+		return "", &refusedError{why: err.Error(), fix: fix}
 	}
 	return name, nil
 }

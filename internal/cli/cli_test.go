@@ -107,7 +107,7 @@ func newLedger(t *testing.T) *ledger {
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/main^{commit}", 1).
 		Exit("rev-parse --verify --quiet --end-of-options refs/heads/master^{commit}", 1).
 		Stdout("rev-parse --git-path rebase-merge --git-path rebase-apply", ".git/rebase-merge\n.git/rebase-apply\n").
-		Stdout(personRead, lee+"\n")
+		Stdout(personRead, "global\t"+lee+"\n")
 	githookstest.On(fake, binary)
 	return &ledger{
 		t: t, root: root, git: fake, binary: binary, writes: record.Format,
@@ -125,7 +125,7 @@ const (
 )
 
 // personRead is how git is asked for the machine's person, in git's order.
-const personRead = "config --get ledger.person"
+const personRead = "config --show-scope --get ledger.person"
 
 // settingsWith are the settings newLedger writes, with these settings beside
 // the format.

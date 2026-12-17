@@ -30,65 +30,57 @@ func (e *refusedError) Error() string { return e.why }
 // Fix is what lets the change be made.
 func (e *refusedError) Fix() string { return e.fix }
 
-// ensureName refuses a name no one can go by: empty, or Claude's.
-func ensureName(name string) error {
-	switch {
-	case strings.TrimSpace(name) == "":
-		return &refusedError{why: "a name is needed, and none was given"}
-	case record.IsClaude(name):
-		return &refusedError{why: "no one but Claude goes by the name Claude", fix: "give another name"}
+// ensureNew refuses name for someone new: one no one can go by, as
+// record.CheckName judges it, and one the other kind goes by, as shared,
+// record.People's CheckPersonName or CheckContactName, judges it. fix is
+// how to give another.
+func ensureNew(name string, shared func(string) error, fix string) error {
+	err := record.CheckName(name)
+	if err == nil {
+		err = shared(name)
 	}
-	return nil
-}
-
-// ensureNoContact refuses name for a new person where a contact goes by
-// it, as one name naming both a person and a contact reads as either.
-func ensureNoContact(people record.People, name string) error {
-	for _, c := range people.Contacts() {
-		if strings.EqualFold(c.Name, name) {
-			return &refusedError{
-				why: fmt.Sprintf("%s is a contact's name, %s's, and a person and a contact never share one", c.Name, c.ID),
-				fix: "join under a name of your own, such as your full name",
-			}
-		}
+	if err != nil {
+		return &refusedError{why: err.Error(), fix: fix}
 	}
 	return nil
 }
 
 // AddContact adds a contact named name to p, its id drawn by newID, at the
 // end of the contacts in the people file, every other line kept as
-// written, and stages it. It commits nothing (D123). It refuses a name one
-// of the people or the contacts goes by already, one no one can go by, and
-// a record of another format than the one this Ledger writes.
+// written, and stages it. It commits nothing (D123). It refuses a name a
+// contact goes by already, one no one can go by, one of the people's, and a
+// record of another format than the one this Ledger writes.
 func AddContact(ctx context.Context, p project.Project, r git.Runner, name string, newID func() record.Contact) (record.Named[record.Contact], error) {
 	if err := p.Writable(); err != nil {
 		return record.Named[record.Contact]{}, err
 	}
 	name = strings.TrimSpace(name)
-	if err := ensureName(name); err != nil {
+	people := p.Rules().People
+	if err := ensureNew(name, people.CheckContactName, "give the contact a name of their own, such as their full name or their role"); err != nil {
 		return record.Named[record.Contact]{}, err
 	}
-	people := p.Rules().People
-	for _, c := range people.Contacts() {
-		if strings.EqualFold(c.Name, name) {
-			return record.Named[record.Contact]{}, &refusedError{
-				why: fmt.Sprintf("%s is a contact already, as %s", c.Name, c.ID),
-				fix: "name them as they are, or give the new contact a name of their own",
-			}
-		}
-	}
-	if found := people.Lookup(name); len(found) > 0 {
+	if c, ok := contactNamed(people, name); ok {
 		return record.Named[record.Contact]{}, &refusedError{
-			why: fmt.Sprintf("%s is one of the people, as %s, and a person and a contact never share a name", found[0].Name, ids(found)),
-			fix: "give the contact a name of their own, such as their full name or their role",
+			why: fmt.Sprintf("%s is a contact already, as %s", c.Name, c.ID),
+			fix: "name them as they are, or give the new contact a name of their own",
 		}
 	}
 	c := record.Named[record.Contact]{ID: newID(), Name: name}
 	err := editPeople(ctx, p, r, func(text []byte) ([]byte, error) { return settings.AddContact(text, c) })
 	if err != nil {
-		return record.Named[record.Contact]{}, err
+		return record.Named[record.Contact]{}, fmt.Errorf("add %s to the contacts in %s: %w", name, settings.PeopleFile, err)
 	}
 	return c, nil
+}
+
+// contactNamed is the contact going by name, case aside, if one does.
+func contactNamed(people record.People, name string) (record.Named[record.Contact], bool) {
+	for _, c := range people.Contacts() {
+		if strings.EqualFold(c.Name, name) {
+			return c, true
+		}
+	}
+	return record.Named[record.Contact]{}, false
 }
 
 // editPeople rewrites the people file as edit makes it, under the log's

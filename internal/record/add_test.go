@@ -306,14 +306,14 @@ func TestAddRefusesAWordThatNamesNoOne(t *testing.T) {
 	}
 }
 
-func TestAddNamesTheCommandThatAddsWhomANameMissed(t *testing.T) {
+func TestAddNamesTheContactANameMissed(t *testing.T) {
 	w := newWorld(t)
 
 	_, err := w.add(question("ask", "accountant"))
 
 	unknown, ok := errors.AsType[*UnknownNameError](err)
-	if want := "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add accountant"; !ok || unknown.Fix() != want {
-		t.Errorf("add() error = %v, want an *UnknownNameError fixed by %q", err, want)
+	if !ok || unknown.Word != "accountant" || !unknown.Contact {
+		t.Errorf("add() error = %#v, want an *UnknownNameError naming the contact accountant", err)
 	}
 }
 

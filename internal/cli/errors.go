@@ -10,6 +10,9 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // jsonFlag reports whether the command, its flags parsed, was given --json.
@@ -112,5 +115,17 @@ func fixOf(err error) string {
 	if f, ok := errors.AsType[fixer](err); ok {
 		return f.Fix()
 	}
+	if unknown, ok := errors.AsType[*record.UnknownNameError](err); ok {
+		return unknownNameFix(unknown)
+	}
 	return ""
+}
+
+// unknownNameFix is the command that adds whom unknown names: a contact by
+// contact add, the name one shell word, and a person by joining.
+func unknownNameFix(unknown *record.UnknownNameError) string {
+	if unknown.Contact {
+		return "where they're someone outside Ledger whose answer or word the record carries, add them with ledger contact add " + shellword.Quote(unknown.Word)
+	}
+	return "a person joins with ledger join --name NAME, on their own machine; someone outside Ledger is a contact, added with ledger contact add NAME, and named in ask or from"
 }

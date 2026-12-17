@@ -12,6 +12,7 @@ import (
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // newAccessCommand is access, opening the project by deps for each of its
@@ -137,7 +138,13 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 	}
 	out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
 	out.say("staged %s/", access.Dir)
-	out.say("next: commit %s/; new lines seal with %s here at once, and on other machines once it reaches the default branch", access.Dir, done.Key)
+	if who := done.Removed; people.Has(who) {
+		name := out.name(string(who))
+		out.say("next: if %s is leaving the project, take their line out of %s; then commit it and %s/, and push", name, settings.PeopleFile, access.Dir)
+	} else {
+		out.say("next: commit %s/, and push", access.Dir)
+	}
+	out.say("new lines seal with %s here at once, and on other machines once it reaches the default branch", done.Key)
 	return out.err
 }
 

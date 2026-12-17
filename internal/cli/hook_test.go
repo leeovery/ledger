@@ -352,6 +352,11 @@ func passing(t *testing.T) (*ledger, string) {
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
+// olderCommitRefused is what a git hook says of the commit of a format 7 record,
+// to a Ledger writing format 8.
+const olderCommitRefused = ".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so the commit is refused: " +
+	"run ledger migrate now, do the steps it prints, and commit\n"
+
 func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -359,9 +364,9 @@ func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 		arrange func(t *testing.T) (l *ledger, stdin string)
 		want    string
 	}{
-		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing, olderChecked},
-		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing, olderChecked},
-		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing, olderChecked},
+		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing, olderCommitRefused},
+		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing, olderCommitRefused},
+		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing, olderCommitRefused},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

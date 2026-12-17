@@ -10,6 +10,7 @@ import (
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // openReading is open for a command that reads the record: where the record
@@ -216,20 +217,45 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 // summary says after.
 func writeLocked(out *lines, st standingView, folder keys.Folder) {
 	me, mine := st.me, st.mine
-	out.say("%s, so what follows is only what it can read: %s", project.LockedHere, st.lock.Where())
+	out.say("%s, so the summary leaves out what the record holds until it opens here: %s", project.LockedHere, st.lock.Where())
 	switch {
 	case st.older:
 	case !me.known:
-		out.say("fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s", folder)
+		out.say("fix: joining asks for access too, with your key or one it makes, for someone with access to grant; %s", keysAt(folder))
 	case mine.stands == accessNone:
-		out.say("fix: ledger join --name %s asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s", me.handle(), folder)
+		out.say("fix: ledger join --name %s asks for access, with your key or one it makes, for someone with access to grant; %s", me.handle(), keysAt(folder))
 	case mine.stands == accessAsking:
 		out.say("fix: your request, %s, waits on someone with access, who grants it with ledger access add %s; once you pull that, the record opens here", mine.file, me.handle())
 	case mine.stands == accessElsewhere:
-		out.say("fix: %s, your %s, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it", mine.file, mine.what(), folder)
+		out.say("fix: %s, your %s, is for a key on another machine: bring that key into %s; ledger key list on that machine names it", mine.file, mine.what(), bringInto(folder))
 	default:
-		out.say("fix: %s; your keys are in %s", access.GetAccess, folder)
+		out.say("fix: %s; %s", access.GetAccess, keysAt(folder))
 	}
+}
+
+// keysAt words where folder, the keys folder, is, and, where it isn't made
+// yet, how it is: by joining, which makes a key in it, or by hand, to bring
+// a key in.
+func keysAt(folder keys.Folder) string {
+	if folder.Made() {
+		return fmt.Sprintf("your keys are in %s", folder)
+	}
+	return fmt.Sprintf("your keys folder, %s, isn't made yet: joining makes it with a key, or make it with %s to bring one in", folder, makeFolder(folder))
+}
+
+// bringInto words folder, the keys folder a key is brought into, with how
+// to make it first, where it isn't made yet.
+func bringInto(folder keys.Folder) string {
+	if folder.Made() {
+		return fmt.Sprintf("your keys folder, %s", folder)
+	}
+	return fmt.Sprintf("your keys folder, %s, which you make first with %s", folder, makeFolder(folder))
+}
+
+// makeFolder is the command making folder, readable by its owner alone, as
+// a key is secret.
+func makeFolder(folder keys.Folder) string {
+	return "mkdir -m 700 -p " + shellword.Quote(string(folder))
 }
 
 // what words the file mine is: the person's request, or their access file.

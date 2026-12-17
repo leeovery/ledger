@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -71,8 +70,10 @@ func ParsePeople(text []byte) (Who, error) {
 }
 
 // EncodePeople is the text of PeopleFile listing w: each person, then each
-// contact, one a line, so a union merge of two people added on one day
-// keeps both lines whole.
+// contact, one a line with a blank line after it, the last included. Git's
+// union merge then keeps both lines of two people added on one day whole,
+// and merges a rename beside another change, on two branches, listing each
+// id once: the blank lines keep each entry's change a hunk of its own.
 func EncodePeople(w Who) []byte {
 	var b bytes.Buffer
 	writeList(&b, "people", lines(w.People))
@@ -81,11 +82,12 @@ func EncodePeople(w Who) []byte {
 	return b.Bytes()
 }
 
-// writeList writes the list key, each of items a line of its own.
+// writeList writes the list key, each of items a line of its own with a
+// blank line after it.
 func writeList(w io.Writer, key string, items []string) {
 	_, _ = fmt.Fprintf(w, "%s = [\n", key)
 	for _, item := range items {
-		_, _ = fmt.Fprintf(w, "%s\n", item)
+		_, _ = fmt.Fprintf(w, "%s\n\n", item)
 	}
 	_, _ = fmt.Fprint(w, "]\n")
 }
@@ -125,97 +127,32 @@ func quoted(s string) string {
 }
 
 // AddPerson is text, the text of PeopleFile, with a person added as the
-// last of the people, every other line kept as written.
+// last of the people, the whole file written as EncodePeople writes it.
+// A union merge sets two lines added on two branches together; each write
+// gives back the blank line between them.
 func AddPerson(text []byte, p record.Named[record.Person]) ([]byte, error) {
-	return addLine(text, "people", line(string(p.ID), p.Name))
+	return rewrite(text, func(w *Who) { w.People = append(w.People, p) })
 }
 
 // AddContact is text, the text of PeopleFile, with a contact added as the
-// last of the contacts, every other line kept as written.
+// last of the contacts, the whole file written as EncodePeople writes it.
 func AddContact(text []byte, c record.Named[record.Contact]) ([]byte, error) {
-	return addLine(text, "contacts", line(string(c.ID), c.Name))
+	return rewrite(text, func(w *Who) { w.Contacts = append(w.Contacts, c) })
 }
 
-// listStart is the line opening the list key, as EncodePeople writes it.
-func listStart(key string) *regexp.Regexp {
-	return regexp.MustCompile(`^[ \t]*` + key + `[ \t]*=[ \t]*\[[ \t]*(#.*)?$`)
-}
-
-// listEnd is the line closing a list, as EncodePeople writes it.
-var listEnd = regexp.MustCompile(`^[ \t]*\][ \t]*(#.*)?$`)
-
-// addLine is text with item added before the line closing the list key, or
-// with the list added at its end where text has none, and read back to
-// check it parses. It refuses a list in a shape it can't add a line to.
-func addLine(text []byte, key, item string) ([]byte, error) {
-	held := record.LineTexts(text)
-	start := slices.IndexFunc(held, listStart(key).MatchString)
-	if start < 0 {
-		var w whoTOML
-		if _, err := toml.Decode(string(text), &w); err != nil {
-			return nil, fmt.Errorf("%s: %w", PeopleFile, err)
-		}
-		if (key == "people" && w.People != nil) || (key == "contacts" && w.Contacts != nil) {
-			return nil, fmt.Errorf("%s: %s isn't listed one a line, as %s = [ on a line of its own, then each on a line, then ], so nothing can be added to it: write it so, then run the command again", PeopleFile, key, key)
-		}
-		var out bytes.Buffer
-		out.Write(text)
-		if len(text) > 0 {
-			if text[len(text)-1] != '\n' {
-				out.WriteByte('\n')
-			}
-			out.WriteByte('\n')
-		}
-		writeList(&out, key, []string{item})
-		return checked(out.Bytes())
-	}
-	end := slices.IndexFunc(held[start+1:], listEnd.MatchString)
-	if end < 0 {
-		return nil, fmt.Errorf("%s: %s = [ has no ] on a line of its own after it, so nothing can be added to it", PeopleFile, key)
-	}
-	at := start + 1 + end
-	out := slices.Concat(held[:at], []string{item}, held[at:])
-	return checked([]byte(strings.Join(out, "\n") + "\n"))
-}
-
-// checked is text, once it parses as PeopleFile.
-func checked(text []byte) ([]byte, error) {
-	if _, err := ParsePeople(text); err != nil {
+// rewrite is text, the text of PeopleFile, read, changed by change, and
+// written whole as EncodePeople writes it, once it reads back.
+func rewrite(text []byte, change func(*Who)) ([]byte, error) {
+	w, err := ParsePeople(text)
+	if err != nil {
 		return nil, err
 	}
-	return text, nil
-}
-
-// peopleTOML is the people .ledger.toml lists before format 7, by name; from
-// format 7, it lists none.
-type peopleTOML struct {
-	names  []string
-	tables bool // a table, as in PeopleFile, which .ledger.toml never holds
-}
-
-// UnmarshalTOML reads a list of names, noting any table among them.
-func (p *peopleTOML) UnmarshalTOML(v any) error {
-	switch list := v.(type) {
-	case []map[string]any:
-		p.tables = len(list) > 0
-		return nil
-	case []any:
-		for _, item := range list {
-			switch item := item.(type) {
-			case string:
-				p.names = append(p.names, item)
-			default:
-				p.tables = true
-			}
-		}
-		return nil
+	change(&w)
+	out := EncodePeople(w)
+	if _, err := ParsePeople(out); err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("must be a list, not %v", v)
-}
-
-// given reports whether the settings list anyone here.
-func (p peopleTOML) given() bool {
-	return len(p.names) > 0 || p.tables
+	return out, nil
 }
 
 // who are the problems with who .ledger.toml names, at its format: before
@@ -235,31 +172,9 @@ func who(w settingsTOML) []string {
 	return problems
 }
 
-// former7 are the problems with who the settings of a record before format
-// 7 name: anything but names, contacts at all, or an empty name.
-func former7(w settingsTOML) []string {
-	var problems []string
-	if w.People.tables || w.Contacts.given() {
-		problems = append(problems, fmt.Sprintf("people and contacts with ids are listed in %s from format %d, and the record is format %d: ledger migrate moves it on", PeopleFile, PeopleFormat, w.Format))
-	}
-	for _, name := range w.People.names {
-		if strings.TrimSpace(name) == "" {
-			problems = append(problems, "people holds an empty name")
-		}
-	}
-	return problems
-}
-
-// former is who the settings of a record before format 7 name, by name.
-func former(w settingsTOML) Former {
-	if w.Format >= PeopleFormat {
-		return Former{}
-	}
-	return Former{Owner: w.Owner, People: w.People.names}
-}
-
-// named reads each of list as an id, which parse reads, and a name, and
-// names every problem with them.
+// named reads each of list as an id, which parse reads, and a name, as
+// record.CheckName judges it, and names every problem with them. An entry
+// whose name is a problem is read with none.
 func named[T ~string](key string, list []namedTOML, parse func(string) (T, error)) ([]record.Named[T], []string) {
 	var problems []string
 	var out []record.Named[T]
@@ -269,11 +184,9 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 			problems = append(problems, fmt.Sprintf("%s: %v", key, err))
 		}
 		name := strings.TrimSpace(t.Name)
-		switch {
-		case name == "":
-			problems = append(problems, fmt.Sprintf("%s: %s has no name", key, t.ID))
-		case record.IsClaude(name):
-			problems = append(problems, fmt.Sprintf("%s: %s is named Claude, the name Claude goes by", key, t.ID))
+		if err := record.CheckName(name); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %s: %v", key, t.ID, err))
+			name = ""
 		}
 		out = append(out, record.Named[T]{ID: id, Name: name})
 	}
@@ -281,9 +194,9 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 }
 
 // twice are the problems of one person or contact listed twice, as a
-// union merge of two changes to one line leaves them: an id on two lines,
-// and a name both a person's and a contact's. Each names the lines, to keep
-// one. An entry whose id or name is a problem of its own is passed over, so
+// union merge of one entry changed on both sides leaves them: an id on two
+// lines, and a name both a person's and a contact's. Each names the lines,
+// to keep one. An entry whose id or name is a problem of its own is passed over, so
 // only that problem is named.
 func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact]) []string {
 	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts)), unread)
@@ -299,14 +212,16 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 			}
 		}
 		if len(names) > 1 {
-			problems = append(problems, listedTwice(n.ID, names))
+			problems = append(problems, listedTwice(n.ID, names, "keep the line with the name they go by now"))
 		}
 	}
-	for _, p := range persons {
-		for _, c := range contacts {
-			if !unread(asString(p)) && !unread(asString(c)) && strings.EqualFold(p.Name, c.Name) {
-				problems = append(problems, listedTwice(p.Name, []string{string(p.ID), string(c.ID)}))
-			}
+	people := record.NewPeople(slices.DeleteFunc(slices.Clone(persons), func(p record.Named[record.Person]) bool { return unread(asString(p)) }), nil)
+	for _, c := range contacts {
+		if unread(asString(c)) {
+			continue
+		}
+		if shared, ok := errors.AsType[*record.SharedNameError](people.CheckContactName(c.Name)); ok {
+			problems = append(problems, listedTwice(shared.Name, append(shared.IDs, string(c.ID)), "keep one line"))
 		}
 	}
 	return problems
@@ -317,13 +232,13 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 func unread(n record.Named[string]) bool { return n.ID == "" || n.Name == "" }
 
 // listedTwice is the problem of what, an id or a name, listed on the lines
-// of each of as, and its mend.
-func listedTwice(what string, as []string) string {
+// of each of as, and mend, its mend.
+func listedTwice(what string, as []string, mend string) string {
 	times := "twice"
 	if len(as) > 2 {
 		times = fmt.Sprintf("%d times", len(as))
 	}
-	return fmt.Sprintf("%s is listed %s, as %s: keep one line", what, times, record.AndList(as))
+	return fmt.Sprintf("%s is listed %s, as %s: %s", what, times, record.AndList(as), mend)
 }
 
 // asStrings are list's people or contacts, their ids as strings.
@@ -346,27 +261,4 @@ func encoder(w io.Writer) *toml.Encoder {
 	enc := toml.NewEncoder(w)
 	enc.Indent = ""
 	return enc
-}
-
-// formerLine is a line setting the owner, or people as a list of names on
-// the one line, as before format 7: its key, then anything to its end.
-var formerLine = regexp.MustCompile(`^[ \t]*(?:owner|people)[ \t]*=[^\n]*\n?$`)
-
-// DropFormer is text, the text of .ledger.toml before format 7, with its
-// owner and its people, each on a line of its own, taken out, every other
-// line kept as written: the settings of format 7, as its migration makes
-// them, PeopleFile listing the people. It refuses settings whose people run
-// over more than one line.
-func DropFormer(text []byte) ([]byte, error) {
-	var out []byte
-	for line := range bytes.Lines(text) {
-		if !formerLine.Match(line) {
-			out = append(out, line...)
-		}
-	}
-	var w settingsTOML
-	if _, err := toml.Decode(string(out), &w); err != nil || w.Owner != "" || w.People.given() {
-		return nil, fmt.Errorf("%s: owner and people aren't each on a line of their own, as people = [\"Dalia\"], so they can't be moved: put each on one line, then run ledger migrate again", File)
-	}
-	return out, nil
 }
