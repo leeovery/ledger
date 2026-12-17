@@ -72,10 +72,10 @@ If a merge brings in lines from before format 7, the hooks and `ledger check` re
 
 A rebase, a cherry-pick, a squash or a popped stash is refused the same way, with an undo of its own. Every machine migrates a branch the same way, so the migrated branch then merges as one.
 
-A merge made without the hooks, such as one made with `git merge --no-verify`, is refused at the next check, commit or push. Before you push it, the undo resets to before the merge:
+A merge made without the hooks, such as one made with `git merge --no-verify`, is refused at the next check, commit or push. The undo resets to before the merge, so it works only before you push it:
 
 ```text
-.ledger/record.jsonl: holds lines from before format 7, this branch's own, as it was at format 6, not yet migrated, when a merge made without Ledger's hooks joined main, which had: undo the merge, keeping what isn't committed, with git reset --keep HEAD^; then run ledger migrate here and commit, and merge main again
+.ledger/record.jsonl: holds lines from before format 7, this branch's own, as it was at format 6, not yet migrated, when a merge made without Ledger's hooks joined main, which had migrated: undo the merge before it's pushed, keeping what isn't committed, with git reset --keep HEAD^; then run ledger migrate here and commit, and merge main again
 ```
 
 To avoid it, migrate the branch you merge into before you merge a migrated branch into it.
