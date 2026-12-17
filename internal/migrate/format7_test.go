@@ -175,12 +175,13 @@ func TestMigrationToFormat7RenamesALiveSpecNamedAsABuiltSpecIsToTheFirstFreeName
 	write(t, p.Root, ".ledger/specs/first.md", "# First, again\n")
 	write(t, p.Root, ".ledger/specs/first-2.md", "# First, the second\n")
 	write(t, p.Root, logFile, format6Log+
-		`{"type":"finding","id":"F2","date":"2026-12-02","by":"Claude","said":"history/old.md#a","area":"ipad","text":"f","known":"read","evidence":["specs/first.md"]}`+"\n")
+		`{"type":"finding","id":"F2","date":"2026-12-02","by":"Claude","said":"history/old.md#a","area":"ipad","text":"f","known":"read","evidence":["specs/first.md"]}`+"\n"+
+		citingFirst+"\n")
 
 	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 	const renamed = "; renamed .ledger/specs/first.md to .ledger/specs/first-3.md, as the built spec specs/built/first.md has its name, " +
-		"and the record names a spec by its name, live or built; the entries whose evidence named it name it first-3"
+		"and the record names a spec by its name, live or built; the entries whose evidence named it name it first-3, and each cites of a heading in it cites it there"
 	if err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, renamed) {
 		t.Fatalf("Migrate() = %+v, %v; want what it did to hold %q", r, err, renamed)
 	}
@@ -191,10 +192,18 @@ func TestMigrationToFormat7RenamesALiveSpecNamedAsABuiltSpecIsToTheFirstFreeName
 		t.Errorf("specs/first.md is still there once renamed: %v", err)
 	}
 	log := read(t, p.Root, logFile)
-	if !strings.Contains(log, `"specs":["keys","first"]`) || !strings.HasSuffix(log, `"specs":["first-3"]}`+"\n") {
+	if !strings.Contains(log, `"specs":["keys","first"]`) || !strings.Contains(log, `"specs":["first-3"]}`+"\n") {
 		t.Errorf("the log reads\n%s\nwant D2 naming the built spec first, and F2 the live one, first-3", log)
 	}
+	if want := `"cites":["specs/first-3.md#plan","specs/built/first.md#plan"]}` + "\n"; !strings.HasSuffix(log, want) {
+		t.Errorf("the log reads\n%s\nwant F3 to cite the live spec's heading at its new name, and the built one's as it was: %s", log, want)
+	}
 }
+
+// citingFirst is a finding, F3, citing a heading of the live spec first,
+// then the built one's of that name.
+const citingFirst = `{"type":"finding","id":"F3","date":"2026-12-02","by":"Claude","said":"history/old.md#a","area":"ipad","text":"f","known":"read",` +
+	`"cites":["specs/first.md#plan","specs/built/first.md#plan"]}`
 
 func TestMigrationToFormat7NamesEachPageAndCLAUDEmdThatNamesSessionFilesByTheOldLayout(t *testing.T) {
 	p := format6(t)
@@ -508,11 +517,15 @@ func TestCurrentReadsACommitAtFormat6AsTheMigrationWritesItButItsAccessFiles(t *
 func TestCurrentRenamesALiveSpecNamedAsABuiltSpecIsAsTheMigrationDoes(t *testing.T) {
 	p := format6(t)
 	write(t, p.Root, ".ledger/specs/first.md", "# First, again\n")
+	write(t, p.Root, logFile, format6Log+citingFirst+"\n")
 
 	got, err := migrate.Current(migrate.Migrations(), p, committedTree(t, p.Root))
 
 	if f := filesOf(t, got); err != nil || f[".ledger/specs/first-2.md"] != "# First, again\n" || f[".ledger/specs/first.md"] != "" {
 		t.Errorf("Current() = %q, %v; want the live spec first at first-2", f, err)
+	}
+	if log := filesOf(t, got)[logFile]; !strings.Contains(log, `"cites":["specs/first-2.md#plan","specs/built/first.md#plan"]`) {
+		t.Errorf("Current() reads the log\n%s\nwant F3 to cite the live spec's heading at first-2", log)
 	}
 }
 

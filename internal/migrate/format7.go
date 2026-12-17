@@ -271,6 +271,23 @@ func specRenames(in Texts) map[record.SpecName]record.SpecName {
 	return renames
 }
 
+// specPlace is p, a said or cites, naming a heading in a live spec the
+// migration renames by the spec's new path, as specsOutOf names it in
+// evidence: a cites of the old path would follow the spec into the built
+// specs (D69), and so name the built spec of that name. Any other place is
+// as it is.
+func (m peopleMove) specPlace(p record.Place) record.Place {
+	file, heading, ok := strings.Cut(p.Frozen, "#")
+	name, named := record.SpecNameOf(file)
+	if !ok || !named || !record.IsLiveSpec(path.Join(project.Dir, file)) {
+		return p
+	}
+	if to, renamed := m.specs[name]; renamed {
+		p.Frozen = to.Live() + "#" + heading
+	}
+	return p
+}
+
 // liveSpecFile is where the live spec named name lies, from the
 // repository's root.
 func liveSpecFile(name record.SpecName) string {
@@ -497,7 +514,8 @@ func (m peopleMove) line(raw string, e, after record.Entry) (string, error) {
 
 // entry is e as format 7 writes it: each part only a log before format 7
 // writes, as oldParts lists them, rewritten, then the former owner named by
-// id in agreed; and whether it stays. An agree whose every decision became
+// id in agreed, and each heading of a live spec it renames named at its new
+// path; and whether it stays. An agree whose every decision became
 // its own author's goes. byOf holds the author of each decision before it,
 // by id, as rewritten. An entry with no such part is as it is.
 func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (record.Entry, bool) {
@@ -509,7 +527,7 @@ func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (rec
 			e = part.rewrite(m, e)
 		}
 	}
-	e = m.agreedByID(e)
+	e = withPlaces(m.agreedByID(e), m.specPlace)
 	if e.Type != record.TypeAgree {
 		return e, true
 	}
@@ -700,7 +718,7 @@ func (m peopleMove) did(n counts, moved map[string]string, left []string) string
 	}
 	for _, from := range slices.Sorted(maps.Keys(m.specs)) {
 		fmt.Fprintf(&did, "; renamed %s to %s, as the built spec %s has its name, and the record names a spec by its name, live or built; "+
-			"the entries whose evidence named it name it %s", liveSpecFile(from), liveSpecFile(m.specs[from]), from.Built(), m.specs[from])
+			"the entries whose evidence named it name it %s, and each cites of a heading in it cites it there", liveSpecFile(from), liveSpecFile(m.specs[from]), from.Built(), m.specs[from])
 	}
 	if len(m.sessions) > 0 {
 		fmt.Fprintf(&did, "; moved %s into %s/<year>/<month>/<day>-%s.md, as %s's", countOf(len(m.sessions), "session file"), project.SessionsDir, m.owner.ID, m.owner.Name)
