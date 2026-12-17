@@ -39,7 +39,7 @@ func TestParseHolderIDReadsAPersonsIDOrAServicesAlone(t *testing.T) {
 }
 
 func TestCheckNameRefusesANameShapedAsAServicesID(t *testing.T) {
-	want := "s5bcde is shaped as a service's id, and no one goes by an id as their name"
+	want := "s5bcde is shaped as a service's id, and an id is never a name"
 	if err := CheckName("s5bcde"); err == nil || err.Error() != want {
 		t.Errorf("CheckName(s5bcde) = %v, want %q", err, want)
 	}
@@ -58,11 +58,14 @@ func TestEachKindsNameCheckRefusesAServicesNameAndAServiceTheOthers(t *testing.T
 		{"a service's name for a contact", People.CheckContactName, "GitHub Checks", "GitHub checks is a service's name, as s4abcd, and a person, a contact and a service never share a name"},
 		{"a person's name for a service", People.CheckServiceName, "dalia", "Dalia is the name of one of the people, as p7dxw2, and a person, a contact and a service never share a name"},
 		{"a contact's name for a service", People.CheckServiceName, "Counsel", "counsel is a contact's name, as c7hw2d, and a person, a contact and a service never share a name"},
+		{"another service's name for a service", People.CheckServiceName, "github CHECKS", "GitHub checks is a service's name, as s4abcd, and no two services share one"},
+		{"a removed service's name for a service", People.CheckServiceName, "nightly audit", "Nightly audit is a service's name, as s5bcde, and no two services share one"},
 		{"no one's for a service", People.CheckServiceName, "Nightly build", ""},
 	}
+	people := serving().WithServices([]Named[Service]{{ID: githubChecks, Name: "GitHub checks"}, {ID: "s5bcde", Name: "Nightly audit", Left: "2026-12-17"}})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := errText(tt.check(serving(), tt.word)); got != tt.want {
+			if got := errText(tt.check(people, tt.word)); got != tt.want {
 				t.Errorf("checking %q = %q, want %q", tt.word, got, tt.want)
 			}
 		})
@@ -107,6 +110,18 @@ func TestHoldsIsOneOfThePeopleOrAService(t *testing.T) {
 	}
 	if !people.HasService(githubChecks) {
 		t.Errorf("With(Dana) lost the services: %+v", people.Services())
+	}
+}
+
+// Gone is the one test of a holder no longer holding access: one of the
+// people who has left, or a service removed (D3nyz2, D3kx4v).
+func TestGoneIsOneOfThePeopleWhoHasLeftOrAServiceRemoved(t *testing.T) {
+	people := serving().With(Named[Person]{ID: "p3t6h5", Name: "Dana", Left: "2026-12-17"}).
+		WithServices([]Named[Service]{{ID: githubChecks, Name: "GitHub checks"}, {ID: "s5bcde", Name: "Nightly audit", Left: "2026-12-17"}})
+	for h, want := range map[Holder]bool{"p4tq8n": false, "p3t6h5": true, "s4abcd": false, "s5bcde": true, "s6cdef": false, "p8nbdy": false} {
+		if got := people.Gone(h); got != want {
+			t.Errorf("Gone(%s) = %v, want %v", h, got, want)
+		}
 	}
 }
 

@@ -162,7 +162,7 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a name shaped as an id",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"p7dxw2\" },\n]\n",
-			want: ".ledger/people.toml: people: p4tq8n: p7dxw2 is shaped as a person's id, and no one goes by an id as their name",
+			want: ".ledger/people.toml: people: p4tq8n: p7dxw2 is shaped as a person's id, and an id is never a name",
 		},
 		{
 			name: "a service's id not of a service's shape",
@@ -177,12 +177,42 @@ func TestParsePeopleRefuses(t *testing.T) {
 		{
 			name: "a name shaped as a service's id",
 			text: "services = [\n  { id = \"s4abcd\", name = \"s5bcde\" },\n]\n",
-			want: ".ledger/people.toml: services: s4abcd: s5bcde is shaped as a service's id, and no one goes by an id as their name",
+			want: ".ledger/people.toml: services: s4abcd: s5bcde is shaped as a service's id, and an id is never a name",
 		},
 		{
 			name: "a service's id listed twice",
 			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\" },\n  { id = \"s4abcd\", name = \"CI\" },\n]\n",
-			want: ".ledger/people.toml: s4abcd is listed twice, as GitHub checks and CI: keep the line with the name they go by now",
+			want: ".ledger/people.toml: s4abcd is listed twice, as GitHub checks and CI: keep the line with the name it goes by now",
+		},
+		{
+			name: "a service's id listed twice, renamed on one branch and removed on another",
+			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\", removed = 2026-12-17 },\n  { id = \"s4abcd\", name = \"CI\" },\n]\n",
+			want: ".ledger/people.toml: s4abcd is listed twice, as GitHub checks and CI: keep one line, with the name it goes by now and removed = 2026-12-17, the earlier day it was removed",
+		},
+		{
+			name: "a service's id listed twice, removed on two days",
+			text: "services = [\n  { id = \"s4abcd\", name = \"CI\", removed = 2026-12-18 },\n  { id = \"s4abcd\", name = \"CI\", removed = 2026-12-17 },\n]\n",
+			want: ".ledger/people.toml: s4abcd is listed twice, as CI and CI: keep one line, with the name it goes by now and removed = 2026-12-17, the earlier day it was removed",
+		},
+		{
+			name: "two services of one name, one of them removed",
+			text: "services = [\n  { id = \"s4abcd\", name = \"CI\", removed = 2026-12-17 },\n  { id = \"s5bcde\", name = \"ci\" },\n]\n",
+			want: ".ledger/people.toml: CI is listed twice, as s4abcd and s5bcde: keep one line",
+		},
+		{
+			name: "a service's removed that isn't a date",
+			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\", removed = \"2026-12-17\" },\n]\n",
+			want: ".ledger/people.toml: services: s4abcd: removed is \"2026-12-17\", and is the day it was removed, as a date, with no quotes, such as removed = 2026-12-17",
+		},
+		{
+			name: "a person marked removed",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Lee\", removed = 2026-12-17 },\n]\n",
+			want: `.ledger/people.toml: unknown key "people.removed"`,
+		},
+		{
+			name: "a contact marked removed",
+			text: "contacts = [\n  { id = \"c7hw2d\", name = \"counsel\", removed = 2026-12-17 },\n]\n",
+			want: `.ledger/people.toml: unknown key "contacts.removed"`,
 		},
 		{
 			name: "a service named as one of the people",
@@ -423,19 +453,40 @@ func TestAddServiceRefusesAServicesNameAnotherGoesBy(t *testing.T) {
 	}
 }
 
-func TestRemoveServiceTakesItsLineOut(t *testing.T) {
-	got, err := RemoveService([]byte(withNightly), "s4abcd")
+// withChecksRemoved is withNightly with GitHub checks marked removed on 17
+// Dec.
+var withChecksRemoved = strings.Replace(withNightly, `name = "GitHub checks" }`, `name = "GitHub checks", removed = 2026-12-17 }`, 1)
 
-	want := strings.Replace(withNightly, "  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n", "", 1)
-	if err != nil || string(got) != want {
-		t.Errorf("RemoveService(s4abcd) = %q, %v; want %q", got, err, want)
+// A removed service keeps its line, as one taken out comes back in a merge
+// by union (D3kx4v).
+func TestMarkRemovedMarksTheServicesLineKeepingIt(t *testing.T) {
+	got, err := MarkRemoved([]byte(withNightly), "s4abcd", "2026-12-17")
+
+	if err != nil || string(got) != withChecksRemoved {
+		t.Errorf("MarkRemoved(s4abcd) = %q, %v; want %q", got, err, withChecksRemoved)
+	}
+	who, err := ParsePeople(got)
+	if want := (record.Named[record.Service]{ID: "s4abcd", Name: "GitHub checks", Left: "2026-12-17"}); err != nil || who.Services[0] != want {
+		t.Errorf("ParsePeople() of a removed service = %+v, %v; want %+v", who.Services, err, want)
 	}
 }
 
-func TestRemoveServiceRefusesAnIDNoServiceHas(t *testing.T) {
+func TestBringBackTakesTheMarkOffARemovedService(t *testing.T) {
+	got, err := BringBack([]byte(withChecksRemoved), "s4abcd")
+
+	if err != nil || string(got) != withNightly {
+		t.Errorf("BringBack(s4abcd) = %q, %v; want %q", got, err, withNightly)
+	}
+}
+
+func TestMarkRemovedAndBringBackRefuseAnIDNoServiceHas(t *testing.T) {
 	for _, id := range []record.Service{"s9gxne", "p4tq8n"} {
-		if _, err := RemoveService([]byte(listed), id); err == nil || err.Error() != ".ledger/people.toml lists no service as "+string(id) {
-			t.Errorf("RemoveService(%s) error = %v, want it refused, as no service", id, err)
+		want := ".ledger/people.toml lists no service as " + string(id)
+		if _, err := MarkRemoved([]byte(listed), id, "2026-12-17"); err == nil || err.Error() != want {
+			t.Errorf("MarkRemoved(%s) error = %v, want %q", id, err, want)
+		}
+		if _, err := BringBack([]byte(listed), id); err == nil || err.Error() != want {
+			t.Errorf("BringBack(%s) error = %v, want %q", id, err, want)
 		}
 	}
 }

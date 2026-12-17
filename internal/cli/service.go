@@ -31,9 +31,10 @@ func newServiceAddCommand(deps Deps) *cobra.Command {
 		Long: "List a service in .ledger/people.toml: something that isn't a person, such as a check on GitHub, which holds a key of its own. " +
 			"It gives the service a new id, locks the record's ring of project keys for KEY, an age post-quantum public key as ledger key new prints it, " +
 			"in the service's access file, .ledger/access/ID, and stages both; it commits nothing. " +
+			"Where a service removed goes by NAME, it brings that one back, its id kept and its removed mark taken off. " +
 			"The service opens the record with its private key in LEDGER_KEY. A service is never the person at the keyboard, never joins, and is named in no entry. " +
 			"It refuses where the record isn't encrypted, as a service is there only to hold access, or is locked on this machine; " +
-			"a name nothing can go by, or one a service, a contact or one of the people goes by already; and a KEY that isn't an age post-quantum public key.",
+			"a name nothing can go by, or one a service still listed, a contact or one of the people goes by already; and a KEY that isn't an age post-quantum public key.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -58,7 +59,11 @@ func newServiceAddCommand(deps Deps) *cobra.Command {
 func writeServiceAdded(w io.Writer, added people.ServiceChanged) error {
 	out := &lines{w: w}
 	s, file := added.Service, access.Path(record.Holder(added.Service.ID))
-	out.say("listed %s among the services in %s, as %s, and staged it", s.Name, settings.PeopleFile, s.ID)
+	if added.Back {
+		out.say("brought %s back among the services in %s, as %s, and staged it", s.Name, settings.PeopleFile, s.ID)
+	} else {
+		out.say("listed %s among the services in %s, as %s, and staged it", s.Name, settings.PeopleFile, s.ID)
+	}
 	out.say("locked the ring for %s, in %s, and staged it", s.Name, file)
 	out.say("next: commit %s and %s, and push", settings.PeopleFile, file)
 	out.say("the service opens the record with its private key in LEDGER_KEY, kept wherever it keeps its secrets")
@@ -68,13 +73,14 @@ func writeServiceAdded(w io.Writer, added people.ServiceChanged) error {
 func newServiceRemoveCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove NAME",
-		Short: "Take a service out: its access, a new project key, and its line in the people file",
+		Short: "Take a service out: its access, a new project key, and its line in the people file marked removed",
 		Long: "Take a service out of the project, NAME being its name or id: remove its access file, .ledger/access/ID, " +
 			"and where the record is encrypted, add a new project key to the ring and lock the ring again for every access file left, " +
-			"so its key opens nothing recorded after; then take its line out of .ledger/people.toml, as no entry names a service. " +
+			"so its key opens nothing recorded after; then mark its line in .ledger/people.toml removed = YYYY-MM-DD, today. " +
+			"The line stays, as a person's does once they leave, and ledger service add NAME KEY brings it back. " +
 			"It stages what it writes, and commits nothing. " +
-			"It refuses a name or id no service has, one of the people, who leave with ledger leave, a contact and Claude; " +
-			"where the record is encrypted, it refuses where the record is locked on this machine, and where the service's is the last access file.",
+			"It refuses a name or id no service has, one of the people, a contact and Claude, and a service removed already; " +
+			"where the record is encrypted, it refuses where the record is locked on this machine, and where no person's access file would be left.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -108,7 +114,7 @@ func writeServiceRemoved(w io.Writer, removed people.ServiceChanged, people reco
 		sayChanged(out, removed.Access)
 		staged = append(staged, access.Dir+"/")
 	}
-	out.say("took %s out of the services in %s, and staged it", removed.Service.Name, settings.PeopleFile)
+	out.say("marked %s as removed, on %s, in %s, and staged it", removed.Service.Name, removed.Service.Left, settings.PeopleFile)
 	out.say("next: commit %s, and push", record.AndList(staged))
 	saySealing(out, removed.Access)
 	return out.err

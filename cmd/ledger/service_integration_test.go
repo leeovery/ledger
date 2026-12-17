@@ -117,15 +117,15 @@ func TestAServiceAddedOpensTheRecordWithLEDGER_KEYAloneAndRemovedOpensNothingAft
 	want = "removed .ledger/access/" + id + ", the access file of GitHub checks\n" +
 		"made the project key " + key + ", and locked the ring again for Lee\n" +
 		"staged .ledger/access/\n" +
-		"took GitHub checks out of the services in .ledger/people.toml, and staged it\n" +
+		"marked GitHub checks as removed, on " + today() + ", in .ledger/people.toml, and staged it\n" +
 		"next: commit .ledger/people.toml and .ledger/access/, and push\n" +
 		"new lines seal with " + key + " here at once, and on other machines once it reaches the default branch\n"
 	if stdout != want {
 		t.Errorf("ledger service remove = %q, want %q", stdout, want)
 	}
 	p.commit("GitHub checks removed")
-	if people := p.read(peopleFile); strings.Contains(people, id) {
-		t.Errorf("the people file after ledger service remove reads %q, want the service's line gone", people)
+	if people := p.read(peopleFile); !strings.Contains(people, `{ id = "`+id+`", name = "GitHub checks", removed = `) {
+		t.Errorf("the people file after ledger service remove reads %q, want the service's line kept, marked removed", people)
 	}
 	p.decide("after the service", "the-ipad-key", "")
 	p.commit("a line after")
@@ -194,5 +194,154 @@ func TestAServiceIsNeverJoinedLeftOrNamedInAnEntry(t *testing.T) {
 	entry := `{"type":"decision","by":"GitHub checks","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"ipad","title":"t","text":"x"}`
 	if code, _, stderr := p.ledger(entry, "add"); code != 1 || !strings.Contains(stderr, "by names GitHub checks, a service, which holds access and is named by no entry") {
 		t.Errorf("ledger add by GitHub checks = %d, stderr %q; want it refused, naming the service", code, stderr)
+	}
+}
+
+// The access reviewer's case: Sam and a service hold access, and a branch
+// rotates while main removes the service. Its line kept, marked removed,
+// the merge settles with a rotate, which leaves the service's access file
+// out, so its key opens nothing recorded after (D3kx4v).
+func TestAServiceRemovedOnMainWhileABranchRotatesSettlesWithARotate(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.giveSam()
+	audit := p.newService()
+	id := servicesID(t, p.mustLedger("service", "add", "Nightly audit", audit.public))
+	p.commit("Nightly audit given access")
+	p.git("push", "-q", "origin", "main")
+	clone := p.servicesClone(audit)
+	p.readsAll(audit, clone, "first")
+	p.git("checkout", "-q", "-b", "rotated")
+	p.mustLedger("access", "rotate")
+	p.commit("rotated")
+	p.git("checkout", "-q", "main")
+	p.mustLedger("service", "remove", "Nightly audit")
+	p.commit("Nightly audit removed")
+
+	if out, err := p.gitMay("merge", "-q", "--no-edit", "rotated"); err == nil {
+		t.Fatalf("git merge of a rotate into a service's removal = %q, want it stopped for a rotate", out)
+	}
+	key := newestKey(t, p.mustLedger("access", "rotate"))
+	if out, err := p.gitMay("commit", "-q", "--no-edit"); err != nil {
+		t.Fatalf("git commit of the merge once rotated = %v, %q; want it through", err, out)
+	}
+
+	if people := p.read(peopleFile); strings.Count(people, id) != 1 || !strings.Contains(people, `name = "Nightly audit", removed = `) {
+		t.Errorf("the people file after the merge reads %q, want Nightly audit listed once, marked removed", people)
+	}
+	if held := p.git("ls-files", ".ledger/access"); strings.Contains(held, id) {
+		t.Errorf("the merge holds %q, want Nightly audit's access file out", held)
+	}
+	if code, stdout, stderr := p.ledger("", "check"); code != 0 {
+		t.Errorf("ledger check after the merge = %d, stdout %q, stderr %q; want 0", code, stdout, stderr)
+	}
+	p.decide("after the merge", "the-ipad-key", "")
+	p.commit("after the merge")
+	p.git("push", "-q", "origin", "main")
+	p.asService(audit, func() { p.gitAt(clone, "pull", "-q", "--ff-only") })
+	if last := lastLine(read(t, filepath.Join(clone, logFile))); !strings.HasPrefix(last, "L1:"+key+":") {
+		t.Errorf("the service's clone reads the line recorded after the merge as %q, want it sealed with %s", last, key)
+	}
+}
+
+// A service removed on main while another is added on a branch: the merge,
+// settled with a rotate, lists both, the removed one still marked, and
+// adding a service by its name brings that one back rather than listing a
+// second (D3kx4v).
+func TestAServiceRemovedOnMainWhileAnotherIsAddedOnABranchMergesWithBothLinesRight(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	audit, checks := p.newService(), p.newService()
+	auditID := servicesID(t, p.mustLedger("service", "add", "Nightly audit", audit.public))
+	p.commit("Nightly audit given access")
+	p.git("checkout", "-q", "-b", "checks")
+	checksID := servicesID(t, p.mustLedger("service", "add", "GitHub checks", checks.public))
+	p.commit("GitHub checks given access")
+	p.git("checkout", "-q", "main")
+	p.mustLedger("service", "remove", "Nightly audit")
+	p.commit("Nightly audit removed")
+
+	if out, err := p.gitMay("merge", "-q", "--no-edit", "checks"); err == nil {
+		t.Fatalf("git merge of a service added into another's removal = %q, want it stopped for a rotate", out)
+	}
+	p.mustLedger("access", "rotate")
+	if out, err := p.gitMay("commit", "-q", "--no-edit"); err != nil {
+		t.Fatalf("git commit of the merge once rotated = %v, %q; want it through", err, out)
+	}
+
+	people := p.read(peopleFile)
+	removed, kept := `{ id = "`+auditID+`", name = "Nightly audit", removed = `, `{ id = "`+checksID+`", name = "GitHub checks" },`
+	if strings.Count(people, auditID) != 1 || !strings.Contains(people, removed) || !strings.Contains(people, kept) {
+		t.Errorf("the people file after the merge reads %q, want Nightly audit once, marked removed, and GitHub checks", people)
+	}
+	if held := p.git("ls-files", ".ledger/access"); strings.Contains(held, auditID) || !strings.Contains(held, checksID) {
+		t.Errorf("the merge holds %q, want GitHub checks' access file, and Nightly audit's out", held)
+	}
+	stdout := p.mustLedger("service", "add", "nightly audit", p.newService().public)
+	if back := servicesID(t, stdout); back != auditID || !strings.HasPrefix(stdout, "brought Nightly audit back among the services") {
+		t.Errorf("ledger service add of a removed service's name = %q, want Nightly audit brought back, as %s", stdout, auditID)
+	}
+}
+
+// A removed service brought back with a new key reads again what's recorded
+// after, its line no longer marked, its id kept (D3kx4v).
+func TestAServiceRemovedThenBroughtBackOpensWhatsRecordedAfter(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	id := servicesID(t, p.mustLedger("service", "add", "Nightly audit", p.newService().public))
+	p.commit("Nightly audit given access")
+	p.mustLedger("service", "remove", "Nightly audit")
+	p.commit("Nightly audit removed")
+	if code, _, stderr := p.ledger("", "service", "remove", "Nightly audit"); code != 1 || !strings.HasPrefix(stderr, "ledger: Nightly audit was removed already, on "+today()+"\n") {
+		t.Errorf("ledger service remove of a service removed = %d, stderr %q; want it refused, saying so", code, stderr)
+	}
+	audit := p.newService()
+
+	stdout := p.mustLedger("service", "add", "Nightly audit", audit.public)
+
+	want := "brought Nightly audit back among the services in .ledger/people.toml, as " + id + ", and staged it\n" +
+		"locked the ring for Nightly audit, in .ledger/access/" + id + ", and staged it\n"
+	if !strings.HasPrefix(stdout, want) {
+		t.Errorf("ledger service add of Nightly audit, removed = %q, want it opening %q", stdout, want)
+	}
+	if people := p.read(peopleFile); !strings.Contains(people, `{ id = "`+id+`", name = "Nightly audit" },`) {
+		t.Errorf("the people file after bringing Nightly audit back reads %q, want its line, no longer marked", people)
+	}
+	p.commit("Nightly audit brought back")
+	p.decide("after it came back", "the-ipad-key", "")
+	p.commit("a line after")
+	p.git("push", "-q", "origin", "main")
+	p.readsAll(audit, p.servicesClone(audit), "first", "after it came back")
+}
+
+// A service's key never joins, nor keeps the record open: a fresh clone
+// with LEDGER_KEY set to a service's key can't join as a person, and the
+// last of the people's access files is never taken away beside a
+// service's (D7nsx4, D9ns72).
+func TestAServicesKeyNeitherJoinsNorCountsAsThePeoplesLastAccess(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	audit := p.newService()
+	p.mustLedger("service", "add", "Nightly audit", audit.public)
+	p.commit("Nightly audit given access")
+	p.git("push", "-q", "origin", "main")
+	clone := p.servicesClone(audit)
+	p.readsAll(audit, clone, "first")
+
+	var code int
+	var stdout, stderr string
+	p.asService(audit, func() {
+		p.cd(clone)
+		defer p.cd(p.root)
+		code, stdout, stderr = p.ledger("", "join", "--name", "Pat")
+	})
+	if want := "ledger: the keys here open no person's access file, only that of the service Nightly audit, and a service's key is never a person's\n"; code != 1 || stdout != "" || !strings.HasPrefix(stderr, want) {
+		t.Errorf("ledger join, LEDGER_KEY a service's key = %d, stdout %q, stderr %q; want 1, nothing, and %q", code, stdout, stderr, want)
+	}
+	if people := read(t, filepath.Join(clone, filepath.FromSlash(peopleFile))); strings.Contains(people, "Pat") {
+		t.Errorf("the clone's people file after a refused join reads %q, want no Pat", people)
+	}
+	if code, _, stderr := p.ledger("", "access", "remove", "Lee"); code != 1 || !strings.HasPrefix(stderr, "ledger: taking away the access file of Lee would leave none of the people's") {
+		t.Errorf("ledger access remove Lee, Nightly audit holding access = %d, stderr %q; want it refused, as a service's access never counts", code, stderr)
 	}
 }

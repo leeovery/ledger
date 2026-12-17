@@ -235,8 +235,8 @@ func TestCheckNameRefusesANameNoOneCanGoBy(t *testing.T) {
 	}{
 		{" ", "no name is given"},
 		{"claude", "no one but Claude goes by the name Claude"},
-		{"p4tq8n", "p4tq8n is shaped as a person's id, and no one goes by an id as their name"},
-		{" c7hw2d ", "c7hw2d is shaped as a contact's id, and no one goes by an id as their name"},
+		{"p4tq8n", "p4tq8n is shaped as a person's id, and an id is never a name"},
+		{" c7hw2d ", "c7hw2d is shaped as a contact's id, and an id is never a name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {

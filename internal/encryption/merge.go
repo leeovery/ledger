@@ -28,7 +28,7 @@ import (
 // list, as reading .ledger/access does; a merge of three or more commits;
 // a fault in a side's access files, naming the side; as access.Merged
 // refuses; where the keys here open neither side's ring, or one side's
-// alone; and where the merge keeps no access file.
+// alone; and where the merge keeps none of the people's access files.
 func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.Identity, s git.Sides) (Changed, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return Changed{}, err
@@ -63,8 +63,11 @@ func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.I
 	if err != nil {
 		return Changed{}, err
 	}
-	if len(cur.accessFiles()) == 0 {
+	switch {
+	case len(cur.accessFiles()) == 0:
 		return Changed{}, errNoneKept
+	case len(cur.personsAccess()) == 0:
+		return Changed{}, errNoPersonKept
 	}
 	ch, done, err := a.relocked(cur, "ledger access rotate")
 	if err != nil {
@@ -88,12 +91,24 @@ func (a Access) rotateMerge(ctx context.Context, p project.Project, held []age.I
 	return done, nil
 }
 
+// keepOneAgain is the fix of a merge keeping none of the people's access
+// files.
+const keepOneAgain = "undo the merge with git merge --abort; give one of the people access again on one side, with ledger access add NAME KEY, and commit it; then merge again"
+
 // errNoneKept refuses a rotate in a merge that keeps no access file, as
 // each side took away access the other kept: writing none would lock
 // everyone out of the record.
 var errNoneKept error = &refusedError{
 	why: "the merge keeps no access file, as each side took away access the other kept, and writing none would lock everyone out of the record",
-	fix: "undo the merge with git merge --abort; give one of the people access again on one side, with ledger access add NAME KEY, and commit it; then merge again",
+	fix: keepOneAgain,
+}
+
+// errNoPersonKept refuses a rotate in a merge that keeps the access files
+// of services alone, as each side took away access the other kept: writing
+// them would lock every person out of the record (D9ns72).
+var errNoPersonKept error = &refusedError{
+	why: "the merge keeps none of the people's access files, as each side took away access the other kept, and writing the services' alone would lock every person out of the record: " + servicesNoHelp,
+	fix: keepOneAgain,
 }
 
 // merge is the access of a merge under way's sides, as git holds them,

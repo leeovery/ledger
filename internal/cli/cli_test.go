@@ -199,7 +199,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Leaver:         people.Leaver{Git: l.git, Now: now, Access: access},
 		NewContact:     l.newContact,
 		ServiceAdder:   people.ServiceAdder{Git: l.git, NewService: l.newService, Access: access},
-		ServiceRemover: people.ServiceRemover{Git: l.git, Access: access},
+		ServiceRemover: people.ServiceRemover{Git: l.git, Now: now, Access: access},
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext
 	root.SetIn(strings.NewReader(stdin))

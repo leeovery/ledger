@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 
@@ -66,7 +67,13 @@ func (r *revokingService) RemoveService(_ context.Context, _ project.Project, _ 
 }
 
 func (w *world) serviceRemover(access *revokingService) people.ServiceRemover {
-	return people.ServiceRemover{Git: w.git, Access: access}
+	return people.ServiceRemover{Git: w.git, Now: func() time.Time { return today }, Access: access}
+}
+
+// checksRemoved is a world's people file with GitHub checks marked removed
+// on day.
+func checksRemoved(day string) string {
+	return strings.Replace(servingPeople, `name = "GitHub checks" }`, `name = "GitHub checks", removed = `+day+` }`, 1)
 }
 
 func TestServiceAddGivesItAccessThenListsItLastAndStagesThePeopleFile(t *testing.T) {
@@ -100,8 +107,8 @@ func TestServiceAddRefusesAndWritesNothing(t *testing.T) {
 		{name: "Claude's name", adds: "claude", want: "no one but Claude goes by the name Claude", fixed: fix},
 		{name: "a person's name", adds: "LEE", want: "Lee is the name of one of the people, as " + lee + ", and a person, a contact and a service never share a name", fixed: fix},
 		{name: "a contact's name", adds: "counsel", want: "counsel is a contact's name, as " + counsel + ", and a person, a contact and a service never share a name", fixed: fix},
-		{name: "a service's name", adds: "github checks", want: "GitHub checks is a service already, as " + githubChecks, fixed: fix},
-		{name: "a name shaped as a person's id", adds: "p8nbdy", want: "p8nbdy is shaped as a person's id, and no one goes by an id as their name", fixed: fix},
+		{name: "a service's name", adds: "github checks", want: "GitHub checks is a service's name, as " + githubChecks + ", and no two services share one", fixed: fix},
+		{name: "a name shaped as a person's id", adds: "p8nbdy", want: "p8nbdy is shaped as a person's id, and an id is never a name", fixed: fix},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,7 +152,9 @@ func TestServiceAddRefusesARecordOfAnOlderFormat(t *testing.T) {
 	}
 }
 
-func TestServiceRemoveTakesItsAccessThenItsLine(t *testing.T) {
+// A removed service keeps its line, marked removed, as a line taken out
+// comes back in a merge by union (D3kx4v).
+func TestServiceRemoveTakesItsAccessThenMarksItsLineRemoved(t *testing.T) {
 	for _, name := range []string{"GitHub checks", "github CHECKS", githubChecks} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t, encrypted).serving(t)
@@ -153,14 +162,45 @@ func TestServiceRemoveTakesItsAccessThenItsLine(t *testing.T) {
 
 			got, err := w.serviceRemover(access).Remove(t.Context(), w.project(t), people.RemoveService{Name: name})
 
-			github := record.Named[record.Service]{ID: githubChecks, Name: "GitHub checks"}
+			github := record.Named[record.Service]{ID: githubChecks, Name: "GitHub checks", Left: "2026-12-17"}
 			if err != nil || got.Service != github || got.Access.Key != "K2" || !slices.Equal(access.took, []record.Service{githubChecks}) {
 				t.Fatalf("Remove(%q) = %+v, %v, taking access from %v; want GitHub checks' access taken, and what that did", name, got, err, access.took)
 			}
-			if got := w.people(t); got != theirPeople || !slices.Contains(w.ran(), stagePeople) {
-				t.Errorf("people file after Remove(%q) = %q, ran %q; want GitHub checks' line gone, %q, staged", name, got, w.ran(), theirPeople)
+			if got, want := w.people(t), checksRemoved("2026-12-17"); got != want || !slices.Contains(w.ran(), stagePeople) {
+				t.Errorf("people file after Remove(%q) = %q, ran %q; want GitHub checks' line marked removed, %q, staged", name, got, w.ran(), want)
 			}
 		})
+	}
+}
+
+func TestServiceRemoveRefusesAServiceRemovedAlready(t *testing.T) {
+	w := newWorld(t, encrypted)
+	write(t, filepath.Join(w.root, ".ledger", "people.toml"), checksRemoved("2026-12-01"))
+	access := &revokingService{}
+
+	_, err := w.serviceRemover(access).Remove(t.Context(), w.project(t), people.RemoveService{Name: "GitHub checks"})
+
+	want, fix := "GitHub checks was removed already, on 2026-12-01", "to bring it back, give it a key again with ledger service add 'GitHub checks' KEY"
+	if err == nil || err.Error() != want || fixOf(err) != fix || len(access.took) != 0 {
+		t.Errorf("Remove(GitHub checks), removed already = %v, fix %q, taking access from %v; want %q, fix %q, and none taken", err, fixOf(err), access.took, want, fix)
+	}
+}
+
+// Adding a service under the name of one removed brings that one back,
+// its id kept, rather than listing a second of one name (D3kx4v).
+func TestServiceAddOfARemovedServicesNameBringsItBack(t *testing.T) {
+	w := newWorld(t, encrypted)
+	write(t, filepath.Join(w.root, ".ledger", "people.toml"), checksRemoved("2026-12-01"))
+	access := &granting{done: encryption.Changed{Locked: []record.Holder{githubChecks}}}
+
+	got, err := w.serviceAdder(access).Add(t.Context(), w.project(t), people.AddService{Name: "github checks", Key: "age1pq1key"})
+
+	github := record.Named[record.Service]{ID: githubChecks, Name: "GitHub checks"}
+	if err != nil || got.Service != github || !got.Back || access.service != github || access.key != "age1pq1key" {
+		t.Fatalf("Add(github checks), removed = %+v, %v, giving %+v access; want GitHub checks brought back, its id kept", got, err, access.service)
+	}
+	if got := w.people(t); got != servingPeople || !slices.Contains(w.ran(), stagePeople) {
+		t.Errorf("people file after bringing GitHub checks back = %q, ran %q; want its mark taken off, %q, staged", got, w.ran(), servingPeople)
 	}
 }
 
@@ -182,8 +222,8 @@ func TestServiceRemoveRefusesWhatIsntAServiceAndWritesNothing(t *testing.T) {
 		fix     string
 	}{
 		{"claude", "Claude is no service, and never holds access", ""},
-		{"Dalia", "Dalia is one of the people, not a service", "mark them as having left with ledger leave Dalia, which takes their access too"},
-		{dalia, dalia + " is one of the people, not a service", "mark them as having left with ledger leave " + dalia + ", which takes their access too"},
+		{"Dalia", "Dalia is one of the people, not a service", ""},
+		{dalia, dalia + " is one of the people, not a service", ""},
 		{"counsel", "counsel is a contact, outside Ledger, not a service", ""},
 		{"s5bcde", "s5bcde isn't a service", "name a service, by its name or its id, as .ledger/people.toml lists the services"},
 	}

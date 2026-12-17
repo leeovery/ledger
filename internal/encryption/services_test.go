@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/encryption"
+	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -38,6 +40,14 @@ func (w *world) serving(t *testing.T) {
 	writeFile(t, filepath.Join(w.root, ".ledger", "people.toml"),
 		w.read(t, ".ledger/people.toml")+"\nservices = [\n  { id = \""+githubID+"\", name = \"GitHub checks\" },\n]\n")
 	w.git.Stdout(stageGitHub, "")
+}
+
+// servingRemoved lists GitHub checks among w's services, removed on 17
+// Dec.
+func (w *world) servingRemoved(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(w.root, ".ledger", "people.toml"),
+		w.read(t, ".ledger/people.toml")+"\nservices = [\n  { id = \""+githubID+"\", name = \"GitHub checks\", removed = 2026-12-17 },\n]\n")
 }
 
 // relocks are the changes of access that lock the ring again for each
@@ -316,4 +326,130 @@ func TestListNamesAServicesAccessFile(t *testing.T) {
 // staged are the git adds e ran.
 func staged(e *encryptedWorld) []string {
 	return slices.DeleteFunc(ran(e.git), func(c string) bool { return len(c) < 4 || c[:4] != "add " })
+}
+
+// The access reviewer's case: a branch rotates while main removes a
+// service. Merged, the service's line marked removed, the rotate in the
+// merge takes its access file out, rather than refusing a merge base whose
+// access file no line lists (D3kx4v).
+func TestRotateInAMergeTakesOutTheAccessFileOfAServiceRemovedOnOneSide(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.servingRemoved(t)
+	checks := newIdentity(t)
+	lee := e.lee.Recipient()
+	ours, theirs := e.newer(t, made.Add(-2*time.Hour)), e.newer(t, made.Add(-time.Hour))
+	base := map[string]string{leeID: string(lockFor(t, e.ring, lee)), githubID: string(lockFor(t, e.ring, checks.Recipient().String()))}
+	branch := map[string]string{leeID: string(lockFor(t, theirs, lee)), githubID: string(lockFor(t, theirs, checks.Recipient().String()))}
+	e.merging(t, base, map[string]string{leeID: string(lockFor(t, ours, lee))}, branch)
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", leeID), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> theirs\n")
+	writeFile(t, filepath.Join(e.root, ".ledger", "access", githubID), branch[githubID])
+
+	got, err := e.access().Rotate(t.Context(), e.project(t), e.held())
+	if err != nil {
+		t.Fatalf("Rotate() in a merge, GitHub checks removed on HEAD's side = %v, want it through", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(e.root, ".ledger", "access", githubID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("GitHub checks' access file after a rotate in the merge: %v, want it taken out", err)
+	}
+	if !got.Merged || !slices.Equal(got.Locked, []record.Holder{leeID}) || !slices.Equal(got.Dropped, []access.Entry{{Holder: githubID}}) {
+		t.Errorf("Rotate() in a merge = %+v, want it merged, locked for Lee alone, and GitHub checks' access file dropped", got)
+	}
+}
+
+func TestEveryChangeOfAccessRefusesTheAccessFileOfAServiceRemoved(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.servingRemoved(t)
+	e.lock(t, githubID, newIdentity(t).Recipient().String())
+
+	_, err := e.access().Rotate(t.Context(), e.project(t), e.held())
+
+	why := ".ledger/access/" + githubID + " is an access file: GitHub checks was removed from the project on 2026-12-17, and a service removed holds no access"
+	if err == nil || err.Error() != why || !strings.HasPrefix(fixOf(err), "take it out with git rm .ledger/access/"+githubID+", then make a new project key with ledger access rotate") {
+		t.Errorf("Rotate() beside a removed service's access file = %v, fix %q; want %q, taken out by hand", err, fixOf(err), why)
+	}
+}
+
+// A service still holding access never counts as the last access file, as
+// its key may live only where no one can read it back: taking away the
+// last of the people's is refused (D9ns72).
+func TestTakingAwayThePeoplesLastAccessFileIsRefusedThoughAServiceHoldsAccess(t *testing.T) {
+	tests := []struct {
+		name string
+		take act
+	}{
+		{"access remove", remove("Lee")},
+		{"leave", func(ctx context.Context, a encryption.Access, p project.Project, held []age.Identity) error {
+			_, err := a.Revoke(ctx, p, held, record.Named[record.Person]{ID: leeID, Name: "Lee"})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.serving(t)
+			e.lock(t, githubID, newIdentity(t).Recipient().String())
+			before := e.accessFiles(t)
+
+			err := tt.take(t.Context(), e.access(), e.project(t), e.held())
+
+			want := "taking away the access file of Lee would leave none of the people's, and lock every person out of the record: " +
+				"a service still holding access is no help, as its key may live only where no one can read it back, such as a repository's secret"
+			fix := "give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY"
+			if err == nil || err.Error() != want || fixOf(err) != fix {
+				t.Errorf("%s of Lee, beside GitHub checks = %v, fix %q; want %q, fix %q", tt.name, err, fixOf(err), want, fix)
+			}
+			if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {
+				t.Errorf("%s of Lee, refused, changed .ledger/access or staged it: ran %q", tt.name, ran(e.git))
+			}
+		})
+	}
+}
+
+// A rotate in a merge keeping a service's access file alone, of the people
+// none, is refused, as keeping none at all is (D9ns72).
+func TestRotateInAMergeKeepingAServicesAccessFileAloneIsRefused(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.serving(t)
+	sam := newIdentity(t)
+	lee, checks := string(lockFor(t, e.ring, e.lee.Recipient())), string(lockFor(t, e.ring, newIdentity(t).Recipient().String()))
+	sams := string(lockFor(t, e.ring, sam.Recipient().String()))
+	e.merging(t, map[string]string{leeID: lee, samID: sams, githubID: checks}, map[string]string{leeID: lee, githubID: checks}, map[string]string{samID: sams, githubID: checks})
+	before := e.accessFiles(t)
+
+	_, err := e.access().Rotate(t.Context(), e.project(t), []age.Identity{e.lee.Identity(), sam})
+
+	want := "the merge keeps none of the people's access files, as each side took away access the other kept, and writing the services' alone would lock every person out of the record: " +
+		"a service still holding access is no help, as its key may live only where no one can read it back, such as a repository's secret"
+	if err == nil || err.Error() != want {
+		t.Errorf("Rotate() in a merge keeping GitHub checks' access file alone = %v, want %q", err, want)
+	}
+	if got := e.accessFiles(t); !maps.Equal(got, before) || adds(e.git) {
+		t.Errorf("Rotate() in a merge, refused, changed .ledger/access or staged it: ran %q", ran(e.git))
+	}
+}
+
+// A key that opens a service's access file alone is the service's, as
+// LEDGER_KEY gives it to a service, and never a person's to join with
+// (D7nsx4). One that opens a person's too is theirs, as before.
+func TestAskingRefusesAKeyOpeningAServicesAccessAlone(t *testing.T) {
+	e := newEncryptedWorld(t)
+	e.serving(t)
+	checks := e.newKey(t, "checks")
+	e.lock(t, githubID, checks.Recipient())
+	before := e.accessFiles(t)
+
+	got, err := e.access().Asking(t.Context(), e.project(t), keys.Held{Keys: []keys.Key{checks}}, sam)
+
+	want := "the keys here open no person's access file, only that of the service GitHub checks, and a service's key is never a person's"
+	fix := "join with a key of your own: where LEDGER_KEY holds the service's key, unset it; then run ledger join again, which asks for access with your key, or one it makes"
+	if got != encryption.RequestedUnknown || err == nil || err.Error() != want || fixOf(err) != fix {
+		t.Errorf("Asking(Sam) with GitHub checks' key = %v, %v, fix %q; want nothing found, %q, fix %q", got, err, fixOf(err), want, fix)
+	}
+	if after := e.accessFiles(t); !maps.Equal(after, before) || adds(e.git) {
+		t.Errorf("Asking(Sam), refused, changed .ledger/access, or staged it")
+	}
+	if got, err := e.access().Asking(t.Context(), e.project(t), keys.Held{Keys: []keys.Key{checks, e.lee}}, sam); err != nil || got != encryption.RequestedHeld {
+		t.Errorf("Asking(Sam) with GitHub checks' key and Lee's = %v, %v; want it held, as Lee's key opens a person's access file", got, err)
+	}
 }

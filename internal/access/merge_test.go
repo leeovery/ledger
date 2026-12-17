@@ -109,6 +109,24 @@ func TestHeldReadsEachFileOfThePeopleStillOnTheProject(t *testing.T) {
 	}
 }
 
+// A side holding the access file of a service since removed, as a branch
+// cut before the removal holds it, gives it no access in the merge: a
+// rotate in the merge leaves it out (D3kx4v).
+func TestHeldPassesOverTheAccessFileOfAServiceRemoved(t *testing.T) {
+	lee := newIdentity(t).Recipient().String()
+	removed := merging.WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks", Left: "2026-12-17"}})
+	files := access.Files{
+		"p4tq8n": string(lock(t, newRing(t), lee).Encode()),
+		"s4abcd": string(lock(t, newRing(t), newIdentity(t).Recipient().String()).Encode()),
+	}
+
+	got, faults := files.Held(removed)
+
+	if len(faults) != 0 || len(got) != 1 || got[access.Entry{Holder: "p4tq8n"}].Recipient() != lee {
+		t.Errorf("Held() = %v, refusing %+v; want Lee's access file alone, GitHub checks removed", got, faults)
+	}
+}
+
 func TestHeldRefusesAFileOfAnIDThePeopleDontListAndOneThatIsntWhatItsNameSays(t *testing.T) {
 	files := access.Files{"p9zzzz": "recipient: x\n", "p8nbdy": "a note\n"}
 

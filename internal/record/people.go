@@ -164,7 +164,7 @@ type IDShapedError struct {
 }
 
 func (e *IDShapedError) Error() string {
-	return fmt.Sprintf("%s is shaped as %s id, and no one goes by an id as their name", e.Name, e.Of)
+	return fmt.Sprintf("%s is shaped as %s id, and an id is never a name", e.Name, e.Of)
 }
 
 // Named is an id with the name it goes by: a person, a contact or a
@@ -172,14 +172,16 @@ func (e *IDShapedError) Error() string {
 type Named[T ~string] struct {
 	ID   T
 	Name string
-	// Left is the day one of the people left the project, as PeopleFile
-	// marks their line; "" for one still on it, and for every contact, as
-	// only people leave (D3nyz2).
+	// Left is the day one of the people left the project, or a service was
+	// removed from it, as PeopleFile marks their line, left for a person and
+	// removed for a service; "" for one still on it, and for every contact,
+	// as a contact never holds access (D3nyz2, D3kx4v).
 	Left Date
 }
 
-// HasLeft reports whether n is one of the people marked as having left the
-// project: the one test of it, wherever it is asked (D3nyz2).
+// HasLeft reports whether n has left the project: one of the people marked
+// as having left, or a service marked removed. It is the one test of
+// either, wherever it is asked (D3nyz2, D3kx4v).
 func (n Named[T]) HasLeft() bool { return n.Left != "" }
 
 // PeopleFile lists a project's people and contacts, by its path from the
@@ -283,21 +285,27 @@ func (p People) left(id Person) *LeftError {
 // service never share a name, as one name naming two kinds reads as either
 // (D5pgvw, D7nsx4).
 func (p People) CheckPersonName(name string) error {
-	return cmp.Or(sharedName(named(p.contacts, name), contactsName), sharedName(named(p.services, name), servicesName))
+	return cmp.Or(sharedName(named(p.contacts, name), contactsName, kindsApart), sharedName(named(p.services, name), servicesName, kindsApart))
 }
 
 // CheckContactName refuses name for a new contact where one of the people
 // or a service goes by it, as CheckPersonName refuses a contact's for a
 // person.
 func (p People) CheckContactName(name string) error {
-	return cmp.Or(sharedName(named(p.persons, name), personsName), sharedName(named(p.services, name), servicesName))
+	return cmp.Or(sharedName(named(p.persons, name), personsName, kindsApart), sharedName(named(p.services, name), servicesName, kindsApart))
 }
 
 // CheckServiceName refuses name for a new service where one of the people
 // or a contact goes by it, as CheckPersonName refuses a contact's for a
-// person.
+// person, and where another service goes by it, removed or not, as no two
+// services share a name: the one test of it, wherever it is asked (D7nsx4,
+// D3kx4v).
 func (p People) CheckServiceName(name string) error {
-	return cmp.Or(sharedName(named(p.persons, name), personsName), sharedName(named(p.contacts, name), contactsName))
+	return cmp.Or(
+		sharedName(named(p.persons, name), personsName, kindsApart),
+		sharedName(named(p.contacts, name), contactsName, kindsApart),
+		sharedName(named(p.services, name), servicesName, servicesApart),
+	)
 }
 
 // What SharedNameError words a name as, by the kind of those going by it.
@@ -307,9 +315,18 @@ const (
 	servicesName = "a service's name"
 )
 
+// The rules SharedNameError gives for refusing a name: one for a name
+// another kind goes by, and one for a service's name another service goes
+// by.
+const (
+	kindsApart    = "a person, a contact and a service never share a name"
+	servicesApart = "no two services share one"
+)
+
 // sharedName refuses the name those in going go by already, of saying
-// whose name it is; nil where going holds no one.
-func sharedName[T ~string](going []Named[T], of string) error {
+// whose name it is, and rule why it is refused; nil where going holds no
+// one.
+func sharedName[T ~string](going []Named[T], of, rule string) error {
 	if len(going) == 0 {
 		return nil
 	}
@@ -317,19 +334,21 @@ func sharedName[T ~string](going []Named[T], of string) error {
 	for i, n := range going {
 		ids[i] = string(n.ID)
 	}
-	return &SharedNameError{Name: going[0].Name, IDs: ids, Of: of}
+	return &SharedNameError{Name: going[0].Name, IDs: ids, Of: of, Rule: rule}
 }
 
-// SharedNameError is a name for someone new that one of another kind goes
-// by: a person, a contact and a service never share one (D5pgvw, D7nsx4).
+// SharedNameError is a name for someone new that another goes by: a
+// person, a contact and a service never share one, nor do two services
+// (D5pgvw, D7nsx4).
 type SharedNameError struct {
 	Name string   // as listed
 	IDs  []string // of each going by it
 	Of   string   // what the name is, by the kind of those going by it: a contact's name, say
+	Rule string   // why it is refused
 }
 
 func (e *SharedNameError) Error() string {
-	return fmt.Sprintf("%s is %s, as %s, and a person, a contact and a service never share a name", e.Name, e.Of, AndList(e.IDs))
+	return fmt.Sprintf("%s is %s, as %s, and %s", e.Name, e.Of, AndList(e.IDs), e.Rule)
 }
 
 // HasContact reports whether id is one of the contacts.

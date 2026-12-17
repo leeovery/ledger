@@ -102,8 +102,8 @@ type Listing struct {
 	// (D3nyz2).
 	Unlisted []Entry
 	// Departed are the access files and requests of the people who have
-	// left: only those still on the project hold access or ask for it
-	// (D3nyz2).
+	// left, and the access files of the services removed: only those still
+	// on the project hold access or ask for it (D3nyz2, D3kx4v).
 	Departed []Departure
 	// Misnamed are the other files named as no one's access file or
 	// request.
@@ -115,7 +115,8 @@ type Listing struct {
 }
 
 // Departure is an access file or request of one of the people who has
-// left, and the fault that refuses it.
+// left, or the access file of a service removed, and the fault that
+// refuses it.
 type Departure struct {
 	Entry
 	Fault Fault
@@ -143,7 +144,7 @@ func (l Listing) RefusedBut(holder record.Holder) []Fault {
 }
 
 // DepartedOf are the access file and request of holder, one of the people
-// who has left, that l holds; none for anyone else.
+// who has left, or a service removed, that l holds; none for anyone else.
 func (l Listing) DepartedOf(holder record.Holder) []Entry {
 	var out []Entry
 	for _, d := range l.Departed {
@@ -158,7 +159,8 @@ func (l Listing) DepartedOf(holder record.Holder) []Entry {
 // the people and the services, and the people's requests, in the order
 // given, passing over those Ignored. An access file or request named by an
 // id that people don't list, a person's or a service's, is unlisted; one of
-// someone who has left is departed; and any other name that is neither one
+// someone who has left, or of a service removed, is departed; and any other
+// name that is neither one
 // of people's ids, nor a person's with ".request" after it, is misnamed. A
 // request beside its person's access file is answered, and left out of the
 // entries.
@@ -174,7 +176,7 @@ func Entries(names []string, people record.People) Listing {
 			l.Unlisted = append(l.Unlisted, e)
 		case !shaped:
 			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
-		case people.HasLeft(record.Person(e.Holder)):
+		case people.Gone(e.Holder):
 			l.Departed = append(l.Departed, Departure{Entry: e, Fault: departed(e, people)})
 		default:
 			read = append(read, e)
@@ -249,13 +251,24 @@ func unlisted(e Entry) Fault {
 	}
 }
 
-// departed is e, the access file or request of one of people who has left:
-// it gives them access, or asks for it, which only those still on the
-// project have (D3nyz2).
+// departed is e, the access file or request of one of people who has left,
+// or the access file of a service removed: it gives access, or asks for
+// it, which only those still on the project have (D3nyz2, D3kx4v). A
+// service removed is never named by ledger access remove, so its access
+// file is taken out by hand, then a rotate run, as for one named by no one.
 func departed(e Entry, people record.People) Fault {
+	person, ok := e.Holder.Person()
+	if !ok {
+		service, _ := people.ServiceOf(string(e.Holder))
+		return Fault{
+			Path: e.Path(),
+			Why:  fmt.Sprintf("is an access file: %s was removed from the project on %s, and a service removed holds no access", service.Name, service.Left),
+			Fix:  takeOut(e.Path()),
+		}
+	}
 	return Fault{
 		Path: e.Path(),
-		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(record.Person(e.Holder))),
+		Why:  fmt.Sprintf("is %s: %v", e.kind(), people.Staying(person)),
 		Fix:  "take it out with ledger access remove " + shellword.Quote(people.Handle(string(e.Holder))) + ", which makes a new project key on an encrypted record, which their key doesn't open",
 	}
 }

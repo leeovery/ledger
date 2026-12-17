@@ -285,7 +285,7 @@ func TestJoinRefusesAndWritesNothing(t *testing.T) {
 		{
 			name:  "a name shaped as a contact's id",
 			joins: counsel,
-			want:  counsel + " is shaped as a contact's id, and no one goes by an id as their name",
+			want:  counsel + " is shaped as a contact's id, and an id is never a name",
 			fix:   "join under a name of your own, such as your full name",
 		},
 	}
@@ -571,8 +571,8 @@ func TestAddContactRefusesAndWritesNothing(t *testing.T) {
 	}{
 		{"Counsel", "counsel is a contact already, as " + counsel},
 		{"dalia", "Dalia is the name of one of the people, as " + dalia + ", and a person, a contact and a service never share a name"},
-		{dalia, dalia + " is shaped as a person's id, and no one goes by an id as their name"},
-		{counsel, counsel + " is shaped as a contact's id, and no one goes by an id as their name"},
+		{dalia, dalia + " is shaped as a person's id, and an id is never a name"},
+		{counsel, counsel + " is shaped as a contact's id, and an id is never a name"},
 		{"", "no name is given"},
 		{"Claude", "no one but Claude goes by the name Claude"},
 	}

@@ -55,7 +55,7 @@ When the summary says to onboard first, this machine's person isn't one of the p
 ## Changing a name
 - A name is changed by hand in .ledger/people.toml: there is no command for it. Change it only when Lee asks. The id never changes, so the one line is all that moves, and every output shows the new name.
 - Choose a name no one else goes by: where two share a name, every command naming it refuses and asks for the id.
-- Keep the file's layout: each person and contact on one line, with a blank line after it, and both lists written even when empty. Git merges people.toml by union, keeping both sides' lines; the blank lines keep changes to neighbouring lines apart, so renames of two people on two branches merge cleanly. Two people added on two branches sit together, with no blank line between, until Ledger next writes the file, as at the next join or contact; a rename of each of them in that time lists both twice.
+- Keep the file's layout: each person, contact and service on one line, with a blank line after it, and all three lists written even when empty. Git merges people.toml by union, keeping both sides' lines; the blank lines keep changes to neighbouring lines apart, so renames of two people on two branches merge cleanly. Two people added on two branches sit together, with no blank line between, until Ledger next writes the file, as at the next join or contact; a rename of each of them in that time lists both twice.
 
 ```toml
 people = [
@@ -68,6 +68,9 @@ people = [
 contacts = [
   { id = "c7hw2d", name = "counsel" },
 
+]
+
+services = [
 ]
 ```
 

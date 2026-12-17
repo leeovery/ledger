@@ -171,7 +171,7 @@ func unrotatedMerge(names []string) mergeFault {
 		why: fmt.Sprintf("both sides of this merge changed the access files in %s since they parted, and %s %s, so no ledger access rotate has run in it: "+
 			"without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's",
 			access.Dir, record.AndList(paths), stands),
-		fix:   "run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge",
+		fix:   "run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, and each service still listed, then commit the merge",
 		again: "merge again, run ledger access rotate in the merge, and commit it",
 	}
 }

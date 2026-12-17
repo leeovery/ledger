@@ -34,8 +34,10 @@ const (
 // their request holds the public key of a key of held; or they have
 // neither, and a request is needed. It refuses where their access file or
 // request is for a key on another machine, as a person keeps one key, which
-// is brought here, never another made (D101, D34w9t); a project whose
-// record isn't encrypted; and as reading .ledger/access does. In a merge
+// is brought here, never another made (D101, D34w9t); where the keys of
+// held open the access of services alone, as a service's key is never a
+// person's (D7nsx4); a project whose record isn't encrypted; and as reading
+// .ledger/access does. In a merge
 // that left access files in conflict, their request is read alone, as it
 // needs none of them; without one, it refuses as reading them does.
 func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, person record.Named[record.Person]) (Requested, error) {
@@ -43,9 +45,12 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 		return RequestedUnknown, err
 	}
 	repo := p.Git(a.Git)
-	_, err := opened(ctx, repo, p, held.Identities(), readAccess)
+	cur, err := opened(ctx, repo, p, held.Identities(), readAccess)
 	switch {
 	case err == nil:
+		if err := ensurePersonsKey(cur, held, p.Rules().People); err != nil {
+			return RequestedUnknown, err
+		}
 		return RequestedHeld, nil
 	case isUnsettled(err):
 		return askedInMerge(p, held, person, err)
@@ -64,6 +69,34 @@ func (a Access) Asking(ctx context.Context, p project.Project, held keys.Held, p
 		return RequestedNeeded, nil
 	}
 	return asked(held, person, mine)
+}
+
+// ensurePersonsKey refuses held, whose keys open cur, where every access
+// file of cur a key of held is for is a service's: such a key is the
+// service's, as LEDGER_KEY gives it to a service, and never a person's
+// (D7nsx4).
+func ensurePersonsKey(cur current, held keys.Held, people record.People) error {
+	var services []string
+	for _, e := range cur.accessFiles() {
+		if !holdsKey(held, e.file.Recipient()) {
+			continue
+		}
+		if _, person := e.Holder.Person(); person {
+			return nil
+		}
+		services = append(services, people.Label(string(e.Holder)))
+	}
+	if len(services) == 0 {
+		return nil
+	}
+	whose := "that of the service " + services[0]
+	if len(services) > 1 {
+		whose = "those of the services " + record.AndList(services)
+	}
+	return &refusedError{
+		why: fmt.Sprintf("the keys here open no person's access file, only %s, and a service's key is never a person's", whose),
+		fix: "join with a key of your own: where LEDGER_KEY holds the service's key, unset it; then run ledger join again, which asks for access with your key, or one it makes",
+	}
 }
 
 // askedInMerge is what Asking finds of person in a merge that left access

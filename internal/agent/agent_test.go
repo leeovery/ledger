@@ -131,7 +131,7 @@ func TestPeopleChangesANameByHandKeepingTheLayout(t *testing.T) {
 
 	for _, want := range []string{
 		"A name is changed by hand in .ledger/people.toml: there is no command for it.",
-		"each person and contact on one line, with a blank line after it, and both lists written even when empty",
+		"each person, contact and service on one line, with a blank line after it, and all three lists written even when empty",
 		"Keep the line with the name they go by now",
 		`keep one line holding both: the name they go by now, and "left" with the earlier day`,
 		"Two leavings on different days get the same mend.",

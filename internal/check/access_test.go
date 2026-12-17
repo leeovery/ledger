@@ -207,3 +207,22 @@ func TestAccessFindingsPassAServicesAccessFileAndRefuseOneThePeopleDontList(t *t
 		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)
 	}
 }
+
+// A service removed holds no access, as one of the people who has left
+// holds none, so the check refuses its access file, as a merge may bring
+// it back (D3kx4v).
+func TestAccessFindingsRefuseTheAccessFileOfAServiceRemoved(t *testing.T) {
+	p := newProjectListing(t, settingsWith("encrypt = true\n"), leeAndDalia+"\nservices = [\n  { id = \"s4abcd\", name = \"Nightly audit\", removed = 2026-12-17 },\n]\n")
+	v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/s4abcd", lockedText(t)))
+
+	problems, _, err := accessFindings(v)
+
+	want := []Finding{{
+		File: ".ledger/access/s4abcd",
+		Text: "is an access file: Nightly audit was removed from the project on 2026-12-17, and a service removed holds no access; " +
+			"take it out with git rm .ledger/access/s4abcd, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after",
+	}}
+	if err != nil || !slices.Equal(problems, want) {
+		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)
+	}
+}

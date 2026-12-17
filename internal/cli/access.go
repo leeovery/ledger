@@ -65,7 +65,7 @@ func newAccessRemoveCommand(deps Deps) *cobra.Command {
 			"Someone leaving the project is marked with ledger leave NAME, which takes their access away itself. " +
 			"Of one who has left, whose files a check refuses, it takes their access file and their request, either or both, on a record encrypted or kept plain, and makes a new project key only on an encrypted one. " +
 			"Of anyone else, it refuses where the record isn't encrypted. " +
-			"It refuses where the record is locked on this machine, as no key in your keys folder opens it; one still on the project with no access file; and the last access file, which would lock everyone out, requests not counting.",
+			"It refuses where the record is locked on this machine, as no key in your keys folder opens it; one still on the project with no access file; and the last access file of the people, which would lock everyone out, requests and services' access files not counting.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
@@ -82,7 +82,7 @@ func newAccessRotateCommand(deps Deps) *cobra.Command {
 		Long: "Add a new project key to the ring, lock the ring again for every access file, and stage .ledger/access. " +
 			"Nothing is encrypted again: lines keep the key they were sealed with until they change. It commits nothing. " +
 			"In a merge, it reads each side's access files from git, conflicts and all, and locks both sides' rings and the new key " +
-			"for each of the people still on the project given access on a side, whom neither side took it from; " +
+			"for each of the people still on the project, and each service still listed, given access on a side, whom neither side took it from; " +
 			"a merge where both sides changed access is refused until it runs. " +
 			accessRefusals,
 		Args: cobra.NoArgs,

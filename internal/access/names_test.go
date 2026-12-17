@@ -225,3 +225,21 @@ func TestReadRefusesAFileThatIsntWhatItsNameSays(t *testing.T) {
 		}
 	}
 }
+
+// A service removed holds no access, as one of the people who has left
+// holds none: its access file is departed, refused with the fix of taking
+// it out by hand, as no command names a service removed (D3kx4v).
+func TestEntriesRefusesTheAccessFileOfAServiceRemoved(t *testing.T) {
+	removed := people.WithServices([]record.Named[record.Service]{{ID: "s4abcd", Name: "Nightly audit", Left: "2026-12-17"}})
+
+	got := access.Entries([]string{"p4tq8n", "s4abcd"}, removed)
+
+	want := access.Fault{
+		Path: ".ledger/access/s4abcd",
+		Why:  "is an access file: Nightly audit was removed from the project on 2026-12-17, and a service removed holds no access",
+		Fix:  "take it out with git rm .ledger/access/s4abcd, then make a new project key with ledger access rotate, so no key it locks the ring for opens what's recorded after",
+	}
+	if !slices.Equal(got.Entries, []access.Entry{{Holder: "p4tq8n"}}) || !slices.Equal(got.DepartedOf("s4abcd"), []access.Entry{{Holder: "s4abcd"}}) || !slices.Equal(got.Refused(), []access.Fault{want}) {
+		t.Errorf("Entries(Lee's and Nightly audit's, removed) = %+v, refusing %+v; want Lee's read, and Nightly audit's departed, refused as %+v", got, got.Refused(), want)
+	}
+}

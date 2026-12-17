@@ -13,14 +13,17 @@ import (
 // lists.
 const githubChecks = "s4abcd"
 
-// noServices is the people file of a serving ledger once GitHub checks is
-// taken out, written whole as every write of it is.
-const noServices = "people = [\n" +
+// checksRemoved is the people file of a serving ledger once GitHub checks
+// is removed, on the day the tests' ledger runs, written whole as every
+// write of it is: its line kept, and marked (D3kx4v).
+const checksRemoved = "people = [\n" +
 	"  { id = \"" + lee + "\", name = \"Lee\" },\n\n" +
 	"  { id = \"" + dalia + "\", name = \"Dalia\" },\n\n" +
 	"]\n\ncontacts = [\n" +
 	"  { id = \"" + counsel + "\", name = \"counsel\" },\n\n" +
-	"]\n\nservices = [\n]\n"
+	"]\n\nservices = [\n" +
+	"  { id = \"" + githubChecks + "\", name = \"GitHub checks\", removed = 2026-12-11 },\n\n" +
+	"]\n"
 
 // encryptedAndServing is an encrypted ledger, the machine set up for it,
 // listing GitHub checks among its services.
@@ -78,11 +81,11 @@ func TestServiceAddRefusesAndWritesNothing(t *testing.T) {
 		},
 		{
 			"a service's name", encryptedAndServing, []string{"github checks", "age1pq1x"},
-			"ledger: GitHub checks is a service already, as " + githubChecks + "\nfix: give the service a name of its own, such as the system it runs in and what it does\n",
+			"ledger: GitHub checks is a service's name, as " + githubChecks + ", and no two services share one\nfix: give the service a name of its own, such as the system it runs in and what it does\n",
 		},
 		{
 			"a name shaped as a service's id", encryptedAndSetUp, []string{"s5bcde", "age1pq1x"},
-			"ledger: s5bcde is shaped as a service's id, and no one goes by an id as their name\nfix: give the service a name of its own, such as the system it runs in and what it does\n",
+			"ledger: s5bcde is shaped as a service's id, and an id is never a name\nfix: give the service a name of its own, such as the system it runs in and what it does\n",
 		},
 	}
 	for _, tt := range tests {
@@ -111,7 +114,7 @@ func TestServiceRemoveRefusesWhatIsntAServiceAndWritesNothing(t *testing.T) {
 		{"Claude", "Claude", "ledger: Claude is no service, and never holds access\n"},
 		{
 			"one of the people", "Dalia",
-			"ledger: Dalia is one of the people, not a service\nfix: mark them as having left with ledger leave Dalia, which takes their access too\n",
+			"ledger: Dalia is one of the people, not a service\n",
 		},
 		{"a contact", "counsel", "ledger: counsel is a contact, outside Ledger, not a service\n"},
 		{
@@ -137,8 +140,8 @@ func TestServiceRemoveRefusesWhatIsntAServiceAndWritesNothing(t *testing.T) {
 }
 
 // On a record kept plain, removing a service takes the access file
-// encryption turned off kept, and its line, making no key.
-func TestServiceRemoveOnAPlainRecordTakesItsKeptFileAndItsLine(t *testing.T) {
+// encryption turned off kept, and marks its line, making no key.
+func TestServiceRemoveOnAPlainRecordTakesItsKeptFileAndMarksItsLine(t *testing.T) {
 	l := newLedger(t).serving()
 	kept := map[string]string{".ledger/access/" + githubChecks: "recipient: " + publicKey(t) + "\n"}
 	write(t, filepath.Join(l.root, ".ledger", "access", githubChecks), kept[".ledger/access/"+githubChecks])
@@ -148,25 +151,25 @@ func TestServiceRemoveOnAPlainRecordTakesItsKeptFileAndItsLine(t *testing.T) {
 
 	want := "removed .ledger/access/" + githubChecks + ", the access file of GitHub checks\n" +
 		"staged .ledger/access/\n" +
-		"took GitHub checks out of the services in .ledger/people.toml, and staged it\n" +
+		"marked GitHub checks as removed, on 2026-12-11, in .ledger/people.toml, and staged it\n" +
 		"next: commit .ledger/people.toml and .ledger/access/, and push\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger service remove GitHub checks = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
-	if got := read(t, l.root, peopleFile); got != noServices {
-		t.Errorf("the people file after ledger service remove reads %q, want GitHub checks' line gone, as %q", got, noServices)
+	if got := read(t, l.root, peopleFile); got != checksRemoved {
+		t.Errorf("the people file after ledger service remove reads %q, want GitHub checks' line marked removed, as %q", got, checksRemoved)
 	}
 }
 
-func TestServiceRemoveOfAServiceHoldingNothingTakesItsLineAlone(t *testing.T) {
+func TestServiceRemoveOfAServiceHoldingNothingMarksItsLineAlone(t *testing.T) {
 	l := newLedger(t).serving()
 	l.git.Stdout("add -- :(top,literal).ledger/people.toml", "")
 
 	code, stdout, stderr := l.run(t.Context(), "", "service", "remove", githubChecks)
 
-	want := "took GitHub checks out of the services in .ledger/people.toml, and staged it\nnext: commit .ledger/people.toml, and push\n"
-	if code != 0 || stdout != want || stderr != "" || read(t, l.root, peopleFile) != noServices {
-		t.Errorf("ledger service remove %s = %d, stdout %q, stderr %q, the people file %q; want 0, %q, nothing and %q", githubChecks, code, stdout, stderr, read(t, l.root, peopleFile), want, noServices)
+	want := "marked GitHub checks as removed, on 2026-12-11, in .ledger/people.toml, and staged it\nnext: commit .ledger/people.toml, and push\n"
+	if code != 0 || stdout != want || stderr != "" || read(t, l.root, peopleFile) != checksRemoved {
+		t.Errorf("ledger service remove %s = %d, stdout %q, stderr %q, the people file %q; want 0, %q, nothing and %q", githubChecks, code, stdout, stderr, read(t, l.root, peopleFile), want, checksRemoved)
 	}
 }
 
@@ -195,5 +198,25 @@ func TestTheSummaryNeverOffersAServiceWhenOnboarding(t *testing.T) {
 
 	if want := "ask their name, offering Lee or Dalia, or someone new"; !strings.Contains(stdout, want) || strings.Contains(summaryOf(stdout), "GitHub checks") {
 		t.Errorf("ledger agent on a machine with no person, a service listed:\n%s\nwant it offering Lee or Dalia alone, as %q", stdout, want)
+	}
+}
+
+// A removed service's access file, as a merge may bring back, is left out
+// of the list, as the check refuses it (D3kx4v).
+func TestAccessListLeavesOutARemovedServicesAccessFile(t *testing.T) {
+	l := encryptedAndSetUp(t)
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), checksRemoved)
+	key := publicKey(t)
+	locked, err := access.Lock(ringOf(t), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(l.root, ".ledger", "access", lee), string(locked.Encode()))
+	write(t, filepath.Join(l.root, ".ledger", "access", githubChecks), string(locked.Encode()))
+
+	code, stdout, stderr := l.run(t.Context(), "", "access", "list")
+
+	if want := "Lee " + key + "\n"; code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger access list, GitHub checks removed = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
 }

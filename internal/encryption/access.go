@@ -78,8 +78,10 @@ func (c Changed) Any() bool { return c.Key != "" || c.Removed != "" || len(c.Loc
 
 // List is p's access files and requests, in the order of their names,
 // those of the people who have left among them, so they show until taken
-// away. It refuses a project whose record isn't encrypted, and as reading
-// .ledger/access does, but for those of the people who have left.
+// away, and never one of a service removed (D3kx4v), which the check
+// refuses. It refuses a project whose record isn't encrypted, and as
+// reading .ledger/access does, but for those of the people who have left
+// and the services removed.
 func (a Access) List(ctx context.Context, p project.Project) ([]Holder, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return nil, err
@@ -95,7 +97,9 @@ func (a Access) List(ctx context.Context, p project.Project) ([]Holder, error) {
 	}
 	all := slices.Clone(listed.Entries)
 	for _, d := range listed.Departed {
-		all = append(all, d.Entry)
+		if _, person := d.Holder.Person(); person {
+			all = append(all, d.Entry)
+		}
 	}
 	entries, err := readEntries(p, all)
 	if err != nil {
@@ -197,8 +201,8 @@ func ensureNoAccess(cur current, person record.Named[record.Person]) error {
 // takes all they hold or ask for, as Revoke does, which on a record kept
 // plain makes no key (D3nyz2). It refuses as finding them does, as opening
 // the ring does, one still on the project with no access file, a request
-// giving no access, and the last access file, which would lock everyone
-// out.
+// giving no access, and their access file where none of the people's
+// would be left, which would lock every person out.
 func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identity, who string) (Changed, error) {
 	person, err := holder(p.Rules().People, who)
 	if err != nil {
@@ -241,7 +245,8 @@ func (a Access) removeDeparted(ctx context.Context, p project.Project, held []ag
 // so nothing recorded after opens for a key of theirs, and locks the ring
 // again for each access file left; it stages .ledger/access. It refuses as
 // reading .ledger/access does, as opening the ring does, and their access
-// file where it is the last, which would lock everyone out.
+// file where none of the people's would be left, which would lock every
+// person out.
 func (a Access) Revoke(ctx context.Context, p project.Project, held []age.Identity, person record.Named[record.Person]) (Changed, error) {
 	return a.takeAll(ctx, p, held, holding(person), "ledger leave")
 }
@@ -299,18 +304,27 @@ func (a Access) drop(ctx context.Context, p project.Project, holder record.Holde
 	return takenFrom(holder, removed), nil
 }
 
-// ensureNotLast refuses taking away who's access where theirs is the only
-// access file in cur, requests not counting, which would lock everyone out
-// of the record (D34w9t).
+// ensureNotLast refuses taking away who's access file where it would leave
+// cur no access file of one of the people, requests not counting, which
+// would lock every person out of the record (D34w9t, D9ns72).
 func ensureNotLast(cur current, who record.Named[record.Holder]) error {
-	if _, ok := cur.find(access.Entry{Holder: who.ID}); !ok || len(cur.accessFiles()) > 1 {
+	left := cur.without(who.ID)
+	if _, ok := cur.find(access.Entry{Holder: who.ID}); !ok || len(left.personsAccess()) > 0 {
 		return nil
 	}
+	why := fmt.Sprintf("%s holds the only access file, and taking it away would lock everyone out of the record", who.Name)
+	if len(left.accessFiles()) > 0 {
+		why = fmt.Sprintf("taking away the access file of %s would leave none of the people's, and lock every person out of the record: %s", who.Name, servicesNoHelp)
+	}
 	return &refusedError{
-		why: fmt.Sprintf("%s holds the only access file, and taking it away would lock everyone out of the record", who.Name),
+		why: why,
 		fix: "give another of the people access first, with ledger access add NAME, which grants their request, or ledger access add NAME KEY",
 	}
 }
+
+// servicesNoHelp is why access a service still holds never keeps the record
+// open to the people (D9ns72).
+const servicesNoHelp = "a service still holding access is no help, as its key may live only where no one can read it back, such as a repository's secret"
 
 // removing are the files taking holder's access to p away removes, of
 // those cur holds, from the repository's root: their access file, where
@@ -545,6 +559,15 @@ func (c current) find(want access.Entry) (entry, bool) {
 // accessFiles are cur's access files, its requests aside.
 func (c current) accessFiles() []entry {
 	return slices.DeleteFunc(slices.Clone(c.entries), func(e entry) bool { return e.Request })
+}
+
+// personsAccess are cur's access files of the people, the services' aside:
+// those alone keep the record open to someone (D9ns72).
+func (c current) personsAccess() []entry {
+	return slices.DeleteFunc(c.accessFiles(), func(e entry) bool {
+		_, person := e.Holder.Person()
+		return !person
+	})
 }
 
 // without is cur but holder's access file and request; cur itself where
