@@ -7,7 +7,7 @@
 Dana cloned the repository and ran `ledger join --name Dana`, which wrote a request holding the public key of Dana's key. Once you pull it, the summary names Dana:
 
 ```text
-Dana is waiting for access: ledger access add Dana
+Dana is waiting for access, to grant as ledger agent people says: ledger access add Dana
 ```
 
 ```sh

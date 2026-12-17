@@ -2,12 +2,16 @@ package agent
 
 import "strings"
 
+// spoken is text spoken to the person at the keyboard, person, or no one
+// the record knows where person is "".
+func spoken(text, person string) string {
+	return strings.NewReplacer(speaker(person)...).Replace(text)
+}
+
 // Spec is how a spec is audited, written, signed off, built and scrapped,
 // spoken to the person at the keyboard, person, or, where person is "", as
 // no one the record knows, as ledger agent spec prints it.
-func Spec(person string) string {
-	return strings.NewReplacer(speaker(person)...).Replace(spec)
-}
+func Spec(person string) string { return spoken(spec, person) }
 
 // spec is written for Claude, who reads it once it judges a piece of work
 // needs a spec, and whenever one is live. Its examples are entries ledger

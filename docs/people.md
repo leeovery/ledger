@@ -7,7 +7,7 @@ Several people can shape one design with Ledger, each in their own Claude Code s
 Sam set the project up, so Sam is its first person. Dana clones it, and pastes the setup prompt from the README into Claude Code. Dana has used Ledger on another project, so their machine knows them as `p57dyh`. Claude runs `ledger init`, which writes the git hooks a clone lacks. The summary then tells Claude to onboard Dana:
 
 ```text
-onboard first: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
+onboard first, as ledger agent people says: this machine's person isn't one of the project's people, as git's config names p57dyh, whom the project doesn't know; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push if it says to, then run ledger agent again
 ```
 
 Claude asks Dana's name, then joins them:
@@ -38,6 +38,7 @@ read first: .ledger/now.md, then .ledger/sessions/2026/12/16-p545sb.md, Sam's la
 - The summary lists what waits on the person at the keyboard: the questions for them, and the calls Claude made in their sessions.
 - Anyone may change anyone's decision, but Claude brings the change to you first, saying whose it was, such as "Sam made this decision".
 - There is no owner, so any person may agree a Claude's call, and the person at the keyboard signs off a spec.
+- Claude reads its guidance on joining, access, contacts and leaving in `ledger agent people`, only in a session that needs it.
 
 ## Contacts: someone outside Ledger
 

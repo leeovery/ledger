@@ -72,7 +72,7 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 		t.Fatalf("ledger add on Sam's machine before joining = %d, stderr %q; want 1, naming ledger join", code, stderr)
 	}
 	_, onboarding, _ := sam.ledger("", "agent")
-	if want := "# Where the record stands\nonboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Lee, or someone new"; !strings.HasPrefix(onboarding, want) {
+	if want := "# Where the record stands\nonboard first, as ledger agent people says: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Lee, or someone new"; !strings.HasPrefix(onboarding, want) {
 		t.Fatalf("ledger agent on Sam's machine before joining:\n%s\nwant it opening %q", onboarding, want)
 	}
 	id := join(t, sam)
@@ -278,7 +278,7 @@ func TestJoiningAnEncryptedRecordAsksForAccessWhichTheSummaryNamesAndTheGrantOpe
 
 	lee.git("pull", "-q", "--ff-only", "origin", "main")
 	_, summary, _ := lee.ledger("", "agent")
-	if want := "\nSam is waiting for access: ledger access add Sam\n"; !strings.Contains(summary, want) {
+	if want := "\nSam is waiting for access, to grant as ledger agent people says: ledger access add Sam\n"; !strings.Contains(summary, want) {
 		t.Fatalf("Lee's summary after the pull:\n%s\nwant it to hold %q", summary, want)
 	}
 	granted := lee.mustLedger("access", "add", "Sam")
