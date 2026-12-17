@@ -678,7 +678,7 @@ func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePractice(t *testing
 			code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
 			want := "# Where the record stands\n.ledger.toml: the record is format 8, newer than this Ledger, which knows format 7 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n\n# How to keep the record\n"
-			if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "the person at the keyboard is the owner") || stderr != "" {
+			if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "Don't ask the person at the keyboard first") || stderr != "" {
 				t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0, opening %q, the practice worded for the person at the keyboard", code, stdout, stderr, want)
 			}
 		})

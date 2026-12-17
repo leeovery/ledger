@@ -105,22 +105,22 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		{
 			name: "a session file that doesn't exist",
 			said: section("2026-12-02", lee, "the-ipad-key"),
-			want: "said sessions/2026/12/02-p4tq8n.md#the-ipad-key, but sessions/2026/12/02-p4tq8n.md does not exist",
+			want: "said .ledger/sessions/2026/12/02-p4tq8n.md#the-ipad-key, but .ledger/sessions/2026/12/02-p4tq8n.md does not exist",
 		},
 		{
 			name: "another person's session file of the day, which doesn't exist",
 			said: section("2026-12-01", dalia, "the-ipad-key"),
-			want: "said sessions/2026/12/01-p7dxw2.md#the-ipad-key, but sessions/2026/12/01-p7dxw2.md does not exist",
+			want: "said .ledger/sessions/2026/12/01-p7dxw2.md#the-ipad-key, but .ledger/sessions/2026/12/01-p7dxw2.md does not exist",
 		},
 		{
 			name: "a heading a session file doesn't have",
 			said: section("2026-12-01", lee, "nothing-here"),
-			want: `said sessions/2026/12/01-p4tq8n.md#nothing-here, but sessions/2026/12/01-p4tq8n.md has no heading "nothing-here"` + sessionHeadings,
+			want: `said .ledger/sessions/2026/12/01-p4tq8n.md#nothing-here, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nothing-here"` + sessionHeadings,
 		},
 		{
 			name: "a heading only in fenced code",
 			said: section("2026-12-01", lee, "comment"),
-			want: `said sessions/2026/12/01-p4tq8n.md#comment, but sessions/2026/12/01-p4tq8n.md has no heading "comment"` + sessionHeadings,
+			want: `said .ledger/sessions/2026/12/01-p4tq8n.md#comment, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "comment"` + sessionHeadings,
 		},
 		{
 			name: "a file that isn't frozen",
@@ -220,7 +220,7 @@ func TestEachCitesIsCheckedAsASaidIs(t *testing.T) {
 
 	want := []string{
 		"new entry: cites elsewhere#x, but elsewhere is not frozen in .ledger.toml",
-		`new entry: cites sessions/2026/12/01-p4tq8n.md#nothing, but sessions/2026/12/01-p4tq8n.md has no heading "nothing"` + sessionHeadings,
+		`new entry: cites .ledger/sessions/2026/12/01-p4tq8n.md#nothing, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nothing"` + sessionHeadings,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Places and Missing() = %q,\nwant %q", got, want)

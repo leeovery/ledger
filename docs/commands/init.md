@@ -5,14 +5,15 @@ You run `ledger init` once, in the main checkout of a repository, to give it a r
 ## Example
 
 ```sh
-# Set the record up, owned by Sam
-ledger init --owner Sam
+# Set the record up, with Sam its first person
+ledger init --name Sam
 ```
 
 ```text
-set up Ledger, owned by Sam
+set up Ledger, its first person Sam, as p545sb
 created .ledger.toml
 created .ledger/record.jsonl
+created .ledger/people.toml
 created .ledger/.gitattributes
 created .ledger/sessions/
 created .ledger/research/
@@ -28,31 +29,32 @@ git hooks: on, so ledger hook checks the record before each commit, merge and pu
 next: ledger agent prints how to keep the record
 ```
 
-It prints each file it wrote and each git hook it set up, then whether the git hooks are on.
+It prints the first person and their id, then each file it wrote and each git hook it set up. Last, it says whether the git hooks are on. Sam's machine knew its person already, as `p545sb`. On a machine with none, `ledger init` makes a new id, and prints a line saying it set `ledger.person` in your global git config.
 
 ## Usage
 
 ```text
-ledger init [--owner NAME]
+ledger init [--name NAME]
 ```
 
 | Flag | What it does |
 |---|---|
-| `--owner NAME` | Names the owner. Without it, the owner is the first word of your `user.name` in git |
+| `--name NAME` | The name of whoever is setting the project up. Without it, the first word of your `user.name` in git |
 | `--help` | Prints the help |
 
 ## What it writes
 
 `ledger init` writes:
 
-- `.ledger.toml`, with the format and the owner;
+- `.ledger.toml`, with the format;
 - the `.ledger/` folder, with an empty log and the three pages: `product.md`, `now.md` and `glossary.md`;
-- `.ledger/.gitattributes`, whose union lines let git merge the log and the session files without a conflict;
+- `.ledger/people.toml`, with the first person: this machine's, if git's config names one, or a new one;
+- `.ledger/.gitattributes`, whose union lines let git merge the log, the session files and `people.toml` without a conflict;
 - the three git hooks, as config entries in the repository's git config;
 - the two Claude Code hooks, in `.claude/settings.json`;
 - a short section at the end of `CLAUDE.md`.
 
-It never overwrites a file: it merges into `.claude/settings.json` and adds to the end of `CLAUDE.md`. If the root has no `CLAUDE.md` but `.claude/CLAUDE.md` exists, the section goes there instead.
+It sets `ledger.person` in your global git config only if none is set there, and never changes one. It never overwrites a file: it merges into `.claude/settings.json` and adds to the end of `CLAUDE.md`. If the root has no `CLAUDE.md` but `.claude/CLAUDE.md` exists, the section goes there instead.
 
 ## Where the git hooks live
 

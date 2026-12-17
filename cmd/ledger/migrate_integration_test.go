@@ -888,7 +888,7 @@ func TestTheFirstSessionAfterTheMigrationOnboardsAMachineWithNoPerson(t *testing
 	summary := f.mustLedger("agent")
 
 	want := "# Where the record stands\nonboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; " +
-		"ask their name, offering Lee, or someone new, run ledger join --name NAME, commit what it staged, and carry on\n"
+		"ask their name, offering Lee, or someone new, run ledger join --name NAME, commit and push what it staged, then run ledger agent again\n"
 	if !strings.HasPrefix(summary, want) {
 		t.Fatalf("ledger agent on a machine with no person, once migrated:\n%s\nwant it to open %q", summary, want)
 	}

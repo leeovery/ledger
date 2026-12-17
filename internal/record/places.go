@@ -447,11 +447,12 @@ func locate(field string, p Place, files Files) error {
 	if built, follows := builtPlace(field, t.file); follows && errors.Is(err, fs.ErrNotExist) {
 		headings, err = files.Headings(built)
 	}
+	place, file := t.shown(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s %s, but %s does not exist", field, p, t.file)
+		return fmt.Errorf("%s %s, but %s does not exist", field, place, file)
 	}
 	if err != nil {
-		return fmt.Errorf("%s %s: %w", field, p, err)
+		return fmt.Errorf("%s %s: %w", field, place, err)
 	}
 	found := 0
 	for _, h := range headings {
@@ -468,9 +469,19 @@ func locate(field string, p Place, files Files) error {
 		if t.session {
 			named = slug
 		}
-		return fmt.Errorf("%s %s, but %s has no heading %q; %s", field, p, t.file, at, headingList(headings, named))
+		return fmt.Errorf("%s %s, but %s has no heading %q; %s", field, place, file, at, headingList(headings, named))
 	}
-	return fmt.Errorf("%s %s, but %s has the heading %q only %s", field, p, t.file, at, times(found))
+	return fmt.Errorf("%s %s, but %s has the heading %q only %s", field, place, file, at, times(found))
+}
+
+// shown are p, whose target t is, and its file, as a refusal names them: a
+// session file's from the repository's root, as Ledger prints the paths it
+// builds; a frozen file's as the record gives it, from .ledger/.
+func (t target) shown(p Place) (place, file string) {
+	if !t.session {
+		return p.String(), t.file
+	}
+	return path.Join(Dir, p.String()), path.Join(Dir, t.file)
 }
 
 // listedHeadings is how many headings a refusal lists, so a long frozen file

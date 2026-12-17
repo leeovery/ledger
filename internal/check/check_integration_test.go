@@ -237,7 +237,7 @@ func TestStagedCheckJudgesWhatIsStagedAlone(t *testing.T) {
 	r.commit()
 	r.write(".ledger/sessions/2026/12/02-p4tq8n.md", "# 2 Dec\n\n## Gold\n")
 	r.stage(logPath, r.read(logPath)+dec("D2", "said", `{"day":"2026-12-02","person":"p4tq8n","heading":"gold"}`))
-	gone := Finding{File: logPath, Line: 2, Text: "said sessions/2026/12/02-p4tq8n.md#gold, but sessions/2026/12/02-p4tq8n.md does not exist"}
+	gone := Finding{File: logPath, Line: 2, Text: "said .ledger/sessions/2026/12/02-p4tq8n.md#gold, but .ledger/sessions/2026/12/02-p4tq8n.md does not exist"}
 
 	if got := r.check(WorkingTree()); got.Refused() || slices.Contains(got.Reports, gone) {
 		t.Errorf("Check(working tree) = problems %+v, reports %+v; want neither naming the session file", got.Problems, got.Reports)

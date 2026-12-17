@@ -181,7 +181,7 @@ func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 	}
 	wantReports := []Finding{
 		{File: logPath, Line: 1, Text: noHeading},
-		{File: logPath, Line: 2, Text: "cites sessions/2026/12/02-p4tq8n.md#gold, but sessions/2026/12/02-p4tq8n.md does not exist"},
+		{File: logPath, Line: 2, Text: "cites .ledger/sessions/2026/12/02-p4tq8n.md#gold, but .ledger/sessions/2026/12/02-p4tq8n.md does not exist"},
 		{File: logPath, Line: 2, Text: "evidence research/99-nothing.md is not in this commit"},
 		{File: logPath, Line: 2, Text: "specs billing, but no spec has that name: neither specs/billing.md nor specs/built/billing.md is there"},
 		{File: logPath, Line: 3, Text: "related R7, which has no report in research/: a report's file is named for its number, two digits or more, then a hyphen, as 07-survey.md"},
@@ -198,7 +198,7 @@ func TestJudgeReportsWhatEntriesNameThatIsNotThereAndRefusesNone(t *testing.T) {
 // noHeading what a check says of it.
 const (
 	nowhere   = `{"day":"2026-12-01","person":"p4tq8n","heading":"nowhere"}`
-	noHeading = `said sessions/2026/12/01-p4tq8n.md#nowhere, but sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; ` +
+	noHeading = `said .ledger/sessions/2026/12/01-p4tq8n.md#nowhere, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; ` +
 		`its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
 )
 

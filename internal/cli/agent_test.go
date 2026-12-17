@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/agent"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/record/recordtest"
 )
 
@@ -127,6 +129,13 @@ func TestAgentSaysWhatIsMissingOfLedgersClaudeCodeSetup(t *testing.T) {
 	checkGolden(t, "agent-claude-setup-missing", stdout)
 }
 
+// summaryOf is the summary ledger agent printed as stdout, the practice
+// after it cut away.
+func summaryOf(stdout string) string {
+	summary, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+	return summary
+}
+
 func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \"p8nbdy\", name = \"Sam\" },\n]\n")
@@ -134,8 +143,8 @@ func TestAgentWordsThePracticeForThePersonAtTheKeyboard(t *testing.T) {
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "at the keyboard: Sam\n") || !strings.Contains(stdout, "Sam is the owner") {
-		t.Errorf("ledger agent at Sam's keyboard:\n%s\nwant Sam at the keyboard, the practice worded for Sam, and Lee nowhere", stdout)
+	if strings.Contains(stdout, "Lee") || !strings.Contains(stdout, "at the keyboard: Sam\n") || !strings.Contains(stdout, "You're talking with Sam, the person at the keyboard: speak to Sam by name.") {
+		t.Errorf("ledger agent at Sam's keyboard:\n%s\nwant Sam at the keyboard, the practice spoken to Sam, and Lee nowhere", stdout)
 	}
 }
 
@@ -188,6 +197,8 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	// The ids the practice names, then those its examples draw.
 	l.ids = recordtest.Drawn(t, "D7k2mx", "D4hq9r", "Q3vb8n", "Q9fz2c", "F5tw7p", "E8mj3d", "D9pq5s", "Q7hk4w", "F3xc6v", "E2gd8z")
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \""+lee+"\", name = \"Lee\" },\n  { id = \""+dana+"\", name = \"Dana\" },\n]\n\ncontacts = [\n  { id = \""+counsel+"\", name = \"counsel\" },\n]\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+dana+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	l.add(
 		dec(), // D7k2mx, Lee's
 		dec("by", q("Claude"), "title", q("Hold")), // D4hq9r, Claude's call
@@ -213,6 +224,43 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
 			t.Errorf("ledger add %s = %d: %s", e, code, stderr)
 		}
+	}
+}
+
+// dana is the person the practice's examples name a place in the session
+// file of, beside Lee at the keyboard.
+const dana = "p3dnav"
+
+// Where the record knows no one at the keyboard, the practice's examples
+// name them by a placeholder that ledger add takes for no one, so Claude
+// never records an example as someone else.
+func TestThePracticesExamplesToNoOneTheRecordKnowsAreRefusedByAdd(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"the practice", agent.Practice("", record.DefaultKinds())},
+		{"the spec practice", agent.Spec("")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
+
+			var named int
+			for line := range strings.Lines(tt.text) {
+				if !strings.HasPrefix(line, `{"type":`) || !strings.Contains(line, agent.Placeholder) {
+					continue
+				}
+				named++
+				if code, _, stderr := l.run(t.Context(), line, "add"); code != 1 || !strings.Contains(stderr, agent.Placeholder) {
+					t.Errorf("ledger add %s = %d, stderr %q; want it refused, naming %s", line, code, stderr, agent.Placeholder)
+				}
+			}
+			if named == 0 || strings.Contains(tt.text, `"by":"`+agent.AtKeyboard+`"`) {
+				t.Errorf("%s names no one by %s, or names %q in an example", tt.name, agent.Placeholder, agent.AtKeyboard)
+			}
+		})
 	}
 }
 

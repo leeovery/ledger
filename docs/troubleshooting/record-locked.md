@@ -4,7 +4,7 @@ The summary at each session start opens with this, in a clone of an encrypted re
 
 ```text
 # Where the record stands
-onboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit what it staged, and carry on
+onboard first: this machine's person isn't one of the project's people, as git's config names no ledger.person; ask their name, offering Sam, or someone new, run ledger join --name NAME, commit and push what it staged, then run ledger agent again
 the record is locked on this machine, so what follows is only what it can read: .ledger/glossary.md:1 is sealed with key 058f303a, which no key here opens
 fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in /Users/dana/.config/ledger/keys
 ```
@@ -68,6 +68,17 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 ```
 
 If you already have access, or have asked, with a key on another machine, copy that key into this keys folder instead. Joining refuses until you do, because each person keeps one key. `ledger key list` shows the public key of each key you have.
+
+## An older record waits on someone with access
+
+If the record is at an older format too, this machine can't migrate it, and no one joins an older record. The summary ends with:
+
+```text
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 7, and locked on this machine, which can't migrate it
+fix: its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
+```
+
+Ask someone with access to migrate the record and push it. Once you pull their commit, join as above.
 
 ## Related
 

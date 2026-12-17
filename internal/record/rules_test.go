@@ -107,7 +107,7 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "said naming today's session file, which isn't there",
 			entry: dec("said", "the-ipad-key"),
-			want:  "new entry: said sessions/2026/12/11-p4tq8n.md#the-ipad-key, but sessions/2026/12/11-p4tq8n.md does not exist",
+			want:  "new entry: said .ledger/sessions/2026/12/11-p4tq8n.md#the-ipad-key, but .ledger/sessions/2026/12/11-p4tq8n.md does not exist",
 		},
 		{
 			name:  "true or false given as a word",
@@ -593,7 +593,7 @@ func TestAddReportsEveryProblemWithWhatAnEntryNames(t *testing.T) {
 
 	want := "new entry: relies on D8, which does not exist\n" +
 		"new entry: relies on D9, which does not exist\n" +
-		`new entry: said sessions/2026/12/01-p4tq8n.md#nowhere, but sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
+		`new entry: said .ledger/sessions/2026/12/01-p4tq8n.md#nowhere, but .ledger/sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
 	if err == nil || err.Error() != want {
 		t.Errorf("add() error = %v,\nwant %s", err, want)
 	}

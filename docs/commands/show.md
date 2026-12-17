@@ -11,17 +11,20 @@ ledger show Q3arcf
 
 ```text
 Q3arcf question, 2026-12-16, by Claude, in billing
-said: sessions/2026-12-16.md#refunds
+with: Sam
+said: .ledger/sessions/2026/12/16-p545sb.md#refunds
 text: Do refunds pro-rate?
 parts: Q8a6mx
 
 for Sam
 note, 2026-12-16, by Claude: Leaning yes, by the day.
 open
-cited by specs: specs/billing.md
+cited by specs: .ledger/specs/billing.md
 ```
 
-It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q8a6mx names Q3arcf in `part_of`, so `parts` lists Q8a6mx. The spec `specs/billing.md` cites Q3arcf.
+It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q8a6mx names Q3arcf in `part_of`, so `parts` lists Q8a6mx, and the spec `.ledger/specs/billing.md` cites Q3arcf.
+
+People and contacts show by their current names. `with` names the person whose session Claude made it in. `said` gives the session file from the root of the repository, with the heading after `#`.
 
 ## Old ids from an import
 
@@ -63,7 +66,7 @@ After the blank line comes:
 
 A question that other questions name in `part_of` lists them after `parts:`, beside the entry. With `--json`, each entry has a `specs` list, and a question has a `parts` list. Each list is empty when there are none. A withdrawn entry also has a `withdrawal`, which holds the withdraw entry itself. A question has `answering.assigns`, each assign entry naming it.
 
-With `--json`, a decision someone agreed, or one Claude made, has an `agreement`. Its `agreed_when_made` lists who agreed it when made, by id, and `agrees` holds each agree entry after. A decision Claude made also has `with`, whose session made it, and `claudes_call`. Before format 7, `with` was `owner`, and `agreed_when_made` was `on_decision`, true or false.
+With `--json`, a decision someone agreed, or one Claude made, has an `agreement`. Its `agreed_when_made` lists who agreed it when made, by id, and `agrees` holds each agree entry after. A decision Claude made also has `with`, whose session made it, and `claudes_call`.
 
 If Claude finds a decision built but cited by no spec, Claude adds a note to the decision naming where it was built. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
 

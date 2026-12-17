@@ -4,7 +4,7 @@ After a rebase, Ledger refuses the next commit or push, and `ledger check` says 
 
 ```console
 $ ledger check
-.ledger/sessions/2026-12-16.md:40: heading "shipping" is used again, first on line 29: a said names a session file's heading by its slug, so each is used once; where union or a replayed commit repeated the section, delete this later copy, from line 40 to the next heading; delete several from the bottom up, or check again after each, because deleting one moves the lines below it
+.ledger/sessions/2026/12/17-p545sb.md:9: heading "shipping" is used again, first on line 5: a said names a session file's heading by its slug, so each is used once; where union or a replayed commit repeated the section, delete this later copy, from line 9 to the next heading; delete several from the bottom up, or check again after each, because deleting one moves the lines below it
 ```
 
 ## Cause: git replayed a section the default branch holds
@@ -23,7 +23,7 @@ Every entry names the section where it settled, which is why each heading is use
 
 ## Two sections under one heading
 
-Two people can each write a section with the same heading on one day, such as `## Pricing`, with different text. The merge then holds two sections under one heading, and the refusal is the same. Deleting the later one would lose what it says, and Ledger can't mend it for you until session files are kept by person.
+You can write a section with the same heading on one day on two branches, such as `## Pricing`, with different text. The merge then holds two sections under one heading, and the refusal is the same. Deleting the later one would lose what it says. Two people never meet this way, because each writes their own session file.
 
 To get past it, rename the later heading, such as to `## Pricing with VAT`. The rename changes a line the branch committed, which the hooks refuse, so commit it past them:
 

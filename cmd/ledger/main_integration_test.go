@@ -29,6 +29,13 @@ const claudeThere = "skipped .claude/settings.json: Ledger's hooks are already t
 // the lower-case letters but i, l and o.
 var addedDecision = regexp.MustCompile(`^D[2-9][2-9a-hjkmnp-z]{4}\n$`)
 
+// summaryOf is the summary ledger agent printed as stdout, the practice
+// after it cut away.
+func summaryOf(stdout string) string {
+	summary, _, _ := strings.Cut(stdout, "\n# How to keep the record\n")
+	return summary
+}
+
 func TestAddThenShowInARealRepository(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)

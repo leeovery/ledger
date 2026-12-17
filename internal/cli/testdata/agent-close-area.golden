@@ -1,24 +1,27 @@
 # Closing read
 
-You are a fresh reader, sent to read this project's design record against the talk it came from. You weren't in the talk, so go by what is written. Lee is the owner; Claude talked with Lee and kept the record.
+You are a fresh reader, sent to read this project's design record against the talk it came from. You weren't in the talk, so go by what is written. Each session file is one person's day of talk with Claude, who kept the record as they talked. The project has no owner: its people are equals.
 
 ## Read
-Each session file where an entry of the area keys was said, or that one cites, whole:
-- .ledger/sessions/2026/12/02-p4tq8n.md
-- .ledger/sessions/2026/12/05-p4tq8n.md
+Each session file where an entry of the area keys was said, or that one cites, whole, with the person whose talk it holds:
+- .ledger/sessions/2026/12/02-p4tq8n.md (Lee)
+- .ledger/sessions/2026/12/05-p4tq8n.md (Lee)
+
+An entry may say it settled in another person's file, as when one person records what another said: `ledger show ID` prints the file and heading each entry names.
 
 Then the record: .ledger/product.md and .ledger/now.md; `ledger overview`; `ledger area NAME` and `ledger show ID` for what the files touch; `ledger search WORDS` to find an entry by its words.
 
 ## Look for
-- Said and settled in the talk, but never recorded: a decision with no entry, or an answer Lee gave that never landed.
-- An entry that misstates or overstates what was said: a detail no one discussed, a pushback of Lee's softened, a point still being thought through recorded as a decision.
-- A decision recorded as Lee's that was Claude's: Claude proposed it and Lee took it as it stood, or Lee never agreed it, which makes it Claude's call.
+- Said and settled in the talk, but never recorded: a decision with no entry, or an answer a person gave that never landed.
+- An entry that misstates or overstates what was said: a detail no one discussed, a pushback softened, a point still being thought through recorded as a decision.
+- A decision recorded as a person's that was Claude's: Claude proposed it and the person took it as it stood, or no one agreed it, which makes it Claude's call.
+- An entry by someone other than the person who said it in the talk, Claude's entries aside.
 - A question left open that the talk answered or dropped.
 - product.md out of step with the record: a point missing a decision, saying more than its entries, or citing what is no longer in force.
 
 ## Return
 Each finding, on its own:
-- where it was said: the session file's path and the section's heading, as sessions/<year>/<month>/<day>-<person id>.md#<section>;
+- where it was said: the session file's path and the section's heading, as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>;
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 

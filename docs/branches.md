@@ -13,18 +13,19 @@ git merge refunds
 
 ```text
 Auto-merging .ledger/record.jsonl
-Auto-merging .ledger/sessions/2026-12-16.md
+Auto-merging .ledger/sessions/2026/12/17-p545sb.md
 Merge made by the 'ort' strategy.
- .ledger/record.jsonl           | 1 +
- .ledger/sessions/2026-12-16.md | 3 +++
- 2 files changed, 4 insertions(+)
+ .ledger/record.jsonl                  | 1 +
+ .ledger/sessions/2026/12/17-p545sb.md | 1 +
+ 2 files changed, 2 insertions(+)
 ```
 
 A rebase works the same way: run `git rebase main` on the branch, then fast-forward `main` to it.
 
 ## What happens
 
-- The log and the session files don't conflict when you merge or rebase on your machine, because `.ledger/.gitattributes` sets git's union rule for them.
+- The log, the session files and `.ledger/people.toml` don't conflict when you merge or rebase on your machine, because `.ledger/.gitattributes` sets git's union rule for them.
+- Each person writes their own session file each day, so two people's sections never meet.
 - A page both sides changed, such as `product.md`, can conflict, and you merge its two texts by hand.
 - The git hooks check the merge commit, as they check any commit.
 - Ledger never changes an id, and numbered ids from before format 6, such as D4, stay valid beside the new ones.
@@ -43,7 +44,7 @@ You rename the branch's entry by hand, or ask Claude to, as [Two entries with on
 
 - A clash is rare: about 1 in 300 for five people who each add 50 entries on branches before merging.
 - GitHub runs no hooks, and its merge button may not apply the union rule. If a pull request shows a conflict in the log, run `git merge origin/main` on the branch on your machine, then push.
-- A branch made before your record moved to format 6 conflicts once. See [Formats: the record keeps up with Ledger](formats.md).
+- A branch made before your record moved to format 7 runs `ledger migrate` itself before it merges. See [Formats: the record keeps up with Ledger](formats.md).
 - A squash merge on GitHub, then a rebase of a branch stacked on it, can repeat a section of a session file. See [A session file repeats a section](troubleshooting/repeated-section.md).
 
 ## Reference
