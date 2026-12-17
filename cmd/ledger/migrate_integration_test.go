@@ -888,7 +888,7 @@ func TestTheMigrationSaysWhoJoinsAsThisMachineStands(t *testing.T) {
 	}{
 		{"no person", func(f *flow) { f.unseat() }, each + "no ledger.person"},
 		{"a person the record doesn't know", func(*flow) {}, each + lee + ", whom the project doesn't know"},
-		{"Lee, as the migration names him", func(f *flow) { f.git("config", "ledger.person", "p938es") },
+		{"Lee as the migration names him", func(f *flow) { f.git("config", "ledger.person", "p938es") },
 			"then each other person joins at their first session after this, as the summary says; this machine's person is Lee, one of the people already"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
