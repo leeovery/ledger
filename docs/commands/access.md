@@ -79,7 +79,7 @@ Sam age1pq1…
 Dana age1pq1… (a request for access, which only ledger access add NAME grants)
 ```
 
-`ledger access rotate` and `remove` leave each request as it is. So do `ledger encrypt off` and `ledger encrypt on`. To turn a request down, take it out with `git rm`.
+`ledger access rotate`, `ledger encrypt off` and `ledger encrypt on` leave each request as it is. `ledger access remove NAME` leaves each request but the one of `NAME`, which it takes out. To turn a request down, take it out with `git rm`.
 
 A request beside its person's access file asks for nothing. It can happen if access by key and a join cross on two branches. Every command passes over it, and `ledger check` reports it:
 
@@ -87,7 +87,13 @@ A request beside its person's access file asks for nothing. It can happen if acc
 report: .ledger/access/p57dyh.request: asks for access for Dana, who has it in .ledger/access/p57dyh, so it asks for nothing, and is passed over; take the request out with git rm .ledger/access/p57dyh.request
 ```
 
-`ledger access remove` takes it out with the access file, so it never asks again.
+`ledger access remove` takes it out with the access file:
+
+```text
+removed .ledger/access/p57dyh, Dana's access file, and .ledger/access/p57dyh.request, the request beside it, answered
+```
+
+That covers only the request in your checkout. If Dana asked on another branch, that request arrives when the branch merges. Dana then shows as waiting again, until you grant it or take it out with `git rm`.
 
 ## What it refuses
 

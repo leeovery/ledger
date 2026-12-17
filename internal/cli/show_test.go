@@ -227,8 +227,8 @@ func TestShowNamesWhoAgreedAPersonsDecision(t *testing.T) {
 	if want := "agreed, 2026-12-11, by Dalia\n"; !strings.Contains(agreeLater, want) || strings.Contains(agreeLater, "Claude's call") {
 		t.Errorf("ledger show D1:\n%s\nwant it to hold %q, and no Claude's call", agreeLater, want)
 	}
-	if want := "agreed by Dalia when made\n"; !strings.Contains(agreedWhenMade, want) {
-		t.Errorf("ledger show D2:\n%s\nwant it to hold %q", agreedWhenMade, want)
+	if want := "agreed by Dalia when made\n"; !strings.Contains(agreedWhenMade, want) || strings.Contains(agreedWhenMade, "\nagreed: ") {
+		t.Errorf("ledger show D2:\n%s\nwant it to hold %q alone, with no agreed: field", agreedWhenMade, want)
 	}
 	if want := `"agreement":{"agreed":true,"agreed_when_made":["` + dalia + `"],"agrees":[],"claudes_call":false}`; !strings.Contains(asJSON, want) {
 		t.Errorf("ledger show D2 --json = %s\nwant it to hold %s", asJSON, want)
@@ -250,11 +250,37 @@ func TestEachReadNamesTheContactWhoseWordAnEntryRecords(t *testing.T) {
 	l := newLedger(t)
 	l.add(dec("by", q("Lee"), "title", q("Bill yearly"), "from", q("counsel")))
 
-	for _, args := range [][]string{{"area", "ipad"}, {"list"}, {"show", "D1"}} {
-		_, stdout, _ := l.run(t.Context(), "", args...)
+	tests := []struct {
+		args []string
+		want string // the line naming D1
+	}{
+		{[]string{"area", "ipad"}, "\nD1 2026-12-11, from counsel: Bill yearly\n"},
+		{[]string{"list"}, "D1 2026-12-11, ipad, from counsel, in force: Bill yearly\n"},
+		{[]string{"show", "D1"}, "D1 decision, 2026-12-11, by Lee, from counsel, in ipad\n"},
+	}
+	for _, tt := range tests {
+		_, stdout, _ := l.run(t.Context(), "", tt.args...)
 
-		if !strings.Contains(stdout, "from counsel") {
-			t.Errorf("ledger %s:\n%s\nwant it to name counsel, whose word D1 records", strings.Join(args, " "), stdout)
+		if !strings.Contains(stdout, tt.want) {
+			t.Errorf("ledger %s:\n%s\nwant it to hold %q, naming counsel, whose word D1 records", strings.Join(tt.args, " "), stdout, tt.want)
+		}
+	}
+}
+
+func TestShowOfAReassignedQuestionKeepsWhomItWasForAndWhomTheyAsked(t *testing.T) {
+	l := newLedger(t)
+	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which plan?"), "ask", q("counsel")),
+		entry("assign", "by", q("Lee"), "said", q(said), "ids", `["Q1"]`, "for", q("Dalia")),
+		entry("assign", "by", q("Dalia"), "said", q(said), "ids", `["Q1"]`, "for", q("Lee"), "ask", q("counsel")))
+
+	_, stdout, _ := l.run(t.Context(), "", "show", "Q1")
+
+	for _, want := range []string{
+		"\nfor: Lee\nask: counsel\n",
+		"\nassigned, 2026-12-11, by Lee: for Dalia\nassigned, 2026-12-11, by Dalia: for Lee, ask counsel\nopen\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("ledger show Q1:\n%s\nwant it to hold %q", stdout, want)
 		}
 	}
 }

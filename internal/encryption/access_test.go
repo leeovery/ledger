@@ -244,8 +244,8 @@ func TestRemoveTakesTheFileAwayAndLocksANewRingForEveryoneLeft(t *testing.T) {
 			t.Errorf("%s's key opens %v after Remove(Sam), want the old ring and the new key, %v", who, keyIDs(ring), want)
 		}
 	}
-	if !slices.Equal(got.Locked, []record.Person{leeID, kimID}) || got.Removed != samID {
-		t.Errorf("Remove(Sam) = %+v, want Lee and Kim locked again, Sam removed", got)
+	if !slices.Equal(got.Locked, []record.Person{leeID, kimID}) || got.Removed != samID || got.Answered {
+		t.Errorf("Remove(Sam) = %+v, want Lee and Kim locked again, Sam removed, and no request with Sam's access file", got)
 	}
 	if staged := slices.DeleteFunc(ran(e.git), func(c string) bool { return !strings.HasPrefix(c, "add ") }); !slices.Equal(staged, []string{stageAccess}) {
 		t.Errorf("Remove(Sam) staged with %q, want %q, staging Sam's file gone too", staged, stageAccess)
@@ -416,8 +416,8 @@ func TestRemoveTakesOutTheRequestBesideTheAccessFileItRemoves(t *testing.T) {
 			t.Errorf("access/%s after Remove(Sam): %v, want it gone, so Sam asks for nothing", name, err)
 		}
 	}
-	if waiting, err := e.access().Waiting(e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID {
-		t.Errorf("Remove(Sam) = %+v, then Waiting() = %v, %v; want Sam removed, and no one waiting", got, waiting, err)
+	if waiting, err := e.access().Waiting(e.project(t)); err != nil || len(waiting) != 0 || got.Removed != samID || !got.Answered {
+		t.Errorf("Remove(Sam) = %+v, then Waiting() = %v, %v; want Sam removed, the request with it, and no one waiting", got, waiting, err)
 	}
 }
 
@@ -667,14 +667,14 @@ func TestTheChangesOfAccessRefuseAndWriteNothing(t *testing.T) {
 			files:   map[string]string{kimID: "who has access\n"},
 			act:     rotate,
 			want:    ".ledger/access/" + kimID + " isn't an access file: the first line isn't \"recipient: \" and a public key",
-			wantFix: "move it out of .ledger/access, then run the command again",
+			wantFix: "move it out of .ledger/access; then run the command again",
 		},
 		{
 			name:    "rotating with a person's request that isn't one",
 			files:   map[string]string{kimID + ".request": "please\n"},
 			act:     rotate,
 			want:    ".ledger/access/" + kimID + ".request isn't a request for access: the first line isn't \"recipient: \" and a public key",
-			wantFix: "move it out of .ledger/access, then run the command again",
+			wantFix: "move it out of .ledger/access; then run the command again",
 		},
 	}
 	for _, tt := range tests {

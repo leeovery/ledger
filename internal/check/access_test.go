@@ -82,6 +82,21 @@ func TestAccessFindingsRefuseEachFileThatIsntAnAccessFileOrARequest(t *testing.T
 	}
 }
 
+func TestAccessFindingsRefuseAnAccessFileOrARequestThatDoesntParse(t *testing.T) {
+	p := newProject(t, settingsWith("encrypt = true\n"))
+	v := inCommit(p, files(".ledger/access/"+lee, "a note\n", ".ledger/access/"+dalia+".request", "recipient: age1xyz\n"))
+
+	problems, _, err := accessFindings(v)
+
+	want := []Finding{
+		{File: ".ledger/access/" + lee, Text: `isn't an access file: the first line isn't "recipient: " and a public key; move it out of .ledger/access`},
+		{File: ".ledger/access/" + dalia + ".request", Text: "isn't a request for access: the public key isn't an age post-quantum key, which starts age1pq1; move it out of .ledger/access"},
+	}
+	if err != nil || !slices.Equal(problems, want) {
+		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)
+	}
+}
+
 func TestAccessFindingsReportARequestBesideItsPersonsAccessFileAndRefuseNothing(t *testing.T) {
 	p := newProject(t, settingsWith("encrypt = true\n"))
 	v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/"+lee+".request", requestText(t)))
@@ -97,7 +112,7 @@ func TestAccessFindingsReportARequestBesideItsPersonsAccessFileAndRefuseNothing(
 
 func TestAccessFindingsRefuseAnEncryptedRecordWithNoAccessFileARequestNotCounting(t *testing.T) {
 	want := []Finding{{File: ".ledger/access", Text: "holds no access file, and the record is encrypted, so no key would open what is sealed from now on, a request opening nothing; " +
-		"bring back the access file of one of the people from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does"}}
+		"where an access file is here but not staged, stage it with git add .ledger/access; otherwise bring one back from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does"}}
 	for name, tree := range map[string][]string{
 		"no file":        {},
 		"a request only": {".ledger/access/" + dalia + ".request", requestText(t)},

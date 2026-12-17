@@ -175,7 +175,7 @@ func TestDisableRefusesAFileInTheAccessFolderThatIsntAnAccessFile(t *testing.T) 
 	e := newOnWorld(t)
 	writeFile(t, filepath.Join(e.root, ".ledger", "access", kimID), "not an access file\n")
 
-	refusesOff(t, e, keysOpening{ring: e.ring}, ".ledger/access/"+kimID+" isn't an access file: ", "move it out of .ledger/access, then run the command again")
+	refusesOff(t, e, keysOpening{ring: e.ring}, ".ledger/access/"+kimID+" isn't an access file: ", "move it out of .ledger/access; then run the command again")
 }
 
 func TestDisableRefusesARecordLockedHere(t *testing.T) {

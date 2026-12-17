@@ -230,6 +230,7 @@ func (s *State) record(l Line) {
 	case TypeAssign:
 		for _, id := range e.IDs {
 			s.forWho[id], s.askWho[id] = e.For, e.Ask
+			s.assigns[id] = append(s.assigns[id], i)
 		}
 	case TypeAgree:
 		for _, id := range e.IDs {

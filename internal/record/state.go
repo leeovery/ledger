@@ -17,6 +17,7 @@ type State struct {
 	forWho     map[ID]Person
 	askWho     map[ID]Contact
 	notes      map[ID][]int
+	assigns    map[ID][]int // the assign entries naming each, by index
 	answers    map[ID]answering
 	status     map[ID]Status
 	progress   map[ID][]int
@@ -45,6 +46,7 @@ func newState(rules Rules) *State {
 		forWho:     make(map[ID]Person),
 		askWho:     make(map[ID]Contact),
 		notes:      make(map[ID][]int),
+		assigns:    make(map[ID][]int),
 		answers:    make(map[ID]answering),
 		status:     make(map[ID]Status),
 		progress:   make(map[ID][]int),

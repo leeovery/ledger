@@ -127,8 +127,11 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 		out.say("next: commit %s, and push it: once %s pulls it, their key opens the record", file, name)
 		return out.err
 	}
-	if done.Removed != "" {
-		out.say("removed %s, %s's access file", access.Path(done.Removed), out.name(string(done.Removed)))
+	switch who := done.Removed; {
+	case done.Answered:
+		out.say("removed %s, %s's access file, and %s, the request beside it, answered", access.Path(who), out.name(string(who)), access.RequestPath(who))
+	case who != "":
+		out.say("removed %s, %s's access file", access.Path(who), out.name(string(who)))
 	}
 	out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
 	out.say("staged %s/", access.Dir)

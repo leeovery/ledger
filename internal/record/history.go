@@ -56,11 +56,12 @@ type Agreement struct {
 // Answering is who answers a question, whom they ask, and what has been
 // said and done about it.
 type Answering struct {
-	For    Person
-	Ask    Contact // a contact the person asks, if any
-	Open   bool
-	Notes  []Entry
-	Answer *Entry // nil while it is open, or once withdrawn
+	For     Person
+	Ask     Contact // a contact the person asks, if any
+	Open    bool
+	Notes   []Entry
+	Assigns []Entry // the assign entries naming it, oldest first
+	Answer  *Entry  // nil while it is open, or once withdrawn
 }
 
 // Trial is where an experiment stands, and the progress that brought it
@@ -160,7 +161,7 @@ func (s *State) force(id ID) *Force {
 }
 
 func (s *State) answering(id ID) *Answering {
-	a := &Answering{For: s.For(id), Ask: s.Ask(id), Open: s.Open(id), Notes: s.entries(s.notes[id])}
+	a := &Answering{For: s.For(id), Ask: s.Ask(id), Open: s.Open(id), Notes: s.entries(s.notes[id]), Assigns: s.entries(s.assigns[id])}
 	if answer, ok := s.Answer(id); ok {
 		a.Answer = &answer
 	}

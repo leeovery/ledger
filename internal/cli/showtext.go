@@ -120,11 +120,20 @@ func writeAgreement(out *lines, a *record.Agreement) {
 	}
 }
 
+// writeAnswering says whom a question is for, and whom they ask: in one line
+// where nothing reassigned it, its fields left out above; otherwise in an
+// event for each assign, its fields above saying whom it was for when made.
+// Then its notes, and where it stands.
 func writeAnswering(out *lines, a *record.Answering) {
 	if a == nil {
 		return
 	}
-	out.say("%s", out.forWhom(a.For, a.Ask))
+	if len(a.Assigns) == 0 {
+		out.say("%s", out.forWhom(a.For, a.Ask))
+	}
+	for _, assign := range a.Assigns {
+		out.event("assigned", assign, out.forWhom(assign.For, assign.Ask))
+	}
 	writeNotes(out, a.Notes)
 	if a.Open {
 		out.say("open")
@@ -191,10 +200,17 @@ func namesPeople(field string) bool {
 }
 
 // saidBelow reports whether the history's lines below the fields say the
-// field of h, so the fields don't: a question's for and ask, in the line
-// naming whom it is for, and whom they ask.
+// field of h, so the fields don't: the for and ask of a question nothing
+// reassigned, in the line naming whom it is for, and whom they ask; and a
+// decision's agreed, in the line naming who agreed it when made.
 func saidBelow(field string, h record.History) bool {
-	return h.Answering != nil && (field == "for" || field == "ask")
+	switch field {
+	case "for", "ask":
+		return h.Answering != nil && len(h.Answering.Assigns) == 0
+	case "agreed":
+		return h.Agreement != nil
+	}
+	return false
 }
 
 // inHeader reports whether the history's first line shows the field, so the

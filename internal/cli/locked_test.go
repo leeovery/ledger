@@ -160,22 +160,9 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 			want:    "fix: joining asks for access too, with your key or one it makes, for someone with access to grant; your keys are in %s",
 		},
 		{
-			name: "a request for a key here",
-			arrange: func(t *testing.T, l *ledger) {
-				t.Helper()
-				k, err := l.keys.New("laptop")
-				if err != nil {
-					t.Fatal(err)
-				}
-				write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+k.Recipient()+"\n")
-				// A key in the keys folder has the record's lines read again,
-				// which asks git what is under way.
-				for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
-					l.git.Exit("rev-parse --verify --quiet --end-of-options "+head+"^{commit}", 1)
-				}
-				l.git.Stdout(branchTips, "")
-			},
-			want: "fix: your request, .ledger/access/" + lee + ".request, waits on someone with access, who grants it with ledger access add Lee; once you pull that, the record opens here",
+			name:    "a request for a key here",
+			arrange: requestsForAKeyHere,
+			want:    "fix: your request, .ledger/access/" + lee + ".request, waits on someone with access, who grants it with ledger access add Lee; once you pull that, the record opens here",
 		},
 		{
 			name:    "no access file, the name shared",
@@ -187,17 +174,31 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 			arrange: func(t *testing.T, l *ledger) {
 				t.Helper()
 				shareLeesName(t, l)
-				k, err := l.keys.New("laptop")
-				if err != nil {
-					t.Fatal(err)
-				}
-				write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+k.Recipient()+"\n")
-				for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
-					l.git.Exit("rev-parse --verify --quiet --end-of-options "+head+"^{commit}", 1)
-				}
-				l.git.Stdout(branchTips, "")
+				requestsForAKeyHere(t, l)
 			},
 			want: "fix: your request, .ledger/access/" + lee + ".request, waits on someone with access, who grants it with ledger access add " + lee + "; once you pull that, the record opens here",
+		},
+		{
+			name:    "no access file, the name two words",
+			arrange: func(t *testing.T, l *ledger) { t.Helper(); nameLee(t, l, "Lee Ray") },
+			want:    "fix: ledger join --name 'Lee Ray' asks for access, with your key or one it makes, for someone with access to grant; your keys are in %s",
+		},
+		{
+			name: "a request for a key here, the name two words",
+			arrange: func(t *testing.T, l *ledger) {
+				t.Helper()
+				nameLee(t, l, "Lee Ray")
+				requestsForAKeyHere(t, l)
+			},
+			want: "fix: your request, .ledger/access/" + lee + ".request, waits on someone with access, who grants it with ledger access add 'Lee Ray'; once you pull that, the record opens here",
+		},
+		{
+			name: "access that can't be read",
+			arrange: func(t *testing.T, l *ledger) {
+				t.Helper()
+				write(t, filepath.Join(l.root, ".ledger", "access", "build"), "a\n")
+			},
+			want: "fix: " + access.GetAccess + "; your keys are in %s",
 		},
 		{
 			name: "a request for a key elsewhere",
@@ -233,6 +234,29 @@ func TestTheSummaryOfALockedRecordSaysHowAccessComesAsThePersonsAccessFileStands
 			}
 		})
 	}
+}
+
+// requestsForAKeyHere makes a key in l's keys folder, and Lee's request for
+// it.
+func requestsForAKeyHere(t *testing.T, l *ledger) {
+	t.Helper()
+	k, err := l.keys.New("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(l.root, ".ledger", "access", lee+".request"), "recipient: "+k.Recipient()+"\n")
+	// A key in the keys folder has the record's lines read again, which
+	// asks git what is under way.
+	for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"} {
+		l.git.Exit("rev-parse --verify --quiet --end-of-options "+head+"^{commit}", 1)
+	}
+	l.git.Stdout(branchTips, "")
+}
+
+// nameLee lists Lee by name among l's people.
+func nameLee(t *testing.T, l *ledger, name string) {
+	t.Helper()
+	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, `name = "Lee"`, `name = "`+name+`"`, 1))
 }
 
 // shareLeesName lists another person named Lee among l's people.

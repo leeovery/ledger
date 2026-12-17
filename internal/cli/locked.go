@@ -136,8 +136,7 @@ func writeLocked(out *lines, lock project.Lock, folder keys.Folder, me keyboard,
 	case mine.stands == accessElsewhere:
 		out.say("fix: %s, your %s, is for a key on another machine: bring that key into your keys folder, %s; ledger key list on that machine names it", mine.file, mine.what(), folder)
 	default:
-		out.say("fix: ask someone who can read the record to give your key access; your keys are in %s, "+
-			"where ledger key new makes one, and ledger key list prints its public key", folder)
+		out.say("fix: %s; your keys are in %s", access.GetAccess, folder)
 	}
 }
 

@@ -32,6 +32,17 @@ func TestEntriesReadsEachPersonsAccessFileAndRequestPassingOverDotfiles(t *testi
 	}
 }
 
+func TestEntriesKeepsTheOrderOfTheNamesGiven(t *testing.T) {
+	ria := record.NewPeople([]record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p6gc8z", Name: "Ria"}, {ID: "p8nbdy", Name: "Sam"}}, nil)
+
+	got := access.Entries([]string{"p4tq8n", "p6gc8z.request", "p8nbdy"}, ria)
+
+	want := []access.Entry{{Person: "p4tq8n"}, {Person: "p6gc8z", Request: true}, {Person: "p8nbdy"}}
+	if !slices.Equal(got.Entries, want) {
+		t.Errorf("Entries() = %+v, want %+v, in the order given", got.Entries, want)
+	}
+}
+
 func TestEntriesNamesEachFileNamedByNoPersonsID(t *testing.T) {
 	for _, name := range []string{"lee", "laptop", "P4TQ8N", "p9zzzz", "c7hw2d", "c7hw2d.request", "p4tq8n.req", "p4tq8n.request.request"} {
 		t.Run(name, func(t *testing.T) {
@@ -81,30 +92,59 @@ func TestOpensIsAFileDirectlyInTheFolderNeitherADotfileNorARequest(t *testing.T)
 	}
 }
 
-func TestRingInRequestRefusesARequestHoldingARingAlone(t *testing.T) {
-	locked := lock(t, newRing(t), newIdentity(t).Recipient().String())
+func TestReadRefusesAFileThatIsntWhatItsNameSays(t *testing.T) {
+	locked := lock(t, newRing(t), newIdentity(t).Recipient().String()).Encode()
 	asked, err := access.Request(newIdentity(t).Recipient().String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	request, file := access.Entry{Person: "p8nbdy", Request: true}, access.Entry{Person: "p8nbdy"}
 
-	got, refused := access.RingInRequest(request, locked)
-
-	want := access.Fault{
-		Path: ".ledger/access/p8nbdy.request",
-		Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-		Fix:  "take it out with git rm .ledger/access/p8nbdy.request; whoever it is for asks again with ledger join, for someone with access to grant them",
+	tests := []struct {
+		name string
+		e    access.Entry
+		data []byte
+		want access.Fault
+	}{
+		{
+			name: "a request holding a ring", e: request, data: locked,
+			want: access.Fault{
+				Path: ".ledger/access/p8nbdy.request",
+				Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
+				Fix:  "take it out with git rm .ledger/access/p8nbdy.request; whoever it is for asks again with ledger join, for someone with access to grant them",
+			},
+		},
+		{
+			name: "an access file that doesn't parse", e: file, data: []byte("a note\n"),
+			want: access.Fault{
+				Path: ".ledger/access/p8nbdy",
+				Why:  `isn't an access file: the first line isn't "recipient: " and a public key`,
+				Fix:  "move it out of .ledger/access",
+			},
+		},
+		{
+			name: "a request that doesn't parse", e: request, data: []byte("recipient: age1xyz\n"),
+			want: access.Fault{
+				Path: ".ledger/access/p8nbdy.request",
+				Why:  "isn't a request for access: the public key isn't an age post-quantum key, which starts age1pq1",
+				Fix:  "move it out of .ledger/access",
+			},
+		},
 	}
-	if !refused || got != want {
-		t.Errorf("RingInRequest(a request holding a ring) = %+v, %v; want %+v", got, refused, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, got, ok := access.Read(tt.e, tt.data)
+			if ok || got != tt.want {
+				t.Errorf("Read() = %+v, %v; want %+v", got, ok, tt.want)
+			}
+		})
 	}
 	for name, pair := range map[string]struct {
-		e access.Entry
-		f access.File
-	}{"a request holding its public key alone": {request, asked}, "an access file holding a ring": {file, locked}} {
-		if _, refused := access.RingInRequest(pair.e, pair.f); refused {
-			t.Errorf("RingInRequest(%s) refused it, want it fit", name)
+		e    access.Entry
+		data []byte
+	}{"a request holding its public key alone": {request, asked.Encode()}, "an access file holding a ring": {file, locked}} {
+		if _, fault, ok := access.Read(pair.e, pair.data); !ok {
+			t.Errorf("Read(%s) refused it, %+v; want it fit", name, fault)
 		}
 	}
 }

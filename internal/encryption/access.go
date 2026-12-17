@@ -51,6 +51,9 @@ type Changed struct {
 	Locked []record.Person
 	// Removed is the person whose access file it removed; "" where none.
 	Removed record.Person
+	// Answered is whether it removed the Removed person's request too,
+	// answered, beside their access file.
+	Answered bool
 	// Granted is whether the one access file it locked was the person's
 	// request, renamed.
 	Granted bool
@@ -122,11 +125,12 @@ func ensureNoAccess(cur current, person record.Named[record.Person]) error {
 
 // Remove takes away the access of the one of p's people who names: it
 // removes their access file, and their request beside it, answered, where
-// there is one, so it never asks again; adds a new project key to p's ring,
-// as held opens it; and locks the ring again for each access file left,
-// then stages .ledger/access (D102). It refuses as finding them does, as
-// opening the ring does, one with no access file, a request giving no
-// access, and the last access file, which would lock everyone out.
+// there is one; adds a new project key to p's ring, as held opens it; and
+// locks the ring again for each access file left, then stages
+// .ledger/access (D102). A request of theirs on another branch arrives when
+// that branch merges, and waits on a grant again. It refuses as finding
+// them does, as opening the ring does, one with no access file, a request
+// giving no access, and the last access file, which would lock everyone out.
 func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identity, who string) (Changed, error) {
 	person, err := whom(p.Rules().People, who)
 	if err != nil {
@@ -215,7 +219,7 @@ func (a Access) relock(ctx context.Context, p project.Project, cur current, with
 		}
 		ch.run, ch.removed = accessCommand("ledger access remove"), removed
 	}
-	done := Changed{Key: key.ID(), Removed: without}
+	done := Changed{Key: key.ID(), Removed: without, Answered: slices.Contains(ch.removed, access.RequestPath(without))}
 	for _, e := range cur.accessFiles() {
 		if e.Person == without {
 			continue
@@ -542,14 +546,12 @@ func readAccess(p project.Project) ([]entry, error) {
 	}
 	out := make([]entry, len(listed.Entries))
 	for i, e := range listed.Entries {
-		f, err := readAccessFile(filepath.Join(p.Root, filepath.FromSlash(e.Path())))
+		data, err := os.ReadFile(filepath.Join(p.Root, filepath.FromSlash(e.Path())))
 		if err != nil {
-			return nil, &refusedError{
-				why: fmt.Sprintf("%s isn't %s: %v", e.Path(), kindOf(e), err),
-				fix: fmt.Sprintf("move it out of %s, then run the command again", access.Dir),
-			}
+			return nil, err
 		}
-		if fault, ok := access.RingInRequest(e, f); ok {
+		f, fault, ok := access.Read(e, data)
+		if !ok {
 			return nil, faulty(fault)
 		}
 		out[i] = entry{Entry: e, file: f}
@@ -560,20 +562,4 @@ func readAccess(p project.Project) ([]entry, error) {
 // faulty refuses a command for fault, a file in .ledger/access.
 func faulty(fault access.Fault) error {
 	return &refusedError{why: fault.Path + " " + fault.Why, fix: fault.Fix + "; then run the command again"}
-}
-
-// kindOf words what the file e names is: an access file, or a request.
-func kindOf(e access.Entry) string {
-	if e.Request {
-		return "a request for access"
-	}
-	return "an access file"
-}
-
-func readAccessFile(path string) (access.File, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return access.File{}, err
-	}
-	return access.Parse(data)
 }

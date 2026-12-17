@@ -69,14 +69,15 @@ type ShowAgreement struct {
 	ClaudesCall    bool             `json:"claudes_call"`
 }
 
-// ShowAnswering is who answers a question, whom they ask, its notes, and
-// its answer.
+// ShowAnswering is who answers a question now, whom they ask, its notes,
+// the assign entries that changed whom it is for, and its answer.
 type ShowAnswering struct {
-	For    string           `json:"for"`
-	Ask    string           `json:"ask,omitempty"`
-	Open   bool             `json:"open"`
-	Notes  []jsontext.Value `json:"notes"`
-	Answer jsontext.Value   `json:"answer,omitzero"`
+	For     string           `json:"for"`
+	Ask     string           `json:"ask,omitempty"`
+	Open    bool             `json:"open"`
+	Notes   []jsontext.Value `json:"notes"`
+	Assigns []jsontext.Value `json:"assigns"`
+	Answer  jsontext.Value   `json:"answer,omitzero"`
 }
 
 // ShowTrial is where an experiment stands, and its progress.
@@ -126,7 +127,9 @@ func showResult(h record.History) (ShowResult, error) {
 		}
 	}
 	if a := h.Answering; a != nil {
-		r.Answering = &ShowAnswering{For: string(a.For), Ask: string(a.Ask), Open: a.Open, Notes: enc.entries(a.Notes)}
+		r.Answering = &ShowAnswering{
+			For: string(a.For), Ask: string(a.Ask), Open: a.Open, Notes: enc.entries(a.Notes), Assigns: enc.entries(a.Assigns),
+		}
 		if a.Answer != nil {
 			r.Answering.Answer = enc.entry(*a.Answer)
 		}

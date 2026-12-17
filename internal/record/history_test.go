@@ -111,6 +111,9 @@ func TestHistoryOfAQuestionAndAnExperiment(t *testing.T) {
 		t.Errorf("History(Q1) = for %s, %d notes, area %s, %d retags; want Dalia, 1, engine, 1",
 			q.Answering.For, len(q.Answering.Notes), q.Area, len(q.Retags))
 	}
+	if as := q.Answering.Assigns; len(as) != 1 || as[0].Type != TypeAssign || as[0].For != dalia {
+		t.Errorf("History(Q1) assigns = %+v, want the one assigning it to Dalia", as)
+	}
 	e, err := s.History("E1")
 	if err != nil || e.Trial == nil || e.Trial.Status != StatusDone || len(e.Trial.Progress) != 2 {
 		t.Errorf("History(E1) = %+v, %v; want done after 2 progress entries", e.Trial, err)

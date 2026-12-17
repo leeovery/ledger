@@ -3,7 +3,6 @@ package access
 import (
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/record"
@@ -97,41 +96,54 @@ type Listing struct {
 // and left out of the entries.
 func Entries(names []string, people record.People) Listing {
 	var l Listing
-	var requests []Entry
+	var read []Entry
+	granted := make(map[record.Person]bool)
 	for _, name := range names {
 		id, request, ok := nameOf(name)
 		switch {
 		case !ok:
 		case !people.Has(record.Person(id)):
 			l.Misnamed = append(l.Misnamed, namesNoOne(Dir+"/"+name))
-		case request:
-			requests = append(requests, Entry{Person: record.Person(id), Request: true})
 		default:
-			l.Entries = append(l.Entries, Entry{Person: record.Person(id)})
+			read = append(read, Entry{Person: record.Person(id), Request: request})
+			granted[record.Person(id)] = granted[record.Person(id)] || !request
 		}
 	}
-	for _, r := range requests {
-		if granted := (Entry{Person: r.Person}); slices.Contains(l.Entries, granted) {
-			l.Answered = append(l.Answered, answered(r, granted, people))
+	for _, e := range read {
+		if e.Request && granted[e.Person] {
+			l.Answered = append(l.Answered, answered(e, Entry{Person: e.Person}, people))
 			continue
 		}
-		l.Entries = append(l.Entries, r)
+		l.Entries = append(l.Entries, e)
 	}
 	return l
 }
 
-// RingInRequest is why the file e names, holding f, is refused: a request
-// holding a ring, where a request holds only a public key, and nothing
-// locks the ring for it (D34w9t). It is not ok where the file is fit.
-func RingInRequest(e Entry, f File) (Fault, bool) {
-	if !e.Request || !f.HasRing() {
-		return Fault{}, false
+// Read is data, what the file e names holds, as a File; or, where the file
+// is unfit, the fault that refuses it: data that isn't the access file or
+// request e names, or a request holding a ring, where a request holds only a
+// public key, and nothing locks the ring for it (D34w9t).
+func Read(e Entry, data []byte) (File, Fault, bool) {
+	f, err := Parse(data)
+	switch {
+	case err != nil:
+		return File{}, Fault{Path: e.Path(), Why: fmt.Sprintf("isn't %s: %v", e.kind(), err), Fix: "move it out of " + Dir}, false
+	case e.Request && f.HasRing():
+		return File{}, Fault{
+			Path: e.Path(),
+			Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
+			Fix:  "take it out with git rm " + e.Path() + "; whoever it is for asks again with ledger join, for someone with access to grant them",
+		}, false
 	}
-	return Fault{
-		Path: e.Path(),
-		Why:  "holds a ring, and a request holds only a public key, as nothing locks the ring for a request",
-		Fix:  "take it out with git rm " + e.Path() + "; whoever it is for asks again with ledger join, for someone with access to grant them",
-	}, true
+	return f, Fault{}, true
+}
+
+// kind words what e names: an access file, or a request.
+func (e Entry) kind() string {
+	if e.Request {
+		return "a request for access"
+	}
+	return "an access file"
 }
 
 // namesNoOne is the file at path named by no person's id.

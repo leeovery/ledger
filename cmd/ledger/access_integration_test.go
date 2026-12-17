@@ -302,7 +302,7 @@ func TestAMergeLeavingNoAccessFileIsRefused(t *testing.T) {
 	out, err := p.gitMay("commit", "-q", "--no-edit")
 
 	want := ".ledger/access: holds no access file, and the record is encrypted, so no key would open what is sealed from now on, a request opening nothing; " +
-		"bring back the access file of one of the people from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does"
+		"where an access file is here but not staged, stage it with git add .ledger/access; otherwise bring one back from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does"
 	if err == nil || !strings.Contains(out, want) {
 		t.Errorf("git commit of the merge leaving Sam's request alone = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)
 	}
@@ -357,5 +357,21 @@ func TestTheHooksRefuseARequestHoldingARing(t *testing.T) {
 	want := ".ledger/access/" + samID + ".request: holds a ring, and a request holds only a public key, as nothing locks the ring for a request"
 	if err == nil || !strings.Contains(out, want) {
 		t.Errorf("git commit of a request holding a ring = %v, %q; want the pre-commit hook to refuse it, saying %q", err, out, want)
+	}
+}
+
+func TestRemoveSaysItTookOutTheRequestBesideTheAccessFile(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.giveSam()
+	write(t, filepath.Join(p.root, ".ledger", "access", samID+".request"), "recipient: "+p.samKey+"\n")
+	p.git("add", ".ledger/access")
+	p.commit("Sam asks again, on a branch, and it is merged")
+
+	stdout := p.mustLedger("access", "remove", "Sam")
+
+	want := "removed .ledger/access/" + samID + ", Sam's access file, and .ledger/access/" + samID + ".request, the request beside it, answered\n"
+	if !strings.HasPrefix(stdout, want) {
+		t.Errorf("ledger access remove Sam = %q, want it to open %q", stdout, want)
 	}
 }

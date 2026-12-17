@@ -13,9 +13,9 @@ import (
 // from format 7, when each file there is named by the id of one of the
 // people, alone for their access file, or with ".request" for their
 // request (D34w9t). Dotfiles are passed over. It refuses a file named as no
-// one's access file or request, a folder, a request holding a ring, and an
-// encrypted record with no access file, which no key would open, a request
-// opening nothing. A request beside its person's access file asks for
+// one's access file or request, a folder, a file that isn't what its name
+// says, a request holding a ring, and an encrypted record with no access
+// file, which no key would open, a request opening nothing. A request beside its person's access file asks for
 // nothing, and is reported. The names are read whether the record is locked
 // here or not, as they and the requests are plain.
 func accessFindings(v subjectView) (problems, reports []Finding, err error) {
@@ -27,25 +27,20 @@ func accessFindings(v subjectView) (problems, reports []Finding, err error) {
 	problems = append(faultsFound(listed.Misnamed), folders...)
 	locks := false
 	for _, e := range listed.Entries {
-		if !e.Request {
-			locks = true
-			continue
-		}
+		locks = locks || !e.Request
 		data, err := fs.ReadFile(v.tree, e.Path())
 		if err != nil {
 			return nil, nil, err
 		}
-		if f, err := access.Parse(data); err == nil {
-			if fault, ok := access.RingInRequest(e, f); ok {
-				problems = append(problems, faultsFound([]access.Fault{fault})...)
-			}
+		if _, fault, ok := access.Read(e, data); !ok {
+			problems = append(problems, faultsFound([]access.Fault{fault})...)
 		}
 	}
 	if v.p.Settings.Encrypt && !locks {
 		problems = append(problems, Finding{
 			File: access.Dir,
 			Text: "holds no access file, and the record is encrypted, so no key would open what is sealed from now on, a request opening nothing; " +
-				"bring back the access file of one of the people from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does",
+				"where an access file is here but not staged, stage it with git add .ledger/access; otherwise bring one back from a commit that holds it, as git checkout COMMIT -- .ledger/access/ID does",
 		})
 	}
 	return problems, faultsFound(listed.Answered), nil
