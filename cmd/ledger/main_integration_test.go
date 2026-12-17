@@ -35,10 +35,10 @@ func TestAddThenShowInARealRepository(t *testing.T) {
 	root := t.TempDir()
 	m.gitAt(root, "init", "--quiet")
 	writeLeeAlone(t, root)
-	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
+	write(t, filepath.Join(root, filepath.FromSlash(sessionFile)), "# 1 Dec 2026\n\n## The iPad key\n")
 	m.cd(filepath.Join(root, ".ledger", "sessions"))
 
-	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`
+	input := `{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"ipad","title":"t","text":"x"}`
 	code, added, stderr := m.ledger(input, "add")
 	if code != 0 || !addedDecision.MatchString(added) {
 		t.Fatalf("ledger add = %d, stdout %q, stderr %q; want 0 and a random decision id", code, added, stderr)
@@ -90,9 +90,11 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 	m.gitAt(root, "init", "--quiet")
 	write(t, filepath.Join(root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\n")
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), "")
+	// The session file of a day before format 7, which the migration moves
+	// to Lee's, under the id it gives him.
 	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
 	m.cd(root)
-	input := `{"type":"decision","by":"Lee","said":"sessions/2026-12-01.md#the-ipad-key","area":"ipad","title":"t","text":"x"}`
+	input := `{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"ipad","title":"t","text":"x"}`
 
 	code, stdout, stderr := m.ledger("", "list", "--json")
 
@@ -241,13 +243,13 @@ func TestOneRuleIgnoringManySessionFilesIsReportedOnce(t *testing.T) {
 		t.Fatalf("ledger init = %d, stderr %q", code, stderr)
 	}
 	write(t, filepath.Join(root, ".gitignore"), "# notes\nsessions/\n")
-	for _, day := range []string{"2026-12-01", "2026-12-02", "2026-12-03"} {
-		write(t, filepath.Join(root, ".ledger", "sessions", day+".md"), "# A day\n")
+	for _, day := range []string{"01", "02", "03"} {
+		write(t, filepath.Join(root, ".ledger", "sessions", "2026", "12", day+"-"+lee+".md"), "# A day\n")
 	}
 
 	code, stdout, stderr := m.ledger("", "check")
 
-	want := "report: git ignores 3 files of the record by the rule sessions/ at .gitignore:2, .ledger/sessions/2026-12-01.md among them, " +
+	want := "report: git ignores 3 files of the record by the rule sessions/ at .gitignore:2, .ledger/sessions/2026/12/01-" + lee + ".md among them, " +
 		"so no commit holds them; remove that rule, or narrow it so it ignores nothing in .ledger/ or .ledger.toml\n"
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger check, sessions/ ignored = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
@@ -306,8 +308,8 @@ func TestTheGuardLetsTheLogBeMendedOnlyWhileItMustBe(t *testing.T) {
 	if code := guard(); code != 0 {
 		t.Errorf("ledger hook guard on a log that doesn't load = %d, want 0", code)
 	}
-	write(t, filepath.Join(root, ".ledger", "sessions", "2026-12-01.md"), "# 1 Dec 2026\n\n## The iPad key\n")
-	d1 := `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"keys","title":"t","text":"t"}` + "\n"
+	write(t, filepath.Join(root, filepath.FromSlash(sessionFile)), "# 1 Dec 2026\n\n## The iPad key\n")
+	d1 := `{"type":"decision","id":"D1","date":"2026-12-01","by":"p4tq8n","said":{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"},"area":"keys","title":"t","text":"t"}` + "\n"
 	write(t, filepath.Join(root, ".ledger", "record.jsonl"), d1+d1)
 	if code := guard(); code != 2 {
 		t.Errorf("ledger hook guard on a log holding a line twice = %d, want 2: the line is one entry, and the log loads", code)

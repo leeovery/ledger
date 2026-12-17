@@ -4,8 +4,8 @@ You are a fresh reader, sent to read this project's design record against the ta
 
 ## Read
 Each session file dated 2026-12-03 or later, whole:
-- .ledger/sessions/2026-12-03.md
-- .ledger/sessions/2026-12-05.md
+- .ledger/sessions/2026/12/03-p4tq8n.md
+- .ledger/sessions/2026/12/05-p4tq8n.md
 
 Then the record: .ledger/product.md and .ledger/now.md; `ledger overview`; `ledger area NAME` and `ledger show ID` for what the files touch; `ledger search WORDS` to find an entry by its words.
 
@@ -18,7 +18,7 @@ Then the record: .ledger/product.md and .ledger/now.md; `ledger overview`; `ledg
 
 ## Return
 Each finding, on its own:
-- where it was said: sessions/<date>.md#<section>;
+- where it was said: the session file's path and the section's heading, as sessions/<year>/<month>/<day>-<person id>.md#<section>;
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 

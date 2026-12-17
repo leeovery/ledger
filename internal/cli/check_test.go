@@ -9,7 +9,7 @@ import (
 
 const (
 	session     = "# 1 Dec 2026\n\n## The iPad key\n"
-	sessionPath = ".ledger/sessions/2026-12-01.md"
+	sessionPath = ".ledger/sessions/2026/12/01-" + lee + ".md"
 	headCommit  = "rev-parse --verify --quiet --end-of-options HEAD^{commit}"
 )
 
@@ -26,7 +26,7 @@ func noDefaultBranch(fake *gittest.Runner) *gittest.Runner {
 // line is a decision's line in the log, its fields in the order add writes
 // them.
 func line(id string, fields ...string) string {
-	return entry("decision", append([]string{"id", q(id), "date", q("2026-12-11"), "by", q(lee), "said", q(said),
+	return entry("decision", append([]string{"id", q(id), "date", q("2026-12-11"), "by", q(lee), "said", saidLine,
 		"area", q("ipad"), "title", q("t"), "text", q("x")}, fields...)...) + "\n"
 }
 
@@ -37,7 +37,7 @@ func troubled(t *testing.T) *ledger {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, ".ledger.toml"), settingsWith("page_limits = { \".ledger/product.md\" = 2 }\n"))
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"),
-		line("D1")+line("D2", "said", q("sessions/2026-12-01.md#nowhere")))
+		line("D1")+line("D2", "said", `{"day":"2026-12-01","person":"`+lee+`","heading":"nowhere"}`))
 	write(t, filepath.Join(l.root, ".ledger", "product.md"), "- A point (D9).\n- Another (D1).\n- A third.\n")
 	l.removeHooks()
 	return l

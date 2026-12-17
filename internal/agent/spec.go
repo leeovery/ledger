@@ -45,18 +45,18 @@ Confirm each one in the code before you report it: open the file and read the li
 
 ## Writing a spec
 - Once you've judged the work needs a spec, write specs/<name>.md when {owner} agrees to build. When the piece of work is plain, you may start it earlier as a draft. Run the audit first either way.
-- Give it a name no spec in specs/built/ has. A sign-off names its spec by path, and that path follows the spec into specs/built/.
+- Give it a name no spec in specs/built/ has. A sign-off names its spec by name, which follows the spec into specs/built/.
 - Cite each decision it draws on by id. A live spec is a page, so ` + "`ledger check`" + ` refuses it if it cites a replaced decision or an answered question.
 - Name the spec in its thread's line in now.md.
 
 ## Sign-off
-- A spec is signed off by a decision whose "evidence" names the spec, as specs/<name>.md, and whose text gives the commit the spec was agreed at.
+- A spec is signed off by a decision whose "specs" names the spec by its name, as "billing" for specs/billing.md, and whose text gives the commit the spec was agreed at.
 - Commit the spec first, then sign it off at that commit. A draft written in the same sitting has no commit until you make one.
 - The sign-off is {owner}'s decision whenever {owner} says to go ahead: having read the spec, or having said it needs no reading. Its text says which.
 - It is your own call only when you go ahead with no word from {owner}.
-- Its evidence keeps the live path, specs/<name>.md, after the spec moves into specs/built/: Ledger follows the path there.
+- Its specs keeps the name after the spec moves into specs/built/: Ledger finds the spec there.
 - The summary ` + "`ledger agent`" + ` prints lists each live spec, the decision signing it off, and the open questions it cites.
-{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"Sign off specs/billing.md","text":"{owner} signed off specs/billing.md at commit 3f2a9c1, having read it.","evidence":["specs/billing.md"]}
+{"type":"decision","by":"{owner}","said":"billing","area":"billing","title":"Sign off specs/billing.md","text":"{owner} signed off specs/billing.md at commit 3f2a9c1, having read it.","specs":["billing"]}
 
 ## Building and built
 - A call made while building is recorded the same day, as any decision is, and the spec is rewritten to follow it.
@@ -74,6 +74,6 @@ Confirm each one in the code before you report it: open the file and read the li
 - Answer each of the work's open questions dropped, saying why.
 - Delete the work's line in now.md. The session files and the log keep its history.
 - Here D7k2mx and D4hq9r are the billing work's decisions, and D6wn3t the sign-off above:
-{"type":"decision","by":"{owner}","said":"sessions/2026-12-11.md#billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D7k2mx","D4hq9r","D6wn3t"],"reason":"changed-mind"}
-{"type":"answer","by":"{owner}","said":"sessions/2026-12-11.md#billing","id":"Q3vb8n","dropped":"Billing is scrapped."}
+{"type":"decision","by":"{owner}","said":"billing","area":"billing","title":"No billing","text":"The product is free; nothing is billed. specs/billing.md was last at 3f2a9c1.","replaces":["D7k2mx","D4hq9r","D6wn3t"],"reason":"changed-mind"}
+{"type":"answer","by":"{owner}","said":"billing","id":"Q3vb8n","dropped":"Billing is scrapped."}
 `

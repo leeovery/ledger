@@ -68,7 +68,7 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 	lee.git("push", "-q", "origin", "main")
 	sam, clone := samsMachine(t, lee)
 
-	if code, _, stderr := sam.ledger(`{"type":"decision","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"t","text":"x"}`, "add"); code != 1 || !strings.HasSuffix(stderr, "ledger join --name NAME\n") {
+	if code, _, stderr := sam.ledger(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"t","text":"x"}`, "add"); code != 1 || !strings.HasSuffix(stderr, "ledger join --name NAME\n") {
 		t.Fatalf("ledger add on Sam's machine before joining = %d, stderr %q; want 1, naming ledger join", code, stderr)
 	}
 	_, onboarding, _ := sam.ledger("", "agent")
@@ -79,14 +79,15 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 	if got := strings.TrimSpace(sam.gitAt(clone, "config", "--global", "--get", "ledger.person")); got != id {
 		t.Errorf("Sam's global ledger.person = %q, want %s", got, id)
 	}
-	call := sam.add(`{"type":"decision","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"Sam's call","text":"x"}`)
-	question := sam.add(`{"type":"question","by":"Sam","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","text":"Which key?"}`)
+	write(t, filepath.Join(clone, ".ledger", "sessions", "2026", "12", "01-"+id+".md"), "# 1 Dec 2026\n\n## The iPad key\n\nSam's talk.\n")
+	call := sam.add(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"Sam's call","text":"x"}`)
+	question := sam.add(`{"type":"question","by":"Sam","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","text":"Which key?"}`)
 	sam.gitAt(clone, "add", "-A")
 	sam.gitAt(clone, "commit", "-q", "-m", "Sam joins")
 	sam.gitAt(clone, "push", "-q", "origin", "main")
 
 	lee.git("pull", "-q", "--ff-only", "origin", "main")
-	leeCall := lee.add(`{"type":"decision","by":"Claude","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"Lee's call","text":"x"}`)
+	leeCall := lee.add(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"the-ipad-key"},"area":"a","title":"Lee's call","text":"x"}`)
 	_, leeSees, _ := lee.ledger("", "agent")
 	_, samSees, _ := sam.ledger("", "agent")
 	_, shown, _ := lee.ledger("", "show", call)
@@ -104,6 +105,161 @@ func TestTwoPeopleOnTwoMachinesEachJoinAndRecord(t *testing.T) {
 	}
 	if log := lee.read(logFile); !strings.Contains(log, `"by":"Claude","with":"`+id+`"`) || strings.Contains(log, `"Sam"`) {
 		t.Errorf("the log reads\n%s\nwant Sam named by id alone", log)
+	}
+}
+
+func TestTwoPeopleWritingTheirOwnSessionFilesOnOneDayMergeAndRebaseWithNoConflict(t *testing.T) {
+	t.Parallel()
+	for _, w := range together {
+		t.Run(w.name, func(t *testing.T) {
+			t.Parallel()
+			lee := plainAndPushed(t)
+			sam, clone := samsMachine(t, lee)
+			id := join(t, sam)
+			samsFile := ".ledger/sessions/2026/12/01-" + id + ".md"
+			const samsTalk = "# 1 Dec 2026\n\n## Pedals\n\nSam's talk.\n"
+			write(t, filepath.Join(clone, filepath.FromSlash(samsFile)), samsTalk)
+			samsCall := sam.add(`{"type":"decision","by":"Claude","said":{"day":"2026-12-01","heading":"pedals"},"area":"a","title":"Sam's call","text":"x"}`)
+			sam.gitAt(clone, "add", "-A")
+			sam.gitAt(clone, "commit", "-q", "-m", "Sam's talk")
+			sam.gitAt(clone, "push", "-q", "origin", "main")
+			leesChoice := lee.talk("Lee", 1)
+			lee.git("fetch", "-q", "origin")
+
+			out, err := lee.gitMay(w.args...)
+
+			if err != nil {
+				t.Fatalf("git %s = %v, %q; want no conflict, and the hooks to pass", strings.Join(w.args, " "), err, out)
+			}
+			lee.replaysWith(3, samsCall, leesChoice)
+			lee.heldOnce("The iPad key", "Lee talk")
+			if got := lee.read(samsFile); got != samsTalk {
+				t.Errorf("%s on Lee's machine reads %q, want Sam's talk as Sam wrote it, %q", samsFile, got, samsTalk)
+			}
+			if out, err := lee.gitMay("push", "-q", "origin", "main"); err != nil {
+				t.Fatalf("git push of Lee's main = %v, %q; want the pre-push check to pass", err, out)
+			}
+			sam.gitAt(clone, "pull", "-q", "--ff-only", "origin", "main")
+			if code, stdout, stderr := sam.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("ledger check on Sam's machine after the pull = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// withDalia is a flow listing Lee and Dalia, holding D1, committed and
+// pushed.
+func withDalia(t *testing.T) *flow {
+	t.Helper()
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAndDalia)
+	f.decide("first", "the-ipad-key", "")
+	f.commit("D1, Dalia listed")
+	f.git("push", "-q", "origin", "main")
+	return f
+}
+
+// daliaLeaves takes Dalia out of the people on main, and commits and pushes
+// it.
+func (f *flow) daliaLeaves() {
+	f.t.Helper()
+	f.git("checkout", "-q", "main")
+	write(f.t, filepath.Join(f.root, filepath.FromSlash(peopleFile)), leeAlone)
+	f.commit("Dalia leaves")
+	f.git("push", "-q", "origin", "main")
+}
+
+// daliasFile is Dalia's session file of 2 Dec, from the repository's root.
+const daliasFile = ".ledger/sessions/2026/12/02-" + dalia + ".md"
+
+func TestABranchMadeBeforeSomeoneLeftComesTogetherWithMainAndPushes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		together [][]string // the commands that bring side onto main, from side
+	}{
+		{"merged", [][]string{{"checkout", "-q", "main"}, {"merge", "-q", "--no-ff", "-m", "merge side", "side"}}},
+		{"rebased", [][]string{{"rebase", "-q", "main"}, {"checkout", "-q", "main"}, {"merge", "-q", "--ff-only", "side"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := withDalia(t)
+			f.git("checkout", "-q", "-b", "side")
+			write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
+			f.commit("Dalia's talk on side")
+			f.daliaLeaves()
+			f.git("checkout", "-q", "side")
+
+			for _, args := range tt.together {
+				if out, err := f.gitMay(args...); err != nil {
+					t.Fatalf("git %s, Dalia's session file on side and Dalia gone from main = %v, %q; want it through, the hooks passing",
+						strings.Join(args, " "), err, out)
+				}
+			}
+
+			for _, args := range [][]string{{"check"}, {"check", "--commit", "HEAD"}} {
+				if code, stdout, stderr := f.ledger("", args...); code != 0 || stdout != "" || stderr != "" {
+					t.Errorf("ledger %s on main = %d, stdout %q, stderr %q; want 0 and nothing", strings.Join(args, " "), code, stdout, stderr)
+				}
+			}
+			if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+				t.Errorf("git push of main holding Dalia's session file = %v, %q; want the pre-push check to pass", err, out)
+			}
+		})
+	}
+}
+
+func TestASessionFileOfSomeoneWhoLeftCommitsAsAnyOtherDoes(t *testing.T) {
+	t.Parallel()
+	f := withDalia(t)
+	f.daliaLeaves()
+	write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n")
+	f.git("add", "-A")
+
+	if out, err := f.gitMay("commit", "-q", "-m", "Dalia's file"); err != nil {
+		t.Errorf("git commit of a session file of Dalia's, who has left = %v, %q; want it through: nothing compares its id with the people", err, out)
+	}
+	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+		t.Errorf("git push of it = %v, %q; want the pre-push check to pass", err, out)
+	}
+}
+
+func TestASaidAndACitesIntoTheFileOfSomeoneWhoLeftAreAccepted(t *testing.T) {
+	t.Parallel()
+	f := withDalia(t)
+	write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
+	f.commit("Dalia's talk")
+	f.daliaLeaves()
+	daliasKeys := `{"day":"2026-12-02","person":"` + dalia + `","heading":"keys"}`
+
+	said := f.add(`{"type":"decision","by":"Lee","said":` + daliasKeys + `,"area":"a","title":"said","text":"x"}`)
+	cites := f.add(`{"type":"decision","by":"Lee","said":{"day":"2026-12-01","heading":"the-ipad-key"},"cites":[` + daliasKeys + `],"area":"a","title":"cites","text":"x"}`)
+	f.git("add", "-A")
+
+	if out, err := f.gitMay("commit", "-q", "-m", said+" and "+cites); err != nil {
+		t.Errorf("git commit of %s and %s, naming a section of Dalia's file = %v, %q; want it through", said, cites, err, out)
+	}
+	if _, shown, _ := f.ledger("", "show", cites); !strings.Contains(shown, "\ncites: "+daliasFile+"#keys\n") {
+		t.Errorf("ledger show %s:\n%s\nwant it to cite %s#keys", cites, shown, daliasFile)
+	}
+}
+
+func TestDotfilesAndWhatGitIgnoresUnderSessionsAreNoneOfTheRecord(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, ".gitignore"), "*.bak\n")
+	write(t, filepath.Join(f.root, ".ledger", "sessions", ".DS_Store"), "finder\n")
+	write(t, filepath.Join(f.root, ".ledger", "sessions", "2026", "12", ".01-"+lee+".md.swp"), "swap\n")
+	write(t, filepath.Join(f.root, ".ledger", "sessions", "2026", "12", "01-"+lee+".md.bak"), "backup\n")
+	f.decide("first", "the-ipad-key", "")
+
+	if code, stdout, stderr := f.ledger("", "check"); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("ledger check beside a .DS_Store, a swap file and an ignored backup = %d, stdout %q, stderr %q; want 0 and nothing", code, stdout, stderr)
+	}
+	f.git("add", "-A")
+	if out, err := f.gitMay("commit", "-q", "-m", "D1"); err != nil {
+		t.Errorf("git commit holding the .DS_Store and the swap file = %v, %q; want it through", err, out)
 	}
 }
 

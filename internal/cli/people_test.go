@@ -136,7 +136,7 @@ func TestTheSummaryOpensWithTheOnboardingWhereTheMachinesPersonIsntOneOfThePeopl
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newLedger(t)
-			l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")))
+			l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")))
 			tt.machine(l)
 
 			_, stdout, _ := l.run(t.Context(), "", "agent")
@@ -163,7 +163,7 @@ func TestContactAddAddsAContactAQuestionMayAsk(t *testing.T) {
 	if code != 0 || stdout != want || stderr != "" {
 		t.Fatalf("ledger contact add = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
 	}
-	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("VAT?"), "ask", q("the accountant")))
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("VAT?"), "ask", q("the accountant")))
 	if log := read(t, l.root, ".ledger/record.jsonl"); !strings.Contains(log, `"ask":"`+firstContact+`"`) {
 		t.Errorf("the log reads %q, want the question asking %s", log, firstContact)
 	}
@@ -173,17 +173,17 @@ func TestAddStoresEachNameAsItsID(t *testing.T) {
 	l := newLedger(t)
 
 	l.add(dec("by", q("Claude")),
-		entry("question", "by", q("dalia"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("Counsel")),
-		entry("agree", "by", q("Dalia"), "said", q(said), "ids", `["D1"]`),
-		entry("assign", "by", q(lee), "said", q(said), "ids", `["Q1"]`, "for", q("Claude")),
+		entry("question", "by", q("dalia"), "said", said, "area", q("ipad"), "text", q("Which key?"), "ask", q("Counsel")),
+		entry("agree", "by", q("Dalia"), "said", said, "ids", `["D1"]`),
+		entry("assign", "by", q(lee), "said", said, "ids", `["Q1"]`, "for", q("Claude")),
 		dec("by", q("Lee"), "from", q("counsel")))
 
 	log := read(t, l.root, ".ledger/record.jsonl")
 	for _, want := range []string{
 		`"by":"Claude","with":"` + lee + `"`,
-		`"by":"` + dalia + `","said":"` + said + `","area":"ipad","for":"` + lee + `","ask":"` + counsel + `"`,
+		`"by":"` + dalia + `","said":` + saidLine + `,"area":"ipad","for":"` + lee + `","ask":"` + counsel + `"`,
 		`"type":"agree","date":"2026-12-11","by":"` + dalia + `"`,
-		`"by":"` + lee + `","said":"` + said + `","ids":["Q1"],"for":"Claude"`,
+		`"by":"` + lee + `","said":` + saidLine + `,"ids":["Q1"],"for":"Claude"`,
 		`"by":"` + lee + `","from":"` + counsel + `"`,
 	} {
 		if !strings.Contains(log, want) {
@@ -212,7 +212,7 @@ func TestAddRefusesWhatNamesNoOneAndWritesNothing(t *testing.T) {
 		},
 		{
 			name:  "one of the people as whom to ask",
-			input: entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("Dalia")),
+			input: entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "ask", q("Dalia")),
 			want:  "ledger: new entry: ask names Dalia, one of the people, not a contact: a person is named in by, for or agreed, and a contact, outside Ledger, in ask or from\n",
 		},
 		{
@@ -256,8 +256,8 @@ func TestAddRefusesWhatNamesNoOneAndWritesNothing(t *testing.T) {
 
 func TestListAskListsTheQuestionsAContactIsAsked(t *testing.T) {
 	l := newLedger(t)
-	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("counsel")),
-		entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("A pedal?")))
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "ask", q("counsel")),
+		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("A pedal?")))
 
 	_, byName, _ := l.run(t.Context(), "", "list", "--ask", "Counsel")
 	_, byID, _ := l.run(t.Context(), "", "list", "--ask", counsel)
@@ -280,7 +280,7 @@ func TestListAskRefusesAPersonSayingTheyreOne(t *testing.T) {
 
 func TestReadersSayWhoseWordAnEntryRecords(t *testing.T) {
 	l := newLedger(t)
-	l.add(dec("from", q("counsel")), entry("note", "by", q("Lee"), "said", q(said), "id", q("D1"), "text", q("Filed."), "from", q("counsel")))
+	l.add(dec("from", q("counsel")), entry("note", "by", q("Lee"), "said", said, "id", q("D1"), "text", q("Filed."), "from", q("counsel")))
 
 	_, show, _ := l.run(t.Context(), "", "show", "D1")
 	_, list, _ := l.run(t.Context(), "", "list")
@@ -309,6 +309,7 @@ func TestAnyoneChangesAnyonesDecisionAndClaudesCallsWaitOnWhoseSessionMadeThem(t
 	l := newLedger(t)
 	l.add(dec("by", q("Dalia")), dec("by", q("Claude"), "title", q("Lee's call")))
 	l.git.Stdout(personRead, dalia+"\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "01-"+dalia+".md"), session)
 	l.add(dec("by", q("Claude"), "title", q("Dalia's call")))
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
@@ -318,8 +319,8 @@ func TestAnyoneChangesAnyonesDecisionAndClaudesCallsWaitOnWhoseSessionMadeThem(t
 		t.Fatalf("Dalia's summary:\n%s\nD2:\n%s\nwant Dalia's own call alone waiting on her, and D2 on Lee", summary, shown)
 	}
 
-	l.add(entry("agree", "by", q("Dalia"), "said", q(said), "ids", `["D2"]`),
-		entry("withdraw", "by", q("Lee"), "said", q(said), "id", q("D1"), "why", q("Recorded too soon.")))
+	l.add(entry("agree", "by", q("Dalia"), "said", said, "ids", `["D2"]`),
+		entry("withdraw", "by", q("Lee"), "said", said, "id", q("D1"), "why", q("Recorded too soon.")))
 
 	_, shown, _ = l.run(t.Context(), "", "show", "D2")
 	if !strings.Contains(shown, "agreed, 2026-12-11, by Dalia\n") {
@@ -345,7 +346,7 @@ func TestEncryptOnRefusesAMachineWhosePersonIsntOneOfThePeople(t *testing.T) {
 
 func TestTheOverviewOnAMachineNotJoinedSaysNothingWaitsAndHowToJoin(t *testing.T) {
 	l := newLedger(t)
-	l.add(entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?")))
+	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")))
 	l.git.Exit(personRead, 1)
 
 	_, stdout, _ := l.run(t.Context(), "", "overview")

@@ -16,7 +16,9 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-const said = "sessions/2026-12-01.md#the-ipad-key"
+// said is where the tests' entries were said, as JSON: a heading of Lee's
+// session file of 1 Dec, at sessionPath.
+const said = `{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"}`
 
 // newProject is a project with these settings, Lee and Dalia its people,
 // its files on disk beside the trees the tests judge.
@@ -130,7 +132,7 @@ func q(s string) string { return fmt.Sprintf("%q", s) }
 // made are an entry's fields that make an id: the id, the day and where it
 // was said, by Lee in area a.
 func made(id string, fields ...string) []string {
-	return append([]string{"id", q(id), "date", q("2026-12-01"), "by", q(lee), "said", q(said), "area", q("a")}, fields...)
+	return append([]string{"id", q(id), "date", q("2026-12-01"), "by", q(lee), "said", said, "area", q("a")}, fields...)
 }
 
 func dec(id string, fields ...string) string {
@@ -150,5 +152,5 @@ func exp(id string, fields ...string) string {
 }
 
 func change(kind string, fields ...string) string {
-	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q(lee), "said", q(said)}, fields...)...)
+	return entry(kind, append([]string{"date", q("2026-12-01"), "by", q(lee), "said", said}, fields...)...)
 }

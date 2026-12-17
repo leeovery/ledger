@@ -16,7 +16,7 @@ func specs(l *ledger) {
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "ipad.md"), "# iPad\n\nBuilds D5, answers Q2, as Q1 asked.\n")
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n\nWaits on Q2. Not `D5 and more`.\n")
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "built", "first.md"), "# First\n\nBuilt D5.\n")
-	l.add(dec("title", q("The iPad spec signed off"), "evidence", `["specs/ipad.md"]`))
+	l.add(dec("title", q("The iPad spec signed off"), "specs", `["ipad"]`))
 }
 
 func TestAgentListsEachLiveSpecWithItsSignOffAndTheOpenQuestionsItCites(t *testing.T) {
@@ -29,8 +29,8 @@ func TestAgentListsEachLiveSpecWithItsSignOffAndTheOpenQuestionsItCites(t *testi
 		t.Fatalf("ledger agent = %d, stderr %q", code, stderr)
 	}
 	want := "affected: D2, D3\nlive specs: 2, all below\n" +
-		"- specs/billing.md: not signed off; cites open Q2\n" +
-		"- specs/ipad.md: signed off by D7; cites open Q2\n\n"
+		"- .ledger/specs/billing.md: not signed off; cites open Q2\n" +
+		"- .ledger/specs/ipad.md: signed off by D7; cites open Q2\n\n"
 	if !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent with specs:\n%s\nwant it to hold %q", stdout, want)
 	}
@@ -43,7 +43,7 @@ func TestAgentListsEveryLiveSpec(t *testing.T) {
 	for i := range 12 {
 		name := fmt.Sprintf("spec-%02d.md", i+1)
 		write(t, filepath.Join(l.root, ".ledger", "specs", name), "# Spec\n")
-		want.WriteString("- specs/" + name + ": not signed off\n")
+		want.WriteString("- .ledger/specs/" + name + ": not signed off\n")
 	}
 
 	_, stdout, _ := l.run(t.Context(), "", "agent")
@@ -74,5 +74,56 @@ func TestReadsNameTheSpecsCitingAnEntry(t *testing.T) {
 			}
 			checkGolden(t, tt.golden, stdout)
 		})
+	}
+}
+
+func TestShowGivesWhereEachPathAnEntryNamesLiesNow(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "specs", "ipad.md"), "# iPad\n")
+	write(t, filepath.Join(l.root, ".ledger", "specs", "built", "first.md"), "# First\n")
+	sessionFile := "sessions/2026/12/01-" + lee + ".md"
+	l.add(
+		dec("specs", `["ipad","first"]`, "cites", `["specs/first.md#first"]`, "evidence", `["`+sessionFile+`","https://example.com/run/7"]`),
+		entry("experiment", "by", q("Claude"), "said", said, "area", q("ipad"), "title", q("Media keys"),
+			"question", q("Do media keys reach Fumi hidden?"), "method", q("Log each press."), "status", q("planned")),
+		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "why", q("Built."), "specs", `["first"]`, "evidence", `["`+sessionFile+`"]`),
+	)
+	shown := map[string]string{}
+	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}, {"show", "E1"}, {"show", "E1", "--json"}} {
+		code, stdout, stderr := l.run(t.Context(), "", args...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("ledger %s = %d, stderr %q", strings.Join(args, " "), code, stderr)
+		}
+		shown[strings.Join(args[1:], " ")] = stdout
+	}
+	sessionPath, firstPath := `.ledger/`+sessionFile, ".ledger/specs/built/first.md"
+
+	for shows, wants := range map[string][]string{
+		"D1": {
+			"\nsaid: .ledger/sessions/2026/12/01-" + lee + ".md#the-ipad-key\n",
+			"\nspecs: .ledger/specs/ipad.md; " + firstPath + "\n",
+			"\ncites: " + firstPath + "#first\n",
+			"\nevidence: " + sessionPath + "; https://example.com/run/7\n",
+		},
+		"D1 --json": {
+			`"said":` + saidLine + `,`,
+			`"specs":["ipad","first"],`,
+			`"cites":["specs/first.md#first"]`,
+			`"evidence":["` + sessionFile + `","https://example.com/run/7"]`,
+			`"paths":{"said":".ledger/sessions/2026/12/01-` + lee + `.md#the-ipad-key","cites":["` + firstPath + `#first"],` +
+				`"specs":[".ledger/specs/ipad.md","` + firstPath + `"],"evidence":["` + sessionPath + `","https://example.com/run/7"]}`,
+		},
+		"E1": {
+			"\n  evidence: " + sessionPath + "\n  specs: " + firstPath + "\n",
+		},
+		"E1 --json": {
+			`"progress":[{"said":".ledger/sessions/2026/12/01-` + lee + `.md#the-ipad-key","cites":[],"specs":["` + firstPath + `"],"evidence":["` + sessionPath + `"]}]`,
+		},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(shown[shows], want) {
+				t.Errorf("ledger show %s:\n%s\nwant it to hold %s", shows, shown[shows], want)
+			}
+		}
 	}
 }

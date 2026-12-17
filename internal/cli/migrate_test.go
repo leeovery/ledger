@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
 )
 
@@ -29,9 +30,28 @@ func retitle(to int, old, new string) migrate.Migration {
 // reread is migrate's last line, once it moved the record on.
 const reread = "once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on\n"
 
-// commits is migrate's line naming the files it wrote or removed, the
-// settings last, to stage and commit.
-func commits(files string) string { return "next: stage and commit " + files + "\n" }
+// staged is migrate's line naming the files it wrote or removed, the
+// settings last, which it staged, to commit.
+func staged(files string) string { return "staged " + files + "; next: commit them\n" }
+
+// stages seeds l's git to stage the files a migration wrote, written, and
+// those it took out, removed, each from the repository's root.
+func (l *ledger) stages(written []string, removed ...string) {
+	l.git.Stdout("add -- "+literal(written), "")
+	if len(removed) > 0 {
+		l.git.Stdout("rm --cached --quiet --ignore-unmatch -- "+literal(removed), "")
+	}
+}
+
+// literal is paths as git is given them, from the repository's root,
+// joined by spaces.
+func literal(paths []string) string {
+	specs := make([]string, len(paths))
+	for i, p := range paths {
+		specs[i] = ":(top,literal)" + p
+	}
+	return strings.Join(specs, " ")
+}
 
 // olderRecord is a project holding D1, titled "t", whose Ledger writes format
 // 3, moving the record on from 1 through two migrations of the log.
@@ -45,6 +65,7 @@ func olderRecord(t *testing.T) *ledger {
 		retitle(2, "t", "two"),
 		retitle(3, "two", "three"),
 	}}
+	l.stages([]string{".ledger/record.jsonl", ".ledger.toml"})
 	return l
 }
 
@@ -76,7 +97,7 @@ func TestMigrateSaysWhatOfTheRecordGitIgnoresAmongItsSteps(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
-	if want := "format 3 brings entries titled three\n" + folderIgnoredReport + commits(".ledger/record.jsonl and .ledger.toml") + reread; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+	if want := "format 3 brings entries titled three\n" + folderIgnoredReport + staged(".ledger/record.jsonl and .ledger.toml") + reread; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
 		t.Errorf("ledger migrate where git ignores .ledger/ = %d, stderr %q:\n%s\nwant it to end %q", code, stderr, stdout, want)
 	}
 }
@@ -88,7 +109,7 @@ func TestMigrateThatCantReadWhatGitIgnoresStillSucceeds(t *testing.T) {
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
 	const notice = "ledger: the record is migrated, but what of it git ignores can't be read: "
-	if code != 0 || !strings.HasPrefix(stderr, notice) || !strings.HasSuffix(stdout, "format 3 brings entries titled three\n"+commits(".ledger/record.jsonl and .ledger.toml")+reread) {
+	if code != 0 || !strings.HasPrefix(stderr, notice) || !strings.HasSuffix(stdout, "format 3 brings entries titled three\n"+staged(".ledger/record.jsonl and .ledger.toml")+reread) {
 		t.Errorf("ledger migrate, git check-ignore failing = %d, stdout %q, stderr %q; want 0, the steps, and a notice starting %q", code, stdout, stderr, notice)
 	}
 }
@@ -102,6 +123,22 @@ func TestMigrateJSONGivesWhatOfTheRecordGitIgnoresAsReports(t *testing.T) {
 	report := strings.TrimSuffix(strings.TrimPrefix(folderIgnoredReport, "report: "), "\n")
 	if want := `,"reports":[` + q(report) + "]}\n"; !strings.HasSuffix(stdout, want) {
 		t.Errorf("ledger migrate --json where git ignores .ledger/ = %s\nwant it to end %s", stdout, want)
+	}
+}
+
+func TestMigrateThatCantStageSaysSoAndLeavesTheFilesToStage(t *testing.T) {
+	l := olderRecord(t)
+	l.git.Seed("add -- "+literal([]string{".ledger/record.jsonl", ".ledger.toml"}), git.Result{}, errors.New("index.lock exists"))
+
+	code, stdout, stderr := l.run(t.Context(), "", "migrate")
+
+	const notice = "ledger: the record is migrated, but git couldn't stage it: git add: index.lock exists\n"
+	want := "format 3 brings entries titled three\nnext: stage and commit .ledger/record.jsonl and .ledger.toml\n" + reread
+	if code != 0 || stderr != notice || !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger migrate, git add failing = %d, stdout %q, stderr %q; want 0, ending %q, and %q", code, stdout, stderr, want, notice)
+	}
+	if got := read(t, l.root, ".ledger.toml"); got != "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n" {
+		t.Errorf(".ledger.toml reads %q, want the record migrated", got)
 	}
 }
 
@@ -154,6 +191,7 @@ func formatOne(t *testing.T) *ledger {
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 1\nowner = \"Lee\"\npeople = [\"Dalia\"]\npage_limit = 3000\n")
 	write(t, filepath.Join(l.root, ".ledger", "plan.md"), "# Plan\n\n## Where we are\n")
 	l.writes = 2
+	l.stages([]string{".ledger/now.md", ".ledger.toml"}, ".ledger/plan.md")
 	return l
 }
 
@@ -166,7 +204,7 @@ func TestMigrateMovesAFormat1RecordToFormat2(t *testing.T) {
 		"next, trim now.md to what's in flight, one line per thread, and fix any page or CLAUDE.md line that names plan.md\n" +
 		"migrated the record from format 1 to format 2\n" +
 		"format 2 brings pages with one job each and a limit of their own: now.md holds what's in flight, one line per thread, and page_limits in .ledger.toml sets each page's limit\n" +
-		commits(".ledger/now.md, .ledger/plan.md and .ledger.toml") +
+		staged(".ledger/now.md, .ledger/plan.md and .ledger.toml") +
 		reread
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
@@ -184,8 +222,9 @@ func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
 	l.add(dec(), dec(), dec("relies_on", `["D1"]`), dec("replaces", `["D1"]`, "reason", q("changed-mind")))
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 2\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	l.writes = 3
+	l.stages([]string{".ledger.toml"})
 	l.git.Stdout(personRead, "Lee\n")
-	keep := entry("keep", "by", q("Lee"), "said", q(said), "id", q("D3"), "relies_on", `["D4"]`)
+	keep := entry("keep", "by", q("Lee"), "said", saidLine, "id", q("D3"), "relies_on", `["D4"]`)
 	log := read(t, l.root, ".ledger/record.jsonl")
 
 	code, _, stderr := l.run(t.Context(), keep, "add")
@@ -201,7 +240,7 @@ func TestAFormat2RecordIsRefusedAKeepUntilMigratedToFormat3(t *testing.T) {
 	migrated := "format 3: nothing to rewrite\n" +
 		"migrated the record from format 2 to format 3\n" +
 		"format 3 brings the keep entry: where an entry the summary names as affected still holds, a keep names what it rests on now, and the summary stops naming it\n" +
-		commits(".ledger.toml") +
+		staged(".ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -220,8 +259,9 @@ func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
 	l.add(dec())
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 3\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	l.writes = 4
+	l.stages([]string{".ledger.toml"})
 	l.git.Stdout(personRead, "Lee\n")
-	withdraw := entry("withdraw", "by", q("Lee"), "said", q(said), "id", q("D1"), "why", q("Recorded before it was settled."))
+	withdraw := entry("withdraw", "by", q("Lee"), "said", saidLine, "id", q("D1"), "why", q("Recorded before it was settled."))
 	log := read(t, l.root, ".ledger/record.jsonl")
 
 	code, _, stderr := l.run(t.Context(), withdraw, "add")
@@ -238,7 +278,7 @@ func TestAFormat3RecordIsRefusedAWithdrawUntilMigratedToFormat4(t *testing.T) {
 		"migrated the record from format 3 to format 4\n" +
 		"format 4 brings the withdraw entry: an entry recorded too soon, or saying what wasn't said, leaves force with nothing in its place, " +
 		"and a question it answered opens again\n" +
-		commits(".ledger.toml") +
+		staged(".ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -258,6 +298,7 @@ func TestMigrateMovesAFormat4RecordToFormat5RewritingNothing(t *testing.T) {
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 4\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	log := read(t, l.root, ".ledger/record.jsonl")
 	l.writes = 5
+	l.stages([]string{".ledger.toml"})
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
@@ -265,7 +306,7 @@ func TestMigrateMovesAFormat4RecordToFormat5RewritingNothing(t *testing.T) {
 		"migrated the record from format 4 to format 5\n" +
 		"format 5 brings the encrypt setting: a project may keep its record encrypted in git, each line on its own, " +
 		"and plain on disk on every machine with a key\n" +
-		commits(".ledger.toml") +
+		staged(".ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -281,6 +322,7 @@ func TestMigrateMovesAFormat5RecordToFormat6WritingTheUnionLinesAlone(t *testing
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 5\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	log := read(t, l.root, ".ledger/record.jsonl")
 	l.writes = 6
+	l.stages([]string{".ledger/.gitattributes", ".ledger.toml"})
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
@@ -289,7 +331,7 @@ func TestMigrateMovesAFormat5RecordToFormat6WritingTheUnionLinesAlone(t *testing
 		"migrated the record from format 5 to format 6\n" +
 		"format 6 brings random ids, such as D7k2mx, so branches rarely clash, and Ledger refuses a clash; and the log and session files merged by git's union rule, " +
 		"so a branch merges or rebases as the project does, with nothing renumbered\n" +
-		commits(".ledger/.gitattributes and .ledger.toml") +
+		staged(".ledger/.gitattributes and .ledger.toml") +
 		reread
 	if code != 0 || stdout != migrated || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, migrated)
@@ -463,7 +505,7 @@ func TestAReaderOfAnOlderRecordGoesOnWithANoticeOnStderr(t *testing.T) {
 		{"list", "--json"},
 		{"affected"},
 		{"search", "globe"},
-		{"refs", ".ledger/sessions/2026-12-01.md"},
+		{"refs", sessionPath},
 		{"check"},
 		{"check", "--json"},
 		{"check", "--staged"},

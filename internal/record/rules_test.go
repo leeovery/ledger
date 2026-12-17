@@ -33,7 +33,7 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "said on a retag",
 			given: []obj{dec()},
-			entry: retag("ids", ids("D1"), "said", said),
+			entry: retag("ids", ids("D1"), "said", saidJSON),
 			want:  "new entry: unknown field said on a retag",
 		},
 		{
@@ -53,8 +53,61 @@ func TestAddRefuses(t *testing.T) {
 		},
 		{
 			name:  "a list holding a number",
+			entry: dec("rules_out", []any{1}),
+			want:  "new entry: rules_out must be a list of strings",
+		},
+		{
+			name:  "cites holding a number",
 			entry: dec("cites", []any{1}),
-			want:  "new entry: cites must be a list of strings",
+			want:  "new entry: cites must be " + placeShape,
+		},
+		{
+			name:  "cites given as one place, not a list",
+			entry: dec("cites", saidJSON),
+			want:  "new entry: cites must be a list, each " + placeShape,
+		},
+		{
+			name:  "said given as a number",
+			entry: dec("said", 3),
+			want:  "new entry: said must be " + placeShape,
+		},
+		{
+			name:  "said given a member a section hasn't",
+			entry: dec("said", obj{"day": "2026-12-01", "file": "x.md", "heading": "the-ipad-key"}),
+			want:  "new entry: said must be " + placeShape,
+		},
+		{
+			name:  "said's day that is no day",
+			entry: dec("said", obj{"day": "1 Dec", "heading": "the-ipad-key"}),
+			want:  `new entry: said's day must be a day, such as 2026-12-11, not "1 Dec"`,
+		},
+		{
+			name:  "said naming by name someone who isn't one of the people",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "Sam", "heading": "the-ipad-key"}),
+			want: "new entry: said names Sam, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "said naming a contact's id",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "c7hw2d", "heading": "the-ipad-key"}),
+			want: "new entry: said names c7hw2d, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "cites naming a contact by name",
+			entry: dec("cites", []any{obj{"day": "2026-12-01", "person": "counsel", "heading": "the-ipad-key"}}),
+			want: "new entry: cites names counsel, who isn't one of the people now: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by the name of one of the people now",
+		},
+		{
+			name:  "said naming Claude's session file",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "Claude", "heading": "the-ipad-key"}),
+			want:  "new entry: said names a section of Claude's session file, but Claude keeps none: a session file is a person's",
+		},
+		{
+			name:  "said naming today's session file, which isn't there",
+			entry: dec("said", "the-ipad-key"),
+			want:  "new entry: said sessions/2026/12/11-p4tq8n.md#the-ipad-key, but sessions/2026/12/11-p4tq8n.md does not exist",
 		},
 		{
 			name:  "true or false given as a word",
@@ -536,11 +589,11 @@ func TestAddRefusesRelyingOnWhereItHasNoPlace(t *testing.T) {
 func TestAddReportsEveryProblemWithWhatAnEntryNames(t *testing.T) {
 	w := newWorld(t)
 
-	_, err := w.add(dec("relies_on", ids("D8", "D9"), "said", "sessions/2026-12-01.md#nowhere"))
+	_, err := w.add(dec("relies_on", ids("D8", "D9"), "said", obj{"day": "2026-12-01", "heading": "nowhere"}))
 
 	want := "new entry: relies on D8, which does not exist\n" +
 		"new entry: relies on D9, which does not exist\n" +
-		`new entry: said sessions/2026-12-01.md#nowhere, but sessions/2026-12-01.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
+		`new entry: said sessions/2026/12/01-p4tq8n.md#nowhere, but sessions/2026/12/01-p4tq8n.md has no heading "nowhere"; its headings are "1 Dec 2026" (1-dec-2026), "The iPad key" (the-ipad-key)`
 	if err == nil || err.Error() != want {
 		t.Errorf("add() error = %v,\nwant %s", err, want)
 	}

@@ -13,7 +13,7 @@ func TestMigrationToFormat4ChangesNothingButTheFormat(t *testing.T) {
 	p := newProject(t, 4)
 	write(t, p.Root, settings.File, "format = 3 # moved on by migrate\nowner = \"Lee\"\npeople = [\"Dalia\"]\n")
 	before := snapshot(t, p.Root)
-	m := migrate.Migrator{Migrations: migrate.Migrations()}
+	m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
 	r, err := m.Migrate(t.Context(), p)
 

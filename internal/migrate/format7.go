@@ -5,18 +5,23 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/attributes"
 	"github.com/leeovery/ledger/internal/filter"
+	"github.com/leeovery/ledger/internal/markdown"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
 // toFormat7 is the migration to format 7, which brings people by id, with no
-// owner, and contacts (D2pdsm, D49yqu, D5pgvw, D9rhpz). It gives the owner a
+// owner, and contacts (D2pdsm, D49yqu, D5pgvw, D9rhpz); and session files by
+// year, month and person, which the record names, with its specs, instead
+// of giving their paths (D2ye9r, D2raru). It gives the owner a
 // person's id, and each of the people listed beyond them, and each other
 // name the log uses, a contact's id, each made from their name, so every
 // machine makes the same (D90). It lists them in the people file, as the one
@@ -27,15 +32,23 @@ import (
 // the log naming them to name them by id, each entry by a contact the former
 // owner's, from them, each question for a contact the former owner's, asking
 // them, each of Claude's entries with the former owner, and each question
-// for no one the former owner's. It adds no machine's person: the first
-// session after it onboards whoever is at the keyboard (D3hvyr). Knowing the
-// owner lives only here.
+// for no one the former owner's. It rewrites each said and cites naming a
+// session file's heading by its path into its section, by its day, the
+// former owner, whose session files they all were, and its heading; each
+// spec's path in evidence into specs, by its name; and each session file's
+// path in evidence into the path it moves to. It moves each session file
+// into the layout, under the former owner's id, and names each other file
+// under sessions/, to be moved out by hand. It adds no
+// machine's person: the first session after it onboards whoever is at the
+// keyboard (D3hvyr). Knowing the owner, and the paths before format 7,
+// lives only here.
 func toFormat7() Migration {
 	return Migration{
 		To: 7,
 		Brings: "people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, " +
-			"and each of Claude's calls waits on the person whose session made it; and contacts, outside Ledger, whom a question asks, or whose word an entry records",
-		Reads: []Part{Log, Settings, Access},
+			"and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; " +
+			"and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name",
+		Reads: []Part{Log, Settings, Access, Sessions},
 		Files: []string{attributes.File, settings.PeopleFile},
 		Apply: applyFormat7,
 	}
@@ -51,6 +64,7 @@ func applyFormat7(in Texts) (Change, error) {
 		return Change{}, err
 	}
 	m := newPeopleMove(s.Former, used)
+	m.sessions = m.sessionMoves(in)
 	log, n, err := m.log(in[record.LogPath])
 	if err != nil {
 		return Change{}, err
@@ -70,10 +84,103 @@ func applyFormat7(in Texts) (Change, error) {
 			settings.PeopleFile: settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
 			attributes.File:     peopleAttributes(in[attributes.File]),
 		},
-		Move: moved,
+		Move: make(map[string]string),
 	}
-	c.Did = m.did(n, c.Move)
+	maps.Copy(c.Move, moved)
+	maps.Copy(c.Move, m.sessions)
+	c.Did = m.did(n, moved, leftUnder(in))
 	return c, nil
+}
+
+// daySession is a session file as the layout before format 7 named it, by
+// its day alone: .ledger/sessions/<YYYY-MM-DD>.md.
+var daySession = regexp.MustCompile(`^` + regexp.QuoteMeta(project.SessionsDir) + `/(\d{4}-\d{2}-\d{2})\.md$`)
+
+// daySaid is a said or cites naming a session file's heading by its path,
+// as before format 7: sessions/<YYYY-MM-DD>.md#<slug>.
+var daySaid = regexp.MustCompile(`^` + record.SessionsDir + `/(\d{4}-\d{2}-\d{2})\.md#(` + markdown.SlugPattern + `)$`)
+
+// dayOf is the day of the session file at f, as the layout before format 7
+// named it, and whether f is one.
+func dayOf(f string) (record.Date, bool) {
+	m := daySession.FindStringSubmatch(f)
+	if m == nil {
+		return "", false
+	}
+	day, err := record.ParseDate(m[1])
+	return day, err == nil
+}
+
+// sessionMoves are where each session file in, the texts the migration was
+// handed, moves to: the layout by year, month and person, under the former
+// owner's id, as they wrote them all (D2ye9r). Each is keyed by its path
+// before, so every machine moves each file alike.
+func (m peopleMove) sessionMoves(in Texts) map[string]string {
+	moves := make(map[string]string)
+	for f := range in {
+		if day, ok := dayOf(f); ok {
+			moves[f] = project.SessionFile(record.Session{Day: day, Person: m.owner.ID})
+		}
+	}
+	return moves
+}
+
+// leftUnder are the files under sessions/ in, the texts the migration was
+// handed, that are no session file, which it leaves where they are, in
+// order: only session files may lie there from format 7.
+func leftUnder(in Texts) []string {
+	var left []string
+	for f := range in {
+		if _, ok := dayOf(f); !ok && strings.HasPrefix(f, project.SessionsDir+"/") {
+			left = append(left, f)
+		}
+	}
+	slices.Sort(left)
+	return left
+}
+
+// movedEvidence is ev, an evidence path from .ledger/, naming a session file
+// the migration moves, as the path it moves to; any other path as it is.
+func (m peopleMove) movedEvidence(ev string) string {
+	root, inRepo := record.EvidencePath(ev)
+	to, moved := m.sessions[root]
+	if !inRepo || !moved {
+		return ev
+	}
+	return strings.TrimPrefix(to, project.Dir+"/")
+}
+
+// place is p, a said or cites, naming the session file's section it named
+// by its path before format 7: its day, the former owner, and its heading
+// (D9rhpz). Any other place is as it is.
+func (m peopleMove) place(p record.Place) record.Place {
+	match := daySaid.FindStringSubmatch(p.Frozen)
+	if match == nil {
+		return p
+	}
+	day, err := record.ParseDate(match[1])
+	if err != nil {
+		return p
+	}
+	return record.SectionAt(record.Session{Day: day, Person: m.owner.ID}, match[2])
+}
+
+// specsOutOf are evidence, each path naming a spec, live or built, taken
+// out, and specs, with the name of each such spec added, each once, in the
+// order given (D2raru).
+func specsOutOf(evidence []string, specs []record.SpecName) ([]string, []record.SpecName) {
+	var kept []string
+	named := slices.Clone(specs)
+	for _, ev := range evidence {
+		name, ok := record.SpecNameOf(ev)
+		switch {
+		case !ok:
+			kept = append(kept, ev)
+		case !slices.Contains(named, name):
+			named = append(named, name)
+		}
+	}
+	return kept, named
 }
 
 // peopleAttributes are the record's attributes with the people file's union
@@ -187,10 +294,12 @@ func namesIn(log []byte) ([]string, error) {
 }
 
 // peopleMove is who the migration to format 7 names by id: the former owner,
-// as a person, and the people beyond them, as contacts.
+// as a person, under whom it places every session file, and the people
+// beyond them, as contacts.
 type peopleMove struct {
 	owner    record.Named[record.Person]
 	contacts []record.Named[record.Contact]
+	sessions map[string]string // where each session file moves to, by its path before, each from the repository's root
 }
 
 // newPeopleMove gives the owner a person's id, and each of the people
@@ -288,8 +397,9 @@ func (m peopleMove) line(raw string, e, after record.Entry) (string, error) {
 	return string(now), nil
 }
 
-// entry is e naming its people by id, whether it stays, and the agreements
-// it dropped, each worded: an agree whose every decision became its own
+// entry is e naming its people by id, and the sections of session files and
+// the specs it names by name; whether it stays; and the agreements it
+// dropped, each worded: an agree whose every decision became its own
 // author's goes, and so does each agreement e records of a contact, as only
 // a person agrees. byOf holds the author of each decision before it, by
 // id, as rewritten.
@@ -307,6 +417,16 @@ func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (rec
 	}
 	if e.By == record.Claude {
 		e.With = m.owner.ID
+	}
+	e.Said = m.place(e.Said)
+	cites := make([]record.Place, len(e.Cites))
+	for i, c := range e.Cites {
+		cites[i] = m.place(c)
+	}
+	e.Cites = cites
+	e.Evidence, e.Specs = specsOutOf(e.Evidence, e.Specs)
+	for i, ev := range e.Evidence {
+		e.Evidence[i] = m.movedEvidence(ev)
 	}
 	var agreed []record.Person
 	var dropped []string
@@ -326,9 +446,11 @@ func (m peopleMove) entry(e record.Entry, byOf map[record.ID]record.Person) (rec
 	return e, len(e.IDs) > 0, dropped
 }
 
-// did says what the migration did, of the log's lines counted, and of the
-// access files moved, the owner's alone.
-func (m peopleMove) did(n counts, moved map[string]string) string {
+// did says what the migration did, of the log's lines counted, of the
+// access files moved, the owner's alone, of the session files moved, and of
+// the files left under sessions/ that are no session file, with how to
+// mend them.
+func (m peopleMove) did(n counts, moved map[string]string, left []string) string {
 	var did strings.Builder
 	fmt.Fprintf(&did, "gave %s the person's id %s, in %s", m.owner.Name, m.owner.ID, settings.PeopleFile)
 	if len(m.contacts) > 0 {
@@ -341,9 +463,17 @@ func (m peopleMove) did(n counts, moved map[string]string) string {
 	for _, from := range slices.Sorted(maps.Keys(moved)) {
 		fmt.Fprintf(&did, "; renamed %s to %s", from, moved[from])
 	}
-	fmt.Fprintf(&did, "; rewrote %s of the log to name them by id", lineCount(n.rewritten))
+	if len(m.sessions) > 0 {
+		fmt.Fprintf(&did, "; moved %s into %s/<year>/<month>/<day>-%s.md, as %s's", countOf(len(m.sessions), "session file"), project.SessionsDir, m.owner.ID, m.owner.Name)
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(&did, "; left each file under sessions/ that is no session file where it is: %s; only session files may lie there, "+
+			"so move each out of sessions/, with git mv where git tracks it", record.AndList(left))
+	}
+	fmt.Fprintf(&did, "; rewrote %s of the log to name the people by id, the sections of session files and the specs by name, "+
+		"and the session files evidence names by the paths they moved to", countOf(n.rewritten, "line"))
 	if n.gone > 0 {
-		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", lineCount(n.gone))
+		fmt.Fprintf(&did, ", and took out %s agreeing only decisions now their agreer's own", countOf(n.gone, "line"))
 	}
 	if len(n.dropped) > 0 {
 		fmt.Fprintf(&did, "; dropped each contact's agreement, as only a person agrees: %s", record.AndList(n.dropped))
@@ -351,10 +481,10 @@ func (m peopleMove) did(n counts, moved map[string]string) string {
 	return did.String() + "; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
 }
 
-// lineCount words a number of lines: "1 line", "3 lines".
-func lineCount(n int) string {
+// countOf words n of noun: "1 line", "3 lines".
+func countOf(n int, noun string) string {
 	if n == 1 {
-		return "1 line"
+		return "1 " + noun
 	}
-	return fmt.Sprintf("%d lines", n)
+	return fmt.Sprintf("%d %ss", n, noun)
 }

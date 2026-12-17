@@ -10,7 +10,7 @@ import (
 
 // openedNotice is what any ledger command says, on stderr, of the files it
 // checked out again, plain, a key here now opening them.
-const openedNotice = "ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/record.jsonl, .ledger/sessions/2026-12-01.md\n"
+const openedNotice = "ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/record.jsonl, " + sessionFile + "\n"
 
 func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
 	t.Parallel()
@@ -110,7 +110,7 @@ func TestEncryptOffRefusesWhileTheRecordIsLocked(t *testing.T) {
 		code, stdout, stderr = p.ledger("", "encrypt", "off")
 	})
 
-	want := "ledger: the record is locked on this machine: no key here opens lines a checkout left sealed in .ledger/record.jsonl, .ledger/sessions/2026-12-01.md, " +
+	want := "ledger: the record is locked on this machine: no key here opens lines a checkout left sealed in .ledger/record.jsonl, " + sessionFile + ", " +
 		"and turning encryption off would store them sealed\n" +
 		"fix: ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder\n"
 	if code != 1 || stdout != "" || stderr != want {
@@ -199,8 +199,8 @@ func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testin
 	// The log, left sealed beside it with no edit, is checked out again
 	// first, and said so before the refusal.
 	want := "ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/record.jsonl\n" +
-		"ledger: lines a checkout left sealed are still on disk in .ledger/sessions/2026-12-01.md, beside edits of your own, and turning encryption off would store them sealed\n" +
-		"fix: copy your edits aside, then rm .ledger/sessions/2026-12-01.md && git checkout -- .ledger/sessions/2026-12-01.md, and make them again; then ledger encrypt off\n"
+		"ledger: lines a checkout left sealed are still on disk in " + sessionFile + ", beside edits of your own, and turning encryption off would store them sealed\n" +
+		"fix: copy your edits aside, then rm " + sessionFile + " && git checkout -- " + sessionFile + ", and make them again; then ledger encrypt off\n"
 	if code != 1 || stderr != want {
 		t.Errorf("ledger encrypt off in Sam's clone, the session file edited while sealed = %d, stderr %q; want 1 and, once, %q", code, stderr, want)
 	}

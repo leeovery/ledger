@@ -35,13 +35,32 @@ type ShowResult struct {
 	Withdrawal jsontext.Value   `json:"withdrawal,omitzero"` // the withdraw entry that took it out, if one did
 	ReliedOnBy []ShowReliant    `json:"relied_on_by"`
 	// Specs are the specs, live or built, citing the entry, by their paths
-	// from .ledger/: show and area fill it, empty where none does; the
-	// other reads leave it out.
+	// from the repository's root: show and area fill it, empty where none
+	// does; the other reads leave it out.
 	Specs []string `json:"specs,omitzero"`
 	// Parts are the questions part of a question, in the order made: show
 	// and area fill it on a question, empty where it has none; other kinds
 	// and the other reads leave it out.
 	Parts []string `json:"parts,omitzero"`
+	// Paths are where the entry's said, cites, specs and evidence lie now,
+	// beside what its line holds, and an experiment's progress entries':
+	// show fills it; the other reads leave it out.
+	Paths *ShowPaths `json:"paths,omitzero"`
+}
+
+// ShowPaths are where an entry's said, each of its cites, specs and
+// evidence lie now, each by its path from the repository's root: a session
+// file's built from the layout, a spec's, or a cites into one, live or
+// built, as it lies, and evidence naming no path in the repository, as a
+// web address, as it is. Said is "" for an entry with none, as a retag.
+// Progress are an experiment's progress entries' own, one for each in
+// trial.progress, in its order; other kinds leave it out.
+type ShowPaths struct {
+	Said     string      `json:"said,omitempty"`
+	Cites    []string    `json:"cites"`
+	Specs    []string    `json:"specs"`
+	Evidence []string    `json:"evidence"`
+	Progress []ShowPaths `json:"progress,omitzero"`
 }
 
 // ShowOldIDResult is what ledger show --json shows for an id no entry has

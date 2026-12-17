@@ -32,9 +32,11 @@ type Adder struct {
 // Add reads one entry from input, a JSON object without an id, a date or a
 // with. It reads each person and contact the entry names, by name or id, as
 // their id; gives one of Claude's entries the Keyboard's id in with, and a
-// question that names no one the Keyboard in for (D8vx7x, D49yqu); gives it
-// today's date and, if it makes one, an id NewID draws that the log doesn't
-// hold; replays the record with it, and appends it. It refuses the entry,
+// question that names no one the Keyboard in for (D8vx7x, D49yqu); fills in
+// a section its said or cites names by its heading alone, or its day and
+// heading, with today and the Keyboard (D2raru); gives it today's date and,
+// if it makes one, an id NewID draws that the log doesn't hold; replays the
+// record with it, and appends it. It refuses the entry,
 // and writes nothing, while the Keyboard isn't one of the people; if it
 // breaks a rule, names an id that doesn't exist, or names a heading, an
 // evidence path or a research report that isn't there, as Places and Missing
@@ -94,8 +96,9 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 
 // named is e as add writes it: each person and contact it names by their
 // id, the Keyboard in with, on one of Claude's entries, and in for, on a
-// question that names no one, and dated today. It refuses while the
-// Keyboard isn't one of the people, and a name that matches no one.
+// question that names no one; each section it names whole, today's and the
+// Keyboard's where it leaves them out; and dated today. It refuses while
+// the Keyboard isn't one of the people, and a name that matches no one.
 func (a Adder) named(e Entry) (Entry, error) {
 	if err := a.ensureKeyboard(); err != nil {
 		return Entry{}, err
@@ -111,6 +114,10 @@ func (a Adder) named(e Entry) (Entry, error) {
 		e.For = a.Keyboard
 	}
 	e.Date = DateOf(a.Now())
+	e.Said = e.Said.filled(e.Date, a.Keyboard)
+	for i, c := range e.Cites {
+		e.Cites[i] = c.filled(e.Date, a.Keyboard)
+	}
 	return e, nil
 }
 

@@ -10,17 +10,17 @@ import (
 // was running, are withdrawn.
 func withdrawals(l *ledger) {
 	withdraw := func(id, why string) string {
-		return entry("withdraw", "by", q("Lee"), "said", q(said), "id", q(id), "why", q(why))
+		return entry("withdraw", "by", q("Lee"), "said", said, "id", q(id), "why", q(why))
 	}
 	l.add(
 		dec("title", q("Hold the globe key")),
 		dec("title", q("Either key"), "replaces", `["D1"]`, "reason", q("changed-mind")),
 		dec("title", q("Show a hint while held"), "relies_on", `["D2"]`),
-		entry("question", "by", q("Claude"), "said", q(said), "area", q("ipad"), "text", q("A pedal too?")),
-		entry("experiment", "by", q("Claude"), "said", q(said), "area", q("ipad"), "title", q("Media keys"),
+		entry("question", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("A pedal too?")),
+		entry("experiment", "by", q("Claude"), "said", said, "area", q("ipad"), "title", q("Media keys"),
 			"question", q("Do media keys reach Fumi hidden?"), "method", q("Log each press."), "status", q("planned"),
 			"prediction", q("Every press arrives."), "rule", q("Ship if 20 of 20 arrive.")),
-		entry("progress", "by", q("Claude"), "said", q(said), "id", q("E1"), "status", q("running")),
+		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "status", q("running")),
 		withdraw("D2", "Recorded before Lee had settled it."),
 		withdraw("Q1", "Lee was thinking aloud, not asking."),
 		withdraw("E1", "Never agreed to run."),

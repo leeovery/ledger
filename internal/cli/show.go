@@ -37,10 +37,11 @@ func newShowCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			at := inWorkingTree(p)
 			if asJSON {
-				return writeShownJSON(deps.Out, found, specs)
+				return writeShownJSON(deps.Out, found, specs, at)
 			}
-			return writeShown(deps.Out, found, specs, state.Rules().People)
+			return writeShown(deps.Out, found, specs, state.Rules().People, at)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the entry and its history as JSON")
@@ -83,8 +84,8 @@ func current(state *record.State, asked string) (record.History, error) {
 
 // writeShown writes each history found, a blank line between, each found by
 // an old id under a line saying so, naming each person by their current name
-// in people.
-func writeShown(w io.Writer, found shown, specs project.Specs, people record.People) error {
+// in people, and each file an entry names where at says it lies.
+func writeShown(w io.Writer, found shown, specs project.Specs, people record.People, at where) error {
 	for i, h := range found.Histories {
 		if i > 0 {
 			if _, err := fmt.Fprintln(w); err != nil {
@@ -96,7 +97,7 @@ func writeShown(w io.Writer, found shown, specs project.Specs, people record.Peo
 				return err
 			}
 		}
-		if err := writeHistory(w, h, specs.Citing(h.Entry.ID), people); err != nil {
+		if err := writeHistory(w, h, specs.Citing(h.Entry.ID), people, at); err != nil {
 			return err
 		}
 	}
@@ -104,8 +105,9 @@ func writeShown(w io.Writer, found shown, specs project.Specs, people record.Peo
 }
 
 // writeShownJSON writes the history found as a ShowResult, or where found
-// by an old id, every history as a ShowOldIDResult.
-func writeShownJSON(w io.Writer, found shown, specs project.Specs) error {
+// by an old id, every history as a ShowOldIDResult, each with where at says
+// the files its entry names lie.
+func writeShownJSON(w io.Writer, found shown, specs project.Specs, at where) error {
 	results := make([]ShowResult, len(found.Histories))
 	for i, h := range found.Histories {
 		r, err := showResult(h)
@@ -114,6 +116,7 @@ func writeShownJSON(w io.Writer, found shown, specs project.Specs) error {
 		}
 		r.Specs = specs.Citing(h.Entry.ID)
 		r.Parts = partIDs(h)
+		r.Paths = at.paths(h)
 		results[i] = r
 	}
 	if found.OldID == "" {

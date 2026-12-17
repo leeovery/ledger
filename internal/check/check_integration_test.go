@@ -234,9 +234,9 @@ func TestStagedCheckJudgesWhatIsStagedAlone(t *testing.T) {
 	r := newRepo(t, plainSettings)
 	r.write(logPath, dec("D1"))
 	r.commit()
-	r.write(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n")
-	r.stage(logPath, r.read(logPath)+dec("D2", "said", q("sessions/2026-12-02.md#gold")))
-	gone := Finding{File: logPath, Line: 2, Text: "said sessions/2026-12-02.md#gold, but sessions/2026-12-02.md does not exist"}
+	r.write(".ledger/sessions/2026/12/02-p4tq8n.md", "# 2 Dec\n\n## Gold\n")
+	r.stage(logPath, r.read(logPath)+dec("D2", "said", `{"day":"2026-12-02","person":"p4tq8n","heading":"gold"}`))
+	gone := Finding{File: logPath, Line: 2, Text: "said sessions/2026/12/02-p4tq8n.md#gold, but sessions/2026/12/02-p4tq8n.md does not exist"}
 
 	if got := r.check(WorkingTree()); got.Refused() || slices.Contains(got.Reports, gone) {
 		t.Errorf("Check(working tree) = problems %+v, reports %+v; want neither naming the session file", got.Problems, got.Reports)
@@ -569,8 +569,8 @@ func TestSessionFilesAreOnlyAddedToAtTheirEnd(t *testing.T) {
 func TestUncommittedSessionTextCanChange(t *testing.T) {
 	r := newRepo(t, plainSettings)
 	r.commit()
-	r.stage(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n\nDraft.\n")
-	r.stage(".ledger/sessions/2026-12-02.md", "# 2 Dec\n\n## Gold\n\nRedrafted.\n")
+	r.stage(".ledger/sessions/2026/12/02-p4tq8n.md", "# 2 Dec\n\n## Gold\n\nDraft.\n")
+	r.stage(".ledger/sessions/2026/12/02-p4tq8n.md", "# 2 Dec\n\n## Gold\n\nRedrafted.\n")
 
 	if got := r.problems(Index()); len(got) != 0 {
 		t.Errorf("Check(index) = %+v, want no problems", got)
@@ -734,8 +734,8 @@ func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand
 	if len(got) != 1 || got[0].Line != 2 || !strings.HasPrefix(got[0].Text, refused) {
 		t.Errorf("Check(index) of a merge whose sides each made D7k2mx = %+v, want the branch's line 2 refused, %q", got, refused)
 	}
-	r.stage(logPath, strings.Replace(r.read(logPath), `"id":"D7k2mx","date":"2026-12-01","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`,
-		`"id":"D9mnpq","date":"2026-12-01","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`, 1))
+	r.stage(logPath, strings.Replace(r.read(logPath), `"id":"D7k2mx","date":"2026-12-01","by":"p4tq8n","said":`+said+`,"area":"a","title":"feature"`,
+		`"id":"D9mnpq","date":"2026-12-01","by":"p4tq8n","said":`+said+`,"area":"a","title":"feature"`, 1))
 	if got := r.problems(Index()); len(got) != 0 {
 		t.Errorf("Check(index) once the branch's entry takes a new id = %+v, want no problems", got)
 	}
@@ -750,7 +750,7 @@ func TestAMergeOfTwoEntriesWithOneIDIsRefusedNamingBothAndPassesOnceMendedByHand
 // note on D1, which another line makes, with no two entries having one id:
 // with no clash, no line is free to change, wherever HEAD is.
 func TestALineMentioningAnotherIDIsHeldWhereNoIDClashes(t *testing.T) {
-	note := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	note := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", said, "id", q("D1"), "text", q("Sam says refunds pro-rate."))
 	rewritten := func(log string) string { return strings.Replace(log, "refunds pro-rate", "refunds never pro-rate", 1) }
 	noted := func(r *repo) {
 		r.write(logPath, r.read(logPath)+note)
@@ -880,8 +880,8 @@ func TestAClashTheDefaultBranchHoldsIsHeldAtCommit(t *testing.T) {
 // D7k2mx aren't pushed, a branch whose entry takes D7k2mx too.
 func TestAMendOnMainHoldsEveryOtherLine(t *testing.T) {
 	mended := func(log string) string {
-		return strings.Replace(log, `"id":"D7k2mx","date":"2026-12-01","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`,
-			`"id":"D9mnpq","date":"2026-12-01","by":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key","area":"a","title":"feature"`, 1)
+		return strings.Replace(log, `"id":"D7k2mx","date":"2026-12-01","by":"p4tq8n","said":`+said+`,"area":"a","title":"feature"`,
+			`"id":"D9mnpq","date":"2026-12-01","by":"p4tq8n","said":`+said+`,"area":"a","title":"feature"`, 1)
 	}
 	older := dec("D2abcd", "title", q("older"))
 	mendings := []struct {
@@ -1196,7 +1196,7 @@ func TestEvidenceInsideASubmoduleIsHeldWhereTheSubmoduleIs(t *testing.T) {
 	r.shareAsMain()
 
 	added, err := r.project().Adder(git.Exec{}, time.Now, record.RandomID, lee).Add(t.Context(),
-		[]byte(`{"type":"decision","by":"p4tq8n","said":"`+said+`","area":"a","title":"t","text":"x","evidence":`+inside+`}`))
+		[]byte(`{"type":"decision","by":"p4tq8n","said":`+said+`,"area":"a","title":"t","text":"x","evidence":`+inside+`}`))
 	if err != nil {
 		t.Fatalf("Add(evidence inside a submodule) = %v, want it taken", err)
 	}
@@ -1218,7 +1218,7 @@ func TestAPlaceNotASessionFileNorFrozenIsRefused(t *testing.T) {
 	r.commit()
 	r.stage(logPath, dec("D1", "said", q("product.md#product")))
 
-	want := []Finding{{File: logPath, Line: 1, Text: "said product.md#product, but product.md is not a session file, nor frozen in .ledger.toml"}}
+	want := []Finding{{File: logPath, Line: 1, Text: "said product.md#product, but product.md is not frozen in .ledger.toml"}}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) of a said in a page = %+v, want %+v", got, want)
 	}

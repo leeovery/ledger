@@ -2,6 +2,8 @@ package migrate_test
 
 import (
 	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
@@ -17,7 +20,8 @@ import (
 
 // brings7 is what format 7 brings, as migrate says it.
 const brings7 = "people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, " +
-	"and each of Claude's calls waits on the person whose session made it; and contacts, outside Ledger, whom a question asks, or whose word an entry records"
+	"and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; " +
+	"and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name"
 
 // The ids the migration makes from the names of the format 6 record below:
 // Lee, its owner, a person; Dalia and counsel, its people, and Sam, since
@@ -30,45 +34,59 @@ const (
 )
 
 // format6Log is a format 6 log naming its owner, the people beyond them,
-// Claude, and Sam, since taken out of the people: its last line in an order
-// of its own, which nothing rewrites.
+// Claude, and Sam, since taken out of the people: F1's line in an order of
+// its own, which the rewrite puts in the line's order. Its entries were said in its session
+// files of 30 Nov and 1 Dec, by their paths, and in a frozen file, and name
+// specs by their paths in evidence, live and built, however written, and a
+// session file whole.
 var format6Log = strings.Join([]string{
-	`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"s.md#a","area":"ipad","title":"t","text":"x"}`,
-	`{"type":"decision","id":"D2","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["Lee"]}`,
-	`{"type":"question","id":"Q1","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","text":"q"}`,
-	`{"type":"question","id":"Q2","date":"2026-12-01","by":"Lee","said":"s.md#a","area":"ipad","for":"counsel","text":"q"}`,
-	`{"type":"decision","id":"D3","date":"2026-12-01","by":"Dalia","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["Lee"]}`,
-	`{"type":"decision","id":"D4","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","title":"t","text":"x"}`,
-	`{"type":"agree","date":"2026-12-02","by":"Lee","said":"s.md#a","ids":["D3"]}`,
-	`{"type":"agree","date":"2026-12-02","by":"Lee","said":"s.md#a","ids":["D3","D4"]}`,
-	`{"type":"note","id":"Q2","date":"2026-12-02","by":"counsel","said":"s.md#a","text":"n"}`,
-	`{"type":"assign","date":"2026-12-02","by":"Lee","said":"s.md#a","ids":["Q1"],"for":"Dalia"}`,
-	`{"type":"question","id":"Q3","date":"2026-12-02","by":"Dalia","said":"s.md#a","area":"ipad","for":"Claude","text":"q"}`,
+	`{"type":"decision","id":"D1","date":"2026-12-01","by":"Lee","said":"sessions/2026-11-30.md#keys","area":"ipad","title":"t","text":"x"}`,
+	`{"type":"decision","id":"D2","date":"2026-12-01","by":"Claude","said":"sessions/2026-12-01.md#keys","area":"ipad","title":"t","text":"x","agreed":["Lee"],` +
+		`"evidence":["specs/keys.md","../src/keys.go","specs/built/first.md","./specs/keys.md","sessions/2026-11-30.md","../.ledger/specs/keys.md"],"cites":["sessions/2026-11-30.md#keys","history/old.md#a"]}`,
+	`{"type":"question","id":"Q1","date":"2026-12-01","by":"Claude","said":"history/old.md#a","area":"ipad","text":"q"}`,
+	`{"type":"question","id":"Q2","date":"2026-12-01","by":"Lee","said":"sessions/2026-12-01.md#keys","area":"ipad","for":"counsel","text":"q"}`,
+	`{"type":"decision","id":"D3","date":"2026-12-01","by":"Dalia","said":"sessions/2026-12-01.md#keys","area":"ipad","title":"t","text":"x","agreed":["Lee"]}`,
+	`{"type":"decision","id":"D4","date":"2026-12-01","by":"Claude","said":"sessions/2026-12-01.md#keys","area":"ipad","title":"t","text":"x"}`,
+	`{"type":"agree","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#keys","ids":["D3"]}`,
+	`{"type":"agree","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#keys","ids":["D3","D4"]}`,
+	`{"type":"note","id":"Q2","date":"2026-12-02","by":"counsel","said":"sessions/2026-12-01.md#keys","text":"n"}`,
+	`{"type":"assign","date":"2026-12-02","by":"Lee","said":"sessions/2026-12-01.md#keys","ids":["Q1"],"for":"Dalia"}`,
+	`{"type":"question","id":"Q3","date":"2026-12-02","by":"Dalia","said":"sessions/2026-12-01.md#keys","area":"ipad","for":"Claude","text":"q"}`,
 	``,
-	`{"by":"Sam","type":"finding","id":"F1","date":"2026-12-02","said":"s.md#a","area":"ipad","text":"f","known":"read"}`,
+	`{"by":"Sam","type":"finding","id":"F1","date":"2026-12-02","said":"history/old.md#a","area":"ipad","text":"f","known":"read"}`,
+	`{"type":"retag","date":"2026-12-02","by":"Lee","ids":["F1"],"area":"keys","why":"w"}`,
 }, "\n") + "\n"
+
+// at30Nov and at1Dec are the sections of the owner's session files that
+// format6Log names by their paths, as the migration names them.
+const (
+	at30Nov = `{"day":"2026-11-30","person":"` + lee + `","heading":"keys"}`
+	at1Dec  = `{"day":"2026-12-01","person":"` + lee + `","heading":"keys"}`
+)
 
 // format7Log is format6Log migrated.
 var format7Log = strings.Join([]string{
-	`{"type":"decision","id":"D1","date":"2026-12-01","by":"` + lee + `","said":"s.md#a","area":"ipad","title":"t","text":"x"}`,
-	`{"type":"decision","id":"D2","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["` + lee + `"]}`,
-	`{"type":"question","id":"Q1","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":"s.md#a","area":"ipad","for":"` + lee + `","text":"q"}`,
-	`{"type":"question","id":"Q2","date":"2026-12-01","by":"` + lee + `","said":"s.md#a","area":"ipad","for":"` + lee + `","ask":"` + counsel + `","text":"q"}`,
-	`{"type":"decision","id":"D3","date":"2026-12-01","by":"` + lee + `","from":"` + dalia + `","said":"s.md#a","area":"ipad","title":"t","text":"x"}`,
-	`{"type":"decision","id":"D4","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":"s.md#a","area":"ipad","title":"t","text":"x"}`,
-	`{"type":"agree","date":"2026-12-02","by":"` + lee + `","said":"s.md#a","ids":["D4"]}`,
-	`{"type":"note","id":"Q2","date":"2026-12-02","by":"` + lee + `","from":"` + counsel + `","said":"s.md#a","text":"n"}`,
-	`{"type":"assign","date":"2026-12-02","by":"` + lee + `","said":"s.md#a","ids":["Q1"],"for":"` + lee + `","ask":"` + dalia + `"}`,
-	`{"type":"question","id":"Q3","date":"2026-12-02","by":"` + lee + `","from":"` + dalia + `","said":"s.md#a","area":"ipad","for":"Claude","text":"q"}`,
+	`{"type":"decision","id":"D1","date":"2026-12-01","by":"` + lee + `","said":` + at30Nov + `,"area":"ipad","title":"t","text":"x"}`,
+	`{"type":"decision","id":"D2","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":` + at1Dec + `,"area":"ipad","title":"t","text":"x",` +
+		`"evidence":["../src/keys.go","sessions/2026/11/30-` + lee + `.md"],"specs":["keys","first"],"agreed":["` + lee + `"],"cites":[` + at30Nov + `,"history/old.md#a"]}`,
+	`{"type":"question","id":"Q1","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":"history/old.md#a","area":"ipad","for":"` + lee + `","text":"q"}`,
+	`{"type":"question","id":"Q2","date":"2026-12-01","by":"` + lee + `","said":` + at1Dec + `,"area":"ipad","for":"` + lee + `","ask":"` + counsel + `","text":"q"}`,
+	`{"type":"decision","id":"D3","date":"2026-12-01","by":"` + lee + `","from":"` + dalia + `","said":` + at1Dec + `,"area":"ipad","title":"t","text":"x"}`,
+	`{"type":"decision","id":"D4","date":"2026-12-01","by":"Claude","with":"` + lee + `","said":` + at1Dec + `,"area":"ipad","title":"t","text":"x"}`,
+	`{"type":"agree","date":"2026-12-02","by":"` + lee + `","said":` + at1Dec + `,"ids":["D4"]}`,
+	`{"type":"note","id":"Q2","date":"2026-12-02","by":"` + lee + `","from":"` + counsel + `","said":` + at1Dec + `,"text":"n"}`,
+	`{"type":"assign","date":"2026-12-02","by":"` + lee + `","said":` + at1Dec + `,"ids":["Q1"],"for":"` + lee + `","ask":"` + dalia + `"}`,
+	`{"type":"question","id":"Q3","date":"2026-12-02","by":"` + lee + `","from":"` + dalia + `","said":` + at1Dec + `,"area":"ipad","for":"Claude","text":"q"}`,
 	``,
-	`{"type":"finding","id":"F1","date":"2026-12-02","by":"` + lee + `","from":"` + sam + `","said":"s.md#a","area":"ipad","text":"f","known":"read"}`,
+	`{"type":"finding","id":"F1","date":"2026-12-02","by":"` + lee + `","from":"` + sam + `","said":"history/old.md#a","area":"ipad","text":"f","known":"read"}`,
+	`{"type":"retag","date":"2026-12-02","by":"` + lee + `","area":"keys","ids":["F1"],"why":"w"}`,
 }, "\n") + "\n"
 
-const settings6 = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\", \"counsel\"]\n"
+const settings6 = "format = 6\nowner = \"Lee\"\npeople = [\"Dalia\", \"counsel\"]\nfrozen = [\".ledger/history/\"]\n"
 
 // settings7 are settings6 migrated, and people7 the people file it writes.
 const (
-	settings7 = "format = 7\n"
+	settings7 = "format = 7\nfrozen = [\".ledger/history/\"]\n"
 	people7   = "people = [\n  { id = \"" + lee + "\", name = \"Lee\" },\n]\n\n" +
 		"contacts = [\n  { id = \"" + dalia + "\", name = \"Dalia\" },\n  { id = \"" + counsel + "\", name = \"counsel\" },\n" +
 		"  { id = \"" + sam + "\", name = \"Sam\" },\n]\n"
@@ -81,8 +99,25 @@ const (
 	attributes7 = attributes6 + "people.toml merge=union\n"
 )
 
-// format6 is a format 6 project holding format6Log, for a Ledger that
-// writes format 7.
+// The session files of the format 6 record below, the owner's, before and
+// after the migration, and files beside them that are none: a note, a file
+// named for a day that is none, and a dotfile, which is no file of the
+// record.
+const (
+	session30Nov    = ".ledger/sessions/2026-11-30.md"
+	session1Dec     = ".ledger/sessions/2026-12-01.md"
+	moved30Nov      = ".ledger/sessions/2026/11/30-" + lee + ".md"
+	moved1Dec       = ".ledger/sessions/2026/12/01-" + lee + ".md"
+	sessionNotes    = ".ledger/sessions/notes.md"
+	sessionNoDay    = ".ledger/sessions/2026-13-01.md"
+	sessionDotfile  = ".ledger/sessions/.DS_Store"
+	sessionText30   = "# 30 Nov 2026\n\n## Keys\n"
+	sessionText1Dec = "# 1 Dec 2026\n\n## Keys\n"
+)
+
+// format6 is a format 6 project holding format6Log, its session files of 30
+// Nov and 1 Dec, a frozen file, its specs, and the owner's access file, for
+// a Ledger that writes format 7.
 func format6(t *testing.T) project.Project {
 	t.Helper()
 	p := newProject(t, 7)
@@ -90,6 +125,15 @@ func format6(t *testing.T) project.Project {
 	write(t, p.Root, logFile, format6Log)
 	write(t, p.Root, attributesFile, attributes6)
 	write(t, p.Root, ".ledger/access/LEE", "recipient: age1pq1x\n")
+	write(t, p.Root, session30Nov, sessionText30)
+	write(t, p.Root, session1Dec, sessionText1Dec)
+	write(t, p.Root, sessionNotes, "# Notes\n")
+	write(t, p.Root, sessionNoDay, "# No day\n")
+	write(t, p.Root, sessionDotfile, "finder\n")
+	write(t, p.Root, ".ledger/history/old.md", "# Old\n\n## A\n")
+	write(t, p.Root, ".ledger/specs/keys.md", "# Keys\n")
+	write(t, p.Root, ".ledger/specs/built/first.md", "# First\n")
+	write(t, p.Root, "src/keys.go", "package keys\n")
 	return p
 }
 
@@ -98,12 +142,20 @@ const attributesFile = ".ledger/.gitattributes"
 func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 	p := format6(t)
 
-	r, err := migrate.Migrator{Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 	did := "gave Lee the person's id " + lee + ", in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dalia " + dalia +
 		", counsel " + counsel + " and Sam " + sam + "; renamed .ledger/access/LEE to .ledger/access/" + lee +
-		"; rewrote 11 lines of the log to name them by id, and took out 1 line agreeing only decisions now their agreer's own; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
-	changed := []string{attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, ".ledger/access/LEE", settings.File}
+		"; moved 2 session files into .ledger/sessions/<year>/<month>/<day>-" + lee + ".md, as Lee's" +
+		"; left each file under sessions/ that is no session file where it is: .ledger/sessions/2026-13-01.md and .ledger/sessions/notes.md; " +
+		"only session files may lie there, so move each out of sessions/, with git mv where git tracks it" +
+		"; rewrote 12 lines of the log to name the people by id, the sections of session files and the specs by name, " +
+		"and the session files evidence names by the paths they moved to, and took out 1 line agreeing only decisions now their agreer's own" +
+		"; next, each person joins at their first session after this, as the summary says, as no machine knows its person yet"
+	changed := []string{
+		attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec,
+		".ledger/access/LEE", session30Nov, session1Dec, settings.File,
+	}
 	want := migrate.Report{From: 6, To: 7, Applied: []migrate.Applied{{To: 7, Did: did, Brings: brings7}}, Changed: changed}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() = %+v, %v;\nwant %+v", r, err, want)
@@ -124,7 +176,7 @@ func TestMigrationToFormat7NamesEachAgreementOfAContactItDrops(t *testing.T) {
 	write(t, p.Root, logFile, `{"type":"decision","id":"D1","date":"2026-12-01","by":"Claude","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["Dalia","Lee"]}`+"\n"+
 		`{"type":"decision","id":"D2","date":"2026-12-01","by":"Lee","said":"s.md#a","area":"ipad","title":"t","text":"x","agreed":["counsel"]}`+"\n")
 
-	r, err := migrate.Migrator{Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 	if want := "; dropped each contact's agreement, as only a person agrees: Dalia on D1 and counsel on D2;"; err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, want) {
 		t.Errorf("Migrate() = %+v, %v; want what it did to hold %q", r, err, want)
@@ -152,7 +204,7 @@ func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 				write(t, p.Root, ".ledger/access/"+f, "recipient: age1pq1"+f+"\n")
 			}
 
-			if _, err := (migrate.Migrator{Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+			if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 				t.Fatal(err)
 			}
 
@@ -208,7 +260,7 @@ func TestMigrationToFormat7RefusesEveryAccessFileButTheOwnersAndWritesNothing(t 
 				write(t, p.Root, ".ledger/access/"+f, "recipient: age1pq1"+f+"\n")
 			}
 
-			_, err := migrate.Migrator{Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+			_, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
 			fixer, ok := errors.AsType[interface {
 				error
@@ -237,7 +289,7 @@ func TestMigrationToFormat7KeepsThePeopleFilePlainInAnEncryptedRecord(t *testing
 	encrypted := attributes6 + "* filter=ledger diff=ledger -text\n.gitattributes -filter -diff\naccess/** -filter -diff\n"
 	write(t, p.Root, attributesFile, encrypted)
 
-	if _, err := (migrate.Migrator{Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 
@@ -248,24 +300,90 @@ func TestMigrationToFormat7KeepsThePeopleFilePlainInAnEncryptedRecord(t *testing
 
 func TestMigrationToFormat7IsTheSameOnEveryRun(t *testing.T) {
 	first, second := format6(t), format6(t)
-	m := migrate.Migrator{Migrations: migrate.Migrations()}
+	m := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}
 
+	var reports []migrate.Report
 	for _, p := range []project.Project{first, second} {
-		if _, err := m.Migrate(t.Context(), p); err != nil {
+		r, err := m.Migrate(t.Context(), p)
+		if err != nil {
 			t.Fatal(err)
 		}
+		reports = append(reports, r)
 	}
 
-	for _, f := range []string{logFile, settings.File, settings.PeopleFile, attributesFile} {
-		if a, b := read(t, first.Root, f), read(t, second.Root, f); a != b {
-			t.Errorf("%s migrated twice reads\n%s\nthen\n%s\nwant the same bytes", f, a, b)
+	if a, b := snapshot(t, first.Root), snapshot(t, second.Root); !maps.Equal(a, b) {
+		t.Errorf("the record migrated twice holds\n%q\nthen\n%q\nwant the same files, of the same bytes", a, b)
+	}
+	if !reflect.DeepEqual(reports[0], reports[1]) {
+		t.Errorf("Migrate() twice = %+v, then %+v; want the same", reports[0], reports[1])
+	}
+}
+
+func TestMigrationToFormat7MovesEachSessionFileIntoTheLayoutUnderTheOwner(t *testing.T) {
+	p := format6(t)
+
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	for f, want := range map[string]string{moved30Nov: sessionText30, moved1Dec: sessionText1Dec, sessionNotes: "# Notes\n", sessionNoDay: "# No day\n", sessionDotfile: "finder\n"} {
+		if got := read(t, p.Root, f); got != want {
+			t.Errorf("%s reads %q, want %q", f, got, want)
+		}
+	}
+	for _, gone := range []string{session30Nov, session1Dec} {
+		if _, err := os.Stat(filepath.Join(p.Root, gone)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is still there once moved: %v", gone, err)
 		}
 	}
 }
 
+func TestMigrationToFormat7StagesEverythingItWritesAndCommitsNothing(t *testing.T) {
+	p := format6(t)
+	git := newStager()
+
+	r, err := migrate.Migrator{Git: git, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	written := []string{attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec, settings.File}
+	removed := []string{".ledger/access/LEE", session30Nov, session1Dec}
+	want := [][]string{
+		append([]string{"add", "--"}, literal(written)...),
+		append([]string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--"}, literal(removed)...),
+	}
+	if err != nil || r.Unstaged != nil || !reflect.DeepEqual(git.staged, want) {
+		t.Errorf("Migrate() = %v, unstaged %v, staging\n%q\nwant\n%q", err, r.Unstaged, git.staged, want)
+	}
+}
+
+func TestMigrationToFormat7SaysWhyItLeftTheRecordUnstaged(t *testing.T) {
+	p := format6(t)
+	ignored := errors.New("the folder is ignored")
+	refusing := gittest.New().Seed("add -- "+strings.Join(literal([]string{
+		attributesFile, ".ledger/access/" + lee, settings.PeopleFile, logFile, moved30Nov, moved1Dec, settings.File,
+	}), " "), git.Result{}, ignored)
+
+	r, err := migrate.Migrator{Git: refusing, Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	if err != nil || r.To != 7 || !errors.Is(r.Unstaged, ignored) {
+		t.Errorf("Migrate() where git can't stage = %+v, %v; want the record migrated, unstaged as git said", r, err)
+	}
+	if got := read(t, p.Root, settings.File); got != settings7 {
+		t.Errorf("the settings read %q, want them migrated: %q", got, settings7)
+	}
+}
+
+// literal is each of paths as git is given it, from the repository's root.
+func literal(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = ":(top,literal)" + p
+	}
+	return out
+}
+
 func TestMigrationToFormat7LeavesARecordThatLoads(t *testing.T) {
 	p := format6(t)
-	if _, err := (migrate.Migrator{Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
+	if _, err := (migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}).Migrate(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	p = reopen(t, p, 7)
@@ -279,6 +397,16 @@ func TestMigrationToFormat7LeavesARecordThatLoads(t *testing.T) {
 	}
 	if who := p.Rules().People.Name(lee); who != "Lee" {
 		t.Errorf("Name(%s) = %q, want Lee", lee, who)
+	}
+	files := p.Files(gittest.New())
+	reports, err := files.Reports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range state.Lines() {
+		if problems := append(record.Places(l, files.Frozen), state.Missing(t.Context(), l, files, reports)...); len(problems) > 0 {
+			t.Errorf("after the migration, %v; want each section, spec and path it names there", problems)
+		}
 	}
 }
 

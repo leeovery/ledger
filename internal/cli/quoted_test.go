@@ -45,7 +45,7 @@ func TestEachPrintedCommandQuotesANameWithASpace(t *testing.T) {
 	t.Run("add, naming a contact the people don't list", func(t *testing.T) {
 		l := newLedger(t)
 
-		_, _, stderr := l.run(t.Context(), entry("question", "by", q("Lee"), "said", q(said), "area", q("ipad"), "text", q("Which key?"), "ask", q("the accountant")), "add")
+		_, _, stderr := l.run(t.Context(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "ask", q("the accountant")), "add")
 
 		if want := "add them with ledger contact add 'the accountant'"; !strings.Contains(stderr, want) {
 			t.Errorf("ledger add asking the accountant: stderr %q, want it to hold %q", stderr, want)

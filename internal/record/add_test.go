@@ -120,7 +120,7 @@ func TestAddWritesTheLineInTheFormatsOrder(t *testing.T) {
 		"agreed", ids("Lee"),
 	))
 
-	want := `{"type":"decision","id":"D3","date":"2026-12-11","by":"Claude","with":"p4tq8n","said":"sessions/2026-12-01.md#the-ipad-key",` +
+	want := `{"type":"decision","id":"D3","date":"2026-12-11","by":"Claude","with":"p4tq8n","said":{"day":"2026-12-01","person":"p4tq8n","heading":"the-ipad-key"},` +
 		`"area":"ipad","title":"t","text":"x","why":"because","replaces":["D2"],"reason":"changed-mind",` +
 		`"relies_on":["D1"],"agreed":["p4tq8n"],"product_wide":true,"origin":{"given":"carried","id":"d-3"}}` + "\n"
 	lines := strings.SplitAfter(string(w.log.text), "\n")

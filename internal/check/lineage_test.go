@@ -15,7 +15,7 @@ import (
 
 const (
 	logPath     = ".ledger/record.jsonl"
-	sessionPath = ".ledger/sessions/2026-12-01.md"
+	sessionPath = ".ledger/sessions/2026/12/01-p4tq8n.md"
 	historyPath = ".ledger/history/old.md"
 	session     = "# 1 Dec 2026\n\n## The iPad key\n\nTalk.\n"
 )
@@ -57,7 +57,7 @@ func TestKeepsPassesWhatOnlyAddsAtTheEnd(t *testing.T) {
 		{"the same text", files(logPath, "one\n", sessionPath, session, historyPath, "# Old\n")},
 		{"text added at the end of the log and a session file", files(logPath, "one\ntwo\n", sessionPath, session+"\n## Later\n", historyPath, "# Old\n")},
 		{"a new session file and a new frozen file", files(logPath, "one\n", sessionPath, session, historyPath, "# Old\n",
-			".ledger/sessions/2026-12-02.md", "# 2 Dec\n", ".ledger/history/new.md", "# New\n")},
+			".ledger/sessions/2026/12/02-p4tq8n.md", "# 2 Dec\n", ".ledger/history/new.md", "# New\n")},
 	}
 	committed := files(logPath, "one\n", sessionPath, session, historyPath, "# Old\n")
 	for _, tt := range tests {
@@ -284,7 +284,7 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 	relies := dec("D8abcd", "title", q("relies"), "relies_on", `["D7k2mx"]`)
 	mended, reliesMended := dec("D3pqrs", "title", q("the branch's")), dec("D8abcd", "title", q("relies"), "relies_on", `["D3pqrs"]`)
 	mainHolds, branchHolds := files(logPath, shared+mains), files(logPath, shared+other+branchs+relies)
-	note := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	note := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", said, "id", q("D1"), "text", q("Sam says refunds pro-rate."))
 	notedHolds := files(logPath, shared+branchs+note)
 	headKept := "changes what HEAD holds: " + lines + "; put HEAD's text back"
 	tests := []struct {
@@ -394,7 +394,7 @@ func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) 
 // relying on another does, with no two entries having one id.
 func TestKeepsHoldsEveryLineWhereNoIDClashes(t *testing.T) {
 	shared, mine := dec("D1"), dec("D8abcd")
-	cites := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", q(said), "id", q("D1"), "text", q("Sam says refunds pro-rate."))
+	cites := entry("note", "date", q("2026-12-01"), "by", q(lee), "said", said, "id", q("D1"), "text", q("Sam says refunds pro-rate."))
 	rewritten := strings.Replace(cites, "refunds pro-rate", "refunds never pro-rate", 1)
 	headKept := "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"
 	tests := []struct {
@@ -566,7 +566,7 @@ func TestKeepsLetsALastLineWithNoLineBreakBeFollowedButNotExtended(t *testing.T)
 }
 
 func TestKeepsNamesTheLogFirstThenEachFileByPath(t *testing.T) {
-	committed := files(logPath, "one\n", ".ledger/sessions/2026-12-02.md", "b\n", sessionPath, "a\n")
+	committed := files(logPath, "one\n", ".ledger/sessions/2026/12/02-p4tq8n.md", "b\n", sessionPath, "a\n")
 
 	got, err := keeps(files(), holding(head(committed)), settings.Settings{})
 
@@ -574,7 +574,7 @@ func TestKeepsNamesTheLogFirstThenEachFileByPath(t *testing.T) {
 	for _, f := range got {
 		order = append(order, f.File)
 	}
-	if want := []string{logPath, sessionPath, ".ledger/sessions/2026-12-02.md"}; err != nil || !reflect.DeepEqual(order, want) {
+	if want := []string{logPath, sessionPath, ".ledger/sessions/2026/12/02-p4tq8n.md"}; err != nil || !reflect.DeepEqual(order, want) {
 		t.Errorf("keeps() names %q, %v; want %q", order, err, want)
 	}
 }

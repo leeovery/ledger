@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/leeovery/ledger/internal/access"
+	"github.com/leeovery/ledger/internal/project"
 )
 
 // Part is a set of the project's files a migration reads and may rewrite.
@@ -19,7 +20,7 @@ type Part int
 const (
 	Log      Part = iota + 1 // .ledger/record.jsonl
 	Pages                    // the three pages and the settings' pages, those that exist
-	Sessions                 // .ledger/sessions/<date>.md
+	Sessions                 // each file git sees under .ledger/sessions/ outside the layout, as the session files before format 7, .ledger/sessions/<date>.md, were
 	Settings                 // .ledger.toml
 	Access                   // .ledger/access/*, the access files, dotfiles aside
 )
@@ -77,10 +78,12 @@ func (m Migration) reads(part Part) bool {
 }
 
 // mayWrite reports whether m may write the file f: one it was handed, in
-// in, one of its Files it adds, or an access file, where it reads them.
+// in, one of its Files it adds, an access file, where it reads them, or a
+// session file in the layout by year, month and person, where it reads the
+// session files, to move each there.
 func (m Migration) mayWrite(in Texts, f string) bool {
 	_, handed := in[f]
-	return handed || slices.Contains(m.Files, f) || (m.reads(Access) && path.Dir(f) == access.Dir)
+	return handed || slices.Contains(m.Files, f) || (m.reads(Access) && path.Dir(f) == access.Dir) || (m.reads(Sessions) && project.IsSession(f))
 }
 
 // handed are the texts of the files m reads, of those texts holds: its

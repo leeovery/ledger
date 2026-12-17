@@ -60,7 +60,7 @@ Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" 
 
 ## Return
 Each finding, on its own:
-- where it was said: sessions/<date>.md#<section>;
+- where it was said: the session file's path and the section's heading, as sessions/<year>/<month>/<day>-<person id>.md#<section>;
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 

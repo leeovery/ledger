@@ -27,53 +27,74 @@ const Dir = record.Dir
 const LogPath = record.LogPath
 
 // SessionsDir holds the session files, from the repository's root.
-const SessionsDir = Dir + "/sessions"
+const SessionsDir = Dir + "/" + record.SessionsDir
 
 // IsSession reports whether f, a path from the repository's root, is a
-// session file: sessions/<date>.md.
+// session file: sessions/<year>/<month>/<day>-<person id>.md (D2ye9r).
 func IsSession(f string) bool {
-	return path.Dir(f) == SessionsDir && path.Ext(f) == ".md"
+	_, ok := sessionAt(f)
+	return ok
 }
 
-// SessionFiles are the session files tree holds, a tree rooted at the
-// repository's root, by path, in order.
-func SessionFiles(tree fs.FS) ([]string, error) {
-	entries, err := fs.ReadDir(tree, SessionsDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+// sessionAt is the session file at f, a path from the repository's root,
+// and whether f is one.
+func sessionAt(f string) (record.Session, bool) {
+	rest, ok := strings.CutPrefix(f, Dir+"/")
+	if !ok {
+		return record.Session{}, false
 	}
-	if err != nil {
-		return nil, err
-	}
-	var files []string
-	for _, e := range entries {
-		if f := path.Join(SessionsDir, e.Name()); !e.IsDir() && IsSession(f) {
-			files = append(files, f)
-		}
-	}
-	return files, nil
+	return record.ParseSession(rest)
 }
 
-// SessionFile is the day's session file, from the repository's root.
-func SessionFile(d record.Date) string {
-	return path.Join(SessionsDir, string(d)+".md")
+// SessionFile is the session file's path from the repository's root.
+func SessionFile(s record.Session) string {
+	return path.Join(Dir, s.Path())
 }
 
-// SessionDays are the days with a session file in tree, a tree rooted at
-// the repository's root, oldest first: each session file named for its day,
-// as 2026-12-11.md.
-func SessionDays(tree fs.FS) ([]record.Date, error) {
-	files, err := SessionFiles(tree)
-	if err != nil {
-		return nil, err
-	}
-	var days []record.Date
+// SessionFolder is what the session files' folder holds: the session files,
+// by day, then person; and each other file under it, outside the layout,
+// by its path from the repository's root, in order.
+type SessionFolder struct {
+	Sessions record.Sessions
+	Outside  []string
+}
+
+// SessionFiles sorts files, each a path from the repository's root, in
+// order, as a tree lists what git would track, into what the session files'
+// folder holds. A dotfile, such as .DS_Store or an editor's swap file, is
+// no file of the record, so it is passed over, as is each file outside the
+// folder.
+func SessionFiles(files []string) SessionFolder {
+	var folder SessionFolder
 	for _, f := range files {
-		if d, err := record.ParseDate(strings.TrimSuffix(path.Base(f), ".md")); err == nil {
-			days = append(days, d)
+		rest, under := strings.CutPrefix(f, SessionsDir+"/")
+		if !under || dotted(rest) {
+			continue
+		}
+		if s, ok := sessionAt(f); ok {
+			folder.Sessions = append(folder.Sessions, s)
+		} else {
+			folder.Outside = append(folder.Outside, f)
 		}
 	}
-	return days, nil
+	folder.Sessions = record.SortSessions(folder.Sessions)
+	return folder
+}
+
+// dotted reports whether p, a path, lies in a dotfile or a dot folder.
+func dotted(p string) bool {
+	return slices.ContainsFunc(strings.Split(p, "/"), func(e string) bool { return strings.HasPrefix(e, ".") })
+}
+
+// WorkingSessions are what the session files' folder holds in the working
+// tree, as SessionFiles sorts what git sees there: a file git ignores is
+// none of it.
+func (p Project) WorkingSessions(ctx context.Context, r git.Runner) (SessionFolder, error) {
+	seen, err := p.SeenWorkingTree(ctx, r, []string{SessionsDir}, func(string) bool { return true })
+	if err != nil {
+		return SessionFolder{}, fmt.Errorf("list the session files: %w", err)
+	}
+	return SessionFiles(seen.Files()), nil
 }
 
 // OutsideDir are paths, from the repository's root, that lie outside .ledger/,

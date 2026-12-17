@@ -199,16 +199,16 @@ func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
 
 // standingView is what the summary shows: where the record is locked on
 // this machine, if it is, the record replayed as far as the machine can read
-// it, the days with a session file, the live specs, the pages past their
-// limits, and what's wrong with git's hooks, Ledger's Claude Code setup or
-// the default branch, a line each.
+// it, the session files, the live specs, the pages past their limits, and
+// what's wrong with git's hooks, Ledger's Claude Code setup or the default
+// branch, a line each.
 type standingView struct {
 	me        keyboard
 	mine      myAccess        // where me's access file stands, where the record is locked here
 	asking    []record.Person // the people asking for access, which this machine can grant
 	lock      project.Lock
 	state     *record.State
-	days      []record.Date
+	sessions  record.Sessions
 	specs     project.Specs
 	inFlight  string // the page of what is in flight, at the record's format
 	pastLimit []check.PastLimit
@@ -217,8 +217,8 @@ type standingView struct {
 
 // readStanding finds where the project's record is locked on this machine,
 // whose keys open as opener does, if it is; then, as far as those keys open
-// the record, replays it and reads the live specs; and finds the days with a
-// session file and the pages past their limits. Reports are what's wrong
+// the record, replays it and reads the live specs; and finds the session
+// files and the pages past their limits. Reports are what's wrong
 // with git's hooks, Ledger's Claude Code setup or the default branch.
 func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener project.Opener, reports []string) (standingView, error) {
 	lock, err := p.LockOnDisk(ctx, opener)
@@ -230,7 +230,7 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener 
 	if err != nil {
 		return standingView{}, err
 	}
-	days, err := project.SessionDays(p.WorkingTree())
+	folder, err := p.WorkingSessions(ctx, repo.Runner)
 	if err != nil {
 		return standingView{}, err
 	}
@@ -242,7 +242,9 @@ func readStanding(ctx context.Context, p project.Project, repo git.Repo, opener 
 	if err != nil {
 		return standingView{}, err
 	}
-	return standingView{lock: lock, state: state, days: days, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports}, nil
+	return standingView{
+		lock: lock, state: state, sessions: folder.Sessions, specs: specs.Live(), inFlight: project.InFlight(p.Settings.Format), pastLimit: past, reports: reports,
+	}, nil
 }
 
 // writeUnreadable says, where the summary would be, that the record or one
@@ -274,16 +276,8 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	if st.lock.Locked() {
 		writeLocked(out, st.lock, folder, st.me, st.mine)
 	}
-	if len(st.days) == 0 {
-		out.say("read first: %s; there's no session file yet", st.inFlight)
-	} else {
-		out.say("read first: %s, then %s, the latest session file", st.inFlight, project.SessionFile(st.days[len(st.days)-1]))
-	}
-	started := "not started"
-	if slices.Contains(st.days, today) {
-		started = "started"
-	}
-	out.say("today's session file: %s, %s", project.SessionFile(today), started)
+	writeReadFirst(out, st.inFlight, st.sessions.ToRead(st.me.waitsOn()))
+	writeToday(out, st.me, st.sessions, today)
 	for _, report := range st.reports {
 		out.say("%s", report)
 	}
@@ -294,6 +288,43 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
+}
+
+// writeReadFirst says what to read first: the page of what is in flight,
+// inFlight, then the session files r names, each by its path from the
+// repository's root, another's with their name (D9wxqa).
+func writeReadFirst(out *lines, inFlight string, r record.Reading) {
+	others := make([]string, len(r.Others))
+	for i, s := range r.Others {
+		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.name(string(s.Person)))
+	}
+	switch {
+	case r.Own.IsZero() && len(others) == 0:
+		out.say("read first: %s; there's no session file yet", inFlight)
+	case r.Own.IsZero():
+		out.say("read first: %s, then the latest session files: %s", inFlight, strings.Join(others, ", "))
+	case len(others) == 0:
+		out.say("read first: %s, then %s, %s's latest session file", inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)))
+	default:
+		out.say("read first: %s, then %s, %s's latest session file, then those others wrote since: %s",
+			inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)), strings.Join(others, ", "))
+	}
+}
+
+// writeToday names today's session file of the person at the keyboard, me,
+// its path built from the layout, and whether it is started; or, where the
+// machine's person isn't one of the people, that it waits on their joining.
+func writeToday(out *lines, me keyboard, sessions record.Sessions, today record.Date) {
+	if !me.known {
+		out.say("today's session file: none until this machine's person joins")
+		return
+	}
+	s := record.Session{Day: today, Person: me.id}
+	started := "not started"
+	if sessions.Has(s) {
+		started = "started"
+	}
+	out.say("today's session file: %s, %s", project.SessionFile(s), started)
 }
 
 // writeKeyboard names the person at the keyboard, or, where the machine's
@@ -338,8 +369,8 @@ func writePastLimit(out *lines, past []check.PastLimit) {
 }
 
 // writeLiveSpecs counts the live specs, then lists every one, a line each:
-// its path from .ledger/, the decision signing it off, and the open
-// questions it cites.
+// its path from the repository's root, the decision signing it off, and
+// the open questions it cites.
 func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
 	if len(specs) == 0 {
 		out.say("live specs: none")
@@ -347,7 +378,7 @@ func writeLiveSpecs(out *lines, specs project.Specs, state *record.State) {
 	}
 	out.say("live specs: %d, all below", len(specs))
 	for _, s := range specs {
-		out.say("- %s: %s", s.Path, specStanding(s, state))
+		out.say("- %s: %s", fromRoot(s.Path), specStanding(s, state))
 	}
 }
 
@@ -418,7 +449,7 @@ func newCloseCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			days, err := closeDays(cmd.Context(), p, c)
+			sessions, err := closeSessions(cmd.Context(), p, deps.Git, c)
 			if err != nil {
 				return err
 			}
@@ -427,8 +458,8 @@ func newCloseCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			c.Owner = me.name()
-			for _, d := range days {
-				c.Files = append(c.Files, project.SessionFile(d))
+			for _, s := range sessions {
+				c.Files = append(c.Files, project.SessionFile(s))
 			}
 			out := &lines{w: deps.Out}
 			out.say("%s", strings.TrimSuffix(agent.Brief(c), "\n"))
@@ -440,10 +471,9 @@ func newCloseCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-// closeDays are the days whose session files the closing read covers: those
-// the area's entries name, where it has one, else each with a session file
-// from its Since on.
-func closeDays(ctx context.Context, p project.Project, c agent.Close) ([]record.Date, error) {
+// closeSessions are the session files the closing read covers: those the
+// area's entries name, where it has one, else each from its Since on.
+func closeSessions(ctx context.Context, p project.Project, r git.Runner, c agent.Close) (record.Sessions, error) {
 	if c.Area != "" {
 		state, err := p.Loader().Load(ctx)
 		if err != nil {
@@ -451,9 +481,9 @@ func closeDays(ctx context.Context, p project.Project, c agent.Close) ([]record.
 		}
 		return state.AreaSessions(c.Area)
 	}
-	days, err := project.SessionDays(p.WorkingTree())
+	folder, err := p.WorkingSessions(ctx, r)
 	// Dates written as 2026-12-11 sort as the days do.
-	return slices.DeleteFunc(days, func(d record.Date) bool { return d < c.Since }), err
+	return slices.DeleteFunc(folder.Sessions, func(s record.Session) bool { return s.Day < c.Since }), err
 }
 
 func newSpecCommand(deps Deps) *cobra.Command {

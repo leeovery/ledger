@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,12 +45,30 @@ func TestPracticeTakesTheRecordsWordsFromItsTables(t *testing.T) {
 	}
 }
 
-func TestPracticeNamesSourcesAndEvidence(t *testing.T) {
+func TestPracticeNamesSourcesEvidenceAndSpecs(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
-	for _, want := range []string{`draws on by naming it in "sources"`, `"evidence" names files, each a path from .ledger/`} {
+	for _, want := range []string{
+		`draws on by naming it in "sources"`,
+		`"evidence" names files Ledger doesn't place, such as code, each a path from .ledger/`,
+		`"specs" names specs, live or built, by name`,
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
+func TestPracticeNamesSpecsWhereverAnEntryTakesThem(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	if want := `Record the decisions the work rests on, dated today, with the spec in "specs", by its name`; !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+	for line := range strings.Lines(got) {
+		kind, fields, ok := strings.Cut(line, ": ")
+		if ok && slices.Contains([]string{"decision", "finding", "experiment", "progress"}, kind) && !strings.Contains(fields, "specs") {
+			t.Errorf("Practice() lists the fields of %s without specs: %q", kind, line)
 		}
 	}
 }
@@ -146,9 +165,9 @@ func TestSpecHasTheScrappingDecisionNameTheSpecsLastCommit(t *testing.T) {
 }
 
 func TestBriefListsEachSessionFileToRead(t *testing.T) {
-	got := agent.Brief(agent.Close{Owner: "Sam", Files: []string{".ledger/sessions/2026-12-01.md", ".ledger/sessions/2026-12-02.md"}})
+	got := agent.Brief(agent.Close{Owner: "Sam", Files: []string{".ledger/sessions/2026/12/01-p4tq8n.md", ".ledger/sessions/2026/12/02-p4tq8n.md"}})
 
-	want := "Each session file, whole:\n- .ledger/sessions/2026-12-01.md\n- .ledger/sessions/2026-12-02.md\n"
+	want := "Each session file, whole:\n- .ledger/sessions/2026/12/01-p4tq8n.md\n- .ledger/sessions/2026/12/02-p4tq8n.md\n"
 	if !strings.Contains(got, want) || strings.Contains(got, "{") {
 		t.Errorf("Brief(two files) =\n%s\nwant it to hold %q, and no placeholder", got, want)
 	}

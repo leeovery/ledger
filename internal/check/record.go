@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/markdown"
 	"github.com/leeovery/ledger/internal/project"
@@ -19,10 +21,12 @@ type judged struct {
 }
 
 // judge judges the record as the subject holds it: the log replays; each
-// entry's said and cites are in a place's form, naming a session file or a
-// frozen one, and the ids it names exist; each line the subject adds names
-// only the people the settings know now; no session file uses a heading
-// twice; and each page cites only what is in force or open. It reports a
+// entry's said and cites are in a place's form, naming a session file's
+// section or a heading in a frozen file, and the ids it names exist; each
+// line the subject adds names only the people the settings know now; each
+// file under sessions/ is a session file, named for a person's id, and none
+// uses a heading twice; no live spec is named as a built spec is; and each
+// page cites only what is in force or open. It reports a
 // heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
@@ -36,7 +40,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	}
 	var j judged
 	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings)...)
-	headings, err := sessionHeadings(v.tree)
+	sessions, err := sessionProblems(v.tree)
 	if err != nil {
 		return judged{}, err
 	}
@@ -45,7 +49,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	j.problems = slices.Concat(l.problems, headings)
+	j.problems = slices.Concat(l.problems, sessions, specNames(v.tree))
 	if state != nil {
 		cited := citations(pages.read, state, reports)
 		j.problems = append(j.problems, cited.problems...)
@@ -151,35 +155,73 @@ func logProblems(errs ...error) []Finding {
 	return out
 }
 
-// sessionHeadings are the headings each session file uses twice: a said
+// sessionProblems are the problems with the files under sessions/ in tree,
+// of those git would track: each outside the layout, by year, month and a
+// person's id; and each heading a session file uses twice. Nothing compares
+// a session file's person with the people now: someone taken out keeps
+// their session files, as their entries stay valid (D90).
+func sessionProblems(tree project.Tree) ([]Finding, error) {
+	folder := project.SessionFiles(tree.Files())
+	var problems []Finding
+	for _, f := range folder.Outside {
+		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id, or out of sessions/ where it holds no talk",
+			record.SessionLayout)})
+	}
+	for _, s := range folder.Sessions {
+		repeated, err := sessionHeadings(tree, project.SessionFile(s))
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, repeated...)
+	}
+	return problems, nil
+}
+
+// specNames are the problems with the names of the live specs in tree: a
+// live spec named as a built spec is, as the record names a spec by its
+// name, live or built (D2raru), so the two would read as one, the built
+// one's sign-off the live one's.
+func specNames(tree project.Tree) []Finding {
+	var problems []Finding
+	for _, f := range tree.Files() {
+		if !record.IsLiveSpec(f) {
+			continue
+		}
+		name, _ := record.SpecNameOf(strings.TrimPrefix(f, project.Dir+"/"))
+		if !tree.Holds(path.Join(project.Dir, name.Built())) {
+			continue
+		}
+		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
+			"is named %s, as the built spec %s is: the record names a spec by its name, live or built, so rename this one with git mv, to a name no spec has",
+			name, name.Built())})
+	}
+	return problems
+}
+
+// sessionHeadings are the headings the session file f uses twice: a said
 // names a session file's heading by its slug alone, so each is used once.
 // Union, or a commit replayed onto a branch holding its text, repeats a
 // section (D121), so the refusal says to take the later copy out, whole.
-func sessionHeadings(tree fs.FS) ([]Finding, error) {
-	files, err := project.SessionFiles(tree)
+func sessionHeadings(tree fs.FS, f string) ([]Finding, error) {
+	text, err := fs.ReadFile(tree, f)
 	if err != nil {
 		return nil, err
 	}
 	var problems []Finding
-	for _, f := range files {
-		text, err := fs.ReadFile(tree, f)
-		if err != nil {
-			return nil, err
-		}
-		first := make(map[string]int)
-		for _, h := range markdown.Headings(string(text)) {
-			slug := h.Path[len(h.Path)-1]
-			at, seen := first[slug]
-			switch {
-			case slug == "":
-			case seen:
-				problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
-					"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
-						"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading; "+
-						"delete several from the bottom up, or check again after each, because deleting one moves the lines below it", slug, at, h.Line)})
-			default:
-				first[slug] = h.Line
-			}
+	first := make(map[string]int)
+	for _, h := range markdown.Headings(string(text)) {
+		slug := h.Path[len(h.Path)-1]
+		at, seen := first[slug]
+		switch {
+		case slug == "":
+		case seen:
+			problems = append(problems, Finding{File: f, Line: h.Line, Text: fmt.Sprintf(
+				"heading %q is used again, first on line %d: a said names a session file's heading by its slug, so each is used once; "+
+					"where union or a replayed commit repeated the section, delete this later copy, from line %d to the next heading; "+
+					"delete several from the bottom up, or check again after each, because deleting one moves the lines below it", slug, at, h.Line)})
+		default:
+			first[slug] = h.Line
 		}
 	}
 	return problems, nil
