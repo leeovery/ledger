@@ -15,7 +15,8 @@ This file is re-read after every compaction, and the session-start hook prints `
 - **`.ledger/specs/`**: one spec per piece of work, what Claude builds, citing the decisions it draws on; a page while live. Once built it moves to `specs/built/`, frozen: `first-build.md` is the spec Ledger itself was first built from.
 - **`.ledger/now.md`**: what's in flight, one line per thread, deleted when done; never history.
 - **`.ledger/record.jsonl`**: the record, written only by `ledger add`. Questions moved from Fumi's B and C codes to Q on 12 Dec, each keeping its old id in `origin.was`.
-- **`.ledger/sessions/<date>.md`**: one file per day Ledger is talked about.
+- **`.ledger/sessions/<year>/<month>/<day>-<person id>.md`**: one file for each person each day Ledger is talked about.
+- **`.ledger/people.toml`**: the people, each by id with their name as a label, and the contacts. Someone who leaves keeps their line, marked `left`.
 - **`.ledger/research/`**: research reports, R1 up, numbered `01-` up. R1 is the survey of the five copies.
 - **`docs/`**: the user docs, written as "Writing the docs" says; `docs/glossary.md` defines their terms.
 - **`.claude/skills/go-*`**: Lee's Go skills, installed with agntc. Every implementer and reviewer reads and follows them.
@@ -78,7 +79,7 @@ On every doc:
 - Code lines run 52 columns at most, each comment on its own line above its command.
 - Output a tool prints goes in a `console` or `text` fence.
 - Tables run 4 columns at most.
-- Nothing personal: the owner is a placeholder such as Sam, and no account, email, machine or other project of Lee's is named.
+- Nothing personal: a person is a placeholder such as Sam, and no account, email, machine or other project of Lee's is named.
 - Measure it with `python3 -I ~/.claude/skills/readme-and-docs/scripts/measure.py --root . <doc>`, and fix what it flags in the prose.
 
 A feature doc runs 300 to 700 words, headings H2 at most, in this order:
