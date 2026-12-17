@@ -140,9 +140,10 @@ func (s ServiceRemover) Remove(ctx context.Context, p project.Project, in Remove
 	if err := ensureNotLeft(ctx, p.Git(s.Git), people); err != nil {
 		return ServiceChanged{}, err
 	}
-	service, ok := people.ServiceOf(strings.TrimSpace(in.Name))
+	name := strings.TrimSpace(in.Name)
+	service, ok := people.ServiceOf(name)
 	if !ok {
-		return ServiceChanged{}, notAService(people, strings.TrimSpace(in.Name))
+		return ServiceChanged{}, notAService(people, name)
 	}
 	removed := ServiceChanged{Service: service}
 	var err error
