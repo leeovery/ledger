@@ -2,7 +2,7 @@
 
 Ledger's words, one meaning each. Every doc uses them only in the sense given here.
 
-**Access file:** the file in `.ledger/access/` that lets one person or service read an encrypted record, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them, but only `ledger service` adds and removes the access file of a service.
+**Access file:** the file in `.ledger/access/` that lets one person or service read an encrypted record, named by their id, such as `.ledger/access/p57dyh`. It holds their public key, then the ring, encrypted so only their key opens it. A person has one access file at most, and a request beside it asks for nothing. `ledger encrypt off` cuts each access file to its public key alone. `ledger access` adds, removes and lists them, but only `ledger service` adds and removes a service's.
 
 **Affected:** an entry in force or open that rests, through `relies_on`, on something since replaced or withdrawn. `ledger affected` lists them, and the summary names them. A keep entry settles one that still holds.
 
