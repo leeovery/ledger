@@ -23,12 +23,12 @@ type judged struct {
 // judge judges the record as the subject holds it: the log replays; each
 // entry's said and cites are in a place's form, naming a session file's
 // section or a heading in a frozen file, and the ids it names exist; each
-// line the subject adds names only the people the settings know now; each
-// file under sessions/ is a session file, named for a person's id, and none
-// uses a heading twice; no live spec is named as a built spec is; no two
-// research reports have one number; and each page cites only what is in
-// force or open. It reports a
-// heading, the evidence path of an entry in force or a research report the
+// line the subject adds names only the people the settings know now; no
+// session file uses a heading twice; from format 7, each file under
+// sessions/ is a session file, named for a person's id, no live spec is
+// named as a built spec is, and no two research reports have one number,
+// as fileProblems says; and each page cites only what is in force or open.
+// It reports a heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
 // but a file deleted or a rebase can make true of any line; a research
 // report a page cites that the subject lacks; an entry of the settings'
@@ -41,7 +41,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 	}
 	var j judged
 	j.reports = append(pages.reports, pageLengths(pages.read, v.p.Settings)...)
-	sessions, err := sessionProblems(v.tree)
+	named, err := fileProblems(v)
 	if err != nil {
 		return judged{}, err
 	}
@@ -50,7 +50,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 		return judged{}, err
 	}
 	j.reports = append(j.reports, l.missing...)
-	j.problems = slices.Concat(l.problems, sessions, specNames(v.tree), sharedReports(v.tree))
+	j.problems = slices.Concat(l.problems, named)
 	if state != nil {
 		cited := citations(pages.read, state, reports)
 		j.problems = append(j.problems, cited.problems...)
@@ -182,27 +182,41 @@ func logProblems(errs ...error) []Finding {
 	return out
 }
 
-// sessionProblems are the problems with the files under sessions/ in tree,
-// of those git would track: each outside the layout, by year, month and a
-// person's id; and each heading a session file uses twice. Nothing compares
-// a session file's person with the people now: someone taken out keeps
-// their session files, as their entries stay valid (D90).
-func sessionProblems(tree project.Tree) ([]Finding, error) {
-	folder := project.SessionFiles(tree.Files())
+// fileProblems are the problems with the record's files in v: each heading
+// a session file uses twice; and, from format 7, each file under sessions/
+// outside the layout, by year, month and a person's id, each live spec
+// named as a built spec is, and each research report sharing its number. A
+// commit before format 7, read through the migrations, keeps the files its
+// own format let it hold, such as a note under sessions/, so it is held to
+// the first rule alone, as accessFindings holds its access files to none.
+// Nothing compares a session file's person with the people now: someone
+// taken out keeps their session files, as their entries stay valid (D90).
+func fileProblems(v subjectView) ([]Finding, error) {
+	folder := project.SessionFiles(v.tree.Files())
 	var problems []Finding
-	for _, f := range folder.Outside {
-		problems = append(problems, Finding{File: f, Text: fmt.Sprintf(
-			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id, or out of sessions/ where it holds no talk",
-			record.SessionLayout)})
-	}
 	for _, s := range folder.Sessions {
-		repeated, err := sessionHeadings(tree, project.SessionFile(s))
+		repeated, err := sessionHeadings(v.tree, project.SessionFile(s))
 		if err != nil {
 			return nil, err
 		}
 		problems = append(problems, repeated...)
 	}
-	return problems, nil
+	if beforePeople(v.format) {
+		return problems, nil
+	}
+	return slices.Concat(problems, outsideLayout(folder.Outside), specNames(v.tree), sharedReports(v.tree)), nil
+}
+
+// outsideLayout are the problems with files, those under sessions/ outside
+// the layout: each is no session file.
+func outsideLayout(files []string) []Finding {
+	problems := make([]Finding, len(files))
+	for i, f := range files {
+		problems[i] = Finding{File: f, Text: fmt.Sprintf(
+			"is no session file: a file under sessions/ is one person's talk on one day, at %s; move it there with git mv, named for its day and its person's id, or out of sessions/ where it holds no talk",
+			record.SessionLayout)}
+	}
+	return problems
 }
 
 // specNames are the problems with the names of the live specs in tree: a

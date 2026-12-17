@@ -2000,6 +2000,19 @@ func TestACommitAtAnOlderFormatIsJudgedAsTheMigrationsReadIt(t *testing.T) {
 	}
 }
 
+func TestACommitAtAnOlderFormatHoldingWhatItsFormatAllowedPasses(t *testing.T) {
+	r := format6Repo(t, leesQuestion)
+	r.write(".ledger/sessions/notes.md", "# Notes\n")
+	r.write(".ledger/research/01-alder.md", "# Alder\n")
+	r.write(".ledger/research/01-birch.md", "# Birch\n")
+	r.commit()
+	r.git("tag", "v1")
+
+	if got := r.problems(Commit("v1")); len(got) != 0 {
+		t.Errorf("Check(v1) of a format 6 commit with a note under sessions/ and two reports numbered 1 = %+v, want none: format 6 let it hold both", got)
+	}
+}
+
 func TestTheMigrationsOwnCommitPassesTheChecksOfItsIndexItselfAndItsPush(t *testing.T) {
 	r := format6Repo(t, leesQuestion+claudeAnswers)
 	r.commit()

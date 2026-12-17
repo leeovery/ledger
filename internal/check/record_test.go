@@ -434,3 +434,27 @@ func reportShared(id, first string) string {
 	return "is research report " + id + ", as " + first + " is: the record names a report by its number, so each number is one file's; " +
 		"rename all but one of them with git mv, each to a number no report has"
 }
+
+func TestJudgeHoldsACommitBeforeFormat7ToTheFileRulesOfItsOwnFormat(t *testing.T) {
+	v := inCommit(newProject(t, plainSettings), ledgerTree(nil,
+		".ledger/sessions/notes.txt", "x\n",
+		".ledger/research/06-alder.md", "report\n",
+		".ledger/specs/billing.md", "# Billing, again\n",
+		".ledger/specs/built/billing.md", "# Billing\n",
+		".ledger/sessions/2026/12/02-p7dxw2.md", "# 2 Dec\n\n## Gold\n\n## Gold\n",
+	))
+	v.format = 6
+
+	got, err := judge(t.Context(), v)
+
+	// Format 6 let a file other than a session file lie under sessions/, two
+	// reports share a number, and a live spec share a built one's name; a
+	// heading used twice it refused already.
+	want := []Finding{{File: ".ledger/sessions/2026/12/02-p7dxw2.md", Line: 5, Text: `heading "gold" is used again, first on line 3` +
+		": a said names a session file's heading by its slug, so each is used once; " +
+		"where union or a replayed commit repeated the section, delete this later copy, from line 5 to the next heading; " +
+		"delete several from the bottom up, or check again after each, because deleting one moves the lines below it"}}
+	if err != nil || !reflect.DeepEqual(got.problems, want) {
+		t.Errorf("judge() of a format 6 commit, read as format 7 = %+v, %v;\nwant only %+v", got.problems, err, want)
+	}
+}
