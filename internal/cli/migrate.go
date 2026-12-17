@@ -120,16 +120,22 @@ func whoJoins(ctx context.Context, deps Deps, r migrate.Report) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	return joinsWith(me), nil
+}
+
+// joinsWith is who joins a record just moved onto format 7, this machine's
+// person being me.
+func joinsWith(me keyboard) string {
 	const each = "each person joins at their first session after this, as the summary says"
 	switch {
 	case me.known:
-		return fmt.Sprintf("then each other person joins at their first session after this, as the summary says; this machine's person is %s, one of the people already", me.name()), nil
+		return fmt.Sprintf("then each other person joins at their first session after this, as the summary says; this machine's person is %s, one of the people already", me.name())
 	case me.misread != nil:
-		return fmt.Sprintf("then %s, this machine's among them, as %s: the summary says how to mend it", each, messageOf(me.misread)), nil
+		return fmt.Sprintf("then %s, this machine's among them, as %s: the summary says how to mend it", each, messageOf(me.misread))
 	case me.id == "":
-		return "then " + each + ", this machine's among them, as git's config names no ledger.person", nil
+		return "then " + each + ", this machine's among them, as git's config names no ledger.person"
 	}
-	return fmt.Sprintf("then %s, this machine's among them, as git's config names %s, whom the project doesn't know", each, me.id), nil
+	return fmt.Sprintf("then %s, this machine's among them, as git's config names %s, whom the project doesn't know", each, me.id)
 }
 
 // MigrateResult is what ledger migrate --json shows: the record's format
