@@ -68,6 +68,9 @@ type Joined struct {
 //     id;
 //   - with a machine's person p knows, it changes nothing of the people.
 //
+// It refuses joining as one of the people who has left, whether in.Name or
+// the machine's person names them (D3nyz2).
+//
 // It sets ledger.person in the global git config where it holds none, even
 // where the repository's git config names the person, and never changes one
 // set. Where p's record is encrypted and no key here opens it, it asks for
@@ -226,8 +229,11 @@ func done(who Joined) string {
 // newPerson draws one where they are new; and whether they are listed
 // already, or are to be.
 func whoJoins(people record.People, name string, machine record.Person, newPerson func() record.Person) (Joined, error) {
-	if machine != "" && people.Has(machine) {
-		return Joined{Person: record.Named[record.Person]{ID: machine, Name: people.Name(string(machine))}, Known: true}, nil
+	if known := people.Lookup(string(machine)); machine != "" && len(known) == 1 {
+		if err := ensureStaying(known[0]); err != nil {
+			return Joined{}, err
+		}
+		return Joined{Person: known[0], Known: true}, nil
 	}
 	found := people.Lookup(name)
 	if len(found) == 0 {
@@ -246,12 +252,26 @@ func whoJoins(people record.People, name string, machine record.Person, newPerso
 			why: fmt.Sprintf("%s names %s, who share the name", name, ids(found)),
 			fix: "join with the id of the one you are: ledger join --name ID",
 		}
+	case len(found) == 1 && found[0].Left != "":
+		return Joined{}, ensureStaying(found[0])
 	case len(found) == 1:
 		return Joined{Person: found[0]}, nil
 	case machine == "":
 		return Joined{Person: record.Named[record.Person]{ID: newPerson(), Name: name}, Listed: true}, nil
 	}
 	return Joined{Person: record.Named[record.Person]{ID: machine, Name: name}, Listed: true}, nil
+}
+
+// ensureStaying refuses joining as person where they have left the
+// project: they come back to it first (D3nyz2).
+func ensureStaying(person record.Named[record.Person]) error {
+	if person.Left == "" {
+		return nil
+	}
+	return &refusedError{
+		why: fmt.Sprintf("%s left the project on %s, and only the people still on it join", person.Name, person.Left),
+		fix: record.Returning(person) + ", then join",
+	}
 }
 
 // ensureNewPerson refuses name for a new person of people, as ensureNew

@@ -193,6 +193,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Reopener:    encryption.Reopener{Git: l.git},
 		Access:      access,
 		Joiner:      people.Joiner{Git: l.git, NewPerson: l.newPerson, Keys: l.keys, Access: access},
+		Leaver:      people.Leaver{Git: l.git, Now: now, Access: access},
 		NewContact:  l.newContact,
 	}
 	root := cli.NewRootCommand(deps) //nolint:contextcheck // NewRootCommand takes no context; the command gets ctx from ExecuteContext

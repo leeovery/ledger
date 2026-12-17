@@ -82,14 +82,17 @@ func TestAccessFindingsRefuseEachFileThatIsntAnAccessFileOrARequest(t *testing.T
 	}
 }
 
-func TestAccessFindingsRefuseTheAccessFileOfSomeoneTakenOutNamingAccessRemove(t *testing.T) {
+func TestAccessFindingsRefuseTheAccessFileOrRequestOfAnIDThePeopleDontListNamingLeave(t *testing.T) {
 	p := newProject(t, settingsWith("encrypt = true\n"))
-	v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/p9zzzz", lockedText(t)))
+	v := inCommit(p, files(".ledger/access/"+lee, lockedText(t), ".ledger/access/p9zzzz", lockedText(t), ".ledger/access/p8zzzz.request", requestText(t)))
 
 	problems, _, err := accessFindings(v)
 
-	want := []Finding{{File: ".ledger/access/p9zzzz", Text: "is the access file of p9zzzz, who isn't one of the people, and their key opens the record while it is here; " +
-		"take their access away with ledger access remove p9zzzz, which takes the file out and makes a new project key, so their key opens nothing recorded after"}}
+	const fix = "put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave "
+	want := []Finding{
+		{File: ".ledger/access/p8zzzz.request", Text: "is a request for access of p8zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " + fix + "p8zzzz"},
+		{File: ".ledger/access/p9zzzz", Text: "is an access file of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it; " + fix + "p9zzzz"},
+	}
 	if err != nil || !slices.Equal(problems, want) {
 		t.Errorf("accessFindings() = %+v, %v;\nwant %+v", problems, err, want)
 	}

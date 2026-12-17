@@ -128,7 +128,7 @@ func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testi
 	stdout := p.mustLedger("access", "remove", "Sam")
 	key := newestKey(t, stdout)
 	want := "removed .ledger/access/" + samID + ", Sam's access file\nmade the project key " + key + ", and locked the ring again for Lee\nstaged .ledger/access/\n" +
-		"next: if Sam is leaving the project, take their line out of .ledger/people.toml; then commit it and .ledger/access/, and push\n" +
+		"next: if Sam is leaving the project, mark them as having left with ledger leave Sam; then commit .ledger/people.toml and .ledger/access/, and push\n" +
 		"new lines seal with " + key + " here at once, and on other machines once it reaches the default branch\n"
 	if stdout != want {
 		t.Errorf("ledger access remove Sam = %q, want %q: what it removed, the key it made, who it locked it for, and the commit and push left to make", stdout, want)
@@ -145,38 +145,6 @@ func TestSamRemovedCantOpenWhatsWrittenAfterAndStillOpensWhatCameBefore(t *testi
 	}
 	if got, want := read(t, filepath.Join(clone, sessionFile)), p.read(sessionFile); got != want {
 		t.Errorf("Sam's clone reads the session file, unchanged since before, as %q, want it plain, %q", got, want)
-	}
-}
-
-func TestSamTakenOutOfThePeopleFirstHasTheirAccessTakenAwayByID(t *testing.T) {
-	t.Parallel()
-	p := newPair(t)
-	p.giveSam()
-	clone := p.samsClone()
-	write(t, filepath.Join(p.root, filepath.FromSlash(peopleFile)), strings.Replace(leeAndSam, "  { id = \""+samID+"\", name = \"Sam\" },\n\n", "", 1))
-
-	code, stdout, stderr := p.ledger("", "check")
-	if want := "take their access away with ledger access remove " + samID; code == 0 || !strings.Contains(stdout+stderr, want) {
-		t.Fatalf("ledger check with Sam taken out of the people = %d, stdout %q, stderr %q; want it refused, naming %q", code, stdout, stderr, want)
-	}
-	code, _, stderr = p.ledger("", "access", "remove", "Sam")
-	if want := "fix: name one of the people, or someone taken out of them by the id their access file is named by: .ledger/access holds that of " + samID + "\n"; code != 1 || !strings.HasSuffix(stderr, want) {
-		t.Errorf("ledger access remove Sam, once Sam's line is gone = %d, stderr %q; want it refused, ending %q", code, stderr, want)
-	}
-	stdout = p.mustLedger("access", "remove", samID)
-	key := newestKey(t, stdout)
-	if want := "next: commit .ledger/access/, and push\nnew lines seal with " + key + " here"; !strings.Contains(stdout, want) {
-		t.Errorf("ledger access remove %s = %q, want the commit and push left to make, %q, and no line to take out", samID, stdout, want)
-	}
-	p.git("add", peopleFile)
-	p.commit("Sam taken out")
-	p.decide("second", "the-ipad-key", "")
-	p.commit("D2")
-	p.git("push", "-q", "origin", "main")
-	p.asSam(func() { p.gitAt(clone, "pull", "-q", "--ff-only") })
-
-	if last := lastLine(read(t, filepath.Join(clone, logFile))); !strings.HasPrefix(last, "L1:"+key+":") {
-		t.Errorf("Sam's clone reads the line Lee added after taking Sam's access away as %q, want it sealed with %s", last, key)
 	}
 }
 

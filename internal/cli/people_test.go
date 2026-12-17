@@ -420,18 +420,6 @@ func TestJoinWithNoNameIsAUsageError(t *testing.T) {
 	}
 }
 
-func TestListForTakesTheIDOfSomeoneTakenOutOfThePeople(t *testing.T) {
-	l := newLedger(t)
-	l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "for", q("Dalia")))
-	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, "  { id = \""+dalia+"\", name = \"Dalia\" },\n", "", 1))
-
-	code, stdout, stderr := l.run(t.Context(), "", "list", "--for", dalia)
-
-	if code != 0 || !strings.Contains(stdout, "Which key?") || stderr != "" {
-		t.Errorf("ledger list --for %s, Dalia taken out = %d, stdout %q, stderr %q; want 0 and Dalia's question listed", dalia, code, stdout, stderr)
-	}
-}
-
 // The fix unsets ledger.person in the config holding it, as git config
 // --unset alone unsets only the repository's own.
 func TestTheSummaryJoinAndAddSayTheSameOfALedgerPersonThatIsntAnID(t *testing.T) {

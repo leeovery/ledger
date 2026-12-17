@@ -297,18 +297,6 @@ func TestJoinedRefusesAMachinesPersonWhoIsntOneOfThePeople(t *testing.T) {
 	}
 }
 
-func TestAnyoneReadsAnyPersonsIDTheNameOfOneOfThePeopleOrClaude(t *testing.T) {
-	people := NewPeople([]Named[Person]{{ID: "p4tq8n", Name: "Lee"}}, nil)
-	for word, want := range map[string]Person{"lee": "p4tq8n", "p8nbdy": "p8nbdy", "claude": Claude} {
-		if got, err := people.Anyone("--for", word); err != nil || got != want {
-			t.Errorf("Anyone(%q) = %q, %v; want %q", word, got, err, want)
-		}
-	}
-	if _, err := people.Anyone("--for", "Sam"); !errors.As(err, new(*UnknownNameError)) {
-		t.Errorf("Anyone(Sam) = %v, want an *UnknownNameError", err)
-	}
-}
-
 func TestWithListsSomeoneNewLastAndLeavesOneListedAsTheyAre(t *testing.T) {
 	people := NewPeople([]Named[Person]{{ID: "p4tq8n", Name: "Lee"}}, nil)
 
@@ -316,28 +304,5 @@ func TestWithListsSomeoneNewLastAndLeavesOneListedAsTheyAre(t *testing.T) {
 
 	if want := []Named[Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p8nbdy", Name: "Sam"}}; !slices.Equal(got.Persons(), want) || len(people.Persons()) != 1 {
 		t.Errorf("With() = %v, and the people it was made from %v; want %v, the first left as it was", got.Persons(), people.Persons(), want)
-	}
-}
-
-func TestAnyPersonIDReadsAPersonsIDListedOrNotAndNothingElse(t *testing.T) {
-	tests := []struct {
-		word   string
-		want   Person
-		wantOK bool
-	}{
-		{"p4tq8n", "p4tq8n", true},
-		{"p9zzzz", "p9zzzz", true},
-		{"Lee", "", false},
-		{"c7hw2d", "", false},
-		{"Claude", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.word, func(t *testing.T) {
-			got, ok := AnyPersonID(tt.word)
-
-			if got != tt.want || ok != tt.wantOK {
-				t.Errorf("AnyPersonID(%q) = %q, %v; want %q, %v", tt.word, got, ok, tt.want, tt.wantOK)
-			}
-		})
 	}
 }

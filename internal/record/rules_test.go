@@ -84,20 +84,26 @@ func TestAddRefuses(t *testing.T) {
 		{
 			name:  "said naming by name someone who isn't one of the people",
 			entry: dec("said", obj{"day": "2026-12-01", "person": "Sam", "heading": "the-ipad-key"}),
-			want: "new entry: said names Sam, who isn't one of the people now: a section names its person by the id their session file is named for, " +
-				"such as p4tq8n, or by the name of one of the people now",
+			want: "new entry: said names Sam, who isn't one of the people: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by their name",
+		},
+		{
+			name:  "said naming by id someone the people don't list",
+			entry: dec("said", obj{"day": "2026-12-01", "person": "p9gxne", "heading": "the-ipad-key"}),
+			want: "new entry: said names p9gxne, who isn't one of the people: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by their name",
 		},
 		{
 			name:  "said naming a contact's id",
 			entry: dec("said", obj{"day": "2026-12-01", "person": "c7hw2d", "heading": "the-ipad-key"}),
-			want: "new entry: said names c7hw2d, who isn't one of the people now: a section names its person by the id their session file is named for, " +
-				"such as p4tq8n, or by the name of one of the people now",
+			want: "new entry: said names c7hw2d, who isn't one of the people: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by their name",
 		},
 		{
 			name:  "cites naming a contact by name",
 			entry: dec("cites", []any{obj{"day": "2026-12-01", "person": "counsel", "heading": "the-ipad-key"}}),
-			want: "new entry: cites names counsel, who isn't one of the people now: a section names its person by the id their session file is named for, " +
-				"such as p4tq8n, or by the name of one of the people now",
+			want: "new entry: cites names counsel, who isn't one of the people: a section names its person by the id their session file is named for, " +
+				"such as p4tq8n, or by their name",
 		},
 		{
 			name:  "said naming Claude's session file",

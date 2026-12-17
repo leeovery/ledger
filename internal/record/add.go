@@ -40,7 +40,8 @@ type Adder struct {
 // and writes nothing, while the Keyboard isn't one of the people; if it
 // breaks a rule, names an id that doesn't exist, or names a heading, an
 // evidence path or a research report that isn't there, as Places and Missing
-// find them, or a name that matches no one of the people or contacts now; or
+// find them, or a name that matches no one of the people or contacts now,
+// or one of the people who has left, in by, for, agreed or with; or
 // if its line is one the log holds already, which ParseLog reads as that one
 // entry.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
@@ -98,7 +99,9 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 // id, the Keyboard in with, on one of Claude's entries, and in for, on a
 // question that names no one; each section it names whole, today's and the
 // Keyboard's where it leaves them out; and dated today. It refuses while
-// the Keyboard isn't one of the people, and a name that matches no one.
+// the Keyboard isn't one of the people still on the project, a name that
+// matches no one, and one of the people who has left, in by, for, agreed or
+// with (D3nyz2).
 func (a Adder) named(e Entry) (Entry, error) {
 	if err := a.Rules.People.Joined(a.Keyboard); err != nil {
 		return Entry{}, err
@@ -112,6 +115,9 @@ func (a Adder) named(e Entry) (Entry, error) {
 	}
 	if e.Type == TypeQuestion && e.For == "" {
 		e.For = a.Keyboard
+	}
+	if err := a.Rules.EnsurePeople(e); err != nil {
+		return Entry{}, Line{}.refuse(err)
 	}
 	e.Date = DateOf(a.Now())
 	e.Said = e.Said.filled(e.Date, a.Keyboard)
