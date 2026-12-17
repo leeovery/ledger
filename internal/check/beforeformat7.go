@@ -54,12 +54,34 @@ func (c Checker) beforeFormat7(ctx context.Context, repo git.Repo, p project.Pro
 		return nil, err
 	}
 	if s.isCommit() {
-		return &beforeFormat7Error{
-			what: "holds lines from before format 7, brought in from a branch that hadn't migrated by a merge, a squash, a rebase or a cherry-pick",
-			fix:  "check out its branch, then " + resetBefore,
-		}, nil
+		return committedBefore(ctx, repo, s.rev)
 	}
 	return c.cameInto(ctx, repo, p, s)
+}
+
+// committedBefore is the problem with lines from before format 7 that the
+// commit rev names holds, as a push checks it: where it is a merge, as
+// mergedAt says, as a check of its branch's working tree says it; else
+// what brought them in, undone as resetBefore says; each once its branch
+// is checked out.
+func committedBefore(ctx context.Context, repo git.Repo, rev string) (*beforeFormat7Error, error) {
+	const checkOut = "check out its branch, then "
+	id, _, err := repo.Commit(ctx, rev)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := mergedAt(ctx, repo, id)
+	if err != nil {
+		return nil, err
+	}
+	if merged != nil {
+		merged.fix = checkOut + merged.fix
+		return merged, nil
+	}
+	return &beforeFormat7Error{
+		what: "holds lines from before format 7, brought in from a branch that hadn't migrated by a merge, a squash, a rebase or a cherry-pick",
+		fix:  checkOut + resetBefore,
+	}, nil
 }
 
 // beforePeople reports whether format, a record's, is before format 7, so
@@ -156,23 +178,31 @@ func (c Checker) cameInto(ctx context.Context, repo git.Repo, p project.Project,
 }
 
 // heldAt is the problem with lines from before format 7 that HEAD, at head,
-// holds. Where head is a merge, it was made without Ledger's hooks, as they
-// refuse such a merge, and is undone as hooklessMerge says. Otherwise a
-// rebase or a cherry-pick since finished brought them, or such a merge
-// further back, undone as resetBefore says.
+// holds: where head is a merge, as mergedAt says; otherwise a rebase or a
+// cherry-pick since finished brought them, or such a merge further back,
+// undone as resetBefore says.
 func heldAt(ctx context.Context, repo git.Repo, head string) (*beforeFormat7Error, error) {
-	joined, merge, err := repo.Commit(ctx, head+"^2")
-	if err != nil {
+	merged, err := mergedAt(ctx, repo, head)
+	if err != nil || merged != nil {
+		return merged, err
+	}
+	return &beforeFormat7Error{
+		what: "holds lines from before format 7, which this branch holds, brought in from a branch that hadn't migrated by a rebase, a pull with rebase, a cherry-pick, " +
+			"or a merge made without Ledger's hooks",
+		fix: resetBefore,
+	}, nil
+}
+
+// mergedAt is the problem with lines from before format 7 that commit
+// holds where it is a merge: one made without Ledger's hooks, as they
+// refuse such a merge, undone as hooklessMerge says; nil where commit is no
+// merge.
+func mergedAt(ctx context.Context, repo git.Repo, commit string) (*beforeFormat7Error, error) {
+	joined, merge, err := repo.Commit(ctx, commit+"^2")
+	if err != nil || !merge {
 		return nil, err
 	}
-	if !merge {
-		return &beforeFormat7Error{
-			what: "holds lines from before format 7, which this branch holds, brought in from a branch that hadn't migrated by a rebase, a pull with rebase, a cherry-pick, " +
-				"or a merge made without Ledger's hooks",
-			fix: resetBefore,
-		}, nil
-	}
-	format, err := formatAt(ctx, repo, head+"^1")
+	format, err := formatAt(ctx, repo, commit+"^1")
 	if err != nil {
 		return nil, err
 	}
@@ -239,13 +269,13 @@ func mergedIn(ref string) *beforeFormat7Error {
 // before 7, when it joined ref, which had migrated; else those of ref, the
 // branch it joined, which hadn't. ref is by its full ref where git says
 // which for sure, else "". The merge is undone by a reset to before it,
-// which works while it isn't pushed; then the side that hadn't migrated
-// migrates, and the two merge again.
+// which the fix gives only for a merge not yet pushed; then the side that
+// hadn't migrated migrates, and the two merge again.
 func hooklessMerge(format int, ref string) *beforeFormat7Error {
-	const undo = "undo the merge, keeping what isn't committed, with git reset --keep HEAD^; then "
+	const undo = "where the merge isn't pushed yet, undo it, keeping what isn't committed, with git reset --keep HEAD^; then "
 	if beforePeople(format) {
 		return &beforeFormat7Error{
-			what: fmt.Sprintf("holds lines from before format 7, this branch's own, as it was at format %d, not yet migrated, when a merge made without Ledger's hooks joined %s, which had",
+			what: fmt.Sprintf("holds lines from before format 7, this branch's own, as it was at format %d, not yet migrated, when a merge made without Ledger's hooks joined %s, which had migrated",
 				format, otherBranch(ref)),
 			fix: undo + "run ledger migrate here and commit, and merge " + otherBranch(ref) + " again",
 		}

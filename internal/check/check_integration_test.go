@@ -2084,6 +2084,12 @@ func TestAMergeOfAMigratedBranchMadeWithoutTheHooksIsUndoneByAResetAndMergedAgai
 		}
 	}
 
+	commit := hooklessMerge(6, "refs/heads/main")
+	commit.fix = "check out its branch, then " + commit.fix
+	if got, want := r.problems(Commit("HEAD")), []Finding{commit.finding()}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(HEAD) of the merge, as a push checks it = %+v, want only %+v: what a check of the working tree says", got, want)
+	}
+
 	r.git("reset", "-q", "--keep", "HEAD^")
 	r.migrated()
 	r.commit()
