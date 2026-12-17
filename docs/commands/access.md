@@ -76,7 +76,7 @@ New lines seal with the new key on your machine at once. On other machines, they
 If both sides of a merge changed the access files, Ledger refuses the merge until a new project key is made in it. Here, Pat was given access on a branch while Dana left on `main`:
 
 ```text
-both sides of this merge changed the access files in .ledger/access since they parted, and .ledger/access/p9b2h2 and .ledger/access/p9wpum are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, then commit the merge
+both sides of this merge changed the access files in .ledger/access since they parted, and .ledger/access/p9b2h2 and .ledger/access/p9wpum are as one side holds them, so no ledger access rotate has run in it: without one, someone who has left, or whose access was taken away, can keep the newest project key, and someone given access on one side lacks the other side's; run ledger access rotate, which locks both sides' rings and a new project key for each of the people still on the project, and each service still listed, then commit the merge
 ```
 
 Run `ledger access rotate`, then commit the merge:
@@ -168,14 +168,14 @@ A service, such as a check on GitHub, holds access in an access file named by it
 
 ```text
 Sam age1pq1…
-GitHub checks (service) age1pq1…
+Nightly audit (service) age1pq1…
 ```
 
-Every new project key is locked for each service too, as for each person. A service added on one branch while another rotates is a change of access, as a grant is. `ledger access add` and `ledger access remove` refuse a service, because its access comes and goes with it:
+Every new project key is locked for each service too, as for each person. A removed service holds no access, so the list leaves it out. A service added on one branch while another rotates is a change of access, as a grant is. `ledger access add` and `ledger access remove` refuse a service, because its access comes and goes with it:
 
 ```text
-ledger: GitHub checks is a service, whose access comes and goes with it
-fix: ledger service add NAME KEY lists a service and gives it access, and ledger service remove 'GitHub checks' takes it out, access and all
+ledger: Nightly audit is a service, whose access comes and goes with it
+fix: ledger service add NAME KEY lists a service and gives it access, and ledger service remove 'Nightly audit' takes it out, access and all
 ```
 
 ## What it refuses
@@ -207,7 +207,7 @@ fix: Pat joins first, on their own machine, with ledger join --name NAME, which 
 - with `KEY`, someone who has asked already, whose request you grant instead;
 - without `KEY`, someone who hasn't asked.
 
-`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the last access file too, because no one could read the record without it. A request beside it doesn't count:
+`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the last access file of the people too, because no one could read the record without it. Neither a request nor the access file of a service counts, because the key of a service may live where no one can read it back:
 
 ```text
 ledger: Sam holds the only access file, and taking it away would lock everyone out of the record

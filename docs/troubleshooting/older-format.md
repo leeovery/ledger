@@ -23,7 +23,7 @@ A few things still run:
 
 ## Cause: you upgraded Ledger
 
-The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. Format 7 names people by id, so an older record can't be read right until it moves.
+The Ledger you now run writes a later format than the record is in. Homebrew upgrades Ledger for every project at once, so any project can be a format behind. Each format changes what the record's files hold, so a record in an older one can't be read right until it moves.
 
 ## Fix: run ledger migrate
 

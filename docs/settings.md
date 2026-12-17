@@ -45,14 +45,16 @@ contacts = [
 ]
 
 services = [
-  { id = "s52nvw", name = "GitHub checks" },
+  { id = "s52nvw", name = "Nightly audit" },
 
 ]
 ```
 
-`ledger init` writes the first person, `ledger join` adds each person after, and `ledger contact add` adds a contact. `ledger service add` adds a service, and `ledger service remove` takes its line out again. A name belongs to one line only: a person, a contact and a service never share one. The file stays plain in an encrypted record, so a machine with no key can still join. To rename someone, change their name: Ledger prints the current name everywhere, history included.
+`ledger init` writes the first person, `ledger join` adds each person after, and `ledger contact add` adds a contact. `ledger service add` adds a service. A name belongs to one line only: a person, a contact and a service never share one. The file stays plain in an encrypted record, so a machine with no key can still join. To rename someone, change their name: Ledger prints the current name everywhere, history included.
 
 A person who has left keeps their line, with one more field, `left`, the day they left. `ledger leave` writes it, as `left = 2026-12-17`, a TOML date with no quotes. Ledger then prints them as `Dana (left)`. Only people leave, so a contact with `left` is refused. [`ledger leave`: mark someone as having left the project](commands/leave.md) covers the rest.
+
+A service taken out keeps its line too, with `removed`, the day it was taken out. `ledger service remove` writes it, as `removed = 2026-12-17`. `ledger service add` with its name brings the line back, with the same id, and takes `removed` off. Only services are removed, so a person or a contact with `removed` is refused, and so is a service with `left`. [`ledger service`: give a service its own access](commands/service.md) covers the rest.
 
 Git merges `people.toml` by union, as it does the log. The blank lines keep each change whole, so two joins on one day both stay, and so do two renames, or a rename and a join. Every write Ledger makes to the file writes all of it in this layout. Union has three edges:
 
@@ -62,7 +64,7 @@ Git merges `people.toml` by union, as it does the log. The blank lines keep each
 ledger: .ledger/people.toml: p545sb is listed twice, as Sammy and Samira: keep the line with the name they go by now
 ```
 
-- If either line carries `left`, keep one line holding both: the name they go by now, and `left` with the earlier day. A rename on one branch and a leaving on another give this, and so do two leavings on different days. Dropping `left` would undo the leaving:
+- If either line carries `left`, keep one line holding both: the name they go by now, and `left` with the earlier day. A rename on one branch and a leaving on another give this, and so do two leavings on different days. Dropping `left` would undo the leaving. A service with `removed` gets the same mend:
 
 ```text
 ledger: .ledger/people.toml: p57dyh is listed twice, as Dana and Danielle: keep one line, with the name they go by now and left = 2026-12-17, the earlier day they left
@@ -70,7 +72,7 @@ ledger: .ledger/people.toml: p57dyh is listed twice, as Dana and Danielle: keep 
 
 - Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file, such as at the next join or contact. A rename of each of them on two more branches in that time lists both twice.
 
-Only the line of a service ever leaves `people.toml`, because no entry names a service. `ledger check` refuses any id the record uses that the file doesn't list, wherever the record uses it. Its fix is to put the line back as it was, with `left` if they had left. If they hadn't, run `ledger leave` with their id once it is back. [Several people: one record, each with sessions of their own](people.md) shows how people join and leave.
+No line ever leaves `people.toml`, because a line taken out would come back in a merge by union. `ledger check` refuses any id the record uses that the file doesn't list, wherever the record uses it. Its fix is to put the line back as it was, with `left` if they had left. If they hadn't, run `ledger leave` with their id once it is back. [Several people: one record, each with sessions of their own](people.md) shows how people join and leave.
 
 ## Pages and patterns
 
