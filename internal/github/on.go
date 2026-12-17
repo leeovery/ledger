@@ -12,6 +12,7 @@ import (
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/atomicfile"
+	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/people"
 	"github.com/leeovery/ledger/internal/project"
@@ -191,8 +192,8 @@ func (e *unsetError) Fix() string {
 
 // signedIn refuses where gh is missing or signed out, saying how to set it
 // up.
-func signedIn(ctx context.Context, gh secrets) error {
-	err := gh.SignedIn(ctx)
+func signedIn(ctx context.Context, github secrets) error {
+	err := github.SignedIn(ctx)
 	if err == nil {
 		return nil
 	}
@@ -211,8 +212,11 @@ func (e *ghError) Error() string {
 func (e *ghError) Unwrap() error { return e.err }
 
 // Fix is how to set gh up.
-func (*ghError) Fix() string {
-	return "install GitHub's command line, gh, from cli.github.com, then sign in with gh auth login"
+func (e *ghError) Fix() string {
+	if errors.Is(e.err, gh.ErrMissing) {
+		return "install GitHub's command line, gh, from cli.github.com, then sign in with gh auth login"
+	}
+	return "sign gh in to GitHub with gh auth login, then run the command again"
 }
 
 // onGitHub is the repository on GitHub repo's origin names, as owner/name,

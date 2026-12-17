@@ -3,12 +3,14 @@ package cli_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/github"
 )
 
@@ -133,6 +135,18 @@ func TestGitHubOnRefusesAndWritesNothing(t *testing.T) {
 			},
 			"ledger: the check on an encrypted record keeps its key as the repository's LEDGER_KEY secret, which needs gh signed in to GitHub: " +
 				"gh auth status: You are not logged into any GitHub hosts. To log in, run: gh auth login\n" +
+				"fix: sign gh in to GitHub with gh auth login, then run the command again\n",
+		},
+		{
+			"no gh, on an encrypted record",
+			func(t *testing.T) *ledger {
+				t.Helper()
+				l := encryptedAndSetUp(t).onGitHub()
+				l.github.signedOut = fmt.Errorf("gh auth status: exec: \"gh\": executable file not found in $PATH: %w", gh.ErrMissing)
+				return l
+			},
+			"ledger: the check on an encrypted record keeps its key as the repository's LEDGER_KEY secret, which needs gh signed in to GitHub: " +
+				"gh auth status: exec: \"gh\": executable file not found in $PATH: gh, GitHub's command line, is not installed, or not on the PATH\n" +
 				"fix: install GitHub's command line, gh, from cli.github.com, then sign in with gh auth login\n",
 		},
 	}

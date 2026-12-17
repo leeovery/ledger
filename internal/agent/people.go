@@ -30,6 +30,7 @@ When the summary says to onboard first, this machine's person isn't one of the p
 - Then run ` + "`ledger agent`" + ` again, and ` + "`ledger agent spec`" + ` if you had read it: both are worded for the person at the keyboard, and now speak to them by name.
 - If the summary's onboard line is followed by a fix line, git's config holds a ledger.person that isn't a person's id. The fix changes their git config, so ask {person} before you run it, then join.
 - If they are one of the people listed, they are on a machine new to them: see the next section.
+- When a second person joins a project whose remote, origin, is on GitHub, offer {person} ` + "`ledger github on`" + `, which checks each pull request, as ` + "`ledger agent encryption`" + ` says.
 
 ## A second machine
 - Someone already one of the people joins on a new machine by their own name: the machine takes their id, and people.toml doesn't change.

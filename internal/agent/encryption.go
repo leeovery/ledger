@@ -11,7 +11,7 @@ func Encryption(person string) string { return spoken(encryption, person) }
 // the practice says. Keeping an encrypted record needs none of it.
 const encryption = `# Encryption
 
-This is for the rare session that turns encryption on, changes who holds access to an encrypted record, or finds the record locked. The practice in ` + "`ledger agent`" + ` says when to read it. Keeping an encrypted record day to day needs none of it: the record is plain on disk, and you keep it as usual.
+This is for the rare session that turns encryption on, changes who holds access to an encrypted record, sets up a service or the check on GitHub, or finds the record locked. The practice in ` + "`ledger agent`" + ` says when to read it. Keeping an encrypted record day to day needs none of it: the record is plain on disk, and you keep it as usual.
 
 ## What encryption does
 - An encrypted record is sealed in git, line by line, and plain on disk on every machine with a key. Git stores each line of .ledger/ as a sealed line, starting L1: and the id of the project key that sealed it. A one-line edit changes one stored line.
@@ -43,10 +43,26 @@ Change it only when {person} says to. Each command stages .ledger/access/ and co
 - Removing and rotating work forward. Nothing is sealed again: a key taken off still opens every line sealed before, until that line changes.
 - New lines seal with a new project key here at once, and on other machines once the commit reaches the default branch and they fetch it. So commit and push a change of access straight away.
 - When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run ` + "`ledger access rotate`" + `, then commit the merge.
-- Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.
+- Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button, unless the check on GitHub is on and required.
 - A change of access committed here, behind the remote, is brought up to date with a merge, ` + "`git pull --no-rebase`" + `, never a rebase. A rebase most often locks someone out: a grant replayed onto a rotate locks the ring from before it, short of the new key. More rarely, it leaves someone who has left holding the newest key.
 - A request opens nothing until it is granted, even if encryption is turned off and on again. To turn one down, take it out with git rm.
 - ` + "`ledger access list`" + ` prints who holds access, and each request.
+
+## Services
+- A service holds access without being a person: a check on GitHub, or any other system that reads the record. It is listed in .ledger/people.toml under services, with an id starting with s, and holds an access file of its own. It is never the person at the keyboard, never offered when onboarding, and never named in an entry.
+- ` + "`ledger service add NAME KEY`" + ` lists one and gives its public key access, only when {person} asks. Its private key lives wherever that system keeps its secrets, and reaches Ledger as LEDGER_KEY.
+- ` + "`ledger service remove NAME`" + ` takes its access and makes a new project key. Its line stays, marked removed, and ` + "`ledger service add`" + ` with its name brings it back. A service's access file never counts as the people's last.
+- Commit and push what either stages, on the default branch.
+
+## The check on GitHub
+- ` + "`ledger github on`" + ` writes .github/workflows/ledger.yml, which runs ` + "`ledger check`" + ` on each pull request, at the commit merging it would make, and on each push to the default branch. Run it only when {person} asks, or agrees when offered.
+- It needs the remote, origin, on GitHub. On an encrypted record it also needs gh signed in: it lists the service GitHub checks, gives it a key made in memory, and stores that key only as the repository's LEDGER_KEY secret. No file holds the key, and GitHub never shows it again.
+- Commit and push what it staged. Then pass on its last line to {person}: making the check required is theirs to do, in the repository's settings on GitHub.
+- Running it again rewrites the workflow alone, at this Ledger's version. ` + "`ledger migrate`" + ` rewrites that version too, so the check reads the record's format.
+- To give the check a new key, run ` + "`ledger github off`" + `, then ` + "`ledger github on`" + `.
+- ` + "`ledger github off`" + ` takes the workflow out, removes the service, and deletes the secret. Commit and push what it staged.
+- A pull request from a fork gets no secrets, so its check reads no entries, and judges only what stays plain: the people, the access files, the files' names, and access changed on both sides of a merge.
+- Anyone who can change the repository's workflows can use the secret to read the record.
 
 ## A record locked on this machine
 The record is locked when a line holds a project key no key here opens. The summary says so and leaves out what the record holds; commands that write refuse, and commands that read show what they can. Tell {person}, record nothing, and do what the fix line says. It follows where their access stands:

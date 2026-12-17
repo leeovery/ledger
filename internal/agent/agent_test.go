@@ -187,7 +187,7 @@ func TestEncryptionSettlesAccessChangedOnTwoBranchesWithARotateInTheMerge(t *tes
 	for _, want := range []string{
 		"When git stops a merge on a conflict in the access files, or Ledger refuses a merge for access changed on both sides, run `ledger access rotate`, then commit the merge.",
 		"Merge a branch with access changes with git merge, on a machine with Ledger's hooks, one branch at a time. " +
-			"Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button.",
+			"Not caught: a rebase, a cherry-pick, a squash merge, and a merge made on a host, such as a pull request's merge button, unless the check on GitHub is on and required.",
 		"A change of access committed here, behind the remote, is brought up to date with a merge, `git pull --no-rebase`, never a rebase. " +
 			"A rebase most often locks someone out: a grant replayed onto a rotate locks the ring from before it, short of the new key. " +
 			"More rarely, it leaves someone who has left holding the newest key.",
@@ -628,5 +628,27 @@ func TestSetupSaysInitOnAProjectSetUpJoinsNoOne(t *testing.T) {
 	want := "If .ledger.toml was already there, it adds only what is missing of Ledger's own, and joins no one."
 	if !strings.Contains(agent.Setup, want) {
 		t.Errorf("Setup never says %q", want)
+	}
+}
+
+// D6863s: once a second person joins, pull requests come, so the people
+// topic offers the check on them.
+func TestPeopleOffersTheCheckOnGitHubWhenASecondPersonJoins(t *testing.T) {
+	got := agent.People("Sam")
+
+	if want := "When a second person joins a project whose remote, origin, is on GitHub, offer Sam `ledger github on`"; !strings.Contains(got, want) {
+		t.Errorf("People() never says %q", want)
+	}
+}
+
+// D7nsx4, D6863s: the encryption topic covers services, and turning the
+// check on GitHub on and off.
+func TestEncryptionCoversServicesAndTheCheckOnGitHub(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	for _, want := range []string{"## Services", "`ledger service add NAME KEY`", "## The check on GitHub", "`ledger github on`", "`ledger github off`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never says %q", want)
+		}
 	}
 }
