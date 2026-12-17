@@ -44,10 +44,9 @@ var (
 	servicePattern = regexp.MustCompile(`^` + servicePrefix + randomTail + `$`)
 )
 
-// ErrNotAListedID is returned, wrapped, for text that isn't the id of one
-// people.toml lists, as the one asked for: a person's, a contact's or a
-// service's.
-var ErrNotAListedID = errors.New("not an id of the shape Ledger gives")
+// errNotIDShaped is returned, wrapped, for text that isn't an id of the
+// shape Ledger gives the one asked for: a person, a contact or a service.
+var errNotIDShaped = errors.New("not an id of the shape Ledger gives")
 
 // RandomPerson is a new person's id, drawn from the system's secure source
 // of randomness.
@@ -98,7 +97,7 @@ func hashed(text string) func() byte {
 // included.
 func ParsePersonID(s string) (Person, error) {
 	if !personPattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a person, such as p4tq8n", s, ErrNotAListedID)
+		return "", fmt.Errorf("%q is %w for a person, such as p4tq8n", s, errNotIDShaped)
 	}
 	return Person(s), nil
 }
@@ -106,7 +105,7 @@ func ParsePersonID(s string) (Person, error) {
 // ParseContactID reads a contact's id, refusing any other text.
 func ParseContactID(s string) (Contact, error) {
 	if !contactPattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a contact, such as c7hw2d", s, ErrNotAListedID)
+		return "", fmt.Errorf("%q is %w for a contact, such as c7hw2d", s, errNotIDShaped)
 	}
 	return Contact(s), nil
 }
@@ -114,7 +113,7 @@ func ParseContactID(s string) (Contact, error) {
 // ParseServiceID reads a service's id, refusing any other text.
 func ParseServiceID(s string) (Service, error) {
 	if !servicePattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a service, such as s4abcd", s, ErrNotAListedID)
+		return "", fmt.Errorf("%q is %w for a service, such as s4abcd", s, errNotIDShaped)
 	}
 	return Service(s), nil
 }
@@ -123,7 +122,7 @@ func ParseServiceID(s string) (Service, error) {
 // service's, refusing any other text (D34w9t, D7nsx4).
 func ParseHolderID(s string) (Holder, error) {
 	if !personPattern.MatchString(s) && !servicePattern.MatchString(s) {
-		return "", fmt.Errorf("%q is %w for a person or a service, such as p4tq8n or s4abcd", s, ErrNotAListedID)
+		return "", fmt.Errorf("%q is %w for a person or a service, such as p4tq8n or s4abcd", s, errNotIDShaped)
 	}
 	return Holder(s), nil
 }
@@ -131,8 +130,10 @@ func ParseHolderID(s string) (Holder, error) {
 // Person is h as the id of one of the people, and whether it is one: not
 // where h is a service's (D7nsx4).
 func (h Holder) Person() (Person, bool) {
-	person, err := ParsePersonID(string(h))
-	return person, err == nil
+	if !personPattern.MatchString(string(h)) {
+		return "", false
+	}
+	return Person(h), true
 }
 
 // CheckName refuses a name nothing can go by, person, contact or service:
@@ -358,7 +359,8 @@ func (p People) HasContact(id Contact) bool {
 
 // Name is how Ledger prints the person, contact or service with id: their
 // current name, marked where they have left, as "Dana (left)", and a
-// service's, as "GitHub checks (service)"; Claude for Claude; and id itself
+// service's, as "GitHub checks (service)", or "GitHub checks (service,
+// removed)" once removed (D3kx4v); Claude for Claude; and id itself
 // where no one listed has it, as for a line taken out by hand, which the
 // check refuses (D3nyz2, D7nsx4).
 func (p People) Name(id string) string { return p.noted(id, " (", ")") }
@@ -367,15 +369,21 @@ func (p People) Name(id string) string { return p.noted(id, " (", ")") }
 func (p People) NameIn(id string) string { return p.noted(id, ", ", "") }
 
 // noted is the current name of id, with leftNote after it, between before
-// and after, where they have left, and serviceNote where it is a service's.
+// and after, where they have left, serviceNote where it is a service's, and
+// removedNote after that where the service is removed.
 func (p People) noted(id, before, after string) string {
+	var note string
 	switch {
 	case p.HasLeft(Person(id)):
-		return p.Label(id) + before + leftNote + after
+		note = leftNote
+	case p.Gone(Holder(id)):
+		note = serviceNote + ", " + removedNote
 	case p.HasService(Service(id)):
-		return p.Label(id) + before + serviceNote + after
+		note = serviceNote
+	default:
+		return p.Label(id)
 	}
-	return p.Label(id)
+	return p.Label(id) + before + note + after
 }
 
 // Label is the current name of the person, contact or service with id, as

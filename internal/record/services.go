@@ -3,11 +3,24 @@ package record
 import (
 	"fmt"
 	"slices"
+
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // serviceNote is the word Ledger prints beside the name of a service, as
-// Name and NameIn print it (D7nsx4).
-const serviceNote = "service"
+// Name and NameIn print it (D7nsx4), and removedNote the word after it for
+// a service removed (D3kx4v).
+const (
+	serviceNote = "service"
+	removedNote = "removed"
+)
+
+// BringBackFix is the fix that brings back the service named service, one
+// removed: a key given it again with ledger service add, which keeps its
+// id (D3kx4v).
+func BringBackFix(service string) string {
+	return "to bring it back, give it a key again with ledger service add " + shellword.Quote(service) + " KEY"
+}
 
 // WithServices is p with services listed as its services, in place of any
 // it lists.

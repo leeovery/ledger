@@ -77,11 +77,10 @@ type Changed struct {
 func (c Changed) Any() bool { return c.Key != "" || c.Removed != "" || len(c.Locked) > 0 }
 
 // List is p's access files and requests, in the order of their names,
-// those of the people who have left among them, so they show until taken
-// away, and never one of a service removed (D3kx4v), which the check
-// refuses. It refuses a project whose record isn't encrypted, and as
-// reading .ledger/access does, but for those of the people who have left
-// and the services removed.
+// those of the people who have left and the services removed among them,
+// so they show until taken away (D3nyz2, D3kx4v). It refuses a project
+// whose record isn't encrypted, and as reading .ledger/access does, but for
+// those of the people who have left and the services removed.
 func (a Access) List(ctx context.Context, p project.Project) ([]Holder, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return nil, err
@@ -97,9 +96,7 @@ func (a Access) List(ctx context.Context, p project.Project) ([]Holder, error) {
 	}
 	all := slices.Clone(listed.Entries)
 	for _, d := range listed.Departed {
-		if _, person := d.Holder.Person(); person {
-			all = append(all, d.Entry)
-		}
+		all = append(all, d.Entry)
 	}
 	entries, err := readEntries(p, all)
 	if err != nil {
@@ -813,7 +810,7 @@ func listAccess(ctx context.Context, repo git.Repo, p project.Project) (access.L
 	if err != nil {
 		return access.Listing{}, err
 	}
-	return access.Entries(names, p.Rules().People), nil
+	return access.Entries(names, p.Rules().People, p.Settings), nil
 }
 
 // accessNames are the names of the files in p's .ledger/access, as they
@@ -885,7 +882,7 @@ func readEntries(p project.Project, entries []access.Entry) ([]entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		f, fault, ok := access.Read(e, data)
+		f, fault, ok := access.Read(e, data, p.Settings)
 		if !ok {
 			return nil, faulty(fault)
 		}

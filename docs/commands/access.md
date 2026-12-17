@@ -171,7 +171,7 @@ Sam age1pq1…
 Nightly audit (service) age1pq1…
 ```
 
-Every new project key is locked for each service too, as for each person. A removed service holds no access, so the list leaves it out. A service added on one branch while another rotates is a change of access, as a grant is. `ledger access add` and `ledger access remove` refuse a service, because its access comes and goes with it:
+Every new project key is locked for each service too, as for each person. A removed service holds no access. If a merge brings its access file back, the list marks it `(service, removed)` until it is taken out. A service added on one branch while another rotates is a change of access, as a grant is. `ledger access add` and `ledger access remove` refuse a service, because its access comes and goes with it:
 
 ```text
 ledger: Nightly audit is a service, whose access comes and goes with it
@@ -207,7 +207,7 @@ fix: Pat joins first, on their own machine, with ledger join --name NAME, which 
 - with `KEY`, someone who has asked already, whose request you grant instead;
 - without `KEY`, someone who hasn't asked.
 
-`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the last access file of the people too, because no one could read the record without it. Neither a request nor the access file of a service counts, because the key of a service may live where no one can read it back:
+`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the people's last access file too, because no one could read the record without it. Neither a request nor a service's access file counts, because a service's key may live where no one can read it back:
 
 ```text
 ledger: Sam holds the only access file, and taking it away would lock everyone out of the record

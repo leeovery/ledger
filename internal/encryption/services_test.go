@@ -309,6 +309,38 @@ func TestTheAccessCommandsRefuseAService(t *testing.T) {
 	}
 }
 
+// A service removed is named as one, with the day: giving it access is
+// bringing it back, and taking its access away has nothing to say beyond
+// it (D3kx4v).
+func TestTheAccessCommandsRefuseAServiceRemovedSayingSo(t *testing.T) {
+	grant := func(ctx context.Context, a encryption.Access, p project.Project, held []age.Identity) error {
+		_, err := a.Grant(ctx, p, held, "GitHub checks")
+		return err
+	}
+	tests := []struct {
+		name   string
+		change act
+		fix    string
+	}{
+		{"add", add("github checks", newIdentity(t).Recipient().String()), "to bring it back, give it a key again with ledger service add 'GitHub checks' KEY"},
+		{"grant", grant, "to bring it back, give it a key again with ledger service add 'GitHub checks' KEY"},
+		{"remove", remove(githubID), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.servingRemoved(t)
+
+			err := tt.change(t.Context(), e.access(), e.project(t), e.held())
+
+			want := "GitHub checks is a service, removed on 2026-12-17, whose access comes and goes with it"
+			if err == nil || err.Error() != want || fixOf(err) != tt.fix {
+				t.Errorf("access %s of GitHub checks, removed = %v, fix %q; want %q, fix %q", tt.name, err, fixOf(err), want, tt.fix)
+			}
+		})
+	}
+}
+
 func TestListNamesAServicesAccessFile(t *testing.T) {
 	e := newEncryptedWorld(t)
 	e.serving(t)
@@ -431,24 +463,66 @@ func TestRotateInAMergeKeepingAServicesAccessFileAloneIsRefused(t *testing.T) {
 
 // A key that opens a service's access file alone is the service's, as
 // LEDGER_KEY gives it to a service, and never a person's to join with
-// (D7nsx4). One that opens a person's too is theirs, as before.
+// (D7nsx4). The fix names where the key is, to take it away. One that opens
+// a person's too is theirs, as before.
 func TestAskingRefusesAKeyOpeningAServicesAccessAlone(t *testing.T) {
+	tests := []struct {
+		name string
+		held func(t *testing.T, e *encryptedWorld, checks keys.Key) keys.Held
+		move string
+	}{
+		{
+			name: "in LEDGER_KEY",
+			held: func(t *testing.T, e *encryptedWorld, _ keys.Key) keys.Held {
+				t.Helper()
+				text, err := os.ReadFile(filepath.Join(string(e.world.keys), "checks"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				held, err := keys.Folder(t.TempDir()).Read(keys.Given(text))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return held
+			},
+			move: "unset LEDGER_KEY, which holds the service's key",
+		},
+		{
+			name: "in the keys folder",
+			held: func(_ *testing.T, _ *encryptedWorld, checks keys.Key) keys.Held {
+				return keys.Held{Keys: []keys.Key{checks}}
+			},
+			move: "move the service's key, the file checks, out of your keys folder",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEncryptedWorld(t)
+			e.serving(t)
+			checks := e.newKey(t, "checks")
+			e.lock(t, githubID, checks.Recipient())
+			before := e.accessFiles(t)
+
+			got, err := e.access().Asking(t.Context(), e.project(t), tt.held(t, e, checks), sam)
+
+			want := "the keys here open no person's access file, only that of the service GitHub checks, and a service's key is never a person's"
+			fix := "join with a key of your own: " + tt.move + "; then run ledger join again, which asks for access with your key, or one it makes"
+			if got != encryption.RequestedUnknown || err == nil || err.Error() != want || fixOf(err) != fix {
+				t.Errorf("Asking(Sam) with GitHub checks' key %s = %v, %v, fix %q; want nothing found, %q, fix %q", tt.name, got, err, fixOf(err), want, fix)
+			}
+			if after := e.accessFiles(t); !maps.Equal(after, before) || adds(e.git) {
+				t.Errorf("Asking(Sam), refused, changed .ledger/access, or staged it")
+			}
+		})
+	}
+}
+
+func TestAskingTakesAKeyOpeningAPersonsAccessBesideAServices(t *testing.T) {
 	e := newEncryptedWorld(t)
 	e.serving(t)
 	checks := e.newKey(t, "checks")
 	e.lock(t, githubID, checks.Recipient())
-	before := e.accessFiles(t)
 
-	got, err := e.access().Asking(t.Context(), e.project(t), keys.Held{Keys: []keys.Key{checks}}, sam)
-
-	want := "the keys here open no person's access file, only that of the service GitHub checks, and a service's key is never a person's"
-	fix := "join with a key of your own: where LEDGER_KEY holds the service's key, unset it; then run ledger join again, which asks for access with your key, or one it makes"
-	if got != encryption.RequestedUnknown || err == nil || err.Error() != want || fixOf(err) != fix {
-		t.Errorf("Asking(Sam) with GitHub checks' key = %v, %v, fix %q; want nothing found, %q, fix %q", got, err, fixOf(err), want, fix)
-	}
-	if after := e.accessFiles(t); !maps.Equal(after, before) || adds(e.git) {
-		t.Errorf("Asking(Sam), refused, changed .ledger/access, or staged it")
-	}
 	if got, err := e.access().Asking(t.Context(), e.project(t), keys.Held{Keys: []keys.Key{checks, e.lee}}, sam); err != nil || got != encryption.RequestedHeld {
 		t.Errorf("Asking(Sam) with GitHub checks' key and Lee's = %v, %v; want it held, as Lee's key opens a person's access file", got, err)
 	}

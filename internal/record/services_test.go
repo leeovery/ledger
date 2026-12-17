@@ -19,8 +19,8 @@ func TestServiceIDsHaveTheirShape(t *testing.T) {
 		t.Errorf("RandomService() = %q, read back with %v; want s, a digit from 2 to 9, then four id characters", id, err)
 	}
 	for _, s := range []string{"p4tq8n", "c7hw2d", "s1abcd", "S4abcd", "GitHub checks"} {
-		if _, err := ParseServiceID(s); !errors.Is(err, ErrNotAListedID) {
-			t.Errorf("ParseServiceID(%q) error = %v, want ErrNotAListedID", s, err)
+		if _, err := ParseServiceID(s); !errors.Is(err, errNotIDShaped) {
+			t.Errorf("ParseServiceID(%q) error = %v, want errNotIDShaped", s, err)
 		}
 	}
 }
@@ -32,8 +32,8 @@ func TestParseHolderIDReadsAPersonsIDOrAServicesAlone(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"c7hw2d", "Claude", "lee", "s4abcd.request"} {
-		if _, err := ParseHolderID(s); !errors.Is(err, ErrNotAListedID) {
-			t.Errorf("ParseHolderID(%q) error = %v, want ErrNotAListedID", s, err)
+		if _, err := ParseHolderID(s); !errors.Is(err, errNotIDShaped) {
+			t.Errorf("ParseHolderID(%q) error = %v, want errNotIDShaped", s, err)
 		}
 	}
 }
@@ -85,6 +85,16 @@ func TestAServiceIsPrintedMarkedAndNamedByItsLabelAndHandle(t *testing.T) {
 	}
 	if got := people.Handle(string(githubChecks)); got != "GitHub checks" {
 		t.Errorf("Handle(%s) = %q, want GitHub checks", githubChecks, got)
+	}
+}
+
+func TestARemovedServiceIsPrintedMarkedRemoved(t *testing.T) {
+	people := serving().WithServices([]Named[Service]{{ID: githubChecks, Name: "GitHub checks", Left: "2026-12-17"}})
+	if got := people.Name(string(githubChecks)); got != "GitHub checks (service, removed)" {
+		t.Errorf("Name(%s), removed = %q, want GitHub checks (service, removed)", githubChecks, got)
+	}
+	if got := people.NameIn(string(githubChecks)); got != "GitHub checks, service, removed" {
+		t.Errorf("NameIn(%s), removed = %q, want GitHub checks, service, removed", githubChecks, got)
 	}
 }
 

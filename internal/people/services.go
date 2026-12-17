@@ -14,7 +14,6 @@ import (
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
-	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // serviceGranter gives a service, not yet listed, access to an encrypted
@@ -165,7 +164,7 @@ func (s ServiceRemover) Remove(ctx context.Context, p project.Project, in Remove
 	case service.HasLeft():
 		return ServiceChanged{}, &refusedError{
 			why: fmt.Sprintf("%s was removed already, on %s", service.Name, service.Left),
-			fix: "to bring it back, give it a key again with ledger service add " + shellword.Quote(service.Name) + " KEY",
+			fix: record.BringBackFix(service.Name),
 		}
 	}
 	removed := ServiceChanged{Service: service}

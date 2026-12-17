@@ -51,12 +51,12 @@ func TestAnIDMadeFromANameIsTheSameEachTime(t *testing.T) {
 
 func TestParseIDsRefuseOtherShapes(t *testing.T) {
 	for _, s := range []string{"Lee", "Claude", "c7hw2d", "p1abcd", "p7abcdx", "P7abcd", "p7abco"} {
-		if _, err := ParsePersonID(s); !errors.Is(err, ErrNotAListedID) {
-			t.Errorf("ParsePersonID(%q) error = %v, want ErrNotAListedID", s, err)
+		if _, err := ParsePersonID(s); !errors.Is(err, errNotIDShaped) {
+			t.Errorf("ParsePersonID(%q) error = %v, want errNotIDShaped", s, err)
 		}
 	}
-	if _, err := ParseContactID("p4tq8n"); !errors.Is(err, ErrNotAListedID) {
-		t.Errorf("ParseContactID(p4tq8n) error = %v, want ErrNotAListedID", err)
+	if _, err := ParseContactID("p4tq8n"); !errors.Is(err, errNotIDShaped) {
+		t.Errorf("ParseContactID(p4tq8n) error = %v, want errNotIDShaped", err)
 	}
 }
 

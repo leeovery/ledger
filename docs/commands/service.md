@@ -79,9 +79,9 @@ next: commit .ledger/people.toml and .ledger/access/, and push
 new lines seal with 027f6831 here at once, and on other machines once it reaches the default branch
 ```
 
-The new project key leaves the service's key opening nothing recorded after. That key still opens every line sealed before, as a person's does. On a record kept plain, the command takes the access file that `ledger encrypt off` kept, and makes no key.
+The new project key leaves the service's key opening nothing recorded after. Lines sealed before still open for that key, through the old access file in the git history, as for a person. A fresh clone with only that key is locked, because no access file there is for it. On a record kept plain, the command takes the access file that `ledger encrypt off` kept, and makes no key.
 
-The line of the service stays in `people.toml`, marked `removed = 2026-12-17`, as the line of a person who leaves is marked `left`. The line stays because a line taken out would come back in a merge by union. `ledger check` refuses an access file of a removed service, which a branch cut before the removal can bring back. A rotate in the merge takes that file out.
+A service's line stays in `people.toml`, marked `removed = 2026-12-17`, as a person's line is marked `left` when they leave. The line stays because a line taken out would come back in a merge by union. `ledger check` refuses an access file of a removed service, which a branch cut before the removal can bring back. A rotate in the merge takes that file out.
 
 ## Bringing a service back
 
@@ -108,14 +108,13 @@ fix: to bring it back, give it a key again with ledger service add 'Nightly audi
 
 A service holds access in the same way as a person, and does nothing else:
 
-- `ledger access list` shows it as `Nightly audit (service)`, and leaves out a removed service.
+- `ledger access list` shows it as `Nightly audit (service)`. If a merge brings back the access file of a removed service, the list shows `(service, removed)` until it is taken out.
 - Every command that makes a new project key locks the key for the service too. So does a rotate in a merge.
 - A service added on one branch while another rotates is a change of access, so the merge waits on a rotate, as a grant does.
 - No entry names it, so `ledger add` refuses it in every field that names someone.
-- It never joins or leaves, and `ledger.person` holding its id is refused.
-- `ledger access add` and `ledger access remove` refuse it, because its access comes and goes with it.
-- An access file of a service never counts as the last, because the key may live where no one can read it back. `ledger access remove`, `ledger leave` and a rotate in a merge each refuse to leave the people without one.
-- Its key never joins: `ledger join` refuses a machine whose keys open the access of services only.
+- It never joins or leaves. `ledger join` refuses a machine whose keys open the access of services only, and `ledger.person` holding its id is refused.
+- `ledger access add` and `ledger access remove` refuse it, because its access comes and goes with it. For a removed service, `ledger access add` says to bring it back.
+- A service's access file never counts as the last, because the key may live where no one can read it back. `ledger access remove`, `ledger leave` and a rotate in a merge each refuse to leave the people without one.
 
 ## What it refuses
 
