@@ -32,7 +32,7 @@ ledger check [--staged | --commit REV [--since BASE]] [--json]
 
 `--staged` and `--commit` each read `.ledger.toml` from what they check. A commit holding no `.ledger.toml` passes.
 
-`--since BASE` judges every commit that `REV` holds and `BASE` doesn't, as pre-push judges the commits it sends. On an encrypted record, it refuses a commit that stored a line plain, and a merge whose sides both changed access with no rotate. A `BASE` of all zeros, as GitHub gives for a new branch, judges `REV` alone. The check on GitHub runs it, as [`ledger github`](github.md) shows.
+`--since BASE` judges every commit that `REV` holds and `BASE` doesn't, as pre-push judges the commits it sends. On an encrypted record, it refuses a commit that stored a line plain, and a merge whose sides both changed access with no rotate. A `BASE` of all zeros, as GitHub gives for a new branch, judges `REV` alone. So does a `BASE` the clone doesn't hold, as after a forced push, with a notice saying so. The check on GitHub runs it, as [`ledger github`](github.md) shows.
 
 ## What it refuses
 

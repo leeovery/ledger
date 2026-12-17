@@ -1,6 +1,6 @@
 # Pull requests: checked on GitHub as on your machine
 
-Once a second person joins, changes to the record come in through pull requests, and GitHub merges them with no hooks. `ledger github on` has GitHub run `ledger check` on each pull request, and on each push to the default branch. The check judges every commit each brings, so a merge made on GitHub is judged as one made on your machine.
+Once a second person joins, changes to the record come in through pull requests, and GitHub merges them with no hooks. `ledger github on` has GitHub run `ledger check` on each pull request and each push to the default branch. With the check required, a merge commit made on GitHub is judged as one made on your machine.
 
 ## Try it
 
@@ -11,8 +11,10 @@ You set the check up once, in a repository whose remote is on GitHub:
 # record give the check a key of its own
 ledger github on
 
-# Commit what it staged, and share it
+# Commit what it staged
 git commit -m "Check pull requests"
+
+# Share it
 git push
 ```
 
