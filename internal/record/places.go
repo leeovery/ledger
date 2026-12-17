@@ -103,11 +103,19 @@ func (p Place) formError(field string) error {
 	switch {
 	case m == nil || !insideLedger(m[1]):
 		return fmt.Errorf("%s must be %s, not %q", field, loggedShape, p.Frozen)
-	case strings.HasPrefix(m[1], SessionsDir+"/"):
+	case p.bySessionPath():
 		return fmt.Errorf(`%s %s names a session file by its path: name its section by its heading, as "%s", `+
 			`with its day where it is another day's, as {"day":"2026-12-16","heading":"%s"}`, field, p.Frozen, m[2], m[2])
 	}
 	return nil
+}
+
+// bySessionPath reports whether p names a session file's heading by the
+// file's path, as only a log before format 7 does: one since names its
+// section (D9rhpz).
+func (p Place) bySessionPath() bool {
+	m := frozenPlace.FindStringSubmatch(p.Frozen)
+	return m != nil && strings.HasPrefix(m[1], SessionsDir+"/")
 }
 
 // formError is the problem with how s, given in field, is written, if

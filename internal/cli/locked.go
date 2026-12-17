@@ -123,6 +123,27 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 	return nil
 }
 
+// beforeTheirMigration is err, where it names someone who isn't one of the
+// people or the contacts of p's record at an older format, as a reader
+// opens only one locked here, fixed by its migration, which brings them,
+// by id; err as it is otherwise.
+func beforeTheirMigration(p project.Project, err error) error {
+	if _, ok := errors.AsType[*record.UnknownNameError](err); ok && p.Settings.Format < p.Writes() {
+		return peopleWaitError{err}
+	}
+	return err
+}
+
+// peopleWaitError is a name that isn't one of the people or the contacts
+// of a record at an older format, locked on this machine: they come with
+// its migration, which waits on someone with access.
+type peopleWaitError struct{ error }
+
+func (e peopleWaitError) Unwrap() error { return e.error }
+
+// Fix is the migration that brings the people and the contacts.
+func (peopleWaitError) Fix() string { return project.PeopleWait }
+
 // olderLocked is what a check says first of a record locked on this
 // machine, where the working tree's record is at an older format than p's
 // Ledger writes: that its migration waits on someone with access; "" where
@@ -130,6 +151,13 @@ func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command s
 func olderLocked(p project.Project) string {
 	format, _ := project.FormatIn(p.WorkingTree())
 	return project.OlderLockedNotice(format, p.Writes())
+}
+
+// workingOlder reports whether the working tree's record is at a format
+// older than p's Ledger writes, p being located, its settings unread.
+func workingOlder(p project.Project) bool {
+	format, ok := project.FormatIn(p.WorkingTree())
+	return ok && format < p.Writes()
 }
 
 // myAccess is where the access file or request of the person at the

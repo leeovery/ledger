@@ -58,7 +58,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Out:         stdout,
 		Err:         stderr,
 		ReadFile:    os.ReadFile,
-		Checker:     check.Checker{Git: git.Exec{}, Migrations: migrations},
+		Checker:     check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION")},
 		Initialiser: setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
 		Guard:       claudehooks.Guard{Git: git.Exec{}, Format: writes},
 		Git:         git.Exec{},

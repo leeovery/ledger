@@ -23,9 +23,7 @@ func TestEachPrintedCommandQuotesANameWithASpace(t *testing.T) {
 		}
 	})
 	t.Run("join, saying who grants the request", func(t *testing.T) {
-		l := encryptedLedger(t)
-		l.filterSetUp().Index(map[string]string{})
-		l.unseated().git.Stdout("add -- :(top,literal).ledger/access/"+firstPerson+".request", "")
+		l := lockedJoining(t)
 
 		_, stdout, stderr := l.run(t.Context(), "", "join", "--name", "Sam Okafor")
 

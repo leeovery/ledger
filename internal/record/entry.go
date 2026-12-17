@@ -146,6 +146,25 @@ func (e Entry) persons() []personField {
 	return out
 }
 
+// BeforeFormat7 reports whether e is written as only a log before format 7
+// writes an entry, so its line came from one: it names one of the people by
+// their name, Claude aside, where format 7 names each by id (D2pdsm); or a
+// session file by its path, in said or cites, where format 7 names its
+// section (D9rhpz).
+func (e Entry) BeforeFormat7() bool {
+	for _, n := range e.persons() {
+		if n.who != "" && n.who != Claude && !personPattern.MatchString(string(n.who)) {
+			return true
+		}
+	}
+	for _, p := range e.places() {
+		if p.bySessionPath() {
+			return true
+		}
+	}
+	return false
+}
+
 // contactField is a field of an entry naming one of the contacts.
 type contactField struct {
 	field string

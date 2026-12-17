@@ -331,14 +331,6 @@ func committing(t *testing.T) (*ledger, string) {
 	return l, ""
 }
 
-// pushingBad is a push of a commit whose page cites an entry that doesn't
-// exist, so the check refuses it.
-func pushingBad(t *testing.T) (*ledger, string) {
-	t.Helper()
-	l, _, bad := pushed(t)
-	return l, "refs/heads/old " + bad + " refs/heads/feature 0000000000000000000000000000000000000000\n"
-}
-
 // beforeLedger is a project on a branch from before Ledger: neither its
 // next commit nor the one it pushes holds .ledger.toml.
 func beforeLedger(t *testing.T) (*ledger, string) {
@@ -360,21 +352,7 @@ func passing(t *testing.T) (*ledger, string) {
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
-// pushingBoth is a push of two commits, the first passing the check and the
-// second refused.
-func pushingBoth(t *testing.T) (*ledger, string) {
-	t.Helper()
-	l, good, bad := pushed(t)
-	const none = "0000000000000000000000000000000000000000"
-	return l, "refs/heads/main " + good + " refs/heads/main " + none + "\nrefs/heads/old " + bad + " refs/heads/feature " + none + "\n"
-}
-
 func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
-	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
-	_, good, bad := pushed(t)
-	fails := func(local, commit, remote string) string {
-		return "pre-push: pushing " + local + " (" + commit + ") to " + remote + " fails ledger check\n"
-	}
 	tests := []struct {
 		name    string
 		args    []string
@@ -384,9 +362,6 @@ func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 		{"pre-commit of a record that passes", []string{"hook", "pre-commit"}, passing, olderChecked},
 		{"pre-commit of a record that doesn't", []string{"hook", "pre-commit"}, committing, olderChecked},
 		{"pre-merge-commit", []string{"hook", "pre-merge-commit"}, passing, olderChecked},
-		{"pre-push of a commit that passes", prePush, passing, olderChecked + fails("refs/heads/main", good, "refs/heads/main")},
-		{"pre-push of a commit that doesn't", prePush, pushingBad, olderChecked + fails("refs/heads/old", bad, "refs/heads/feature")},
-		{"pre-push of two commits", prePush, pushingBoth, olderChecked + fails("refs/heads/main", good, "refs/heads/main") + olderChecked + fails("refs/heads/old", bad, "refs/heads/feature")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -398,6 +373,54 @@ func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 			if code != 1 || stdout != "" || stderr != tt.want {
 				t.Errorf("ledger %q of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
 					tt.args, code, stdout, stderr, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testing.T) {
+	prePush := []string{"hook", "pre-push", "origin", "https://example.com/shop.git"}
+	const none = "0000000000000000000000000000000000000000"
+	_, good, bad := pushed(t)
+	older := func(branch string) string {
+		return ".ledger.toml: the branch " + branch + " is at format 7, older than this Ledger, which writes format 8: check it out, run ledger migrate and commit, then push it\n"
+	}
+	fails := func(local, commit, remote string) string {
+		return "pre-push: pushing " + local + " (" + commit + ") to " + remote + " fails ledger check\n"
+	}
+	cites := ".ledger/product.md:1: cites D9, which does not exist; a word that only looks like an id, such as a quarter or a product's name, " +
+		"goes in a code span with what goes with it, such as `Q4 2027`, or in a fenced block, so it isn't read as one\n"
+	tests := []struct {
+		name  string
+		stdin string
+		held  map[string]bool // whether origin holds each commit, by its id, where the hook asks
+		code  int
+		want  string
+	}{
+		{"a branch the remote lacks", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: false},
+			1, older("main") + fails("refs/heads/main", good, "refs/heads/main")},
+		{"a branch the remote lacks, whose check fails", "refs/heads/old " + bad + " refs/heads/feature " + none + "\n", map[string]bool{bad: false},
+			1, cites + older("old") + fails("refs/heads/old", bad, "refs/heads/feature")},
+		{"a branch the remote holds", "refs/heads/main " + good + " refs/heads/main " + none + "\n", map[string]bool{good: true}, 0, ""},
+		{"a tag", "refs/tags/v1 " + good + " refs/tags/v1 " + none + "\n", nil, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, _, _ := pushed(t)
+			for commit, held := range tt.held {
+				lacks := commit + "\n"
+				if held {
+					lacks = ""
+				}
+				l.git.Stdout("rev-list --max-count=1 "+commit+" --not --remotes=origin", lacks)
+			}
+			writingFormat8(l)
+
+			code, stdout, stderr := l.run(t.Context(), tt.stdin, prePush...)
+
+			if code != tt.code || stdout != "" || stderr != tt.want {
+				t.Errorf("ledger hook pre-push of %s at format 7, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want %d, nothing, and %q",
+					tt.name, code, stdout, stderr, tt.code, tt.want)
 			}
 		})
 	}

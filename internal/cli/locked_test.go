@@ -200,6 +200,45 @@ func TestTheSummaryOfAnOlderRecordLockedHereOnboardsNoOne(t *testing.T) {
 	}
 }
 
+func TestWhatAnOlderRecordLockedHereSaysOfJoiningOrNamingSomeoneWaitsOnItsMigration(t *testing.T) {
+	const joinWaits = "ledger join waits on the record's migration, which waits on someone with access"
+	peopleWait := "fix: the people and the contacts come with the record's migration, which waits on someone with access: " +
+		"once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access\n"
+	tests := []struct {
+		name string
+		args []string
+		says func(stdout, stderr string) bool
+		want string
+	}{
+		{"the overview, to a machine with no person", []string{"overview"}, func(stdout, _ string) bool {
+			return strings.Contains(stdout, "\nwaiting on: no one, as this machine's person isn't one of the people; "+joinWaits+"\n")
+		}, "that joining waits on the migration"},
+		{"the summary's session file of today, to a machine with no person", []string{"agent"}, func(stdout, _ string) bool {
+			return strings.Contains(stdout, "\ntoday's session file: none until this machine's person joins, and "+joinWaits+"\n")
+		}, "that joining waits on the migration"},
+		{"list --ask, naming no contact", []string{"list", "--ask", "Pat"}, func(_, stderr string) bool {
+			return strings.HasSuffix(stderr, "ledger: --ask names Pat, who isn't one of the contacts\n"+peopleWait)
+		}, "that the contacts come with the migration"},
+		{"list --for, naming no person", []string{"list", "--for", "Sam"}, func(_, stderr string) bool {
+			return strings.HasSuffix(stderr, "ledger: --for names Sam, who isn't one of the people, nor Claude\n"+peopleWait)
+		}, "that the people come with the migration"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, _ := lockedLedger(t)
+			l.writes = 8
+			l.git.Exit(personRead, 1)
+
+			_, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if !tt.says(stdout, stderr) {
+				t.Errorf("ledger %q of an older record locked here, stdout:\n%s\nstderr:\n%s\nwant it to say %s, which waits on someone with access",
+					tt.args, stdout, stderr, tt.want)
+			}
+		})
+	}
+}
+
 func TestAWriterRefusesALockedRecordAndWritesNothing(t *testing.T) {
 	tests := []struct {
 		command string

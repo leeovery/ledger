@@ -100,13 +100,6 @@ type lineage struct {
 	readTip func(commit string) (fs.FS, error)
 }
 
-// merging reports whether a merge is under way for the subject s, which
-// keeps what l holds: git making one, as s says, or MERGE_HEAD naming the
-// branch it joins.
-func (l lineage) merging(s Subject) bool {
-	return s.merge || slices.ContainsFunc(l.refs, func(r ref) bool { return r.role == atMerge })
-}
-
 // defaultLines are the lines of the log the default branch holds at its
 // tips.
 func (l lineage) defaultLines() (map[string]bool, error) {
@@ -234,7 +227,10 @@ type pastFormat struct {
 // parent's, read through the migrations, line for line, as the log only
 // ever grows, so the migration may be committed with new entries. Any ref,
 // as a merge's index has no MERGE_HEAD while its hook runs to say which
-// branch it joins. A commit that moves the settings on and nothing else
+// branch it joins; so a line one branch's migration holds, byte for byte,
+// counts as held wherever it lands, as by a cherry-pick onto another
+// branch, which is accepted: it is a line from before the rules that judge
+// it now all the same. A commit that moves the settings on and nothing else
 // migrates nothing, as the parent's lines aren't their migrated form, so
 // they count for nothing through it, nor through a merge that kept them so.
 // Lines made before the rules that judge them now count as held, as a

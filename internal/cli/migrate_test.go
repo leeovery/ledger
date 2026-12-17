@@ -505,10 +505,11 @@ func TestAReaderRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 }
 
 func TestACommandThatDoesntReadTheRecordGoesOnAtAnOlderFormat(t *testing.T) {
-	filtering := func(l *ledger) string {
-		l.git.Stdout("rev-parse --path-format=absolute --git-path index", filepath.Join(l.root, ".git", "index")+"\n").Index(map[string]string{})
+	// A refusal to store a plain line says the migration waits, as the
+	// filter's own test pins, so the filter checks a line out here.
+	filtering := func(*ledger) string {
 		return packets("git-filter-client", "version=2") + packets("capability=clean", "capability=smudge") +
-			packets("command=clean", "pathname=.ledger/now.md") + packets("a plain line")
+			packets("command=smudge", "pathname=.ledger/now.md") + packets("a plain line")
 	}
 	none := func(*ledger) string { return "" }
 	tests := []struct {

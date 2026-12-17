@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/githooks"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 func newHookCommand(deps Deps) *cobra.Command {
@@ -65,8 +67,9 @@ func newPrePushCommand(deps Deps) *cobra.Command {
 		Short: "Check each commit a push sends, as git's pre-push hook gives them: what that hook runs",
 		Long: "Read git's pre-push lines on stdin, one for each ref the push sends, and check each commit pushed as ledger " +
 			"check --commit does, skipping refs deleted and tags of a tree or a blob, holding a tip of the default branch to " +
-			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused, and refusing a tip at a " +
-			"format older than this Ledger writes, saying to run ledger migrate, unless the record is locked on this machine. Only tips are " +
+			"what the remote REMOTE held of it, so rewriting pushed history and forcing the push is refused, and refusing a branch at a " +
+			"format older than this Ledger writes that REMOTE doesn't hold yet, saying to migrate it, unless the record is locked on this machine: " +
+			"a tag, and a commit REMOTE holds, are read through the migrations, as ledger check --commit reads them. Only tips are " +
 			"checked: a bad commit followed by one that mends it passes. But where a tip keeps the record encrypted, every " +
 			"commit the push sends that no ref of the remote holds is checked for a file of the record it stored with a " +
 			"plain line, as history keeps it, each by the files it changed, a merge by those it resolved: the first is " +
@@ -137,16 +140,41 @@ type pushCheck struct {
 	plain        map[string]bool         // each commit named as storing a plain line, by the finding
 }
 
-// refuses reports whether the check refuses the tip: its check refuses it,
-// or, where it keeps the record encrypted, a commit it sends stored a line
-// of the record plain.
+// refuses reports whether the check refuses the tip: its check refuses it;
+// it pushes a branch at an older format, as olderBranch says; or, where it
+// keeps the record encrypted, a commit it sends stored a line of the record
+// plain.
 func (c *pushCheck) refuses(tip githooks.RefUpdate) (bool, error) {
 	r, err := c.checks(tip)
+	if err != nil {
+		return false, err
+	}
+	older, err := c.olderBranch(tip, r)
 	if err != nil || !r.Encrypted {
-		return r.Refused(), err
+		return r.Refused() || older, err
 	}
 	plain, err := c.sendsPlain(tip)
-	return r.Refused() || plain, err
+	return r.Refused() || older || plain, err
+}
+
+// olderBranch reports whether the tip pushes a branch whose record is at a
+// format older than this Ledger writes, as r, its check, read it, that the
+// remote doesn't hold yet, saying so on stderr: the branch migrates first.
+// A tag, a commit the remote holds, and a record locked on this machine,
+// which can't migrate it, pass, as history at an older format is read
+// through the migrations (D6ujs8).
+func (c *pushCheck) olderBranch(tip githooks.RefUpdate, r check.Result) (bool, error) {
+	branch, ok := strings.CutPrefix(tip.LocalRef, "refs/heads/")
+	notice := project.OlderBranchNotice(branch, r.Format, c.hook.p.Writes())
+	if !ok || notice == "" || r.Lock.Locked() {
+		return false, nil
+	}
+	held, err := c.repo.RemoteHolds(c.hook.cmd.Context(), c.remote, tip.LocalSHA)
+	if err != nil || held {
+		return false, err
+	}
+	_, err = fmt.Fprintln(c.hook.cmd.ErrOrStderr(), findingText(check.Finding{File: settings.File, Text: notice}))
+	return true, err
 }
 
 // sendsPlain reports whether a commit the tip sends stored a line of the
@@ -197,14 +225,13 @@ func newHookCheck(cmd *cobra.Command, deps Deps, p project.Project) *hookCheck {
 
 // check checks s, the index or a commit, prints what it found as ledger
 // check does, on stderr, which git shows for a push as for a commit, and
-// reports whether it refused: the check refuses the index, and each commit
-// pushed, while the record is at an older format, a commit of code alone
-// included. Where the record is locked on this machine, it says so, once
-// however many subjects the hook checks, first saying, where the working
-// tree's record is at an older format, that its migration waits on someone
-// with access: the check passes an older record only where it is locked
-// here. Where there was nothing to check, as on a branch from before
-// Ledger, it says nothing.
+// reports whether it refused: the check refuses the index while the record
+// is at an older format, a commit of code alone included. Where the record
+// is locked on this machine, it says so, once however many subjects the
+// hook checks, first saying, where the working tree's record is at an older
+// format, that its migration waits on someone with access: the check
+// passes an older record only where it is locked here. Where there was
+// nothing to check, as on a branch from before Ledger, it says nothing.
 func (h *hookCheck) check(s check.Subject) (bool, error) {
 	result, err := h.judge(s)
 	return result.Refused(), err

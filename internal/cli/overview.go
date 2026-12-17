@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -33,7 +34,7 @@ func newOverviewCommand(deps Deps) *cobra.Command {
 			if asJSON {
 				return writeJSON(deps.Out, overviewResult(o))
 			}
-			return writeOverview(deps.Out, o, state.Rules().People)
+			return writeOverview(deps.Out, o, state.Rules().People, joining(p))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the overview as JSON")
@@ -42,8 +43,9 @@ func newOverviewCommand(deps Deps) *cobra.Command {
 
 // writeOverview shows a line for each area, counting what stands in it, a
 // blank line, then what waits on the person at the keyboard, by id, naming
-// them by their current name in people.
-func writeOverview(w io.Writer, o record.Overview, people record.People) error {
+// them by their current name in people, or, where the machine's person
+// isn't one of the people, how they join, as joining says.
+func writeOverview(w io.Writer, o record.Overview, people record.People, joining string) error {
 	out := &lines{w: w, people: people}
 	if len(o.Areas) == 0 {
 		out.say("no entries yet")
@@ -52,8 +54,18 @@ func writeOverview(w io.Writer, o record.Overview, people record.People) error {
 		out.say("%s: %s", a.Area, summaryCounts(a.Parts))
 	}
 	out.say("")
-	writeWaiting(out, o.Waiting, questionIDs, "ledger join --name NAME joins them")
+	writeWaiting(out, o.Waiting, questionIDs, joining)
 	return out.err
+}
+
+// joining is how the machine's person, where they aren't one of the people,
+// joins p's record: with ledger join, which, of a record at an older
+// format, as a reader opens only one locked here, waits on its migration.
+func joining(p project.Project) string {
+	if p.Settings.Format < p.Writes() {
+		return project.JoinWaits
+	}
+	return "ledger join --name NAME joins them"
 }
 
 // summaryCounts words what a summary counts of each kind: "1 decision in

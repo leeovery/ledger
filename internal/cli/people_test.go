@@ -66,10 +66,20 @@ func TestJoinSaysWhatItDidAndWhatIsLeftToCommit(t *testing.T) {
 	}
 }
 
-func TestJoinOfAnEncryptedRecordAsksForAccessAndTheSummaryOfSomeoneWithAccessSaysSo(t *testing.T) {
+// lockedJoining is an encrypted project, on a machine with no person, whose
+// log holds a line sealed under a key the machine lacks, as a checkout
+// leaves it: the record is locked here.
+func lockedJoining(t *testing.T) *ledger {
+	t.Helper()
 	l := encryptedLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), sealedBy(t, ringOf(t), dec("title", q("first"))))
 	l.filterSetUp().Index(map[string]string{})
 	l.unseated().git.Stdout("add -- :(top,literal).ledger/access/"+firstPerson+".request", "")
+	return l
+}
+
+func TestJoinOfAnEncryptedRecordAsksForAccessAndTheSummaryOfSomeoneWithAccessSaysSo(t *testing.T) {
+	l := lockedJoining(t)
 
 	code, stdout, stderr := l.run(t.Context(), "", "join", "--name", "Sam")
 
@@ -80,6 +90,19 @@ func TestJoinOfAnEncryptedRecordAsksForAccessAndTheSummaryOfSomeoneWithAccessSay
 	}
 	if got := read(t, l.root, ".ledger/access/"+firstPerson+".request"); !strings.HasPrefix(got, "recipient: age1pq1") || strings.Count(got, "\n") != 1 {
 		t.Errorf(".ledger/access/%s.request reads %q, want only Sam's public key", firstPerson, got)
+	}
+}
+
+func TestJoinOfARecordThatOpensHereAlreadyAsksForAccessSayingNothingOfItOpening(t *testing.T) {
+	l := encryptedLedger(t)
+	l.filterSetUp().Index(map[string]string{})
+	l.unseated().git.Stdout("add -- :(top,literal).ledger/access/"+firstPerson+".request", "")
+
+	code, stdout, stderr := l.run(t.Context(), "", "join", "--name", "Sam")
+
+	if want := "then someone with access grants it with ledger access add Sam\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger join --name Sam, the record open on this machine already = %d, stdout %q, stderr %q; want the request written, ending %q",
+			code, stdout, stderr, want)
 	}
 }
 

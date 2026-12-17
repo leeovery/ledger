@@ -10,6 +10,7 @@ import (
 	"github.com/leeovery/ledger/internal/encryption"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/people"
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 	"github.com/leeovery/ledger/internal/shellword"
@@ -47,7 +48,11 @@ func newJoinCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeJoined(deps.Out, done, deps.Keys, p.Rules().People)
+			_, lock, err := lockHere(cmd.Context(), deps, p)
+			if err != nil {
+				return err
+			}
+			return writeJoined(deps.Out, done, deps.Keys, p.Rules().People, lock)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the name you go by, or the id of the person you are")
@@ -57,8 +62,9 @@ func newJoinCommand(deps Deps) *cobra.Command {
 }
 
 // writeJoined says what joining did, and what is left to commit, naming
-// the command that grants a request as people word it.
-func writeJoined(w io.Writer, done people.Joined, folder keys.Folder, people record.People) error {
+// the command that grants a request as people word it, and, where lock
+// says the record is locked on this machine, that the grant opens it here.
+func writeJoined(w io.Writer, done people.Joined, folder keys.Folder, people record.People, lock project.Lock) error {
 	out := &lines{w: w}
 	who := done.Person
 	var staged []string
@@ -91,9 +97,14 @@ func writeJoined(w io.Writer, done people.Joined, folder keys.Folder, people rec
 	} else if done.Known && done.Access != encryption.RequestedAlready {
 		out.say("nothing to change")
 	}
-	if done.Access == encryption.RequestedMade || done.Access == encryption.RequestedAlready {
-		out.say("then someone with access grants it with ledger access add %s, and once you pull that, the record opens here", grantName(who, people))
+	if done.Access != encryption.RequestedMade && done.Access != encryption.RequestedAlready {
+		return out.err
 	}
+	grant := "then someone with access grants it with ledger access add " + grantName(who, people)
+	if lock.Locked() {
+		grant += ", and once you pull that, the record opens here"
+	}
+	out.say("%s", grant)
 	return out.err
 }
 

@@ -65,6 +65,9 @@ type Guard struct {
 // machine: a line of the log no key here opens.
 type LockedError struct {
 	Lock project.Lock // the log's first such line
+	// Older is whether the record is at a format older than this Ledger
+	// writes, which the machine can't migrate, nor join until it is.
+	Older bool
 }
 
 func (e *LockedError) Error() string {
@@ -72,8 +75,14 @@ func (e *LockedError) Error() string {
 		project.LogPath, project.LockedHere, e.Lock.Where())
 }
 
-// Fix is how the machine gets a key that opens the record.
-func (*LockedError) Fix() string { return access.GetAccess }
+// Fix is how the machine gets a key that opens the record: for a record at
+// an older format, once someone with access migrates it.
+func (e *LockedError) Fix() string {
+	if e.Older {
+		return project.MigrationWaits
+	}
+	return access.GetAccess
+}
 
 // ErrAddOnly is why the guard refuses a write to the record's log.
 var ErrAddOnly = errors.New("the record is written only by ledger add: pipe the entry to it as one JSON object, and never edit " + project.LogPath)
@@ -96,18 +105,20 @@ func (g Guard) Refusal(ctx context.Context, input []byte) error {
 		return fmt.Errorf("the record is written only by ledger add, never by editing %s, and it is format %d, newer than this Ledger, "+
 			"which can't add to it: upgrade Ledger, then use ledger add", project.LogPath, v.newer)
 	case v.lock.Locked():
-		return &LockedError{Lock: v.lock}
+		return &LockedError{Lock: v.lock, Older: v.older}
 	}
 	return ErrAddOnly
 }
 
 // verdict is what the guard makes of a write to a log: whether it lets it
 // through, and, where it doesn't, the record's format where it is newer
-// than this Ledger's, else 0, and where the log is locked on the machine.
+// than this Ledger's, else 0, and where the log is locked on the machine,
+// and whether the record is at an older format.
 type verdict struct {
 	through bool
 	newer   int
 	lock    project.Lock
+	older   bool
 }
 
 // judge is the guard's verdict on a write to the log of the repository at
@@ -143,7 +154,7 @@ func (g Guard) judge(ctx context.Context, root string) verdict {
 	case err != nil:
 		return verdict{through: true}
 	case lock.Locked():
-		return verdict{lock: lock}
+		return verdict{lock: lock, older: p.Settings.Format < g.Format}
 	}
 	if keys != nil {
 		p = p.WithKeys(keys)

@@ -422,6 +422,82 @@ func (r Repo) Squashing(ctx context.Context) (bool, error) {
 	return r.inGitDir(ctx, "SQUASH_MSG")
 }
 
+// MergedBranch is the branch a merge under way joins, by its full ref, such
+// as refs/heads/feat, where git says which for sure; "" where it doesn't.
+// Once git has written MERGE_HEAD, it is the one local branch at that
+// commit, else the one remote branch there. Before then, as git's hooks of
+// a merge run, it is the branch action names, action being
+// GIT_REFLOG_ACTION as git sets it for them: "merge feat" names feat, and
+// "pull", with no more than options, the branch the one checked out pulls
+// from.
+func (r Repo) MergedBranch(ctx context.Context, action string) (string, error) {
+	merged, merging, err := r.Commit(ctx, "MERGE_HEAD")
+	if err != nil {
+		return "", err
+	}
+	if merging {
+		return r.onlyBranchAt(ctx, merged)
+	}
+	verb, rest, _ := strings.Cut(action, " ")
+	args := strings.Fields(rest)
+	switch {
+	case verb == "merge" && len(args) == 1:
+		return r.branchNamed(ctx, args[0])
+	case verb == "pull" && !slices.ContainsFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") }):
+		return r.upstream(ctx)
+	}
+	return "", nil
+}
+
+// onlyBranchAt is the one local branch at commit, else the one remote
+// branch there, by its full ref; "" where there are several, or none. A
+// remote's HEAD, which names another of its branches, is skipped.
+func (r Repo) onlyBranchAt(ctx context.Context, commit string) (string, error) {
+	out, err := r.git(ctx, "for-each-ref", "--points-at="+commit, "--format=%(refname) %(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return "", err
+	}
+	var local, remote []string
+	for line := range strings.Lines(string(out)) {
+		switch fields := strings.Fields(line); {
+		case len(fields) != 1:
+		case strings.HasPrefix(fields[0], "refs/heads/"):
+			local = append(local, fields[0])
+		default:
+			remote = append(remote, fields[0])
+		}
+	}
+	switch {
+	case len(local) == 1:
+		return local[0], nil
+	case len(local) == 0 && len(remote) == 1:
+		return remote[0], nil
+	}
+	return "", nil
+}
+
+// branchNamed is the branch, local or remote, that name names as git reads
+// it, by its full ref; "" where it names a tag, a commit, or nothing.
+func (r Repo) branchNamed(ctx context.Context, name string) (string, error) {
+	out, ok, err := r.query(ctx, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", name)
+	ref := strings.TrimSpace(string(out))
+	if !ok || !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
+		return "", err
+	}
+	return ref, nil
+}
+
+// upstream is the branch the one checked out pulls from, by its full ref;
+// "" where it pulls from none, or no branch is checked out.
+func (r Repo) upstream(ctx context.Context) (string, error) {
+	head, err := r.checkedOut(ctx)
+	if err != nil || head == "" {
+		return "", err
+	}
+	out, err := r.git(ctx, "for-each-ref", "--format=%(upstream)", head)
+	return strings.TrimSpace(string(out)), err
+}
+
 // inGitDir reports whether any of names is in the checkout's git folder.
 func (r Repo) inGitDir(ctx context.Context, names ...string) (bool, error) {
 	var args []string

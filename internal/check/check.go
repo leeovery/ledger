@@ -113,10 +113,13 @@ type Checker struct {
 	// project is located. A record kept plain never asks it.
 	Keys project.Opener
 	// ByHook is the check run by one of git's hooks: a commit it checks
-	// leaves its plain lines to pre-push's scan of every commit it sends,
-	// and waits on its migration, where it is at an older format, as the
-	// index does.
+	// leaves its plain lines to pre-push's scan of every commit it sends.
 	ByHook bool
+	// ReflogAction is GIT_REFLOG_ACTION, as git sets it for the hooks of
+	// the command running them, such as "merge feat" or "pull"; "" where it
+	// set none. A check of the working tree or the index names, from it,
+	// the branch a merge brings lines from before format 7 from.
+	ReflogAction string
 	// Migrations are the migrations this Ledger ships, migrate.Migrations():
 	// a commit at an older format is read through them, in memory, as the
 	// format the project's Ledger writes.
@@ -127,18 +130,18 @@ type Checker struct {
 // the index or a commit, p need only be located. An index in conflict is the
 // one problem it finds, alone. An index or a commit holding no settings has
 // nothing to check, which it reports alone, unless what it keeps holds them,
-// when their removal is the one problem. The working tree, the index, or a
-// commit a git hook checks, at a format older than the one p's Ledger
-// writes waits on its migration, which is the one problem it finds, alone,
-// unless the record is locked on this machine, which can't migrate it
-// (D6ujs8). A commit checked by hand, and each commit a subject keeps, at
-// an older format is read through c.Migrations, in memory, and never
-// refused as older: each line a commit before the format the subject is at
-// holds counts as held, as a commit it keeps holds it, a commit at an older
-// format holding all its own. Where a merge under way brings back the lines
-// of a branch that never migrated, that is the one problem it finds, as
-// unmigratedMerge says. Otherwise it finds every problem there is, what
-// .ledger/access holds against it among them, and reports
+// when their removal is the one problem. The working tree or the index at a
+// format older than the one p's Ledger writes waits on its migration, which
+// is the one problem it finds, alone, unless the record is locked on this
+// machine, which can't migrate it (D6ujs8). A commit, and each commit a
+// subject keeps, at an older format is read through c.Migrations, in
+// memory, and never refused as older: each line a commit before the format
+// the subject is at holds counts as held, as a commit it keeps holds it, a
+// commit at an older format holding all its own. Where the subject adds a
+// line of the log from before format 7, that is the one problem it finds,
+// as addsBeforeFormat7 says, naming the branch it came from where git says
+// which. Otherwise it finds every problem there is, what .ledger/access
+// holds against it among them, and reports
 // a request asking for nothing there, a page past its limit, a heading, an
 // evidence path or a research report the log names that isn't there, what of
 // the record git ignores, and git hooks not turned on, or Ledger's Claude
@@ -179,8 +182,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		}
 		rd.noteLock(disk)
 	}
-	older := ok && v.format < v.p.Writes() && !rd.lock.Locked()
-	if older && (!s.isCommit() || c.ByHook) {
+	if ok && !s.isCommit() && v.format < v.p.Writes() && !rd.lock.Locked() {
 		return waitsOnMigration(v), nil
 	}
 	held, err := lineageOf(ctx, rd, v.p, s, v.tip)
@@ -197,14 +199,12 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{}, err
 		}
 	}
-	if len(found.problems) > 0 && !s.isCommit() {
-		unmigrated, ok, err := unmigratedMerge(ctx, rd, v, s, held)
+	if found.beforeFormat7 {
+		branch, err := mergedBranch(ctx, rd, s, c.ReflogAction)
 		if err != nil {
 			return Result{}, err
 		}
-		if ok {
-			return Result{Problems: []Finding{unmigrated}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
-		}
+		return Result{Problems: []Finding{beforeFormat7(branch)}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 	}
 	ignored, err := ignoredReport(ctx, repo)
 	if err != nil {
@@ -227,10 +227,9 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	}, nil
 }
 
-// waitsOnMigration is the check of v, the working tree, the index or a
-// commit a hook checks, whose record is at a format older than the one its
-// Ledger writes, on a machine that can open it: it waits on ledger migrate,
-// which is all it says.
+// waitsOnMigration is the check of v, the working tree or the index, whose
+// record is at a format older than the one its Ledger writes, on a machine
+// that can open it: it waits on ledger migrate, which is all it says.
 func waitsOnMigration(v subjectView) Result {
 	return Result{
 		Problems:  []Finding{{File: settings.File, Text: project.OlderHookNotice(v.format, v.p.Writes())}},
@@ -242,13 +241,17 @@ func waitsOnMigration(v subjectView) Result {
 // judgeContent is what the record's content holds against it, the subject
 // v against what the lineage held keeps: the log and the session files kept,
 // the frozen files unchanged, no new blank line in the log, and the record
-// judged.
+// judged; or, where v adds lines of the log from before format 7, that
+// alone.
 func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, error) {
 	var err error
 	if v.held, err = heldLines(v.tree, held); err != nil {
 		return judged{}, err
 	}
 	v.lineage = held
+	if before, err := v.addsBeforeFormat7(); err != nil || before {
+		return judged{beforeFormat7: before}, err
+	}
 	kept, err := keeps(v.tree, held, v.p.Settings)
 	if err != nil {
 		return judged{}, err

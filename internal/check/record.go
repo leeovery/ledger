@@ -14,10 +14,13 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// judged is what a check found in the subject's own files.
+// judged is what a check found in the subject's own files: its problems
+// and reports, or, where it adds lines of the log from before format 7,
+// that alone.
 type judged struct {
-	problems []Finding
-	reports  []Finding
+	problems      []Finding
+	reports       []Finding
+	beforeFormat7 bool
 }
 
 // judge judges the record as the subject holds it: the log replays; each
@@ -125,20 +128,33 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 }
 
 // ifAdded are refused, the refusals of the subject's line l, whose text is
-// text, as findings, where the subject adds l: none where a ref holds it,
-// or a commit before the format the subject is at held it, which is asked
-// only of a line a rule refuses, as it asks git.
+// text, as findings, where the subject adds l, as adds says; asked only of
+// a line a rule refuses, as it asks git.
 func (v subjectView) ifAdded(l record.Line, text string, refused []error) ([]Finding, error) {
-	if len(refused) == 0 || v.held[l.Num] {
+	if len(refused) == 0 {
 		return nil, nil
+	}
+	added, err := v.adds(l.Num, text)
+	if err != nil || !added {
+		return nil, err
+	}
+	return logProblems(refused...), nil
+}
+
+// adds reports whether the subject adds its log's line num, whose text is
+// text: no ref holds it, nor did a commit before the format the subject is
+// at.
+func (v subjectView) adds(num int, text string) (bool, error) {
+	if v.held[num] {
+		return false, nil
 	}
 	if v.lineage.earlier != nil {
 		earlier, err := v.lineage.earlier()
 		if err != nil || earlier[text] {
-			return nil, err
+			return false, err
 		}
 	}
-	return logProblems(refused...), nil
+	return true, nil
 }
 
 // unreplayed is why the log, text, doesn't replay, on its line, with how to

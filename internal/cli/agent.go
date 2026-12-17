@@ -318,7 +318,7 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 		writeLocked(out, st, folder)
 	}
 	writeReadFirst(out, st.inFlight, st.sessions.ToRead(st.me.waitsOn()))
-	writeToday(out, st.me, st.sessions, today)
+	writeToday(out, st, today)
 	for _, report := range st.reports {
 		out.say("%s", report)
 	}
@@ -352,17 +352,23 @@ func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	}
 }
 
-// writeToday names today's session file of the person at the keyboard, me,
-// its path built from the layout, and whether it is started; or, where the
-// machine's person isn't one of the people, that it waits on their joining.
-func writeToday(out *lines, me keyboard, sessions record.Sessions, today record.Date) {
-	if !me.known {
+// writeToday names today's session file of the person at the keyboard, as
+// st has them, its path built from the layout, and whether it is started;
+// or, where the machine's person isn't one of the people, that it waits on
+// their joining, and, of a record at an older format, that joining waits
+// on its migration.
+func writeToday(out *lines, st standingView, today record.Date) {
+	switch {
+	case !st.me.known && st.older:
+		out.say("today's session file: none until this machine's person joins, and %s", project.JoinWaits)
+		return
+	case !st.me.known:
 		out.say("today's session file: none until this machine's person joins")
 		return
 	}
-	s := record.Session{Day: today, Person: me.id}
+	s := record.Session{Day: today, Person: st.me.id}
 	started := "not started"
-	if sessions.Has(s) {
+	if st.sessions.Has(s) {
 		started = "started"
 	}
 	out.say("today's session file: %s, %s", project.SessionFile(s), started)

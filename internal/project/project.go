@@ -430,10 +430,23 @@ func (e *NewerFormatError) Fix() string { return "upgrade Ledger" }
 // command that meets one, so a session heals at its next command.
 const MigrateNow = "run ledger migrate now, do the steps it prints, and commit"
 
+// migrationSteps is how a record at an older format moves on, on a machine
+// where it is locked, and how that machine then gets access.
+const migrationSteps = "once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+
 // MigrationWaits is what heals a record at an older format on a machine
 // where it is locked: that machine can't open it, so can't migrate it, and
 // joining, which asks for access, waits on the migration too.
-const MigrationWaits = "its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access"
+const MigrationWaits = "its migration waits on someone with access: " + migrationSteps
+
+// PeopleWait is what heals a name that isn't one of the people or the
+// contacts of a record at an older format, locked on the machine: they come
+// with its migration, by id.
+const PeopleWait = "the people and the contacts come with the record's migration, which waits on someone with access: " + migrationSteps
+
+// JoinWaits is what a command says of joining a record at an older format,
+// locked on the machine, which ledger join refuses until it's migrated.
+const JoinWaits = "ledger join waits on the record's migration, which waits on someone with access"
 
 // olderFormatError is a record at a format older than the one this Ledger
 // writes, which waits on its migration to be read or written (D6ujs8).
@@ -487,6 +500,18 @@ func OlderHookNotice(format, writes int) string {
 		return ""
 	}
 	return fmt.Sprintf("the record is format %d, older than this Ledger, which writes format %d: %s", format, writes, MigrateNow)
+}
+
+// OlderBranchNotice is what a push of branch, whose record is at format,
+// to a Ledger that writes the format writes, finds where it is older: the
+// branch migrates before it is pushed; "" where it isn't older, or where
+// format is 0.
+func OlderBranchNotice(branch string, format, writes int) string {
+	if format == 0 || format >= writes {
+		return ""
+	}
+	return fmt.Sprintf("the branch %s is at format %d, older than this Ledger, which writes format %d: check it out, run ledger migrate and commit, then push it",
+		branch, format, writes)
 }
 
 // Writable is the problem with writing the record, as its settings stood when
