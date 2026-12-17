@@ -171,6 +171,32 @@ func TestMigrationToFormat7NamesThePeopleByID(t *testing.T) {
 	}
 }
 
+func TestMigrationToFormat7RenamesALiveSpecNamedAsABuiltSpecIsToTheFirstFreeName(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, ".ledger/specs/first.md", "# First, again\n")
+	write(t, p.Root, ".ledger/specs/first-2.md", "# First, the second\n")
+	write(t, p.Root, logFile, format6Log+
+		`{"type":"finding","id":"F2","date":"2026-12-02","by":"Claude","said":"history/old.md#a","area":"ipad","text":"f","known":"read","evidence":["specs/first.md"]}`+"\n")
+
+	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
+
+	const renamed = "; renamed .ledger/specs/first.md to .ledger/specs/first-3.md, as the built spec specs/built/first.md has its name, " +
+		"and the record names a spec by its name, live or built; the entries whose evidence named it name it first-3"
+	if err != nil || len(r.Applied) != 1 || !strings.Contains(r.Applied[0].Did, renamed) {
+		t.Fatalf("Migrate() = %+v, %v; want what it did to hold %q", r, err, renamed)
+	}
+	if got := read(t, p.Root, ".ledger/specs/first-3.md"); got != "# First, again\n" {
+		t.Errorf("the live spec renamed reads %q, want what specs/first.md held", got)
+	}
+	if _, err := os.Stat(filepath.Join(p.Root, ".ledger", "specs", "first.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("specs/first.md is still there once renamed: %v", err)
+	}
+	log := read(t, p.Root, logFile)
+	if !strings.Contains(log, `"specs":["keys","first"]`) || !strings.HasSuffix(log, `"specs":["first-3"]}`+"\n") {
+		t.Errorf("the log reads\n%s\nwant D2 naming the built spec first, and F2 the live one, first-3", log)
+	}
+}
+
 func TestMigrationToFormat7MovesTheOwnersAccessFileToTheirID(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -458,6 +484,17 @@ func TestCurrentReadsACommitAtFormat6AsTheMigrationWritesItButItsAccessFiles(t *
 	}
 	if before := filesOf(t, tree); before[settings.File] != settings6 {
 		t.Errorf("the tree read through the migrations holds settings %q after, want it left as it was", before[settings.File])
+	}
+}
+
+func TestCurrentRenamesALiveSpecNamedAsABuiltSpecIsAsTheMigrationDoes(t *testing.T) {
+	p := format6(t)
+	write(t, p.Root, ".ledger/specs/first.md", "# First, again\n")
+
+	got, err := migrate.Current(migrate.Migrations(), p, committedTree(t, p.Root))
+
+	if f := filesOf(t, got); err != nil || f[".ledger/specs/first-2.md"] != "# First, again\n" || f[".ledger/specs/first.md"] != "" {
+		t.Errorf("Current() = %q, %v; want the live spec first at first-2", f, err)
 	}
 }
 

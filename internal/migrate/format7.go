@@ -48,7 +48,7 @@ func toFormat7() Migration {
 		Brings: "people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, " +
 			"and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; " +
 			"and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name",
-		Reads: []Part{Log, Settings, Access, Sessions},
+		Reads: []Part{Log, Settings, Access, Sessions, Specs},
 		Files: []string{attributes.File, settings.PeopleFile},
 		Apply: applyFormat7,
 	}
@@ -65,6 +65,7 @@ func applyFormat7(in Texts) (Change, error) {
 	}
 	m := newPeopleMove(s.Former, used)
 	m.sessions = m.sessionMoves(in)
+	m.specs = specRenames(in)
 	log, n, err := m.log(in[record.LogPath])
 	if err != nil {
 		return Change{}, err
@@ -88,6 +89,9 @@ func applyFormat7(in Texts) (Change, error) {
 	}
 	maps.Copy(c.Move, moved)
 	maps.Copy(c.Move, m.sessions)
+	for from, to := range m.specs {
+		c.Move[liveSpecFile(from)] = liveSpecFile(to)
+	}
 	c.Did = m.did(n, moved, leftUnder(in))
 	return c, nil
 }
@@ -186,12 +190,15 @@ func (m peopleMove) place(p record.Place) record.Place {
 
 // specsOutOf are evidence, each path naming a spec, live or built, taken
 // out, and specs, with the name of each such spec added, each once, in the
-// order given (D2raru).
-func specsOutOf(evidence []string, specs []record.SpecName) ([]string, []record.SpecName) {
+// order given: a live spec's as it is renamed, where it is (D2raru).
+func (m peopleMove) specsOutOf(evidence []string, specs []record.SpecName) ([]string, []record.SpecName) {
 	var kept []string
 	named := slices.Clone(specs)
 	for _, ev := range evidence {
 		name, ok := record.SpecNameOf(ev)
+		if root, _ := record.EvidencePath(ev); ok && record.IsLiveSpec(root) {
+			name = m.specName(name)
+		}
 		switch {
 		case !ok:
 			kept = append(kept, ev)
@@ -200,6 +207,49 @@ func specsOutOf(evidence []string, specs []record.SpecName) ([]string, []record.
 		}
 	}
 	return kept, named
+}
+
+// specName is the name of the live spec named name once migrated: its new
+// one, where the migration renames it.
+func (m peopleMove) specName(name record.SpecName) record.SpecName {
+	if to, ok := m.specs[name]; ok {
+		return to
+	}
+	return name
+}
+
+// specRenames are the new names of the live specs in, the texts the
+// migration was handed, each named as a built spec is, by their names
+// before: from format 7 the record names a spec by its name, live or built,
+// so the two would read as one, the built one's sign-off the live one's
+// (D2raru). Each takes the first name no spec has, <name>-2, then -3 and
+// on, in order of name, so every machine renames each alike.
+func specRenames(in Texts) map[record.SpecName]record.SpecName {
+	live, built := make(map[record.SpecName]bool), make(map[record.SpecName]bool)
+	for f := range in {
+		if name, ok := record.SpecNameOf(strings.TrimPrefix(f, project.Dir+"/")); ok && project.IsNamedSpec(f) {
+			live[name] = live[name] || record.IsLiveSpec(f)
+			built[name] = built[name] || !record.IsLiveSpec(f)
+		}
+	}
+	renames := make(map[record.SpecName]record.SpecName)
+	for _, name := range slices.Sorted(maps.Keys(live)) {
+		if !live[name] || !built[name] {
+			continue
+		}
+		to := name
+		for n := 2; live[to] || built[to]; n++ {
+			to = record.SpecName(fmt.Sprintf("%s-%d", name, n))
+		}
+		live[to], renames[name] = true, to
+	}
+	return renames
+}
+
+// liveSpecFile is where the live spec named name lies, from the
+// repository's root.
+func liveSpecFile(name record.SpecName) string {
+	return path.Join(project.Dir, name.Live())
 }
 
 // peopleAttributes are the record's attributes with the people file's union
@@ -318,7 +368,8 @@ func namesIn(log []byte) ([]string, error) {
 type peopleMove struct {
 	owner    record.Named[record.Person]
 	contacts []record.Named[record.Contact]
-	sessions map[string]string // where each session file moves to, by its path before, each from the repository's root
+	sessions map[string]string                   // where each session file moves to, by its path before, each from the repository's root
+	specs    map[record.SpecName]record.SpecName // the new name of each live spec renamed, by its name before
 }
 
 // newPeopleMove gives the owner a person's id, and each of the people
@@ -469,7 +520,7 @@ var oldParts = []oldPart{
 	{func(e record.Entry) bool { return e.Type == record.TypeQuestion && e.For == "" }, peopleMove.forOwner},
 	{func(e record.Entry) bool { return e.By == record.Claude && e.With == "" }, peopleMove.withOwner},
 	{func(e record.Entry) bool { return slices.ContainsFunc(placesOf(e), byDayPath) }, peopleMove.sectionsOfDays},
-	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, specPath) }, specsOutOfEvidence},
+	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, specPath) }, peopleMove.specsOutOfEvidence},
 	{func(e record.Entry) bool { return slices.ContainsFunc(e.Evidence, dayEvidence) }, peopleMove.movedSessions},
 }
 
@@ -584,8 +635,8 @@ func withPlaces(e record.Entry, f func(record.Place) record.Place) record.Entry 
 
 // specsOutOfEvidence names each spec e's evidence names by its path in
 // specs instead, by its name.
-func specsOutOfEvidence(_ peopleMove, e record.Entry) record.Entry {
-	e.Evidence, e.Specs = specsOutOf(e.Evidence, e.Specs)
+func (m peopleMove) specsOutOfEvidence(e record.Entry) record.Entry {
+	e.Evidence, e.Specs = m.specsOutOf(e.Evidence, e.Specs)
 	return e
 }
 
@@ -615,6 +666,10 @@ func (m peopleMove) did(n counts, moved map[string]string, left []string) string
 	}
 	for _, from := range slices.Sorted(maps.Keys(moved)) {
 		fmt.Fprintf(&did, "; renamed %s to %s", from, moved[from])
+	}
+	for _, from := range slices.Sorted(maps.Keys(m.specs)) {
+		fmt.Fprintf(&did, "; renamed %s to %s, as the built spec %s has its name, and the record names a spec by its name, live or built; "+
+			"the entries whose evidence named it name it %s", liveSpecFile(from), liveSpecFile(m.specs[from]), from.Built(), m.specs[from])
 	}
 	if len(m.sessions) > 0 {
 		fmt.Fprintf(&did, "; moved %s into %s/<year>/<month>/<day>-%s.md, as %s's", countOf(len(m.sessions), "session file"), project.SessionsDir, m.owner.ID, m.owner.Name)
