@@ -20,25 +20,31 @@ type (
 	// Contact is a contact's id: someone outside Ledger whose answer or word
 	// the record carries (D5pgvw).
 	Contact string
+	// Service is a service's id: something that isn't a person, such as a
+	// check on GitHub, holding access to an encrypted record with a key of
+	// its own, and named in no entry (D7nsx4).
+	Service string
 	// Holder is the id of one who may hold access to an encrypted record,
 	// which names their access file (D34w9t).
 	Holder string
 )
 
-// The letters a person's id and a contact's start with, before a digit
-// from 2 to 9 and four of randomChars (D2pdsm, D5pgvw).
+// The letters a person's id, a contact's and a service's start with, before
+// a digit from 2 to 9 and four of randomChars (D2pdsm, D5pgvw, D7nsx4).
 const (
 	personPrefix  = "p"
 	contactPrefix = "c"
+	servicePrefix = "s"
 )
 
 var (
 	personPattern  = regexp.MustCompile(`^` + personPrefix + randomTail + `$`)
 	contactPattern = regexp.MustCompile(`^` + contactPrefix + randomTail + `$`)
+	servicePattern = regexp.MustCompile(`^` + servicePrefix + randomTail + `$`)
 )
 
-// ErrNotAPersonID is returned, wrapped, for text that isn't a person's id
-// or a contact's.
+// ErrNotAPersonID is returned, wrapped, for text that isn't a person's id,
+// a contact's or a service's, as the one asked for.
 var ErrNotAPersonID = errors.New("not an id of the shape Ledger gives")
 
 // RandomPerson is a new person's id, drawn from the system's secure source
@@ -51,6 +57,12 @@ func RandomPerson() Person {
 // source of randomness.
 func RandomContact() Contact {
 	return Contact(randomID(contactPrefix, secureByte))
+}
+
+// RandomService is a new service's id, drawn from the system's secure
+// source of randomness.
+func RandomService() Service {
+	return Service(randomID(servicePrefix, secureByte))
 }
 
 // PersonFromName is the id made from name for a person, as the migration to
@@ -97,10 +109,18 @@ func ParseContactID(s string) (Contact, error) {
 	return Contact(s), nil
 }
 
-// CheckName refuses a name no one can go by, person or contact: none, once
-// spaces are trimmed; Claude's, as no one but Claude goes by it; and one
-// shaped as a person's or a contact's id, with *IDShapedError, as a name
-// given where an id may be would read as that id (D2pdsm).
+// ParseServiceID reads a service's id, refusing any other text.
+func ParseServiceID(s string) (Service, error) {
+	if !servicePattern.MatchString(s) {
+		return "", fmt.Errorf("%q is %w for a service, such as s4abcd", s, ErrNotAPersonID)
+	}
+	return Service(s), nil
+}
+
+// CheckName refuses a name nothing can go by, person, contact or service:
+// none, once spaces are trimmed; Claude's, as no one but Claude goes by it;
+// and one shaped as an id Ledger gives, with *IDShapedError, as a name given
+// where an id may be would read as that id (D2pdsm, D7nsx4).
 func CheckName(name string) error {
 	name = strings.TrimSpace(name)
 	switch {
@@ -109,30 +129,28 @@ func CheckName(name string) error {
 	case IsClaude(name):
 		return errors.New("no one but Claude goes by the name Claude")
 	case personPattern.MatchString(name):
-		return &IDShapedError{Name: name}
+		return &IDShapedError{Name: name, Of: "a person's"}
 	case contactPattern.MatchString(name):
-		return &IDShapedError{Name: name, Contact: true}
+		return &IDShapedError{Name: name, Of: "a contact's"}
+	case servicePattern.MatchString(name):
+		return &IDShapedError{Name: name, Of: "a service's"}
 	}
 	return nil
 }
 
-// IDShapedError is a name shaped as a person's id, or a contact's, which no
-// one can go by.
+// IDShapedError is a name shaped as an id Ledger gives, which nothing can go
+// by.
 type IDShapedError struct {
-	Name    string
-	Contact bool // shaped as a contact's id
+	Name string
+	Of   string // whose id it is shaped as: a person's, a contact's or a service's
 }
 
 func (e *IDShapedError) Error() string {
-	kind := "a person's"
-	if e.Contact {
-		kind = "a contact's"
-	}
-	return fmt.Sprintf("%s is shaped as %s id, and no one goes by an id as their name", e.Name, kind)
+	return fmt.Sprintf("%s is shaped as %s id, and no one goes by an id as their name", e.Name, e.Of)
 }
 
-// Named is an id with the name it goes by: a person, or a contact. The name
-// is a label, and the id what the record holds (D2pdsm).
+// Named is an id with the name it goes by: a person, a contact or a
+// service. The name is a label, and the id what the record holds (D2pdsm).
 type Named[T ~string] struct {
 	ID   T
 	Name string

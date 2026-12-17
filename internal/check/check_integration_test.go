@@ -1981,7 +1981,7 @@ func TestAHookSaysTheCommitOfAnOlderRecordIsRefused(t *testing.T) {
 
 	got, err := Checker{Git: git.Exec{}, Migrations: migrate.Migrations(), ByHook: true}.Check(t.Context(), r.project(), Index())
 
-	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 7, so the commit is refused: " + project.MigrateNow}}
+	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 8, so the commit is refused: " + project.MigrateNow}}
 	if err != nil || !reflect.DeepEqual(got.Problems, want) {
 		t.Errorf("Check(index) by a hook of a format 6 record = %+v, %v; want only %+v", got.Problems, err, want)
 	}

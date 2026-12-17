@@ -21,19 +21,20 @@ import (
 // people beyond them, by name.
 const PeopleFormat = 7
 
-// PeopleFile lists a project's people and contacts, from format 7, merged
-// by union as the log is, so two people joining on one day keep both
-// (D6qbqw). It is kept plain where the record is encrypted, so a machine
-// with no key can join.
+// PeopleFile lists a project's people and contacts, from format 7, and its
+// services, from format 8, merged by union as the log is, so two people
+// joining on one day keep both (D6qbqw). It is kept plain where the record
+// is encrypted, so a machine with no key can join.
 const PeopleFile = record.PeopleFile
 
-// Who are the people and the contacts PeopleFile lists.
+// Who are the people, the contacts and the services PeopleFile lists.
 type Who struct {
 	People   []record.Named[record.Person]
 	Contacts []record.Named[record.Contact]
+	Services []record.Named[record.Service]
 }
 
-// namedTOML is a contact as PeopleFile lists them.
+// namedTOML is a contact, or a service, as PeopleFile lists them.
 type namedTOML struct {
 	ID   string `toml:"id"`
 	Name string `toml:"name"`
@@ -52,17 +53,18 @@ type personTOML struct {
 type whoTOML struct {
 	People   []personTOML `toml:"people"`
 	Contacts []namedTOML  `toml:"contacts"`
+	Services []namedTOML  `toml:"services"`
 }
 
 // tomlDate is the name of the location the TOML decoder gives a time.Time
 // read from a date alone, such as 2026-12-17, with no time of day.
 const tomlDate = "date-local"
 
-// ParsePeople reads the people and the contacts from the text of
-// PeopleFile, naming every problem it finds: a key it doesn't know, a
-// contact's left among them, as only people leave; an id of the wrong shape
-// or listed twice; a name that's empty or Claude's; and a left that isn't
-// a date.
+// ParsePeople reads the people, the contacts and the services from the
+// text of PeopleFile, naming every problem it finds: a key it doesn't know,
+// a contact's left or a service's among them, as only people leave; an id
+// of the wrong shape or listed twice; a name that's empty or Claude's; and a
+// left that isn't a date.
 func ParsePeople(text []byte) (Who, error) {
 	var w whoTOML
 	meta, err := toml.Decode(string(text), &w)
@@ -81,7 +83,8 @@ func ParsePeople(text []byte) (Who, error) {
 		}
 	}
 	contacts, contactProblems := named("contacts", w.Contacts, record.ParseContactID)
-	problems = slices.Concat(problems, personProblems, contactProblems, twice(persons, contacts))
+	services, serviceProblems := named("services", w.Services, record.ParseServiceID)
+	problems = slices.Concat(problems, personProblems, contactProblems, serviceProblems, twice(persons, contacts, services))
 	if len(problems) > 0 {
 		errs := make([]error, len(problems))
 		for i, p := range problems {
@@ -89,7 +92,7 @@ func ParsePeople(text []byte) (Who, error) {
 		}
 		return Who{}, errors.Join(errs...)
 	}
-	return Who{People: persons, Contacts: contacts}, nil
+	return Who{People: persons, Contacts: contacts, Services: services}, nil
 }
 
 // personsNamed are people, each by their id and name, as a contact is read.
@@ -119,15 +122,42 @@ func leftOn(left any) (record.Date, error) {
 }
 
 // EncodePeople is the text of PeopleFile listing w: each person, then each
-// contact, one a line with a blank line after it, the last included. Git's
-// union merge then keeps both lines of two people added on one day whole,
-// and merges a rename beside another change, on two branches, listing each
-// id once: the blank lines keep each entry's change a hunk of its own.
+// contact, then each service, one a line with a blank line after it, the
+// last included. Git's union merge then keeps both lines of two people
+// added on one day whole, and merges a rename beside another change, on two
+// branches, listing each id once: the blank lines keep each entry's change
+// a hunk of its own.
 func EncodePeople(w Who) []byte {
+	b := bytes.NewBuffer(EncodeFormat7People(w))
+	b.WriteString("\n")
+	writeList(b, servicesKey, lines(w.Services))
+	return b.Bytes()
+}
+
+// EncodeFormat7People is the text of PeopleFile listing w as format 7 lists
+// them, as its migration writes it: each person, then each contact, as
+// EncodePeople writes them, and no services, which format 8 brings.
+func EncodeFormat7People(w Who) []byte {
 	var b bytes.Buffer
 	writeList(&b, "people", lines(w.People))
 	b.WriteString("\n")
 	writeList(&b, "contacts", lines(w.Contacts))
+	return b.Bytes()
+}
+
+// servicesKey is the key of the services' list in PeopleFile.
+const servicesKey = "services"
+
+// WithServices is text, the text of PeopleFile at format 7, with an empty
+// list of services after the rest, as EncodePeople writes one, and every
+// other line kept as written: as the migration to format 8 makes it.
+func WithServices(text []byte) []byte {
+	out := slices.Clone(text)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	b := bytes.NewBuffer(append(out, '\n'))
+	writeList(b, servicesKey, nil)
 	return b.Bytes()
 }
 
@@ -264,13 +294,13 @@ func named[T ~string](key string, list []namedTOML, parse func(string) (T, error
 	return out, problems
 }
 
-// twice are the problems of one person or contact listed twice, as a
-// union merge of one entry changed on both sides leaves them: an id on two
+// twice are the problems of one person, contact or service listed twice, as
+// a union merge of one entry changed on both sides leaves them: an id on two
 // lines, and a name both a person's and a contact's. Each names the lines,
-// to keep one. An entry whose id or name is a problem of its own is passed over, so
-// only that problem is named.
-func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact]) []string {
-	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts)), unread)
+// to keep one. An entry whose id or name is a problem of its own is passed
+// over, so only that problem is named.
+func twice(persons []record.Named[record.Person], contacts []record.Named[record.Contact], services []record.Named[record.Service]) []string {
+	all := slices.DeleteFunc(slices.Concat(asStrings(persons), asStrings(contacts), asStrings(services)), unread)
 	var problems []string
 	for i, n := range all {
 		if slices.ContainsFunc(all[:i], func(m record.Named[string]) bool { return m.ID == n.ID }) {

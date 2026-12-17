@@ -2,19 +2,24 @@ package settings
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// listed is the text of the people file listing Lee and Dalia, and counsel
-// among the contacts, as EncodePeople writes it: a blank line after each.
+// listed is the text of the people file listing Lee and Dalia, counsel
+// among the contacts and GitHub checks among the services, as EncodePeople
+// writes it: a blank line after each.
 const listed = "people = [\n" +
 	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
 	"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
 	"]\n\n" +
 	"contacts = [\n" +
 	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n\n" +
+	"services = [\n" +
+	"  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n" +
 	"]\n"
 
 // listedTight is listed as the people file was first written, with no
@@ -25,15 +30,19 @@ const listedTight = "people = [\n" +
 	"]\n\n" +
 	"contacts = [\n" +
 	"  { id = \"c7hw2d\", name = \"counsel\" },\n" +
+	"]\n\n" +
+	"services = [\n" +
+	"  { id = \"s4abcd\", name = \"GitHub checks\" },\n" +
 	"]\n"
 
 // listedWho is who listed lists.
 var listedWho = Who{
 	People:   []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p7dxw2", Name: "Dalia"}},
 	Contacts: []record.Named[record.Contact]{{ID: "c7hw2d", Name: "counsel"}},
+	Services: []record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks"}},
 }
 
-func TestEncodePeopleWritesEachPersonAndContactOneALineWithABlankLineAfter(t *testing.T) {
+func TestEncodePeopleWritesEachPersonContactAndServiceOneALineWithABlankLineAfter(t *testing.T) {
 	if got := string(EncodePeople(listedWho)); got != listed {
 		t.Errorf("EncodePeople() = %q, want %q", got, listed)
 	}
@@ -58,13 +67,15 @@ func TestParsePeopleReadsBackWhatEncodePeopleWrote(t *testing.T) {
 		{"Lee, Dalia and counsel", listedWho},
 		{"a name holding quotes and a tab", Who{People: []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee \"the first\"\tand \\ more"}}}},
 		{"one who has left", Who{People: []record.Named[record.Person]{{ID: "p4tq8n", Name: "Lee"}, {ID: "p3t6h5", Name: "Dana", Left: "2026-12-17"}}}},
+		{"a service alone", Who{Services: []record.Named[record.Service]{{ID: "s4abcd", Name: "GitHub checks"}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := ParsePeople(EncodePeople(tt.who))
 
-			if err != nil || len(got.People) != len(tt.who.People) || len(got.Contacts) != len(tt.who.Contacts) ||
-				(len(tt.who.People) > 0 && !reflect.DeepEqual(got.People, tt.who.People)) {
+			if err != nil || len(got.People) != len(tt.who.People) || len(got.Contacts) != len(tt.who.Contacts) || len(got.Services) != len(tt.who.Services) ||
+				(len(tt.who.People) > 0 && !reflect.DeepEqual(got.People, tt.who.People)) ||
+				(len(tt.who.Services) > 0 && !reflect.DeepEqual(got.Services, tt.who.Services)) {
 				t.Errorf("ParsePeople(EncodePeople(%+v)) = %+v, %v", tt.who, got, err)
 			}
 		})
@@ -153,6 +164,31 @@ func TestParsePeopleRefuses(t *testing.T) {
 			text: "people = [\n  { id = \"p4tq8n\", name = \"p7dxw2\" },\n]\n",
 			want: ".ledger/people.toml: people: p4tq8n: p7dxw2 is shaped as a person's id, and no one goes by an id as their name",
 		},
+		{
+			name: "a service's id not of a service's shape",
+			text: "services = [\n  { id = \"p4tq8n\", name = \"GitHub checks\" },\n]\n",
+			want: `.ledger/people.toml: services: "p4tq8n" is not an id of the shape Ledger gives for a service, such as s4abcd`,
+		},
+		{
+			name: "a service named Claude",
+			text: "services = [\n  { id = \"s4abcd\", name = \"Claude\" },\n]\n",
+			want: ".ledger/people.toml: services: s4abcd: no one but Claude goes by the name Claude",
+		},
+		{
+			name: "a name shaped as a service's id",
+			text: "services = [\n  { id = \"s4abcd\", name = \"s5bcde\" },\n]\n",
+			want: ".ledger/people.toml: services: s4abcd: s5bcde is shaped as a service's id, and no one goes by an id as their name",
+		},
+		{
+			name: "a service's id listed twice",
+			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\" },\n  { id = \"s4abcd\", name = \"CI\" },\n]\n",
+			want: ".ledger/people.toml: s4abcd is listed twice, as GitHub checks and CI: keep the line with the name they go by now",
+		},
+		{
+			name: "a service marked as having left",
+			text: "services = [\n  { id = \"s4abcd\", name = \"GitHub checks\", left = 2026-12-17 },\n]\n",
+			want: `.ledger/people.toml: unknown key "services.left"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -173,6 +209,9 @@ const withSam = "people = [\n" +
 	"]\n\n" +
 	"contacts = [\n" +
 	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n\n" +
+	"services = [\n" +
+	"  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n" +
 	"]\n"
 
 // Two people added on two branches sit together once git's union merges
@@ -191,12 +230,16 @@ func TestAddPersonWritesTheWholeFileWithABlankLineAfterEachEntry(t *testing.T) {
 				"]\n\n" +
 				"contacts = [\n" +
 				"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+				"]\n\n" +
+				"services = [\n" +
+				"  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n" +
 				"]\n",
 		},
 		{
 			"each list on one line",
 			"people = [{ id = \"p4tq8n\", name = \"Lee\" }, { id = \"p7dxw2\", name = \"Dalia\" }]\n" +
-				"contacts = [{ id = \"c7hw2d\", name = \"counsel\" }]\n",
+				"contacts = [{ id = \"c7hw2d\", name = \"counsel\" }]\n" +
+				"services = [{ id = \"s4abcd\", name = \"GitHub checks\" }]\n",
 		},
 	}
 	for _, tt := range tests {
@@ -214,11 +257,11 @@ func TestAddContactAddsTheListWhereThereIsNone(t *testing.T) {
 	tests := []struct {
 		name, text, want string
 	}{
-		{"no file", "", "people = [\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n"},
+		{"no file", "", "people = [\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n\nservices = [\n]\n"},
 		{
 			"people alone, with no line break at the end",
 			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]",
-			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n",
+			"people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n\n]\n\ncontacts = [\n  { id = \"c9zeuw\", name = \"accountant\" },\n\n]\n\nservices = [\n]\n",
 		},
 	}
 	for _, tt := range tests {
@@ -266,6 +309,9 @@ const withDaliaLeft = "people = [\n" +
 	"]\n\n" +
 	"contacts = [\n" +
 	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n\n" +
+	"services = [\n" +
+	"  { id = \"s4abcd\", name = \"GitHub checks\" },\n\n" +
 	"]\n"
 
 func TestMarkLeftKeepsTheLineAndAddsTheDayAsADate(t *testing.T) {
@@ -285,5 +331,49 @@ func TestMarkLeftRefusesAnIDNoneOfThePeopleHas(t *testing.T) {
 		if _, err := MarkLeft([]byte(listed), id, "2026-12-17"); err == nil || err.Error() != ".ledger/people.toml lists no one of the people as "+string(id) {
 			t.Errorf("MarkLeft(%s) error = %v, want it refused, as none of the people", id, err)
 		}
+	}
+}
+
+// listed7 is listed as format 7 lists it: no services, which format 8
+// brings.
+const listed7 = "people = [\n" +
+	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +
+	"  { id = \"p7dxw2\", name = \"Dalia\" },\n\n" +
+	"]\n\n" +
+	"contacts = [\n" +
+	"  { id = \"c7hw2d\", name = \"counsel\" },\n\n" +
+	"]\n"
+
+func TestEncodeFormat7PeopleWritesNoServices(t *testing.T) {
+	if got := string(EncodeFormat7People(listedWho)); got != listed7 {
+		t.Errorf("EncodeFormat7People() = %q, want %q", got, listed7)
+	}
+}
+
+// The migration to format 8 adds the services' list as EncodePeople writes
+// it, keeping every line before it as it is.
+func TestWithServicesAddsAnEmptyListAfterTheRest(t *testing.T) {
+	const services = "\nservices = [\n]\n"
+	tests := []struct {
+		name, text string
+	}{
+		{"as format 7 writes it", listed7},
+		{"as first written, with no blank lines", "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]\n\ncontacts = [\n]\n"},
+		{"by hand, with a comment and no line break at the end", "# who\npeople = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := string(WithServices([]byte(tt.text)))
+
+			if want := strings.TrimSuffix(tt.text, "\n") + "\n" + services; got != want {
+				t.Errorf("WithServices(%q) = %q, want %q", tt.text, got, want)
+			}
+			if _, err := ParsePeople([]byte(got)); err != nil {
+				t.Errorf("ParsePeople(WithServices(%q)) error = %v", tt.text, err)
+			}
+		})
+	}
+	if got, want := string(WithServices([]byte(listed7))), string(EncodePeople(Who{People: listedWho.People, Contacts: listedWho.Contacts})); got != want {
+		t.Errorf("WithServices(listed7) = %q, want what EncodePeople writes of the same people, %q", got, want)
 	}
 }

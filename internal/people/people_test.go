@@ -56,7 +56,7 @@ const theirPeople = "people = [\n" +
 	"  { id = \"" + dalia + "\", name = \"Dalia\" },\n\n" +
 	"]\n\ncontacts = [\n" +
 	"  { id = \"" + counsel + "\", name = \"counsel\" },\n\n" +
-	"]\n"
+	"]\n\nservices = [\n]\n"
 
 func newWorld(t *testing.T, beside string) *world {
 	t.Helper()

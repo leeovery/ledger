@@ -266,7 +266,7 @@ func whoJoins(people record.People, name string, machine record.Person, newPerso
 // ensureNewPerson refuses name for a new person of people, as ensureNew
 // does, and a person's id the project doesn't know, saying so.
 func ensureNewPerson(people record.People, name string) error {
-	if shaped, ok := errors.AsType[*record.IDShapedError](record.CheckName(name)); ok && !shaped.Contact {
+	if _, err := record.ParsePersonID(name); err == nil {
 		return &refusedError{
 			why: fmt.Sprintf("%s is a person's id, and no one of the project's people has it", name),
 			fix: "join with the name you go by, or with your id as " + settings.PeopleFile + " lists it",

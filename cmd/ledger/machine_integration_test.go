@@ -80,7 +80,7 @@ const peopleFile = ".ledger/people.toml"
 // root, and its people file, listing Lee alone.
 func writeLeeAlone(t *testing.T, root string) {
 	t.Helper()
-	write(t, filepath.Join(root, ".ledger.toml"), "format = 7\n")
+	write(t, filepath.Join(root, ".ledger.toml"), "format = 8\n")
 	write(t, filepath.Join(root, filepath.FromSlash(peopleFile)), leeAlone)
 }
 

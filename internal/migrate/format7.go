@@ -83,7 +83,7 @@ func applyFormat7(in Texts) (Change, error) {
 		Write: Texts{
 			record.LogPath:      log,
 			settings.File:       text,
-			settings.PeopleFile: settings.EncodePeople(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
+			settings.PeopleFile: settings.EncodeFormat7People(settings.Who{People: []record.Named[record.Person]{m.owner}, Contacts: m.contacts}),
 			attributes.File:     peopleAttributes(in[attributes.File]),
 		},
 		Move: make(map[string]string),

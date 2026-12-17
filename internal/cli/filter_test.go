@@ -39,7 +39,7 @@ func TestFilterKeepsGitsStdoutToTheProtocolAndSaysWhyItRefusesOnStderr(t *testin
 
 func TestFilterRefusingAPlainLineOfAnOlderRecordSaysItsMigrationWaits(t *testing.T) {
 	l := newLedger(t)
-	l.writes = 8
+	l.writes = 9
 	l.git.Stdout("rev-parse --path-format=absolute --git-path index", filepath.Join(l.root, ".git", "index")+"\n").Index(map[string]string{})
 	git := packets("git-filter-client", "version=2") + packets("capability=clean", "capability=smudge") +
 		packets("command=clean", "pathname=.ledger/now.md") + packets("a plain line")
@@ -48,7 +48,7 @@ func TestFilterRefusingAPlainLineOfAnOlderRecordSaysItsMigrationWaits(t *testing
 
 	wantErr := "ledger: can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored\nfix: " + migrationWaits + "\n"
 	if code != 0 || stderr != wantErr {
-		t.Errorf("ledger filter with no key, cleaning a plain line of a format 7 record, by a Ledger writing format 8 = %d, stdout %q, stderr %q; want 0 and %q",
+		t.Errorf("ledger filter with no key, cleaning a plain line of a format 8 record, by a Ledger writing format 9 = %d, stdout %q, stderr %q; want 0 and %q",
 			code, stdout, stderr, wantErr)
 	}
 }
