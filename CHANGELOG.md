@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-17
+
+Run the same check on GitHub that runs on your machine, on every pull request.
+
+✨ Added
+- `ledger github on` and `ledger github off` — set up or remove a GitHub check that runs `ledger check` on each pull request and each push to the default branch, with the key kept only as a repository secret on an encrypted record.
+- `ledger service add` and `ledger service remove` — give a service, such as a check on GitHub, its own key to an encrypted record, and take it away again.
+- `ledger check --commit REV --since BASE` — judges every commit a pull request or push brings, as the pre-push check does on your machine.
+- `ledger access list` marks services, and a new project key now locks the ring for each service too.
+- `ledger encrypt on` tells you to run `ledger github on` again when the GitHub check was set up while the record was plain.
+
+🔧 Changed
+- Record format is now 8 — run `ledger migrate` to add the empty services list to `.ledger/people.toml`.
+- `ledger migrate` rewrites the GitHub workflow to install this Ledger, so the check reads the new format.
+- `ledger check` on a record locked on this machine now still judges what stays plain, such as the people file, access files, file names and merge access, instead of skipping everything.
+- `ledger check` no longer reports git hooks as off when run on GitHub Actions.
+- A person, a contact and a service can never share a name.
+- `ledger access remove`, `ledger leave` and merge rotation refuse to leave the people without an access file of their own — a service's access file never counts.
+- Ledger now also undoes its work when stopped by SIGTERM or SIGHUP, not only Ctrl-C.
+
 ## [0.8.0] - 2026-12-17
 
 Several people can now work on one design record as equals, each in their own Claude sessions.
