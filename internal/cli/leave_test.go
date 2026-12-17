@@ -42,6 +42,46 @@ func TestLeaveMarksTheirLineAndSaysWhatIsLeftToCommit(t *testing.T) {
 	}
 }
 
+// Encryption turned off keeps each access file cut to its public key, and
+// each request; leaving takes them, so turning it on again locks nothing for
+// them (D3nyz2).
+func TestLeaveOfAPlainRecordTakesTheAccessFileAndRequestKept(t *testing.T) {
+	l := newLedger(t)
+	kept := map[string]string{".ledger/access/" + dalia: "recipient: " + publicKey(t) + "\n", ".ledger/access/" + dalia + ".request": "recipient: " + publicKey(t) + "\n"}
+	for path, text := range kept {
+		write(t, filepath.Join(l.root, filepath.FromSlash(path)), text)
+	}
+	l.git.Stdout(stagePeople, "").Stdout("add -- :(top,literal).ledger/access", "").Index(kept)
+
+	code, stdout, stderr := l.run(t.Context(), "", "leave", "Dalia")
+
+	want := "marked Dalia as having left, on 2026-12-11, in .ledger/people.toml, and staged it\n" +
+		"removed .ledger/access/" + dalia + ", Dalia's access file, and .ledger/access/" + dalia + ".request, the request beside it, answered\n" +
+		"staged .ledger/access/\n" +
+		"next: commit .ledger/people.toml and .ledger/access/, and push\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger leave Dalia, her files kept = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
+// The check's fix for the access file of one who has left, as a grant
+// merged after they left leaves it, is ledger access remove, on a plain
+// record too.
+func TestAccessRemoveTakesTheKeptFilesOfOneWhoHasLeftFromAPlainRecord(t *testing.T) {
+	l := newLedger(t)
+	l.markDaliaLeft()
+	kept := map[string]string{".ledger/access/" + dalia: "recipient: " + publicKey(t) + "\n"}
+	write(t, filepath.Join(l.root, ".ledger", "access", dalia), kept[".ledger/access/"+dalia])
+	l.git.Stdout("add -- :(top,literal).ledger/access", "").Index(kept)
+
+	code, stdout, stderr := l.run(t.Context(), "", "access", "remove", "Dalia")
+
+	want := "removed .ledger/access/" + dalia + ", Dalia's access file\nstaged .ledger/access/\nnext: commit .ledger/access/, and push\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger access remove Dalia, Dalia having left = %d, stdout %q, stderr %q; want 0, %q and nothing", code, stdout, stderr, want)
+	}
+}
+
 func TestLeaveWithNoNameIsAUsageError(t *testing.T) {
 	l := newLedger(t)
 
@@ -80,8 +120,8 @@ func TestReadersPrintOneWhoHasLeftWithTheMarkAndJSONKeepsTheirID(t *testing.T) {
 	if !strings.Contains(list, "Q1 ") || !strings.Contains(list, "for Dalia (left)") {
 		t.Errorf("ledger list --for Dalia, Dalia having left:\n%s\nwant Q1, for Dalia (left)", list)
 	}
-	if !strings.Contains(overview, "waiting on Dalia (left):\nopen questions for Dalia (left): Q1\n") {
-		t.Errorf("ledger overview at Dalia's keyboard, Dalia having left:\n%s\nwant what waits on Dalia (left)", overview)
+	if !strings.Contains(overview, "waiting on Dalia:\nopen questions for Dalia: Q1\n") {
+		t.Errorf("ledger overview at Dalia's keyboard, Dalia having left:\n%s\nwant what waits on Dalia, named as the person at the keyboard is, by their bare name", overview)
 	}
 	var shown struct {
 		Entry struct {
@@ -104,10 +144,10 @@ func TestTheSummaryListsWhatWaitsOnEachWhoHasLeftByID(t *testing.T) {
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
 
-	if want := "\nleft, with open questions for Dalia (left): Q1; Claude's calls from their sessions, not agreed: D1\n"; !strings.Contains(summary, want) {
+	if want := "\nDalia has left: open questions for them: Q1; Claude's calls from their sessions, not agreed: D1; hand each on, as ledger agent people says\n"; !strings.Contains(summary, want) {
 		t.Errorf("ledger agent, Dalia having left with Q1 and D1 waiting on her:\n%s\nwant it to hold %q", summary, want)
 	}
-	if want := ".ledger/sessions/2026/12/01-" + dalia + ".md (Dalia (left))"; !strings.Contains(summary, want) {
+	if want := ".ledger/sessions/2026/12/01-" + dalia + ".md (Dalia, left)"; !strings.Contains(summary, want) {
 		t.Errorf("ledger agent, Dalia having left:\n%s\nwant her session file named %q", summary, want)
 	}
 }
@@ -122,7 +162,7 @@ func TestTheSummaryListsCallsAloneOfOneWhoHasLeftWithNoQuestions(t *testing.T) {
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
 
-	if want := "\nleft, with Claude's calls from the sessions of Dalia (left), not agreed: D1\n"; !strings.Contains(summary, want) {
+	if want := "\nDalia has left: Claude's calls from their sessions, not agreed: D1; hand each on, as ledger agent people says\n"; !strings.Contains(summary, want) {
 		t.Errorf("ledger agent, Dalia having left with D1 waiting on her:\n%s\nwant it to hold %q", summary, want)
 	}
 }
@@ -133,7 +173,7 @@ func TestTheSummarySaysNothingOfOneWhoHasLeftWithNothingWaiting(t *testing.T) {
 
 	_, summary, _ := l.run(t.Context(), "", "agent")
 
-	if strings.Contains(summary, "\nleft, ") {
+	if strings.Contains(summary, "has left") {
 		t.Errorf("ledger agent, Dalia having left with nothing waiting:\n%s\nwant no line for her", summary)
 	}
 }
@@ -147,9 +187,12 @@ func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftSaysSoAndHowTheyComeBack(t *testi
 	code, _, added := l.run(t.Context(), dec(), "add")
 
 	const why = "this machine's person, Dalia, left the project on 2026-12-05, so nothing new is recorded in their name"
-	const fix = "if Dalia is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push, then join with ledger join --name Dalia"
-	if want := "# Where the record stands\nat the keyboard: Dalia (left)\n" + why + "\nfix: " + fix + "\n"; !strings.HasPrefix(summary, want) {
+	const fix = "if Dalia is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dalia"
+	if want := "# Where the record stands\nat the keyboard: Dalia\n" + why + "\nfix: " + fix + "\n"; !strings.HasPrefix(summary, want) {
 		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant it opening %q", summary, want)
+	}
+	if want := "speak to Dalia by name"; !strings.Contains(summary, want) || strings.Contains(summary, "Dalia (left) by name") {
+		t.Errorf("ledger agent at the keyboard of Dalia, who has left:\n%s\nwant the practice to %q, by the bare name", summary, want)
 	}
 	if want := "ledger: " + why + "\nfix: " + fix + "\n"; code != 1 || added != want {
 		t.Errorf("ledger add at Dalia's keyboard, Dalia having left = %d, stderr %q; want 1 and %q", code, added, want)
@@ -175,8 +218,52 @@ func TestAddRefusesANewEntryNamingOneWhoHasLeft(t *testing.T) {
 	code, _, stderr := l.run(t.Context(), entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?"), "for", q("Dalia")), "add")
 
 	want := "ledger: new entry: for names Dalia, who left the project on 2026-12-05: a new entry names only Claude and the people still on it\n" +
-		"fix: name one of the people still on the project, or Claude; if Dalia is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push\n"
+		"fix: name one of the people still on the project, or Claude; if Dalia is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dalia\n"
 	if code != 1 || stderr != want || read(t, l.root, ".ledger/record.jsonl") != "" {
 		t.Errorf("ledger add of a question for Dalia, who has left = %d, stderr %q; want 1, %q, and nothing written", code, stderr, want)
+	}
+}
+
+// leeLeft marks Lee, the machine's person, in l's people file, as having
+// left on 5 Dec.
+func (l *ledger) leeLeft() {
+	l.t.Helper()
+	write(l.t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), strings.Replace(thePeople, `name = "Lee" }`, `name = "Lee", left = 2026-12-05 }`, 1))
+}
+
+// One who has left reads nothing recorded after, so asking for access, the
+// lock's fix, would be refused: the summary and add say only that they've
+// left, with its fix.
+func TestALockedRecordAtTheKeyboardOfOneWhoHasLeftSaysOnlyThatTheyHaveLeft(t *testing.T) {
+	l, key := lockedLedger(t)
+	l.leeLeft()
+
+	_, summary, _ := l.run(t.Context(), "", "agent")
+	code, _, added := l.run(t.Context(), dec(), "add")
+
+	const why = "this machine's person, Lee, left the project on 2026-12-05, so nothing new is recorded in their name"
+	const fix = "if Lee is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Lee"
+	want := "# Where the record stands\nat the keyboard: Lee\n" + why + "\nfix: " + fix + "\n" +
+		"the record is locked on this machine, so the summary leaves out what the record holds until it opens here: " + lockedAt(key) + "\nread first:"
+	if !strings.HasPrefix(summary, want) {
+		t.Errorf("ledger agent, locked, at the keyboard of Lee, who has left:\n%s\nwant it opening %q, with no fix asking for access", summary, want)
+	}
+	if want := "ledger: " + why + "\nfix: " + fix + "\n"; code != 1 || added != want {
+		t.Errorf("ledger add, locked, at Lee's keyboard, Lee having left = %d, stderr %q; want 1 and %q", code, added, want)
+	}
+}
+
+func TestShowOfACallFromTheSessionOfOneWhoHasLeftSaysItWaitsOnNoOne(t *testing.T) {
+	l := newLedger(t)
+	l.git.Stdout(personRead, "global\t"+dalia+"\n")
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "01-"+dalia+".md"), session)
+	l.add(dec("by", q("Claude"), "said", `{"day":"2026-12-01","heading":"the-ipad-key"}`))
+	l.git.Stdout(personRead, "global\t"+lee+"\n")
+	l.markDaliaLeft()
+
+	_, shown, _ := l.run(t.Context(), "", "show", "D1")
+
+	if want := "Claude's call, not yet agreed: Dalia, whose session made it, has left, so it waits on no one, and any of the people may agree it\n"; !strings.Contains(shown, want) {
+		t.Errorf("ledger show D1, a call from Dalia's session, Dalia having left:\n%s\nwant it to hold %q", shown, want)
 	}
 }

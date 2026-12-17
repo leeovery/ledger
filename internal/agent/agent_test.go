@@ -114,6 +114,10 @@ func TestPeopleMarksSomeoneLeavingAndNeverTakesTheirLineOut(t *testing.T) {
 		"Never take a person's line out of people.toml",
 		`{ id = "p3t6h5", name = "Dana", left = 2026-12-17 },`,
 		"Each open question goes to whoever Sam says, with an assign entry.",
+		"It takes their access file and their request too, on every record",
+		"its fix is `ledger access remove NAME`",
+		`Its fix is to put the line back as it was, with "left" if they had left, or else to run ` + "`ledger leave NAME`",
+		"a branch of theirs, made while they were on the project, merges as any other",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("People() never says %q", want)
@@ -128,6 +132,8 @@ func TestPeopleChangesANameByHandKeepingTheLayout(t *testing.T) {
 		"A name is changed by hand in .ledger/people.toml: there is no command for it.",
 		"each person and contact on one line, with a blank line after it, and both lists written even when empty",
 		"Keep the line with the name they go by now",
+		`keep one line holding both: the name they go by now, and "left" with the earlier day`,
+		"Two leavings on different days get the same mend.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("People() never says %q", want)
@@ -148,6 +154,22 @@ func TestEncryptionTurnsItOnAndChangesAccessOnlyOnTheWordOfThePersonAtTheKeyboar
 		`[filter "ledger"]`,
 		"A key file, or what it holds: never committed",
 		"Only a public key goes on a command line",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Encryption() never says %q", want)
+		}
+	}
+}
+
+func TestEncryptionHoldsNoAccessForSomeoneWhoHasLeft(t *testing.T) {
+	got := agent.Encryption("Sam")
+
+	for _, want := range []string{
+		"A person who has left reads nothing recorded after.",
+		"Someone who has left holds no access file and no request.",
+		"The fix is `ledger access remove NAME`",
+		"An access file one side deleted, as its person left, stays deleted",
+		"If the summary says this machine's person has left, it gives no fix for access",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Encryption() never says %q", want)

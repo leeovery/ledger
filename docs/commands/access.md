@@ -71,17 +71,27 @@ Nothing is encrypted again. Each line keeps the project key it was sealed with u
 
 New lines seal with the new key on your machine at once. On other machines, they do so once the commit reaches the default branch, and they have fetched it.
 
-Key changes on two branches at once conflict on the access files. To settle it, take both rings, then change the key again with `ledger access rotate`.
+Key changes on two branches at once conflict on the access files. To settle it, take both rings, then change the key again with `ledger access rotate`. If one side deleted an access file because its person left, keep it deleted with `git rm`.
 
 ## Someone leaving the project
 
-If someone leaves the project, run `ledger leave Dana` instead. It takes their access file, or their request, and makes a new project key, as `ledger access remove` does. It also marks their line in `.ledger/people.toml` as having left, so their name stays on what they made. [`ledger leave`: mark someone as having left the project](leave.md) shows it.
+If someone leaves the project, run `ledger leave Dana` instead. It takes their access file and their request, and makes a new project key, as `ledger access remove` does. It also marks their line in `.ledger/people.toml` as having left, so their name stays on what they made. [`ledger leave`: mark someone as having left the project](leave.md) shows it.
+
+Someone who has left holds no access file and no request. If a grant merged from an older branch brings one back, `ledger check` and every command here refuse it. `ledger access remove Dana` then takes it, and a request of theirs too, even on a record kept plain:
+
+```text
+removed .ledger/access/p57dyh, Dana's access file
+made the project key 7f5a65fc, and locked the ring again for Sam
+staged .ledger/access/
+next: commit .ledger/access/, and push
+new lines seal with 7f5a65fc here at once, and on other machines once it reaches the default branch
+```
 
 A line is never taken out of `people.toml` by hand. If one is, every command here refuses the access file still named by their id:
 
 ```text
 ledger: .ledger/access/p57dyh is an access file of p57dyh, whom .ledger/people.toml doesn't list, and a person's line never leaves it
-fix: put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave p57dyh; then run the command again
+fix: put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p57dyh; then run the command again
 ```
 
 ## Requests give no access
@@ -133,7 +143,7 @@ fix: Pat joins first, on their own machine, with ledger join --name NAME, which 
 - with `KEY`, someone who has asked already, whose request you grant instead;
 - without `KEY`, someone who hasn't asked.
 
-`ledger access remove` refuses someone with no access file. It refuses the last access file too, because no one could read the record without it. A request beside it doesn't count:
+`ledger access remove` refuses someone still on the project with no access file, and someone who has left holding neither file. It refuses the last access file too, because no one could read the record without it. A request beside it doesn't count:
 
 ```text
 ledger: Sam's is the only access file, and taking it away would lock everyone out of the record

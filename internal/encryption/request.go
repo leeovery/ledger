@@ -139,16 +139,18 @@ func (a Access) Grant(ctx context.Context, p project.Project, held []age.Identit
 	return Changed{Locked: []record.Person{person.ID}, Granted: true}, nil
 }
 
-// Waiting are the people of p who have asked for access, each by their
-// request, in the order the files are named. It refuses as List does.
+// Waiting are the people of p still on the project who have asked for
+// access, each by their request, in the order the files are named: one who
+// has left is granted nothing (D3nyz2). It refuses as List does.
 func (a Access) Waiting(p project.Project) ([]record.Person, error) {
 	holders, err := a.List(p)
 	if err != nil {
 		return nil, err
 	}
+	people := p.Rules().People
 	var out []record.Person
 	for _, h := range holders {
-		if h.Request {
+		if h.Request && !people.HasLeft(h.Person) {
 			out = append(out, h.Person)
 		}
 	}

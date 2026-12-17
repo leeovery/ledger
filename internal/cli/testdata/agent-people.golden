@@ -41,12 +41,13 @@ When the summary says to onboard first, this machine's person isn't one of the p
 
 ## Leaving
 - When someone leaves the project, run `ledger leave NAME` once Lee says to. Their line in people.toml stays, its id and name kept, and gains the day they left. So every entry, list and summary naming them still shows their name, as "Dana (left)".
-- In an encrypted project, it also takes their access, or their request, and makes a new project key, so their key opens nothing recorded after. Their key still opens every line sealed before, until that line changes: leaving works forward.
+- It takes their access file and their request too, on every record, since encryption turned off keeps them. In an encrypted project, it also makes a new project key, so a person who has left reads nothing recorded after. Their key still opens every line sealed before, until that line changes: leaving works forward.
 - Commit what it says, people.toml, and .ledger/access/ where it changed, then push.
 - It refuses the person at the keyboard, whom someone else marks; a contact; Claude; and someone who has left already.
-- Never take a person's line out of people.toml: every entry naming them needs it. The check refuses an id the record uses that people.toml doesn't list, and its fix is to put the line back and run `ledger leave NAME`.
-- Their entries stay valid, but no new entry names them in "by", "for" or "agreed".
-- The summary lists what waits on people who have left. Bring it to Lee. Each open question goes to whoever Lee says, with an assign entry. Each of Claude's calls from their sessions waits on no one now: any person may agree it, or replace or withdraw it, as "Who speaks" in `ledger agent` says.
+- Someone who has left holds no access file and no request. A grant from a branch cut before they left can bring one back when it merges: the check refuses it, and its fix is `ledger access remove NAME`.
+- Never take a person's line out of people.toml: every entry naming them needs it. The check refuses an id the record uses that people.toml doesn't list. Its fix is to put the line back as it was, with "left" if they had left, or else to run `ledger leave NAME`.
+- Their entries stay valid, and a branch of theirs, made while they were on the project, merges as any other. No new entry names them in "by", "for" or "agreed".
+- The summary lists what waits on each person who has left, as "Dana has left: ...". Bring it to Lee. Each open question goes to whoever Lee says, with an assign entry. Each of Claude's calls from their sessions waits on no one now: any person may agree it, or replace or withdraw it, as "Who speaks" in `ledger agent` says.
 {"type":"assign","by":"Lee","said":"billing","ids":["Q9fz2c"],"for":"Lee"}
 - Someone who comes back joins again by their name. Join refuses them until "left" is taken off their line: take it off, commit and push, then join.
 
@@ -70,4 +71,5 @@ contacts = [
 ```
 
 - One person renamed two ways on two branches is listed twice after the merge, and every command refuses until one line is kept. Keep the line with the name they go by now, asking Lee if it isn't plain, and delete the other.
+- Where either line carries "left", as a rename on one branch and a leaving on another leave them, keep one line holding both: the name they go by now, and "left" with the earlier day. Two leavings on different days get the same mend. Never drop "left": that would undo the leaving.
 - Commit people.toml and push.

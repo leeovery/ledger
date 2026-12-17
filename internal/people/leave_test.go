@@ -57,8 +57,8 @@ func TestLeaveMarksTheLineWithTheDayKeepingItsIDAndNameAndStagesIt(t *testing.T)
 			if got, want := w.people(t), daliaLeft("2026-12-17"); got != want {
 				t.Errorf("people file after Leave(%q) = %q, want %q", name, got, want)
 			}
-			if !slices.Contains(w.ran(), stagePeople) || len(access.took) != 0 {
-				t.Errorf("Leave(%q) of a record kept plain ran %q and took access from %v; want the people file staged, and no access touched", name, w.ran(), access.took)
+			if !slices.Contains(w.ran(), stagePeople) || !slices.Equal(access.took, []record.Person{dalia}) {
+				t.Errorf("Leave(%q) of a record kept plain ran %q and took access from %v; want the people file staged, and Dalia's access taken, as encryption turned off keeps it", name, w.ran(), access.took)
 			}
 		})
 	}
@@ -119,7 +119,7 @@ func TestLeaveRefusesAndWritesNothing(t *testing.T) {
 		{
 			name: "from a machine whose person has left", people: daliaLeft("2026-12-01"), machine: dalia, leaves: "Lee",
 			want:    "this machine's person, Dalia, left the project on 2026-12-01, so nothing new is recorded in their name",
-			wantFix: "if Dalia is back on the project, take left = 2026-12-01 off their line in .ledger/people.toml, commit it and push, then join with ledger join --name Dalia",
+			wantFix: "if Dalia is back on the project, take left = 2026-12-01 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dalia",
 		},
 	}
 	for _, tt := range tests {
@@ -148,14 +148,16 @@ func TestLeaveRefusesAndWritesNothing(t *testing.T) {
 }
 
 func TestJoinRefusesOneWhoHasLeftSayingHowTheyComeBack(t *testing.T) {
+	const elsewhere = "Dalia left the project on 2026-12-01, and only the people still on it join or hold access"
 	tests := []struct {
 		name    string
 		machine string
 		joins   string
+		want    string
 	}{
-		{"by name, on a machine with no person", "", "Dalia"},
-		{"by id, on a machine with no person", "", dalia},
-		{"on their own machine", dalia, "Dalia"},
+		{"by name, on a machine with no person", "", "Dalia", elsewhere},
+		{"by id, on a machine with no person", "", dalia, elsewhere},
+		{"on their own machine", dalia, "Dalia", "this machine's person, Dalia, left the project on 2026-12-01, so nothing new is recorded in their name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,10 +169,9 @@ func TestJoinRefusesOneWhoHasLeftSayingHowTheyComeBack(t *testing.T) {
 
 			_, err := w.joiner(needed()).Join(t.Context(), w.project(t), people.Join{Name: tt.joins})
 
-			want, wantFix := "Dalia left the project on 2026-12-01, and only the people still on it join",
-				"if Dalia is back on the project, take left = 2026-12-01 off their line in .ledger/people.toml, commit it and push, then join"
-			if err == nil || err.Error() != want || fixOf(err) != wantFix {
-				t.Errorf("Join(%s) = %v, fix %q; want %q, fix %q", tt.joins, err, fixOf(err), want, wantFix)
+			wantFix := "if Dalia is back on the project, take left = 2026-12-01 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dalia"
+			if err == nil || err.Error() != tt.want || fixOf(err) != wantFix {
+				t.Errorf("Join(%s) = %v, fix %q; want %q, fix %q", tt.joins, err, fixOf(err), tt.want, wantFix)
 			}
 			if slices.ContainsFunc(w.ran(), func(c string) bool { return strings.HasPrefix(c, "config --global --replace-all") || c == stagePeople }) {
 				t.Errorf("Join(%s), refused, ran %q; want nothing set or staged", tt.joins, w.ran())

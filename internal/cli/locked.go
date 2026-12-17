@@ -119,16 +119,25 @@ func (e *lockedError) Error() string {
 }
 
 // ensureUnlocked refuses command, which writes p's record, where the record
-// is locked on this machine.
+// is locked on this machine: as the machine's person has left, where they
+// have, as asking for access, the lock's fix, would only be refused
+// (D3nyz2); as locked otherwise.
 func ensureUnlocked(ctx context.Context, deps Deps, p project.Project, command string) error {
 	lock, err := p.LockOnDisk(ctx, keyring(deps, p))
 	if err != nil {
 		return err
 	}
-	if lock.Locked() {
-		return &lockedError{command: command, lock: lock, AccessFix: p.AccessFix()}
+	if !lock.Locked() {
+		return nil
 	}
-	return nil
+	// A machine's person git's config can't give leaves the lock's refusal
+	// to stand, as it did before anyone could leave.
+	if keyboard, _, err := p.Keyboard(ctx, deps.Git); err == nil {
+		if left, ok := errors.AsType[*record.LeftError](p.Rules().People.Joined(keyboard)); ok {
+			return left
+		}
+	}
+	return &lockedError{command: command, lock: lock, AccessFix: p.AccessFix()}
 }
 
 // beforeTheirMigration is err, where it names someone who isn't one of the
@@ -214,12 +223,13 @@ func readMyAccess(deps Deps, p project.Project, me keyboard) myAccess {
 // whose file is for a key on another machine brings that key here, never
 // making another (D101). Each command names them as people.Handle does. A
 // record at an older format gets access only once it is migrated, which the
-// summary says after.
+// summary says after; and one who has left gets none, as the summary says
+// before (D3nyz2).
 func writeLocked(out *lines, st standingView, folder keys.Folder) {
 	me, mine := st.me, st.mine
 	out.say("%s, so the summary leaves out what the record holds until it opens here: %s", project.LockedHere, st.lock.Where())
 	switch {
-	case st.older:
+	case st.older, me.left():
 	case !me.known:
 		out.say("fix: joining asks for access too, with your key or one it makes, for someone with access to grant; %s", keysAt(folder))
 	case mine.stands == accessNone:

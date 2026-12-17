@@ -40,17 +40,18 @@ type Leave struct {
 type Gone struct {
 	// Person is who left, marked with the day.
 	Person record.Named[record.Person]
-	// Access is the access taken away, and the project key made; zero for a
-	// record kept plain.
+	// Access is the access taken away, and the project key made, where any
+	// was.
 	Access encryption.Changed
 }
 
 // Leave marks the one of p's people in.Name names as having left today: their
 // line in the people file keeps its id and name, and gains the day, so every
-// entry naming them still prints their name (D3nyz2). Where p's record is
-// encrypted, it first takes away their access file, or their request, and
-// makes a new project key, as encryption.Access.Revoke does, so they read
-// nothing recorded after, and leaving can't come before the access goes.
+// entry naming them still prints their name (D3nyz2). It first takes away
+// their access file and their request, on every record, as encryption
+// turned off keeps them, and, where p's record is encrypted, makes a new
+// project key, as encryption.Access.Revoke does: they read nothing recorded
+// after, and leaving can't come before the access goes.
 // It stages what it writes, and commits nothing (D123). It refuses, before
 // writing anything, a record of another format than the one this Ledger
 // writes; a machine whose person isn't one of the people still on the
@@ -74,16 +75,13 @@ func (l Leaver) Leave(ctx context.Context, p project.Project, in Leave) (Gone, e
 		return Gone{}, err
 	}
 	var gone Gone
-	if p.Settings.Encrypt {
-		if gone.Access, err = l.Access.Revoke(ctx, p, in.Held, person); err != nil {
-			return Gone{}, err
-		}
+	if gone.Access, err = l.Access.Revoke(ctx, p, in.Held, person); err != nil {
+		return Gone{}, err
 	}
 	person.Left = record.DateOf(l.Now())
 	err = editPeople(ctx, p, l.Git, func(text []byte) ([]byte, error) { return settings.MarkLeft(text, person.ID, person.Left) })
-	if err != nil && p.Settings.Encrypt {
-		return Gone{}, fmt.Errorf("took %s's access away, with the project key %s, and staged it, but can't mark them as having left in %s: %w",
-			person.Name, gone.Access.Key, settings.PeopleFile, err)
+	if err != nil && gone.Access.Any() {
+		return Gone{}, fmt.Errorf("took %s's access away, and staged it, but can't mark them as having left in %s: %w", person.Name, settings.PeopleFile, err)
 	}
 	if err != nil {
 		return Gone{}, fmt.Errorf("mark %s as having left in %s: %w", person.Name, settings.PeopleFile, err)
@@ -107,7 +105,7 @@ func whoLeaves(people record.People, name string, keyboard record.Person) (recor
 	case len(found) > 1:
 		_, err := people.Person("NAME", name)
 		return record.Named[record.Person]{}, err
-	case found[0].Left != "":
+	case found[0].HasLeft():
 		return record.Named[record.Person]{}, &refusedError{why: fmt.Sprintf("%s left the project already, on %s", found[0].Name, found[0].Left)}
 	case found[0].ID == keyboard:
 		return record.Named[record.Person]{}, &refusedError{

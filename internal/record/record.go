@@ -133,28 +133,35 @@ func (r Rules) agreer(who Person) (Person, error) {
 }
 
 // EnsurePeople refuses e where it names, by id, someone who isn't one of the
-// people now, in by, for, agreed or with, Claude aside in by and for, or
-// one who has left, with *LeftError (D3nyz2); or someone who isn't one of
-// the contacts now, in ask or from. A said or cites is no such name: the
-// session file it names stays its person's once they leave. Its callers
-// hold only a new entry to it: one already in the record keeps whoever it
-// names, though they have since left (D90).
+// people now, in by, for, agreed or with, Claude aside in by and for; or
+// someone who isn't one of the contacts now, in ask or from. A said or cites
+// is no such name: the session file it names stays its person's once they
+// leave. Its callers hold only a new line to it: one already in the record
+// keeps whoever it names (D90). One of the people who has left is still one
+// of them, so a line made while they were on the project merges in after
+// they leave; only add holds a new entry to those still on it, as
+// EnsureStaying does.
 func (r Rules) EnsurePeople(e Entry) error {
 	for _, n := range e.persons() {
-		if n.who == "" || (n.claude && n.who == Claude) {
-			continue
-		}
-		who, ok := r.People.person(n.who)
-		switch {
-		case !ok:
+		if n.who != "" && (!n.claude || n.who != Claude) && !r.People.Has(n.who) {
 			return &UnknownNameError{Field: n.field, Word: string(n.who), OrClaude: n.claude}
-		case who.Left != "":
-			return &LeftError{Field: n.field, Person: who, Handle: r.People.Handle(string(who.ID))}
 		}
 	}
 	for _, n := range e.contacts() {
 		if n.who != "" && !r.People.HasContact(n.who) {
 			return &UnknownNameError{Field: n.field, Word: string(n.who), Contact: true}
+		}
+	}
+	return nil
+}
+
+// EnsureStaying refuses e, a new entry, with *LeftError, where it names one
+// of the people who has left, in by, for, agreed or with (D3nyz2).
+func (r Rules) EnsureStaying(e Entry) error {
+	for _, n := range e.persons() {
+		if left := r.People.left(n.who); left != nil {
+			left.Field = n.field
+			return left
 		}
 	}
 	return nil

@@ -63,17 +63,36 @@ type Changed struct {
 	Granted bool
 }
 
-// List is p's access files and requests, in the order of their names. It
-// refuses a project whose record isn't encrypted, and as reading
-// .ledger/access does.
+// Any reports whether c changed anything: a file removed, or a project
+// key made.
+func (c Changed) Any() bool { return c.Key != "" || c.Removed != "" || len(c.Locked) > 0 }
+
+// List is p's access files and requests, in the order of their names,
+// those of the people who have left among them, so they show until taken
+// away. It refuses a project whose record isn't encrypted, and as reading
+// .ledger/access does, but for those of the people who have left.
 func (a Access) List(p project.Project) ([]Holder, error) {
 	if err := ensureEncrypted(p); err != nil {
 		return nil, err
 	}
-	entries, err := readAccess(p)
+	listed, err := listAccess(p)
 	if err != nil {
 		return nil, err
 	}
+	stayed := listed
+	stayed.Departed = nil
+	if refused := stayed.Refused(); len(refused) > 0 {
+		return nil, faulty(refused[0])
+	}
+	all := slices.Clone(listed.Entries)
+	for _, d := range listed.Departed {
+		all = append(all, d.Entry)
+	}
+	entries, err := readEntries(p, all)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(entries, func(x, y entry) int { return strings.Compare(x.Name(), y.Name()) })
 	out := make([]Holder, len(entries))
 	for i, e := range entries {
 		out[i] = Holder{Name: e.Name(), Person: e.Person, Recipient: e.file.Recipient(), Request: e.Request}
@@ -127,19 +146,24 @@ func ensureNoAccess(cur current, person record.Named[record.Person]) error {
 	return nil
 }
 
-// Remove takes away the access of the one of p's people who names, those
-// who have left among them: it removes their access file, and their request
-// beside it, answered, where there is one; adds a new project key to p's
-// ring, as held opens it; and locks the ring again for each access file
-// left, then stages .ledger/access (D102). A request of theirs on another
-// branch arrives when that branch merges, and waits on a grant again. It
-// refuses as finding them does, as opening the ring does, one with no
-// access file, a request giving no access, and the last access file, which
-// would lock everyone out.
+// Remove takes away the access of the one of p's people who names: it
+// removes their access file, and their request beside it, answered, where
+// there is one; adds a new project key to p's ring, as held opens it; and
+// locks the ring again for each access file left, then stages
+// .ledger/access (D102). A request of theirs on another branch arrives when
+// that branch merges, and waits on a grant again. Of one who has left, it
+// takes all they hold or ask for, as Revoke does, which on a record kept
+// plain makes no key (D3nyz2). It refuses as finding them does, as opening
+// the ring does, one still on the project with no access file, a request
+// giving no access, and the last access file, which would lock everyone
+// out.
 func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identity, who string) (Changed, error) {
 	person, err := holder(p.Rules().People, who)
 	if err != nil {
 		return Changed{}, err
+	}
+	if person.HasLeft() {
+		return a.removeDeparted(ctx, p, held, person)
 	}
 	cur, err := a.open(ctx, p, held, readAccess)
 	if err != nil {
@@ -154,23 +178,69 @@ func (a Access) Remove(ctx context.Context, p project.Project, held []age.Identi
 	return a.relock(ctx, p, cur, person.ID, "ledger access remove")
 }
 
+// removeDeparted is Remove of person, one of the people who has left. It
+// refuses where they hold neither an access file nor a request.
+func (a Access) removeDeparted(ctx context.Context, p project.Project, held []age.Identity, person record.Named[record.Person]) (Changed, error) {
+	listed, err := listAccess(p)
+	if err != nil {
+		return Changed{}, err
+	}
+	if len(listed.DepartedOf(person.ID)) == 0 {
+		return Changed{}, &refusedError{why: fmt.Sprintf("%s has no access to take away: there's neither %s nor %s", person.Name, access.Path(person.ID), access.RequestPath(person.ID))}
+	}
+	return a.takeAll(ctx, p, held, person, "ledger access remove")
+}
+
 // Revoke takes away all access person, one of p's people, has or asks for,
 // as they leave the project (D3nyz2): it removes their access file and
-// their request, where either is there; adds a new project key to p's
-// ring, as held opens it; and locks the ring again for each access file
-// left, then stages .ledger/access. It makes the new key where they have
-// neither, too, so what was recorded before reads as it did, and nothing
-// after opens for a key of theirs. It refuses as opening the ring does, and
-// their access file where it is the last, which would lock everyone out.
+// their request, where either is there, on every record, as encryption
+// turned off keeps them. Where the record is encrypted, it adds a new
+// project key to p's ring, as held opens it, even where they held neither,
+// so nothing recorded after opens for a key of theirs, and locks the ring
+// again for each access file left; it stages .ledger/access. It refuses as
+// reading .ledger/access does, as opening the ring does, and their access
+// file where it is the last, which would lock everyone out.
 func (a Access) Revoke(ctx context.Context, p project.Project, held []age.Identity, person record.Named[record.Person]) (Changed, error) {
-	cur, err := a.open(ctx, p, held, readAccess)
+	return a.takeAll(ctx, p, held, person, "ledger leave")
+}
+
+// takeAll is Revoke, its failures naming name, the command run. It reads
+// person's own files though they have left, and refuses those of anyone
+// else who has.
+func (a Access) takeAll(ctx context.Context, p project.Project, held []age.Identity, person record.Named[record.Person], name string) (Changed, error) {
+	read := readAccessOf(person.ID)
+	if !p.Settings.Encrypt {
+		return a.drop(ctx, p, person.ID, read, name)
+	}
+	cur, err := a.open(ctx, p, held, read)
 	if err != nil {
 		return Changed{}, err
 	}
 	if err := ensureNotLast(cur, person); err != nil {
 		return Changed{}, err
 	}
-	return a.relock(ctx, p, cur, person.ID, "ledger leave")
+	return a.relock(ctx, p, cur, person.ID, name)
+}
+
+// drop removes person's access file and request, where either is there,
+// from p's record kept plain, as encryption turned off keeps them, reading
+// .ledger/access with read, and stages .ledger/access. It makes no key: no
+// ring locks anything until encryption is on again, which would otherwise
+// lock it for them.
+func (a Access) drop(ctx context.Context, p project.Project, person record.Person, read func(project.Project) ([]entry, error), name string) (Changed, error) {
+	entries, err := read(p)
+	if err != nil {
+		return Changed{}, err
+	}
+	removed, err := removing(p, current{entries: entries}, person)
+	if err != nil || len(removed) == 0 {
+		return Changed{}, err
+	}
+	ch := change{run: accessCommand(name), removed: removed, staging: []string{access.Dir}}
+	if err := a.apply(ctx, p, ch); err != nil {
+		return Changed{}, err
+	}
+	return takenFrom(person, removed), nil
 }
 
 // ensureNotLast refuses taking away person's access where theirs is the
@@ -571,18 +641,28 @@ func ensureEncrypted(p project.Project) error {
 // them, in the order of their names, passing over dotfiles and each request
 // answered, beside its person's access file. It refuses a record of a
 // format before the one naming access files by person (D34w9t), a file
-// there named as no one's access file or request, the access file of
-// someone who isn't one of the people, a file that doesn't read as what its
-// name says, and a request holding a ring.
+// there named as no one's access file or request, the access file or
+// request of someone who isn't one of the people, or who has left (D3nyz2),
+// a file that doesn't read as what its name says, and a request holding a
+// ring.
 func readAccess(p project.Project) ([]entry, error) {
-	listed, err := listAccess(p)
-	if err != nil {
-		return nil, err
+	return readAccessOf("")(p)
+}
+
+// readAccessOf is readAccess, reading too the access file and request of
+// person, one of the people who has left, which taking them away takes; any
+// other's of someone who has left it refuses, as readAccess does.
+func readAccessOf(person record.Person) func(project.Project) ([]entry, error) {
+	return func(p project.Project) ([]entry, error) {
+		listed, err := listAccess(p)
+		if err != nil {
+			return nil, err
+		}
+		if refused := listed.RefusedBut(person); len(refused) > 0 {
+			return nil, faulty(refused[0])
+		}
+		return readEntries(p, slices.Concat(listed.Entries, listed.DepartedOf(person)))
 	}
-	if refused := listed.Refused(); len(refused) > 0 {
-		return nil, faulty(refused[0])
-	}
-	return readEntries(p, listed.Entries)
 }
 
 // listAccess is what the names of the files in p's .ledger/access read as,

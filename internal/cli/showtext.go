@@ -127,6 +127,8 @@ func writeAgreement(out *lines, a *record.Agreement) {
 		out.event("agreed", agree, "")
 	}
 	switch {
+	case a.ClaudesCall && out.people.HasLeft(a.With):
+		out.say("Claude's call, not yet agreed: %s, whose session made it, has left, so it waits on no one, and any of the people may agree it", out.people.Label(string(a.With)))
 	case a.ClaudesCall && a.With != "":
 		out.say("Claude's call, not yet agreed: it waits on %s, whose session made it", out.name(string(a.With)))
 	case a.ClaudesCall:
@@ -373,9 +375,18 @@ func handle(people record.People, id string) string {
 	return shellword.Quote(people.Handle(id))
 }
 
-// name is the current name of the person or contact with id.
+// name is the current name of the person or contact with id, marked where
+// they have left, as "Dana (left)".
 func (l *lines) name(id string) string {
 	return l.people.Name(id)
+}
+
+// nameIn is name, for a place inside brackets of its own, as "Dana, left".
+func (l *lines) nameIn(id string) string {
+	if l.people.HasLeft(record.Person(id)) {
+		return l.people.Label(id) + ", " + record.LeftNote
+	}
+	return l.people.Label(id)
 }
 
 // names words a field naming people or contacts, a string or a list of

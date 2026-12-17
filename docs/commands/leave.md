@@ -1,6 +1,6 @@
 # `ledger leave`: mark someone as having left the project
 
-`ledger leave` marks one of the people as having left, when they stop working on the design. Their name stays on every entry they made, and what waits on them shows in the summary. On an encrypted record, their access goes in the same step.
+`ledger leave` marks one of the people as having left, when they stop working on the design. Their name stays on every entry they made, and what waits on them shows in the summary. Their access goes in the same step, so they read nothing recorded after.
 
 ## Example
 
@@ -21,7 +21,7 @@ new lines seal with a697ba8a here at once, and on other machines once it reaches
 
 Dana's line in `.ledger/people.toml` keeps its id and name, and gains the day she left, as `left = 2026-12-17`.
 
-On a record kept plain, `ledger leave` prints the first line and the `next:` line alone. It stages what it changed, and commits nothing.
+On a record kept plain, it makes no project key, so the two lines naming the key are left out. If they hold no access file and no request, it prints the first line and the `next:` line alone. It stages what it changed, and commits nothing.
 
 ## Usage
 
@@ -43,7 +43,7 @@ Ledger prints them as `Dana (left)` wherever it names them, such as in `ledger s
 Q4atvc question, 2026-12-17, by Dana (left), in billing
 ```
 
-- Every entry they made stays valid.
+- Every entry they made stays valid, and a branch of theirs, made while they were on the project, merges as any other.
 - No new entry names them in `by`, `for` or `agreed`, and nothing new is recorded at their keyboard.
 - `ledger join --name Dana` refuses them, and `ledger access add Dana` gives them no access.
 - Their session files stay theirs, and a `said` or `cites` may still name a section of one.
@@ -53,16 +53,26 @@ Q4atvc question, 2026-12-17, by Dana (left), in billing
 The summary lists, a line for each person who has left, their open questions and the calls Claude made in their sessions:
 
 ```text
-left, with open questions for Dana (left): Q4atvc; Claude's calls from their sessions, not agreed: D4es44
+Dana has left: open questions for them: Q4atvc; Claude's calls from their sessions, not agreed: D4es44; hand each on, as ledger agent people says
 ```
 
-Hand each question on to someone else with an `assign` entry. Any person may agree one of Claude's calls, or replace or withdraw it.
+Hand each question on to someone else with an `assign` entry. A call from their sessions waits on no one now, as `ledger show` says. Any person may agree it, or replace or withdraw it.
 
-## Taking access on an encrypted record
+## Taking their access
 
-On an encrypted record, `ledger leave` first takes away their access file, or their request for access. It then makes a new project key, so their key opens nothing recorded after. It makes the key even if they had neither file. Access and leaving can't happen in the wrong order, because one command does both.
+`ledger leave` first takes their access file and their request for access, on every record. Encryption turned off keeps both, so without this they would get access back once it is turned on again. On an encrypted record, it then makes a new project key, so their key opens nothing recorded after. It makes the key even if they had neither file. Access and leaving can't happen in the wrong order, because one command does both.
 
 Their key still opens every line sealed before, as [`ledger access`: choose who can read the record](access.md) explains.
+
+## A grant merged after they left
+
+Someone who has left holds no access file and no request. A grant made on a branch cut before they left brings one back when it merges. The git hooks and `ledger check` refuse it:
+
+```text
+.ledger/access/p57dyh: is an access file: Dana left the project on 2026-12-17, and only the people still on it join or hold access; take it out with ledger access remove Dana, which makes a new project key on an encrypted record, so their key opens nothing recorded after
+```
+
+Until it goes, every change of access refuses too, `ledger encrypt on` among them. Run `ledger access remove Dana`, then commit what it staged.
 
 ## What it refuses
 
@@ -81,10 +91,12 @@ On an encrypted record, it also refuses as `ledger access remove` does. That cov
 If Dana comes back, take `left` off her line by hand, then commit and push it. She then joins again with `ledger join`. Until then, the summary on her machine says what to do:
 
 ```text
-at the keyboard: Dana (left)
+at the keyboard: Dana
 this machine's person, Dana, left the project on 2026-12-17, so nothing new is recorded in their name
-fix: if Dana is back on the project, take left = 2026-12-17 off their line in .ledger/people.toml, commit it and push, then join with ledger join --name Dana
+fix: if Dana is back on the project, take left = 2026-12-17 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dana
 ```
+
+On an encrypted record, the summary on her machine gives no fix for access, and `ledger add` says only that she has left.
 
 ## Exit codes
 

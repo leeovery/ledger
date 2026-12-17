@@ -108,6 +108,16 @@ func TestParsePeopleRefuses(t *testing.T) {
 			want: ".ledger/people.toml: p4tq8n is listed 3 times, as Lee, Leo and Lew: keep the line with the name they go by now",
 		},
 		{
+			name: "an id listed twice, renamed on one branch and marked as having left on another",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Sam\", left = 2026-12-17 },\n  { id = \"p4tq8n\", name = \"Samantha\" },\n]\n",
+			want: ".ledger/people.toml: p4tq8n is listed twice, as Sam and Samantha: keep one line, with the name they go by now and left = 2026-12-17, the earlier day they left",
+		},
+		{
+			name: "an id listed twice, marked as having left on two days",
+			text: "people = [\n  { id = \"p4tq8n\", name = \"Sam\", left = 2026-12-18 },\n  { id = \"p4tq8n\", name = \"Sam\", left = 2026-12-17 },\n]\n",
+			want: ".ledger/people.toml: p4tq8n is listed twice, as Sam and Sam: keep one line, with the name they go by now and left = 2026-12-17, the earlier day they left",
+		},
+		{
 			name: "a person and a contact of one name",
 			text: "people = [\n  { id = \"p4tq8n\", name = \"Dalia\" },\n]\ncontacts = [\n  { id = \"c7hw2d\", name = \"dalia\" },\n]\n",
 			want: ".ledger/people.toml: Dalia is listed twice, as p4tq8n and c7hw2d: keep one line",
@@ -248,7 +258,7 @@ func TestAddContactRefuses(t *testing.T) {
 	}
 }
 
-// withDanaLeft is listed with Dalia marked as having left, written whole as
+// withDaliaLeft is listed with Dalia marked as having left, written whole as
 // EncodePeople writes it.
 const withDaliaLeft = "people = [\n" +
 	"  { id = \"p4tq8n\", name = \"Lee\" },\n\n" +

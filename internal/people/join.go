@@ -229,11 +229,11 @@ func done(who Joined) string {
 // newPerson draws one where they are new; and whether they are listed
 // already, or are to be.
 func whoJoins(people record.People, name string, machine record.Person, newPerson func() record.Person) (Joined, error) {
-	if known := people.Lookup(string(machine)); machine != "" && len(known) == 1 {
-		if err := ensureStaying(known[0]); err != nil {
+	if machine != "" && people.Has(machine) {
+		if err := people.Joined(machine); err != nil {
 			return Joined{}, err
 		}
-		return Joined{Person: known[0], Known: true}, nil
+		return Joined{Person: people.Lookup(string(machine))[0], Known: true}, nil
 	}
 	found := people.Lookup(name)
 	if len(found) == 0 {
@@ -252,26 +252,15 @@ func whoJoins(people record.People, name string, machine record.Person, newPerso
 			why: fmt.Sprintf("%s names %s, who share the name", name, ids(found)),
 			fix: "join with the id of the one you are: ledger join --name ID",
 		}
-	case len(found) == 1 && found[0].Left != "":
-		return Joined{}, ensureStaying(found[0])
 	case len(found) == 1:
+		if err := people.Staying(found[0].ID); err != nil {
+			return Joined{}, err
+		}
 		return Joined{Person: found[0]}, nil
 	case machine == "":
 		return Joined{Person: record.Named[record.Person]{ID: newPerson(), Name: name}, Listed: true}, nil
 	}
 	return Joined{Person: record.Named[record.Person]{ID: machine, Name: name}, Listed: true}, nil
-}
-
-// ensureStaying refuses joining as person where they have left the
-// project: they come back to it first (D3nyz2).
-func ensureStaying(person record.Named[record.Person]) error {
-	if person.Left == "" {
-		return nil
-	}
-	return &refusedError{
-		why: fmt.Sprintf("%s left the project on %s, and only the people still on it join", person.Name, person.Left),
-		fix: record.Returning(person) + ", then join",
-	}
 }
 
 // ensureNewPerson refuses name for a new person of people, as ensureNew

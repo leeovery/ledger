@@ -63,7 +63,9 @@ func newAccessRemoveCommand(deps Deps) *cobra.Command {
 			"again for every access file left, and stage .ledger/access. Nothing is encrypted again: lines keep the key they " +
 			"were sealed with until they change, so their key still opens what it opened before. A request is left as it is. It commits nothing. " +
 			"Someone leaving the project is marked with ledger leave NAME, which takes their access away itself. " +
-			accessRefusals + " It refuses one with no access file, and the last access file, which would lock everyone out, requests not counting.",
+			"Of one who has left, whose files a check refuses, it takes their access file and their request, either or both, on a record encrypted or kept plain, and makes a new project key only on an encrypted one. " +
+			"Of anyone else, it refuses where the record isn't encrypted. " +
+			"It refuses where the record is locked on this machine, as no key in your keys folder opens it; one still on the project with no access file; and the last access file, which would lock everyone out, requests not counting.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeAccess(cmd.Context(), deps, func(ctx context.Context, p project.Project, held []age.Identity) (encryption.Changed, error) {
@@ -119,19 +121,11 @@ func changeAccess(ctx context.Context, deps Deps, change func(context.Context, p
 // is left to make, naming each person by their current name in people.
 func writeAccessChanged(w io.Writer, done encryption.Changed, people record.People) error {
 	out := &lines{w: w, people: people}
-	if done.Key == "" {
-		who := done.Locked[0]
-		name, file := out.name(string(who)), access.Path(who)
-		if done.Granted {
-			out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(who), file)
-			file = access.Dir + "/"
-		} else {
-			out.say("locked the ring for %s, in %s, and staged it", name, file)
-		}
-		out.say("next: commit %s, and push it: once %s pulls it, their key opens the record", file, name)
+	if done.Key == "" && done.Removed == "" {
+		writeGranted(out, done)
 		return out.err
 	}
-	sayRelocked(out, done)
+	sayChanged(out, done)
 	if who := done.Removed; who != "" && !people.HasLeft(who) {
 		out.say("next: if %s is leaving the project, mark them as having left with ledger leave %s; then commit %s and %s/, and push",
 			out.name(string(who)), handle(people, string(who)), settings.PeopleFile, access.Dir)
@@ -142,24 +136,51 @@ func writeAccessChanged(w io.Writer, done encryption.Changed, people record.Peop
 	return out.err
 }
 
-// sayRelocked says what taking access away, or changing the project key,
-// did: the files it removed, where it removed any, the key it made, whom
-// it locked the ring again for, and that it staged .ledger/access.
-func sayRelocked(out *lines, done encryption.Changed) {
-	switch who := done.Removed; {
-	case done.Answered:
-		out.say("removed %s, %s's access file, and %s, the request beside it, answered", access.Path(who), out.name(string(who)), access.RequestPath(who))
-	case done.Declined:
-		out.say("removed %s, %s's request for access", access.RequestPath(who), out.name(string(who)))
-	case who != "":
-		out.say("removed %s, %s's access file", access.Path(who), out.name(string(who)))
+// writeGranted says how done gave one person access, locking the ring for
+// them, and that the commit is left to make.
+func writeGranted(out *lines, done encryption.Changed) {
+	who := done.Locked[0]
+	name, file := out.name(string(who)), access.Path(who)
+	if done.Granted {
+		out.say("granted %s's request: renamed %s to %s, locking the ring for its key, and staged it", name, access.RequestPath(who), file)
+		file = access.Dir + "/"
+	} else {
+		out.say("locked the ring for %s, in %s, and staged it", name, file)
 	}
-	out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
+	out.say("next: commit %s, and push it: once %s pulls it, their key opens the record", file, name)
+}
+
+// sayChanged says what taking access away, or changing the project key,
+// did: the files it removed, where it removed any, the key it made, where
+// it made one, and whom it locked the ring again for, and that it staged
+// .ledger/access.
+func sayChanged(out *lines, done encryption.Changed) {
+	sayRemoved(out, done)
+	if done.Key != "" {
+		out.say("made the project key %s, and locked the ring again for %s", done.Key, out.holders(done.Locked))
+	}
 	out.say("staged %s/", access.Dir)
 }
 
-// saySealing says when done's new project key seals.
+// sayRemoved says which of the Removed person's files done removed, if any.
+func sayRemoved(out *lines, done encryption.Changed) {
+	// A possessive takes the bare name: "Dana (left)'s" reads badly.
+	who, name := done.Removed, out.people.Label(string(done.Removed))
+	switch {
+	case done.Answered:
+		out.say("removed %s, %s's access file, and %s, the request beside it, answered", access.Path(who), name, access.RequestPath(who))
+	case done.Declined:
+		out.say("removed %s, %s's request for access", access.RequestPath(who), name)
+	case who != "":
+		out.say("removed %s, %s's access file", access.Path(who), name)
+	}
+}
+
+// saySealing says when done's new project key seals, where it made one.
 func saySealing(out *lines, done encryption.Changed) {
+	if done.Key == "" {
+		return
+	}
 	out.say("new lines seal with %s here at once, and on other machines once it reaches the default branch", done.Key)
 }
 

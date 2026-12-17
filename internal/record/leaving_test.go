@@ -49,12 +49,12 @@ func TestJoinedRefusesAMachinesPersonWhoHasLeftSayingHowTheyComeBack(t *testing.
 	if want := "this machine's person, Dana, left the project on 2026-12-05, so nothing new is recorded in their name"; left.Error() != want {
 		t.Errorf("Joined(%s) = %q, want %q", dana, left.Error(), want)
 	}
-	if want := "if Dana is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push, then join with ledger join --name Dana"; left.Fix() != want {
+	if want := "if Dana is back on the project, take left = 2026-12-05 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Dana"; left.Fix() != want {
 		t.Errorf("Joined(%s) fix = %q, want %q", dana, left.Fix(), want)
 	}
 }
 
-func TestEnsurePeopleRefusesANewLineNamingOneWhoHasLeft(t *testing.T) {
+func TestEnsureStayingRefusesANewLineNamingOneWhoHasLeft(t *testing.T) {
 	tests := []struct {
 		name  string
 		entry Entry
@@ -67,13 +67,36 @@ func TestEnsurePeopleRefusesANewLineNamingOneWhoHasLeft(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := NewRules(withDana()).EnsurePeople(tt.entry)
+			err := NewRules(withDana()).EnsureStaying(tt.entry)
 
 			want := tt.field + " names Dana, who left the project on 2026-12-05: a new entry names only Claude and the people still on it"
 			if left, ok := errors.AsType[*LeftError](err); !ok || left.Error() != want {
-				t.Errorf("EnsurePeople(%+v) = %v, want a *LeftError: %q", tt.entry, err, want)
+				t.Errorf("EnsureStaying(%+v) = %v, want a *LeftError: %q", tt.entry, err, want)
 			}
 		})
+	}
+}
+
+// A line made while they were on the project merges in after they leave:
+// the check holds it to their being listed, never to their staying (D90).
+func TestEnsurePeoplePassesALineNamingOneWhoHasLeft(t *testing.T) {
+	e := Entry{By: dana, For: dana, With: dana, Agreed: []Person{dana}}
+
+	if err := NewRules(withDana()).EnsurePeople(e); err != nil {
+		t.Errorf("EnsurePeople(%+v) = %v, want it passed: Dana is still one of the people", e, err)
+	}
+}
+
+func TestStayingRefusesOnlyOneWhoHasLeftSayingHowTheyComeBack(t *testing.T) {
+	p := withDana()
+	for _, id := range []Person{lee, "p9gxne", Claude} {
+		if err := p.Staying(id); err != nil {
+			t.Errorf("Staying(%s) = %v, want nil", id, err)
+		}
+	}
+	err := p.Staying(dana)
+	if want := "Dana left the project on 2026-12-05, and only the people still on it join or hold access"; errText(err) != want {
+		t.Errorf("Staying(%s) = %v, want %q", dana, err, want)
 	}
 }
 
@@ -104,10 +127,10 @@ func TestEnsureListedRefusesAPersonsIDThePeopleDontList(t *testing.T) {
 	}
 }
 
-func TestUnlistedErrorSaysToPutTheLineBackThenLeave(t *testing.T) {
+func TestUnlistedErrorSaysToPutTheLineBackAsItWasOrElseLeave(t *testing.T) {
 	err := &UnlistedError{Field: "by", ID: "p9gxne"}
 
-	if want := "put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave p9gxne"; err.Fix() != want {
+	if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9gxne"; err.Fix() != want {
 		t.Errorf("Fix() = %q, want %q", err.Fix(), want)
 	}
 }

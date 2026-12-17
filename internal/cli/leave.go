@@ -17,8 +17,8 @@ func newLeaveCommand(deps Deps) *cobra.Command {
 		Short: "Mark one of the people as having left the project, taking their access to an encrypted record",
 		Long: "Mark one of the people as having left the project, NAME being their name or id: their line in .ledger/people.toml keeps its id and name, " +
 			"and gains left = and today's date, so every entry naming them still prints their name, as \"Dana (left)\". " +
-			"Where the record is encrypted, it first takes away their access file, .ledger/access/ID, or their request, .ledger/access/ID.request, " +
-			"adds a new project key to the ring and locks the ring again for every access file left, so they read nothing recorded after. " +
+			"It first takes away their access file, .ledger/access/ID, and their request, .ledger/access/ID.request, where either is there, as encryption turned off keeps them; " +
+			"where the record is encrypted, it adds a new project key to the ring and locks the ring again for every access file left, so they read nothing recorded after. " +
 			"It stages what it writes, and commits nothing. " +
 			"It refuses Claude, a contact, a name no one goes by, someone who has left already, and the person at the keyboard, whom someone else marks; " +
 			"where the record is encrypted, it refuses as ledger access remove does, where the record is locked on this machine, and where theirs is the last access file.",
@@ -46,20 +46,18 @@ func newLeaveCommand(deps Deps) *cobra.Command {
 }
 
 // writeLeft says what leaving did, naming each person by their name in
-// people, and what is left to commit: the people file, and, where the
-// record is encrypted, as a project key made says, the access taken away.
+// people, and what is left to commit: the people file, and the access taken
+// away, where it took any.
 func writeLeft(w io.Writer, gone people.Gone, people record.People) error {
 	out := &lines{w: w, people: people}
-	who, encrypted := gone.Person, gone.Access.Key != ""
+	who := gone.Person
 	out.say("marked %s as having left, on %s, in %s, and staged it", who.Name, who.Left, settings.PeopleFile)
 	staged := []string{settings.PeopleFile}
-	if encrypted {
-		sayRelocked(out, gone.Access)
+	if gone.Access.Any() {
+		sayChanged(out, gone.Access)
 		staged = append(staged, access.Dir+"/")
 	}
 	out.say("next: commit %s, and push", record.AndList(staged))
-	if encrypted {
-		saySealing(out, gone.Access)
-	}
+	saySealing(out, gone.Access)
 	return out.err
 }

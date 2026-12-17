@@ -226,7 +226,7 @@ func unlistedSessions(sessions record.Sessions, people record.People) []Finding 
 			continue
 		}
 		problems = append(problems, Finding{File: project.SessionFile(s), Text: fmt.Sprintf(
-			"is the session file of %s, whom %s doesn't list, and a person's line never leaves it; %s", s.Person, record.PeopleFile, record.Unlisted(s.Person))})
+			"is the session file of %s; %s", record.UnlistedWhy(s.Person), record.UnlistedFix(s.Person))})
 	}
 	return problems
 }

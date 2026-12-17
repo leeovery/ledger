@@ -116,7 +116,7 @@ func (a Adder) named(e Entry) (Entry, error) {
 	if e.Type == TypeQuestion && e.For == "" {
 		e.For = a.Keyboard
 	}
-	if err := a.Rules.EnsurePeople(e); err != nil {
+	if err := a.Rules.EnsureStaying(e); err != nil {
 		return Entry{}, Line{}.refuse(err)
 	}
 	e.Date = DateOf(a.Now())

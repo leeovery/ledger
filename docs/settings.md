@@ -45,17 +45,23 @@ contacts = [
 
 A person who has left keeps their line, with one more field, `left`, the day they left. `ledger leave` writes it, as `left = 2026-12-17`, a TOML date with no quotes. Ledger then prints them as `Dana (left)`. Only people leave, so a contact with `left` is refused. [`ledger leave`: mark someone as having left the project](commands/leave.md) covers the rest.
 
-Git merges `people.toml` by union, as it does the log. The blank lines keep each change whole, so two joins on one day both stay, and so do two renames, or a rename and a join. Every write Ledger makes to the file writes all of it in this layout. Union has two edges:
+Git merges `people.toml` by union, as it does the log. The blank lines keep each change whole, so two joins on one day both stay, and so do two renames, or a rename and a join. Every write Ledger makes to the file writes all of it in this layout. Union has three edges:
 
-- One person changed on two branches, such as renamed two ways, or renamed on one and marked as left on the other, is listed twice. Every command refuses it until you keep the line with the name they go by now:
+- One person changed on two branches, such as renamed two ways, is listed twice. Every command refuses it until you keep the line with the name they go by now:
 
 ```text
 ledger: .ledger/people.toml: p545sb is listed twice, as Sammy and Samira: keep the line with the name they go by now
 ```
 
+- If either line carries `left`, keep one line holding both: the name they go by now, and `left` with the earlier day. A rename on one branch and a leaving on another give this, and so do two leavings on different days. Dropping `left` would undo the leaving:
+
+```text
+ledger: .ledger/people.toml: p57dyh is listed twice, as Dana and Danielle: keep one line, with the name they go by now and left = 2026-12-17, the earlier day they left
+```
+
 - Two lines added on two branches sit together, with no blank line between, until Ledger next writes the file, such as at the next join or contact. A rename of each of them on two more branches in that time lists both twice.
 
-A line never leaves `people.toml`. `ledger check` refuses any id the record uses that the file doesn't list, wherever the record uses it. Its fix is to put the line back, then run `ledger leave` with their id. [Several people: one record, each with sessions of their own](people.md) shows how people join and leave.
+A line never leaves `people.toml`. `ledger check` refuses any id the record uses that the file doesn't list, wherever the record uses it. Its fix is to put the line back as it was, with `left` if they had left. If they hadn't, run `ledger leave` with their id once it is back. [Several people: one record, each with sessions of their own](people.md) shows how people join and leave.
 
 ## Pages and patterns
 

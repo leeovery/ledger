@@ -283,7 +283,7 @@ func TestTheAccessFileOfAnIDThePeopleDontListRefusesEveryChangeOfAccessNamingLea
 
 			err := act(t.Context(), e.access(), e.project(t), e.held())
 
-			if want := "put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave p9zzzz"; !strings.Contains(fixOf(err), want) {
+			if want := "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9zzzz"; !strings.Contains(fixOf(err), want) {
 				t.Errorf("%s with p9zzzz's access file here = %v, fix %q; want the fix naming %q", name, err, fixOf(err), want)
 			}
 		})
@@ -304,8 +304,8 @@ func TestAddAndGrantRefuseOneWhoHasLeft(t *testing.T) {
 
 			err := act(t.Context(), e.access(), e.project(t), e.held())
 
-			want := "Kim left the project on 2026-12-17, and access is given only to the people still on it"
-			wantFix := "if Kim is back on the project, take left = 2026-12-17 off their line in .ledger/people.toml, commit it and push, then give them access"
+			want := "Kim left the project on 2026-12-17, and only the people still on it join or hold access"
+			wantFix := "if Kim is back on the project, take left = 2026-12-17 off their line in .ledger/people.toml, commit it and push; then they join again with ledger join --name Kim"
 			if err == nil || err.Error() != want || fixOf(err) != wantFix {
 				t.Errorf("%s Kim, Kim having left = %v, fix %q; want %q, fix %q", name, err, fixOf(err), want, wantFix)
 			}
@@ -317,9 +317,9 @@ func TestAddAndGrantRefuseOneWhoHasLeft(t *testing.T) {
 }
 
 // kimLeft marks Kim, in e's people file, as having left on 17 Dec.
-func (e *encryptedWorld) kimLeft(t *testing.T) {
+func (w *world) kimLeft(t *testing.T) {
 	t.Helper()
-	writeFile(t, filepath.Join(e.root, ".ledger", "people.toml"), strings.Replace(peopleText, `name = "Kim" }`, `name = "Kim", left = 2026-12-17 }`, 1))
+	writeFile(t, filepath.Join(w.root, ".ledger", "people.toml"), strings.Replace(peopleText, `name = "Kim" }`, `name = "Kim", left = 2026-12-17 }`, 1))
 }
 
 func TestAChangeOfAccessLeavesARequestForAccessUngranted(t *testing.T) {

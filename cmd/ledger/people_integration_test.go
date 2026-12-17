@@ -187,13 +187,18 @@ func TestABranchMadeBeforeSomeoneLeftComesTogetherWithMainAndPushes(t *testing.T
 			f := withDalia(t)
 			f.git("checkout", "-q", "-b", "side")
 			write(t, filepath.Join(f.root, filepath.FromSlash(daliasFile)), "# 2 Dec 2026\n\n## Keys\n\nDalia's talk.\n")
-			f.commit("Dalia's talk on side")
+			// Her entries, made while she was on the project, are new to main
+			// when side comes onto it, after she has left (D90).
+			daliasKeys := `{"day":"2026-12-02","person":"Dalia","heading":"keys"}`
+			f.add(`{"type":"decision","by":"Dalia","said":` + daliasKeys + `,"area":"a","title":"Dalia's","text":"x"}`)
+			f.add(`{"type":"question","by":"Lee","said":` + daliasKeys + `,"area":"a","text":"Which key?","for":"Dalia"}`)
+			f.commit("Dalia's talk and entries on side")
 			f.daliaLeaves()
 			f.git("checkout", "-q", "side")
 
 			for _, args := range tt.together {
 				if out, err := f.gitMay(args...); err != nil {
-					t.Fatalf("git %s, Dalia's session file on side and Dalia gone from main = %v, %q; want it through, the hooks passing",
+					t.Fatalf("git %s, Dalia's session file and entries on side and Dalia gone from main = %v, %q; want it through, the hooks passing",
 						strings.Join(args, " "), err, out)
 				}
 			}

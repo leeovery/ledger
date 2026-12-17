@@ -76,13 +76,34 @@ func TestEntriesRefusesTheAccessFileOrRequestOfAnIDThePeopleDontListSayingToPutT
 			want := access.Fault{
 				Path: tt.file.Path(),
 				Why:  "is " + tt.kind + " of p9zzzz, whom .ledger/people.toml doesn't list, and a person's line never leaves it",
-				Fix:  "put their line back in .ledger/people.toml, as a commit before it was taken out holds it, then mark them as having left with ledger leave p9zzzz",
+				Fix:  "put their line back in .ledger/people.toml as it was, as a commit before it was taken out holds it, left and all if they had left; if they hadn't, then mark them as having left with ledger leave p9zzzz",
 			}
 			if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Unlisted, []access.Entry{tt.file}) ||
 				len(got.Misnamed) != 0 || !slices.Equal(got.Refused(), []access.Fault{want}) {
 				t.Errorf("Entries(Lee's and %s) = %+v, refusing %+v; want Lee's read, and %s unlisted, refused as %+v", tt.file.Name(), got, got.Refused(), tt.file.Name(), want)
 			}
 		})
+	}
+}
+
+func TestEntriesRefusesEachAccessFileAndRequestOfOneWhoHasLeftSayingToRemoveThem(t *testing.T) {
+	dana := record.Named[record.Person]{ID: "p3t6h5", Name: "Dana", Left: "2026-12-05"}
+	got := access.Entries([]string{"p3t6h5", "p3t6h5.request", "p4tq8n"}, people.With(dana))
+
+	fault := func(path, kind string) access.Fault {
+		return access.Fault{
+			Path: path,
+			Why:  "is " + kind + ": Dana left the project on 2026-12-05, and only the people still on it join or hold access",
+			Fix:  "take it out with ledger access remove Dana, which makes a new project key on an encrypted record, so their key opens nothing recorded after",
+		}
+	}
+	want := []access.Fault{fault(".ledger/access/p3t6h5", "an access file"), fault(".ledger/access/p3t6h5.request", "a request for access")}
+	theirs := []access.Entry{{Person: "p3t6h5"}, {Person: "p3t6h5", Request: true}}
+	if !slices.Equal(got.Entries, []access.Entry{{Person: "p4tq8n"}}) || !slices.Equal(got.Refused(), want) || !slices.Equal(got.DepartedOf("p3t6h5"), theirs) {
+		t.Errorf("Entries(Dana's, Dana having left, and Lee's) = %+v, refusing %+v; want Lee's alone read, and Dana's refused as %+v", got, got.Refused(), want)
+	}
+	if refused := got.RefusedBut("p3t6h5"); len(refused) != 0 {
+		t.Errorf("RefusedBut(Dana) = %+v, want none: taking Dana's away reads them", refused)
 	}
 }
 

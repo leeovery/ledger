@@ -17,13 +17,13 @@ func whom(people record.People, word string) (record.Named[record.Person], error
 		why: fmt.Sprintf("%s isn't one of the people, and access is given only to one of them", word),
 		fix: word + " joins first, on their own machine, with ledger join --name NAME, which asks for access; then grant it with ledger access add NAME",
 	})
-	if err == nil && person.Left != "" {
-		return record.Named[record.Person]{}, &refusedError{
-			why: fmt.Sprintf("%s left the project on %s, and access is given only to the people still on it", person.Name, person.Left),
-			fix: record.Returning(person) + ", then give them access",
-		}
+	if err != nil {
+		return record.Named[record.Person]{}, err
 	}
-	return person, err
+	if err := people.Staying(person.ID); err != nil {
+		return record.Named[record.Person]{}, err
+	}
+	return person, nil
 }
 
 // holder is the one of people that word names, by their name or their id,
@@ -34,7 +34,7 @@ func whom(people record.People, word string) (record.Named[record.Person], error
 func holder(people record.People, word string) (record.Named[record.Person], error) {
 	fix := "name one of the people, by their name or their id, as " + record.PeopleFile + " lists them"
 	if id, err := record.ParsePersonID(word); err == nil {
-		fix = record.Unlisted(id)
+		fix = record.UnlistedFix(id)
 	}
 	return findPerson(people, word, &refusedError{why: fmt.Sprintf("%s isn't one of the people, so has no access to take away", word), fix: fix})
 }

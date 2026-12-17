@@ -271,13 +271,15 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 			continue
 		}
 		var names []string
+		var left record.Date
 		for _, m := range all[i:] {
 			if m.ID == n.ID {
 				names = append(names, m.Name)
+				left = earlier(left, m.Left)
 			}
 		}
 		if len(names) > 1 {
-			problems = append(problems, listedTwice(n.ID, names, "keep the line with the name they go by now"))
+			problems = append(problems, listedTwice(n.ID, names, keepOne(left)))
 		}
 	}
 	people := record.NewPeople(slices.DeleteFunc(slices.Clone(persons), func(p record.Named[record.Person]) bool { return unread(asString(p)) }), nil)
@@ -290,6 +292,29 @@ func twice(persons []record.Named[record.Person], contacts []record.Named[record
 		}
 	}
 	return problems
+}
+
+// earlier is the earlier of two days someone left, either "" where they
+// hadn't.
+func earlier(a, b record.Date) record.Date {
+	switch {
+	case a == "":
+		return b
+	case b == "" || a < b: // dates written as 2026-12-17 sort as the days do
+		return a
+	}
+	return b
+}
+
+// keepOne is the mend of one person or contact listed twice: one line kept,
+// with the name they go by now; and where either line marks them as having
+// left, left kept too, at the earlier day, so the merge that listed them
+// twice never undoes a leaving (D3nyz2).
+func keepOne(left record.Date) string {
+	if left == "" {
+		return "keep the line with the name they go by now"
+	}
+	return fmt.Sprintf("keep one line, with the name they go by now and left = %s, the earlier day they left", left)
 }
 
 // unread reports whether n is an entry whose id didn't read, or whose name
@@ -317,7 +342,7 @@ func asStrings[T ~string](list []record.Named[T]) []record.Named[string] {
 
 // asString is a person or a contact, their id as a string.
 func asString[T ~string](n record.Named[T]) record.Named[string] {
-	return record.Named[string]{ID: string(n.ID), Name: n.Name}
+	return record.Named[string]{ID: string(n.ID), Name: n.Name, Left: n.Left}
 }
 
 // encoder writes TOML to w as a person writes .ledger.toml by hand: each

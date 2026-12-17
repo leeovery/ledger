@@ -125,13 +125,20 @@ type keyboard struct {
 	misread error
 }
 
-// name is the keyboard's person's current name, or how the practice names
-// them where they're none of the people.
+// name is the keyboard's person's current name, bare, as Claude speaks to
+// them even where they have left, which the summary says; or how the
+// practice names them where they're none of the people.
 func (k keyboard) name() string {
 	if !k.known {
 		return agent.AtKeyboard
 	}
-	return k.people.Name(string(k.id))
+	return k.people.Label(string(k.id))
+}
+
+// left reports whether the keyboard's person is one of the people who has
+// left.
+func (k keyboard) left() bool {
+	return k.known && k.people.HasLeft(k.id)
 }
 
 // spoken is the name the practice speaks to the keyboard's person by, or
@@ -345,26 +352,26 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 }
 
 // writeLeftWaiting says what waits on each of the people who has left, a
-// line each, so someone hands it on with an assign entry, or agrees it:
-// their open questions, and Claude's calls from their sessions, not agreed
-// (D3nyz2). Of one with nothing waiting, it says nothing.
+// line each, so it is handed on: their open questions, each assigned to
+// someone else, and Claude's calls from their sessions, each agreed by
+// anyone, replaced or withdrawn (D3nyz2). Of one with nothing waiting, it
+// says nothing.
 func writeLeftWaiting(out *lines, state *record.State) {
 	for _, p := range out.people.Persons() {
-		if p.Left == "" {
+		if !p.HasLeft() {
 			continue
 		}
 		w := state.Waiting(p.ID)
 		questions, calls := record.IDsOf(w.Questions), record.IDsOf(w.Calls)
-		name := out.name(string(p.ID))
-		listQuestions := "ledger list --for " + handle(out.people, string(p.ID))
-		switch {
-		case len(questions) > 0 && len(calls) > 0:
-			out.say("left, with open questions for %s: %s; Claude's calls from their sessions, not agreed: %s",
-				name, firstIDs(questions, listQuestions), firstIDs(calls, "ledger list --unagreed"))
-		case len(questions) > 0:
-			out.say("left, with open questions for %s: %s", name, firstIDs(questions, listQuestions))
-		case len(calls) > 0:
-			out.say("left, with Claude's calls from the sessions of %s, not agreed: %s", name, firstIDs(calls, "ledger list --unagreed"))
+		var waiting []string
+		if len(questions) > 0 {
+			waiting = append(waiting, "open questions for them: "+firstIDs(questions, "ledger list --for "+handle(out.people, string(p.ID))))
+		}
+		if len(calls) > 0 {
+			waiting = append(waiting, "Claude's calls from their sessions, not agreed: "+firstIDs(calls, "ledger list --unagreed"))
+		}
+		if len(waiting) > 0 {
+			out.say("%s has left: %s; hand each on, as ledger agent people says", out.people.Label(string(p.ID)), strings.Join(waiting, "; "))
 		}
 	}
 }
@@ -375,7 +382,7 @@ func writeLeftWaiting(out *lines, state *record.State) {
 func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	others := make([]string, len(r.Others))
 	for i, s := range r.Others {
-		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.name(string(s.Person)))
+		others[i] = fmt.Sprintf("%s (%s)", project.SessionFile(s), out.nameIn(string(s.Person)))
 	}
 	switch {
 	case r.Own.IsZero() && len(others) == 0:
@@ -383,10 +390,10 @@ func writeReadFirst(out *lines, inFlight string, r record.Reading) {
 	case r.Own.IsZero():
 		out.say("read first: %s, then the latest session files: %s", inFlight, strings.Join(others, ", "))
 	case len(others) == 0:
-		out.say("read first: %s, then %s, %s's latest session file", inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)))
+		out.say("read first: %s, then %s, %s's latest session file", inFlight, project.SessionFile(r.Own), out.people.Label(string(r.Own.Person)))
 	default:
 		out.say("read first: %s, then %s, %s's latest session file, then those others wrote since: %s",
-			inFlight, project.SessionFile(r.Own), out.name(string(r.Own.Person)), strings.Join(others, ", "))
+			inFlight, project.SessionFile(r.Own), out.people.Label(string(r.Own.Person)), strings.Join(others, ", "))
 	}
 }
 
@@ -449,7 +456,7 @@ func writeKeyboard(out *lines, me keyboard) {
 func personNames(people record.People) []string {
 	var out []string
 	for _, p := range people.Persons() {
-		if p.Left == "" {
+		if !p.HasLeft() {
 			out = append(out, p.Name)
 		}
 	}
@@ -502,7 +509,7 @@ func specStanding(s project.Spec, state *record.State) string {
 // asks, if any, a line each.
 func firstQuestionsListed(out *lines, w record.Waiting) {
 	questions := w.Questions
-	who := out.name(string(w.On))
+	who := out.people.Label(string(w.On))
 	switch {
 	case len(questions) == 0:
 		out.say("open questions for %s: none", who)
