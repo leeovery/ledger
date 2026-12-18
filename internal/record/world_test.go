@@ -228,6 +228,8 @@ type fakeFiles struct {
 	reports    Reports
 	unreported map[int]string      // the report files the working tree holds but the subject lacks, by number
 	commits    map[Commit][]string // the commits the repository holds, by full hash, each with the files it holds, by path from the repository's root
+	shallow    bool                // whether the repository is a shallow clone
+	asked      [][]Object          // what each call of Holds was asked
 }
 
 func (f *fakeFiles) Headings(p string) ([]markdown.Heading, error) {
@@ -289,6 +291,14 @@ func (f *fakeFiles) Commit(_ context.Context, c string) (Commit, bool, error) {
 	return found[0], true, nil
 }
 
-func (f *fakeFiles) CommitHolds(_ context.Context, c Commit, p string) (bool, error) {
-	return slices.Contains(f.commits[c], p), nil
+func (f *fakeFiles) Holds(_ context.Context, objects []Object) (map[Object]bool, error) {
+	f.asked = append(f.asked, objects)
+	held := make(map[Object]bool)
+	for _, o := range objects {
+		files, ok := f.commits[o.Commit]
+		held[o] = ok && (o.Path == "" || slices.Contains(files, o.Path))
+	}
+	return held, nil
 }
+
+func (f *fakeFiles) Shallow(context.Context) (bool, error) { return f.shallow, nil }

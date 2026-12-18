@@ -114,14 +114,14 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	state, err := record.Replay(lines, rules)
 	// A log that doesn't replay can't say which entries are in force, so
 	// each one's evidence and commits are looked for.
-	missing, unheld := record.Missing, record.Unheld
+	missing, tested := record.Missing, record.CommitsTested
 	if err == nil {
-		missing, unheld = state.Missing, state.Unheld
+		missing, tested = state.Missing, state.CommitsTested
 	}
 	for _, l := range lines {
 		j.missing = append(j.missing, logProblems(missing(ctx, l, files, reports)...)...)
 	}
-	commits, commitErr := commitReports(ctx, lines, files, unheld)
+	commits, commitErr := commitReports(ctx, tested(lines), files)
 	if commitErr != nil {
 		return nil, record.Reports{}, logJudged{}, commitErr
 	}
@@ -143,14 +143,12 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 }
 
 // commitReports are what the check reports of the commits the entries on
-// lines name, as unheld finds them on each line: in a shallow clone, which
-// lacks commits older than it fetched, one report that they can't be tested
-// there in place of any; and nothing, asking git nothing, where no entry
-// names one.
-func commitReports(ctx context.Context, lines []record.Line, files project.Files,
-	unheld func(context.Context, record.Line, record.Commits) []error,
-) ([]Finding, error) {
-	if !record.NamesCommits(lines) {
+// lines name, lines a check tests, as Unheld finds them: in a shallow clone,
+// which lacks commits older than it fetched, one report that they can't be
+// tested there in place of any; and nothing, asking git nothing, where
+// lines are none.
+func commitReports(ctx context.Context, lines []record.Line, files project.Files) ([]Finding, error) {
+	if len(lines) == 0 {
 		return nil, nil
 	}
 	shallow, err := files.Shallow(ctx)
@@ -160,11 +158,8 @@ func commitReports(ctx context.Context, lines []record.Line, files project.Files
 	case shallow:
 		return []Finding{{File: project.LogPath, Text: shallowClone}}, nil
 	}
-	var found []Finding
-	for _, l := range lines {
-		found = append(found, logProblems(unheld(ctx, l, files)...)...)
-	}
-	return found, nil
+	unheld, err := record.Unheld(ctx, lines, files)
+	return logProblems(unheld...), err
 }
 
 // shallowClone is the check's one report of the commits the record names,

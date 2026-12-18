@@ -91,10 +91,24 @@ func (f Files) Commit(ctx context.Context, c string) (record.Commit, bool, error
 	return record.Commit(full), ok, err
 }
 
-// CommitHolds reports whether the commit c holds a file at p, a path from
-// the repository's root.
-func (f Files) CommitHolds(ctx context.Context, c record.Commit, p string) (bool, error) {
-	return f.holdings.repo().Holds(ctx, string(c), p)
+// Holds reports which of objects the repository holds, asking git once.
+func (f Files) Holds(ctx context.Context, objects []record.Object) (map[record.Object]bool, error) {
+	names := make([]string, len(objects))
+	for i, o := range objects {
+		names[i] = string(o.Commit) + "^{commit}"
+		if o.Path != "" {
+			names[i] = string(o.Commit) + ":" + o.Path
+		}
+	}
+	each, err := f.holdings.repo().HoldsEach(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[record.Object]bool, len(objects))
+	for i, o := range objects {
+		held[o] = each[i]
+	}
+	return held, nil
 }
 
 // Shallow reports whether the repository is a shallow clone, which lacks

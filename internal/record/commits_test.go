@@ -1,6 +1,7 @@
 package record
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +41,16 @@ func TestAddStoresEachCommitByItsFullHash(t *testing.T) {
 	}
 }
 
+func TestAddStoresACommitGivenTwiceOnceInTheOrderGiven(t *testing.T) {
+	w := commitsWorld(t)
+
+	e, err := w.add(dec("commits", ids(string(code), string(spec[:7]), string(code[:9]), string(spec))))
+
+	if err != nil || !slices.Equal(e.Commits, []Commit{code, spec}) {
+		t.Errorf("add(two commits, each given short and in full) = %v, %v; want %v, each once, first first", e.Commits, err, []Commit{code, spec})
+	}
+}
+
 func TestAddRefusesACommitTheRepositoryDoesntHoldNamingIt(t *testing.T) {
 	w := commitsWorld(t)
 
@@ -51,6 +62,21 @@ func TestAddRefusesACommitTheRepositoryDoesntHoldNamingIt(t *testing.T) {
 	}
 	if len(w.log.text) != 0 {
 		t.Errorf("a refused add wrote %q", w.log.text)
+	}
+}
+
+// In a shallow clone, a commit it lacks may be one older than the history
+// it fetched, not a wrong hash.
+func TestAddInAShallowCloneSaysACommitItLacksMayBeBeyondItsHistory(t *testing.T) {
+	w := commitsWorld(t)
+	w.files.shallow = true
+
+	_, err := w.add(finding("commits", ids("c0ffee1")))
+
+	want := "new entry: commits c0ffee1 names no commit this repository holds, but it is a shallow clone, " +
+		"so the commit may be older than the history it fetched: git fetch --unshallow fetches the rest"
+	if err == nil || err.Error() != want {
+		t.Errorf("add(a commit a shallow clone lacks) error = %v, want %q", err, want)
 	}
 }
 
@@ -94,11 +120,36 @@ func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
 	w := commitsWorld(t)
 	l := Line{Num: 2, Entry: Entry{Type: TypeFinding, Commits: []Commit{code, gone}}}
 
-	got := errorTexts(Unheld(t.Context(), l, w.files))
+	got := unheldTexts(t, []Line{l}, w.files)
 
 	want := []string{".ledger/record.jsonl:2: commits " + string(gone) + " names a commit this repository doesn't hold"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Unheld() = %q, want %q", got, want)
+	}
+}
+
+// unheldTexts are the problems Unheld finds with the commits of lines.
+func unheldTexts(t *testing.T, lines []Line, repo Commits) []string {
+	t.Helper()
+	found, err := Unheld(t.Context(), lines, repo)
+	if err != nil {
+		t.Fatalf("Unheld() error = %v", err)
+	}
+	return errorTexts(found)
+}
+
+// However many lines name commits and specs, the repository is asked once,
+// and each thing once; a commit not in its form, never.
+func TestUnheldAsksTheRepositoryOnceForEveryLine(t *testing.T) {
+	w := commitsWorld(t)
+	signOff := Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}
+	lines := []Line{{Num: 1, Entry: signOff}, {Num: 2, Entry: signOff}, {Num: 3, Entry: Entry{Type: TypeNote, Commits: []Commit{code, "HEAD", spec}}}}
+
+	found := unheldTexts(t, lines, w.files)
+
+	want := [][]Object{{{Commit: spec}, {spec, ".ledger/specs/keys.md"}, {spec, ".ledger/specs/built/keys.md"}, {Commit: code}}}
+	if len(found) != 0 || !reflect.DeepEqual(w.files.asked, want) {
+		t.Errorf("Unheld() = %q, asking the repository %v; want nothing found, asking %v, and nothing of HEAD, which Places refuses", found, w.files.asked, want)
 	}
 }
 
@@ -121,7 +172,7 @@ func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := commitsWorld(t)
 
-			got := errorTexts(Unheld(t.Context(), Line{Num: 2, Entry: tt.entry}, w.files))
+			got := unheldTexts(t, []Line{{Num: 2, Entry: tt.entry}}, w.files)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("Unheld() = %q, want %q", got, tt.want)
@@ -130,8 +181,8 @@ func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
 	}
 }
 
-// The state's Unheld holds an entry in force, and a note on one, to its
-// commits, and one out of force to none, as D71 does evidence.
+// The state tests the commits of an entry in force, and of a note on one,
+// and of one out of force none, as D71 does evidence.
 func TestTheCommitsOfAnEntryOutOfForceAreHistory(t *testing.T) {
 	w := commitsWorld(t)
 	w.files.commits[gone] = nil
@@ -145,10 +196,7 @@ func TestTheCommitsOfAnEntryOutOfForceAreHistory(t *testing.T) {
 	delete(w.files.commits, gone)
 	s := w.state()
 
-	var got []string
-	for _, l := range s.lines {
-		got = append(got, errorTexts(s.Unheld(t.Context(), l, w.files))...)
-	}
+	got := unheldTexts(t, s.CommitsTested(s.lines), w.files)
 
 	unheld := " names a commit this repository doesn't hold"
 	want := []string{
@@ -156,7 +204,7 @@ func TestTheCommitsOfAnEntryOutOfForceAreHistory(t *testing.T) {
 		".ledger/record.jsonl:2: commits " + string(gone) + unheld,
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("Unheld() of each line = %q, want %q: D1 and its note, in force, alone", got, want)
+		t.Errorf("Unheld() of the lines tested = %q, want %q: D1 and its note, in force, alone", got, want)
 	}
 }
 

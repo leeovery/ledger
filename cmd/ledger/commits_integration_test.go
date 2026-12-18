@@ -52,3 +52,21 @@ func TestAddRefusesACommitTheRepositoryDoesntHold(t *testing.T) {
 		t.Errorf("a refused add wrote the log: %v", err)
 	}
 }
+
+func TestAddInAShallowCloneSaysACommitOlderThanItMayBeBeyondItsHistory(t *testing.T) {
+	t.Parallel()
+	f, signed := withSpec(t)
+	write(t, filepath.Join(f.root, "main.go"), "package main\n")
+	f.commit("code past the spec")
+	clone := filepath.Join(t.TempDir(), "clone")
+	f.git("clone", "-q", "--depth", "1", "file://"+f.root, clone)
+	f.cd(clone)
+
+	code, stdout, stderr := f.ledger(`{"type":"decision","by":"Lee","said":"the-ipad-key","area":"a","title":"t","text":"x","commits":["`+signed[:7]+`"]}`, "add")
+
+	want := "ledger: new entry: commits " + signed[:7] + " names no commit this repository holds, but it is a shallow clone, " +
+		"so the commit may be older than the history it fetched: git fetch --unshallow fetches the rest\n"
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger add in a shallow clone of a commit older than it = %d, stdout %q, stderr %q; want 1, nothing, and %q", code, stdout, stderr, want)
+	}
+}

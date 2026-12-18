@@ -27,7 +27,7 @@ func atFormat7(t *testing.T) *flow {
 const olderAt7 = ".ledger.toml: the record is format 7, older than this Ledger, which writes format 9, so the commit is refused: " +
 	"run ledger migrate now, do the steps it prints, and commit\n"
 
-func TestAFormat7RecordMigratesToFormat8ThroughTheHooks(t *testing.T) {
+func TestAFormat7RecordMigratesThroughTheHooks(t *testing.T) {
 	t.Parallel()
 	f := atFormat7(t)
 	at7 := f.commitID("HEAD")

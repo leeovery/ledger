@@ -23,8 +23,9 @@ import (
 // Runner answers each git command with what was seeded for its arguments,
 // and records each it was asked to run, with its folder and what it was
 // piped. A tree or an index seeded with Tree, Index or Unmerged answers
-// git's listing of it, limited to the paths asked for, and git cat-file
-// --batch by the blobs piped to it, as git does. Git's listing of the
+// git's listing of it, limited to the paths asked for, git cat-file
+// --batch by the blobs piped to it, and git cat-file --batch-check by the
+// commits and their files named, as git does. Git's listing of the
 // working tree, unless seeded, lists every file and link on disk under the
 // command's folder but .git/, as git does where nothing is ignored. The
 // repository's own config, once seeded with Local, answers git config
@@ -50,6 +51,7 @@ const (
 	lsIndex   = "ls-files --stage --full-name -z --"
 	lsWorking = "ls-files --cached --others --exclude-standard --full-name -z --"
 	catBatch  = "cat-file --batch"
+	catCheck  = "cat-file --batch-check"
 	topLevel  = ":(top,literal)"
 )
 
@@ -166,6 +168,8 @@ func (f *Runner) seeded(args string, cmd git.Command) (string, bool) {
 	switch {
 	case args == catBatch:
 		return f.batch(cmd.Stdin)
+	case args == catCheck:
+		return f.batchCheck(cmd.Stdin), true
 	case strings.HasPrefix(args, lsIndex) && f.index != nil:
 		return f.indexListing(pathspecs(args, lsIndex)), true
 	case strings.HasPrefix(args, lsWorking):
@@ -298,6 +302,28 @@ func (f *Runner) batch(stdin []byte) (string, bool) {
 		fmt.Fprintf(&out, "%s blob %d\n%s\n", id, len(text), text)
 	}
 	return out.String(), true
+}
+
+// batchCheck is git cat-file --batch-check's answer to the names piped to
+// it, from the trees seeded: <commit>^{commit} a commit seeded with Tree,
+// and <commit>:<path> a file it holds.
+func (f *Runner) batchCheck(stdin []byte) string {
+	var out strings.Builder
+	for name := range strings.Lines(string(stdin)) {
+		name = strings.TrimSuffix(name, "\n")
+		commit, path, isFile := strings.Cut(name, ":")
+		files, held := f.trees[strings.TrimSuffix(commit, "^{commit}")]
+		text, inTree := files[path]
+		switch {
+		case isFile && held && inTree:
+			fmt.Fprintf(&out, "%s blob %d\n", blobID(text), len(text))
+		case !isFile && held && strings.HasSuffix(commit, "^{commit}"):
+			fmt.Fprintf(&out, "%s commit 0\n", strings.TrimSuffix(commit, "^{commit}"))
+		default:
+			fmt.Fprintf(&out, "%s missing\n", name)
+		}
+	}
+	return out.String()
 }
 
 // Ran is each command run, in order.

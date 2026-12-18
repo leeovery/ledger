@@ -2,6 +2,8 @@ package check
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -16,19 +18,14 @@ const (
 	gone   = "1bfe740deadbeef4e5a6b7c8d9e0f1a2b3c4d5e6"
 )
 
-const (
-	shallowAsked = "rev-parse --is-shallow-repository"
-	verify       = "rev-parse --verify --quiet --end-of-options "
-)
+const shallowAsked = "rev-parse --is-shallow-repository"
 
-// holdingCommits is a repository, no shallow clone, holding signed and
-// code, and of the files in them the spec keys, live, in signed alone.
+// holdingCommits is a repository, no shallow clone, holding signed, with
+// the spec keys, live, and code, with code alone.
 func holdingCommits() *gittest.Runner {
-	fake := gittest.New().Stdout(shallowAsked, "false\n").Exit(verify+gone+"^{commit}", 1)
-	for _, c := range []string{signed, code} {
-		fake.Stdout(verify+c+"^{commit}", c+"\n").Exit(verify+c+":.ledger/specs/built/keys.md", 1)
-	}
-	return fake.Stdout(verify+signed+":.ledger/specs/keys.md", "a1b2\n").Exit(verify+code+":.ledger/specs/keys.md", 1)
+	return gittest.New().Stdout(shallowAsked, "false\n").
+		Tree(signed, map[string]string{".ledger/specs/keys.md": "# Keys\n"}).
+		Tree(code, map[string]string{"main.go": "package main\n"})
 }
 
 // judgeIn is what judge finds of tree, held as a commit, in a repository
@@ -74,6 +71,21 @@ func TestJudgeReportsADecisionsCommitHoldingNoneOfItsSpecs(t *testing.T) {
 
 // In a shallow clone, git is asked nothing of any commit: a commit it lacks
 // may be one older than the clone fetched.
+// A log that doesn't replay can't say what is in force, so even a replaced
+// entry's commits are tested.
+func TestJudgeTestsEveryEntrysCommitsWhereTheRecordDoesNotReplay(t *testing.T) {
+	got := judgeIn(t, withSpec(
+		dec("D1", "commits", `["`+gone+`"]`),
+		dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind")),
+		change("assign", "ids", `["Q9"]`, "for", q(lee)),
+	), holdingCommits())
+
+	want := Finding{File: logPath, Line: 1, Text: "commits " + gone + " names a commit this repository doesn't hold"}
+	if !slices.Contains(got.reports, want) {
+		t.Errorf("judge() with a log that won't replay = reports %+v, want %+v among them", got.reports, want)
+	}
+}
+
 func TestJudgeInAShallowCloneReportsOnceThatItCantTestCommits(t *testing.T) {
 	fake := gittest.New().Stdout(shallowAsked, "true\n")
 	got := judgeIn(t, withSpec(
@@ -87,12 +99,41 @@ func TestJudgeInAShallowCloneReportsOnceThatItCantTestCommits(t *testing.T) {
 	}
 }
 
-func TestJudgeAsksGitNothingWhereNoEntryNamesACommit(t *testing.T) {
-	fake := gittest.New()
+// Where only entries out of force name commits, none is tested, so a
+// shallow clone, which can't test them, says nothing.
+func TestJudgeAsksGitNothingWhereNoEntryInForceNamesACommit(t *testing.T) {
+	tests := []struct {
+		name string
+		log  []string
+	}{
+		{"no entry naming a commit", []string{dec("D1", "specs", `["keys"]`)}},
+		{"only a replaced one naming one", []string{dec("D1", "commits", `["`+gone+`"]`), dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := gittest.New().Stdout(shallowAsked, "true\n")
 
-	judgeIn(t, withSpec(dec("D1", "specs", `["keys"]`)), fake)
+			got := judgeIn(t, withSpec(tt.log...), fake)
 
-	if ran := fake.Ran(); len(ran) != 0 {
-		t.Errorf("judge() of a record naming no commit ran git %+v, want nothing", ran)
+			if ran := fake.Ran(); len(ran) != 0 || len(got.reports) != 0 {
+				t.Errorf("judge() = reports %+v, running git %+v; want neither", got.reports, ran)
+			}
+		})
+	}
+}
+
+// However many entries name commits, git is asked of them in one run.
+func TestJudgeAsksGitOfEveryCommitInOneRun(t *testing.T) {
+	fake := holdingCommits()
+	commits := `["` + signed + `","` + code + `"]`
+
+	judgeIn(t, withSpec(dec("D1", "specs", `["keys"]`, "commits", commits), dec("D2", "commits", commits), finding("F1", "commits", commits)), fake)
+
+	var asked []string
+	for _, c := range fake.Ran() {
+		asked = append(asked, strings.Join(c.Args, " "))
+	}
+	if want := []string{shallowAsked, "cat-file --batch-check"}; !slices.Equal(asked, want) {
+		t.Errorf("judge() ran git %q, want %q", asked, want)
 	}
 }
