@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -199,6 +200,10 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \""+lee+"\", name = \"Lee\" },\n  { id = \""+dana+"\", name = \"Dana\" },\n]\n\ncontacts = [\n  { id = \""+counsel+"\", name = \"counsel\" },\n]\n")
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+dana+".md"), "# 11 Dec 2026\n\n## Billing\n")
+	// The doc its decision cites, and where its move takes it.
+	for _, f := range []string{"docs/billing.md", ".ledger/history/billing.md"} {
+		write(t, filepath.Join(l.root, filepath.FromSlash(f)), "# Billing\n")
+	}
 	l.add(
 		dec(), // D7k2mx, Lee's
 		dec("by", q("Claude"), "title", q("Hold")), // D4hq9r, Claude's call
@@ -210,6 +215,7 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			"prediction", q("They do."), "rule", q("Ship if they do.")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent")
+	holdingTheCommitsIn(l, practice)
 
 	var examples []string
 	for line := range strings.Lines(practice) {
@@ -217,8 +223,8 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			examples = append(examples, line)
 		}
 	}
-	if len(examples) != 13 {
-		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 12 entry types", len(examples))
+	if len(examples) != 14 {
+		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 13 entry types", len(examples))
 	}
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
@@ -333,6 +339,7 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 		entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "text", q("Which key?")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")
+	holdingTheCommitsIn(l, practice)
 
 	var examples []string
 	for line := range strings.Lines(practice) {
@@ -351,7 +358,7 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 }
 
 func TestAgentTopics(t *testing.T) {
-	for _, topic := range []string{"people", "encryption"} {
+	for _, topic := range []string{"people", "encryption", "tidy"} {
 		t.Run(topic, func(t *testing.T) {
 			l := newLedger(t)
 
@@ -400,6 +407,49 @@ func TestTheTopicsExamplesAreEntriesAddAccepts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Each example the tidy guide gives is one ledger add takes, on a record
+// whose entries cite what its moves move.
+func TestTheTidyGuidesExamplesAreEntriesAddAccepts(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Tidying\n")
+	for _, f := range []string{
+		"access-design.md", "plans/phases.md", "notes/survey.md",
+		"docs/access.md", ".ledger/history/plans/phases.md", ".ledger/research/03-survey.md",
+	} {
+		write(t, filepath.Join(l.root, filepath.FromSlash(f)), "# Notes\n")
+	}
+	_, guide, _ := l.run(t.Context(), "", "agent", "tidy")
+	holdingTheCommitsIn(l, guide)
+	rewritten := regexp.MustCompile(`"commit":"([0-9a-f]{40})"`).FindStringSubmatch(guide)
+	if rewritten == nil {
+		t.Fatal("the tidy guide moves no commit")
+	}
+	l.add(dec("evidence", `["../access-design.md","../plans/phases.md","../notes/survey.md"]`, "commits", `["`+rewritten[1]+`"]`))
+
+	var examples []string
+	for line := range strings.Lines(guide) {
+		if strings.HasPrefix(line, `{"type":`) {
+			examples = append(examples, line)
+		}
+	}
+	if len(examples) != 4 {
+		t.Fatalf("the tidy guide gives %d examples, want a move of a file, a folder, a file to a report, and a commit", len(examples))
+	}
+	for _, e := range examples {
+		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
+			t.Errorf("ledger add %s = %d: %s", e, code, stderr)
+		}
+	}
+}
+
+// holdingTheCommitsIn is l's repository holding each commit text names, in
+// full, as its examples give them.
+func holdingTheCommitsIn(l *ledger, text string) {
+	for _, c := range regexp.MustCompile(`\b[0-9a-f]{40}\b`).FindAllString(text, -1) {
+		l.git.Stdout("rev-parse --verify --quiet --end-of-options "+c+"^{commit}", c+"\n")
 	}
 }
 

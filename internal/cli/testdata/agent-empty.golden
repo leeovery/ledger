@@ -38,6 +38,8 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Update the pages as each decision settles, not once it is built. Early on nothing is built, and the pages still say what's decided.
 - When work first touches an area the record doesn't cover yet, read that area's existing docs and code first. Move a doc the code was built from to specs/built/ first, then cite it there. Record the decisions the work rests on, dated today, with the spec in "specs", by its name. A doc a person settled gives that person's decisions; anything else is your own call. Recording what the code or a doc already does isn't deciding something new: those are your calls, and wait for Lee's agreement like any other. The doc's open points become questions. The other docs stay where they are. Bring in only what the work rests on, never a pass over every area.
 - A change to the product that contradicts a decision in force records a new decision replacing or updating it, the same day, however small the change. A quick fix made outside any design is no exception.
+- Whenever you find the record behind the product, a choice the code or a doc made that no decision records, or a decision the product no longer follows, catch it up when you notice it: record a decision saying what's there, or one replacing the decision it contradicts. Catching up is part of keeping the record, never a fault to explain.
+- When Lee asks to tidy or organise the project's existing docs, read `ledger agent tidy` and follow it.
 
 ## When to write a spec
 - A spec is the document a piece of work, or pow, is built from: specs/<name>.md, citing the decisions it draws on.
@@ -50,7 +52,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Once you've judged a piece of work needs a spec, as above, read `ledger agent spec` before you start its draft or write it. Read it too whenever a spec is live in specs/. It says how a spec is audited, written, signed off, built and scrapped.
 
 ## The files
-- One session file a day for each person: sessions/<year>/<month>/<day>-<person id>.md. Write only today's, and read first the files the summary names. Name each section for what it covers, and never use a heading twice in a file. Once committed, add only at its end. A change of mind is new text, never an edit.
+- One session file a day for each person: sessions/<year>/<month>/<day>-<person id>.md. Write only today's, and read first the files the summary names. Name each section for what it covers, and never use a heading twice in a file, at any level, a sub-heading included. Once committed, add only at its end. A change of mind is new text, never an edit.
 - Only `ledger add` writes record.jsonl. Never edit it.
 - In a project whose record is encrypted, the record is plain on disk: keep it as usual. When the summary says it is locked, tell Lee, do what its fix line says, and record nothing until it opens. Turning encryption on, or changing who holds access, starts with `ledger agent encryption`.
 
@@ -66,10 +68,11 @@ Each page has one job.
 - An idea not yet a thread is an open question, never a line in now.md.
 - The order of one piece of work's own steps belongs in its spec. No page lists what's done or holds history: the record, the session files and specs/built/ keep it.
 - glossary.md keeps one meaning a word.
+- pages, in .ledger.toml, registers the project's own docs as pages, as pages = ["docs/*.md"]. The check holds such a doc only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them, and a decision replaced later names the doc's lines to change.
 - A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to Lee as a question, never into product.md.
 
 ## Page sizes
-- Each page has a size limit in lines. The summary above and `ledger check` name each page past its limit.
+- Each of Ledger's own pages but a spec has a size limit in lines. A doc that pages registers has none unless page_limits sets one. The summary above and `ledger check` name each page past its limit.
 - A page past its limit is yours to tidy: move an area out of product.md into product/<area>.md, move detail into a spec, or delete finished threads from now.md.
 - If the page is right as it is, raise its limit a little above its size in .ledger.toml, as page_limits = { ".ledger/product.md" = 340 }, and give the reason in today's session file.
 - Never bring a page's size up with Lee. The pages are yours to keep; Lee is here to talk about the product.
@@ -82,8 +85,8 @@ Each page has one job.
 
 ## Reading
 - Before deciding, read the area with `ledger area NAME` and each entry you rely on with `ledger show ID`. `ledger search WORDS` finds an entry by its words; `ledger refs FILE` says where each id a file cites stands.
-- `ledger show` and `ledger area` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
-{"type":"note","by":"Claude","said":"billing","id":"D7k2mx","text":"Built in internal/billing/bill.go; no spec cites it."}
+- `ledger show` and `ledger area` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: the commit or commits on the default branch where the work landed, in "commits". Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
+{"type":"note","by":"Claude","said":"billing","id":"D7k2mx","text":"Built; no spec cites it.","commits":["8e1d4b7000000000000000000000000000000000"]}
 - The git hooks are entries in the repository's git config. They run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
 
 ## Branches
@@ -100,17 +103,19 @@ Pipe one JSON object to `ledger add`. It gives the id and the date, and refuses 
 - Every entry but a retag has "said": the heading of the section of today's session file where it settled, as "billing", lower-cased, its punctuation dropped, spaces turned to hyphens. For an earlier day, give the day too, as {"day":"2026-12-10","heading":"billing"}; for someone else's file, their name, as {"person":"Dana","heading":"billing"}.
 - When an experiment finishes, record what it measured as a finding, where one is worth stating, with the experiment in its relies_on. Record the decision its rule gives only where it decides one, relying on the finding. A page cites the finding or the decision, never a finished experiment.
 - An entry that makes an id has "area", a free label. Ids are D decisions, Q questions, F findings, E experiments; R<n> is the research report numbered n in research/, which an entry draws on by naming it in "sources".
-- "evidence" names files Ledger doesn't place, such as code, each a path from .ledger/: a file at the repository's root is "../main.go". "specs" names specs, live or built, by name, as "billing" for specs/billing.md.
+- "evidence" names an artefact Ledger doesn't place, such as a doc, a history file, data or an image, by its path from .ledger/: a file at the repository's root is "../notes.md". "specs" names specs, live or built, by name, as "billing" for specs/billing.md.
+- Code, config included, is never evidence. "commits" names it, by the commits it was built or read at: where a decision was built, or the commit a finding read the code at. `ledger add` stores each as its full hash. A hash goes in a field, never in an entry's text.
+- A moved entry says where a file an entry cites went, as "path" and "to", or a commit after a history rewrite, as "commit" and "to". Entries recorded before it read the new one; an entry recorded after it names the new one itself.
 - A change of mind is a new entry: "replaces" with a "reason" (new-fact, another-decision, changed-mind or was-wrong) takes the old one out of force; a decision's "updates" leaves it in force.
 - An entry recorded too soon, or saying what wasn't said, is withdrawn: a withdraw entry takes it out of force or open, with nothing in its place, and a question it answered opens again. "Who speaks" says who withdraws it.
 - Your own call names what it rests on in "relies_on", and can't replace or update a decision.
 - An entry the summary names as affected rests on something since replaced or withdrawn. If it no longer holds, replace it. If it still holds, keep it: a keep entry names what it rests on now, and the summary stops naming it. "Who speaks" says who keeps it.
 
-decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_out, alternatives, sources, evidence, specs, related, cites
-{"type":"decision","by":"Lee","said":"billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"Lee: \"one bill a month keeps support simple.\"","relies_on":["F5tw7p"]}
+decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_out, alternatives, sources, evidence, commits, specs, related, cites
+{"type":"decision","by":"Lee","said":"billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"Lee: \"one bill a month keeps support simple.\"","relies_on":["F5tw7p"],"evidence":["../docs/billing.md"]}
 question: text; for, who answers it; ask, a contact to ask; part_of, the question it belongs to
 {"type":"question","by":"Claude","said":"billing","area":"billing","text":"Do refunds pro-rate?","ask":"counsel"}
-note: id, text, such as your lean on an open question, or where a decision was built
+note: id, text, such as your lean on an open question, or where a decision was built; commits
 {"type":"note","by":"Claude","said":{"person":"Dana","heading":"billing"},"id":"Q3vb8n","text":"Leaning yes, by the day."}
 answer: id; decision, decisions, or dropped saying why
 {"type":"answer","by":"Lee","said":"billing","id":"Q3vb8n","decision":"D7k2mx"}
@@ -118,14 +123,16 @@ assign: ids, for; ask
 {"type":"assign","by":"Lee","said":"billing","ids":["Q9fz2c"],"for":"Claude"}
 agree: ids, your decisions a person agrees, by them
 {"type":"agree","by":"Lee","said":"billing","ids":["D4hq9r"]}
-finding: text, known (read, documented, measured or spike); how, command, result, sources, evidence, specs
-{"type":"finding","by":"Claude","said":"billing","area":"billing","text":"The gateway settles in two days.","known":"documented","how":"Its API docs, under settlement."}
-experiment: title, question, method, status planned; prediction and rule before it runs; evidence, specs
+finding: text, known (read, documented, measured or spike); how, command, result, sources, evidence, commits, specs
+{"type":"finding","by":"Claude","said":"billing","area":"billing","text":"Each invoice line rounds to the penny.","known":"read","how":"Read in the invoicing code.","commits":["5c9e2f4000000000000000000000000000000000"]}
+experiment: title, question, method, status planned; prediction and rule before it runs; evidence, commits, specs
 {"type":"experiment","by":"Claude","said":"billing","area":"billing","title":"Retry timing","question":"Does a retry on day 3 recover more?","method":"Split failed payments by retry day.","status":"planned","prediction":"Day 3 recovers a third more.","rule":"Retry on day 3 if it recovers a fifth more."}
-progress: id; status running, done with results, or dropped with why; no status is a note, with why; evidence, specs
+progress: id; status running, done with results, or dropped with why; no status is a note, with why; evidence, commits, specs
 {"type":"progress","by":"Claude","said":"billing","id":"E8mj3d","status":"running"}
 retag: ids, area, why; no said
 {"type":"retag","by":"Claude","ids":["D7k2mx","Q9fz2c"],"area":"payments","why":"Billing became payments."}
+moved: path or commit, to; no id, and no one agrees it
+{"type":"moved","by":"Claude","said":"billing","path":"../docs/billing.md","to":"history/billing.md"}
 keep: id, relies_on, what it rests on now
 {"type":"keep","by":"Lee","said":"billing","id":"D7k2mx","relies_on":["F5tw7p"]}
 withdraw: id, why
