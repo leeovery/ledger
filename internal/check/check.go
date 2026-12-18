@@ -445,7 +445,7 @@ func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjec
 		return subjectView{}, false, err
 	}
 	tree := ledger.Join(beyond)
-	holdings := sp.CommitHoldings(tree)
+	holdings := sp.CommitHoldings(repo.Runner, tree)
 	if s.index {
 		holdings = sp.IndexHoldings(repo.Runner, tree)
 	}

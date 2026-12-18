@@ -48,7 +48,7 @@ const LogPath = Dir + "/" + LogFile
 
 // Format is the record's format this Ledger writes. A record of another
 // format is read, but written only once migrate has moved it to this one.
-const Format = 8
+const Format = 9
 
 // Claude is always one who decides and answers, beside the people.
 const Claude Person = "Claude"

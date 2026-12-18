@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/leeovery/ledger/internal/git"
+	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -108,7 +109,12 @@ func (mapTree) Target(p string) string { return p }
 // inCommit is what judge reads of tree, held as a commit of the project p,
 // at p's format, holds it.
 func inCommit(p project.Project, tree fstest.MapFS) subjectView {
-	return subjectView{tree: mapTree{tree}, holdings: p.CommitHoldings(mapTree{tree}), p: p, format: p.Settings.Format}
+	return inCommitOf(p, tree, gittest.New())
+}
+
+// inCommitOf is inCommit, in a repository git answers as fake does.
+func inCommitOf(p project.Project, tree fstest.MapFS, fake *gittest.Runner) subjectView {
+	return subjectView{tree: mapTree{tree}, holdings: p.CommitHoldings(fake, mapTree{tree}), p: p, format: p.Settings.Format}
 }
 
 // ledgerTree is a tree holding the log of these lines, the session file and

@@ -317,6 +317,13 @@ func (r Repo) Holds(ctx context.Context, rev, path string) (bool, error) {
 	return ok, err
 }
 
+// Shallow reports whether the repository is a shallow clone, whose history
+// stops short, so lacks commits older than it fetched.
+func (r Repo) Shallow(ctx context.Context) (bool, error) {
+	out, err := r.git(ctx, "rev-parse", "--is-shallow-repository")
+	return strings.TrimSpace(string(out)) == "true", err
+}
+
 // BranchHolding is a branch, local or remote, by its short name, whose tip
 // holds a file at path, from the root, and whether any does: the default
 // branch where one of its refs does, else the first by name, local
@@ -404,29 +411,68 @@ func (r Repo) tipsAt(ctx context.Context, path string) ([]tip, error) {
 	if err != nil {
 		return nil, err
 	}
-	var tips []tip
-	var asks strings.Builder
-	for _, b := range all {
-		tips = append(tips, tip{name: b.Name, commit: b.Commit})
-		asks.WriteString(b.Commit + ":" + path + "\n")
+	tips := make([]tip, len(all))
+	names := make([]string, len(all))
+	for i, b := range all {
+		tips[i] = tip{name: b.Name, commit: b.Commit}
+		names[i] = b.Commit + ":" + path
 	}
-	if len(tips) == 0 {
+	held, err := r.objects(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tips {
+		tips[i].held = held[i]
+	}
+	return tips, nil
+}
+
+const hexDigits = "0123456789abcdef"
+
+// only reports whether s is one or more of chars.
+func only(s, chars string) bool {
+	return s != "" && strings.Trim(s, chars) == ""
+}
+
+// HoldsEach reports, for each of names, whether the repository holds what
+// it names, as <commit>^{commit} names a commit and <commit>:<path> the
+// file a commit holds at path, asked of git in one run however many there
+// are.
+func (r Repo) HoldsEach(ctx context.Context, names []string) ([]bool, error) {
+	ids, err := r.objects(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	held := make([]bool, len(ids))
+	for i, id := range ids {
+		held[i] = id != ""
+	}
+	return held, nil
+}
+
+// objects are the ids of the objects names name, in order, "" for each the
+// repository doesn't hold, asked of git in one run.
+func (r Repo) objects(ctx context.Context, names []string) ([]string, error) {
+	if len(names) == 0 {
 		return nil, nil
 	}
-	found, err := r.gitWith(ctx, []byte(asks.String()), "cat-file", "--batch-check")
+	found, err := r.gitWith(ctx, []byte(strings.Join(names, "\n")+"\n"), "cat-file", "--batch-check")
 	if err != nil {
 		return nil, err
 	}
 	answers := strings.Split(strings.TrimSuffix(string(found), "\n"), "\n")
-	if len(answers) != len(tips) {
-		return nil, fmt.Errorf("git cat-file --batch-check answered %d of %d branches", len(answers), len(tips))
+	if len(answers) != len(names) {
+		return nil, fmt.Errorf("git cat-file --batch-check answered %d of %d objects", len(answers), len(names))
 	}
+	ids := make([]string, len(answers))
 	for i, answer := range answers {
-		if !strings.HasSuffix(answer, " missing") {
-			tips[i].held, _, _ = strings.Cut(answer, " ")
+		// git answers "<id> <type> <size>" for an object it holds, and the
+		// name asked, which may hold spaces, then why, for one it doesn't.
+		if fields := strings.Fields(answer); len(fields) == 3 && only(fields[0], hexDigits) && only(fields[2], "0123456789") {
+			ids[i] = fields[0]
 		}
 	}
-	return tips, nil
+	return ids, nil
 }
 
 // Unmerged are the paths the index holds unmerged, in a conflict, each once,

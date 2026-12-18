@@ -402,7 +402,8 @@ func (p Project) Git(r git.Runner) git.Repo {
 // session made Claude's. It refuses, under the log's lock, where the
 // record's format isn't the one this Ledger writes.
 func (p Project) Adder(r git.Runner, now func() time.Time, newID func(record.Prefix) record.ID, keyboard record.Person) record.Adder {
-	return record.Adder{Log: p.Writer(), Files: p.Files(r), Rules: p.rules, Now: now, NewID: newID, Keyboard: keyboard}
+	files := p.Files(r)
+	return record.Adder{Log: p.Writer(), Files: files, Commits: files, Rules: p.rules, Now: now, NewID: newID, Keyboard: keyboard}
 }
 
 // Writes is the record's format this Ledger writes.

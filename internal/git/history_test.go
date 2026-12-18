@@ -192,6 +192,24 @@ func TestDefaultTips(t *testing.T) {
 	}
 }
 
+// git answers a name it holds nothing at with the name, then why: a name
+// holding spaces is read as one, and asking nothing runs no git.
+func TestHoldsEachReadsGitsAnswerToEachNameInOneRun(t *testing.T) {
+	names := []string{"c0ffee^{commit}", "c0ffee:my notes.md", "c0ffee:a b.md", "beef^{commit}"}
+	answers := "c0ffee commit 230\n" + "c0ffee:my notes.md missing\n" + "1111 blob 20\n" + "beef^{commit} ambiguous\n"
+	fake := gittest.New().Stdout("cat-file --batch-check", answers)
+
+	got, err := git.Repo{Runner: fake}.HoldsEach(t.Context(), names)
+	none, noneErr := git.Repo{Runner: gittest.New()}.HoldsEach(t.Context(), nil)
+
+	if want := []bool{true, false, true, false}; err != nil || !slices.Equal(got, want) || len(fake.Ran()) != 1 {
+		t.Errorf("HoldsEach(%q) = %v, %v, in %d runs; want %v, in one", names, got, err, len(fake.Ran()), want)
+	}
+	if noneErr != nil || len(none) != 0 {
+		t.Errorf("HoldsEach(nothing) = %v, %v; want nothing, git unasked", none, noneErr)
+	}
+}
+
 func TestHolds(t *testing.T) {
 	const holds = "rev-parse --verify --quiet --end-of-options HEAD:.ledger.toml"
 	tests := []struct {

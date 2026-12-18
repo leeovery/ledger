@@ -33,9 +33,11 @@ type judged struct {
 // each page cites only what is in force or open.
 // It reports a heading, the evidence path of an entry in force or a research report the
 // log names that the subject lacks, which add refuses as a line is written,
-// but a file deleted or a rebase can make true of any line; a research
-// report a page cites that the subject lacks; an entry of the settings'
-// pages that matches no file; and a page past its limit.
+// but a file deleted or a rebase can make true of any line; a commit an
+// entry in force names that the repository doesn't hold, or, on a decision
+// naming specs, that holds none of them; a research report a page cites
+// that the subject lacks; an entry of the settings' pages that matches no
+// file; and a page past its limit.
 func judge(ctx context.Context, v subjectView) (judged, error) {
 	files := project.NewFiles(v.tree, v.p.Settings, v.holdings)
 	pages, err := readPages(ctx, v.tree, v.holdings, v.p.Pages())
@@ -63,7 +65,7 @@ func judge(ctx context.Context, v subjectView) (judged, error) {
 }
 
 // logJudged is what judging the log found: its problems, and what it names
-// beside the log that the subject lacks.
+// beside the log that the subject or the repository lacks.
 type logJudged struct {
 	problems []Finding
 	missing  []Finding
@@ -111,14 +113,19 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	state, err := record.Replay(lines, rules)
 	// A log that doesn't replay can't say which entries are in force, so
-	// each one's evidence is looked for.
-	missing := record.Missing
+	// each one's evidence and commits are looked for.
+	missing, tested := record.Missing, record.CommitsTested
 	if err == nil {
-		missing = state.Missing
+		missing, tested = state.Missing, state.CommitsTested
 	}
 	for _, l := range lines {
 		j.missing = append(j.missing, logProblems(missing(ctx, l, files, reports)...)...)
 	}
+	commits, commitErr := commitReports(ctx, tested(lines), files)
+	if commitErr != nil {
+		return nil, record.Reports{}, logJudged{}, commitErr
+	}
+	j.missing = append(j.missing, commits...)
 	if err != nil {
 		found, err := unreplayed(err, log.data, v.lineage)
 		j.problems = append(j.problems, found)
@@ -134,6 +141,37 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	return state, reports, j, nil
 }
+
+// commitReports are what the check reports of the commits the entries on
+// lines name, lines a check tests, as Unheld finds them: in a shallow clone,
+// which lacks commits older than it fetched, one report that they can't be
+// tested there in place of any, and where git fails to answer, one report
+// naming its error; and nothing, asking git nothing, where lines are none.
+func commitReports(ctx context.Context, lines []record.Line, files project.Files) ([]Finding, error) {
+	if len(lines) == 0 {
+		return nil, nil
+	}
+	shallow, err := files.Shallow(ctx)
+	switch {
+	case err != nil:
+		return nil, err
+	case shallow:
+		return []Finding{{File: project.LogPath, Text: shallowClone}}, nil
+	}
+	unheld, err := record.Unheld(ctx, lines, files)
+	if err != nil && ctx.Err() == nil {
+		// git can fail to answer, as a partial clone offline does, fetching
+		// a spec to test it: commits never block, so as in a shallow clone,
+		// that is one report.
+		return []Finding{{File: project.LogPath, Text: err.Error()}}, nil
+	}
+	return logProblems(unheld...), err
+}
+
+// shallowClone is the check's one report of the commits the record names,
+// in a shallow clone.
+const shallowClone = "this repository is a shallow clone, which lacks the commits older than it fetched, " +
+	"so the commits the record names can't be tested here; git fetch --unshallow fetches the rest of its history"
 
 // ifAdded are refused, the refusals of the subject's line l, whose text is
 // text, as findings, where the subject adds l: none where a ref holds it,

@@ -7,6 +7,7 @@ import (
 
 // history is a record in which each kind of entry has a history to show.
 func history(l *ledger) {
+	holdingCommits(l)
 	l.add(
 		dec("title", q("One key to dictate"), "text", q("- Hold the globe key.\n- Release to stop."),
 			"why", q("Lee: one key"), "rules_out", `["a menu","two keys"]`, "sources", `["R6"]`),
@@ -25,7 +26,7 @@ func history(l *ledger) {
 			"prediction", q("Every press arrives."), "rule", q("Ship if 20 of 20 arrive.")),
 		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "status", q("running")),
 		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "why", q("The audio moved."),
-			"evidence", `["research/06-willow.md","https://example.com/run/7"]`, "sources", `["R6"]`, "related", `["D1","Q1"]`),
+			"evidence", `["research/06-willow.md","https://example.com/run/7"]`, "commits", `["`+builtAt[:7]+`"]`, "sources", `["R6"]`, "related", `["D1","Q1"]`),
 		entry("progress", "by", q("Claude"), "said", said, "id", q("E1"), "status", q("done"), "results", q("20 of 20 arrived.")),
 		entry("finding", "by", q("Claude"), "said", said, "area", q("ipad"), "text", q("Media keys reach Fumi hidden."),
 			"known", q("measured"), "how", q("Logged each press."), "command", q("log stream"), "result", q("20 of 20")),
@@ -117,6 +118,44 @@ func TestShowListsADecisionsNotes(t *testing.T) {
 	)
 	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
 		golden := "show-decision-notes"
+		if len(args) == 3 {
+			golden += ".json"
+		}
+		t.Run(golden, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %v = %d, stderr %q", args, code, stderr)
+			}
+			checkGolden(t, golden, stdout)
+		})
+	}
+}
+
+// The commits the tests' entries name: one given short, one in full, as
+// the fake repository holds them.
+const (
+	builtAt  = "5f824a1c0ffee0d4e5a6b7c8d9e0f1a2b3c4d5e6"
+	landedAt = "8f9887fbadc0de0d4e5a6b7c8d9e0f1a2b3c4d5e"
+)
+
+// holdingCommits is l's repository holding builtAt, given by its short
+// hash or in full, and landedAt.
+func holdingCommits(l *ledger) {
+	for given, full := range map[string]string{builtAt[:7]: builtAt, builtAt: builtAt, landedAt: landedAt} {
+		l.git.Stdout("rev-parse --verify --quiet --end-of-options "+given+"^{commit}", full+"\n")
+	}
+}
+
+func TestShowGivesTheCommitsAnEntryAndItsNotesName(t *testing.T) {
+	l := newLedger(t)
+	holdingCommits(l)
+	l.add(
+		dec("title", q("Hold the globe key"), "evidence", `["research/06-willow.md"]`, "commits", `["`+builtAt[:7]+`"]`),
+		entry("note", "by", q("Claude"), "said", said, "id", q("D1"), "text", q("Built, cited by no spec."), "commits", `["`+builtAt+`","`+landedAt+`"]`),
+	)
+	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
+		golden := "show-commits"
 		if len(args) == 3 {
 			golden += ".json"
 		}

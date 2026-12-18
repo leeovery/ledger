@@ -41,11 +41,11 @@ func TestHoldingsSayWhyEachSubjectLacksAPath(t *testing.T) {
 		{"the index holds a link", p.IndexHoldings(fake, inIndex), "docs-link", record.Absence{}},
 		{"the index holds a submodule", p.IndexHoldings(fake, inIndex), "vendor/lib", record.Absence{}},
 		{"the index holds what is inside a submodule", p.IndexHoldings(fake, inIndex), "vendor/lib/README.md", record.Absence{}},
-		{"a commit holds what is inside a submodule", p.CommitHoldings(inCommit), "vendor/lib/README.md", record.Absence{}},
+		{"a commit holds what is inside a submodule", p.CommitHoldings(fake, inCommit), "vendor/lib/README.md", record.Absence{}},
 		{"the index, a file not yet added", p.IndexHoldings(fake, inIndex), "src/b.go", record.Absence{Words: "is not in the index: git add src/b.go"}},
 		{"the index, a file git ignores", p.IndexHoldings(fake, inIndex), "data/big.csv", record.Absence{Words: ignored}},
 		{"the index, nothing there", p.IndexHoldings(fake, inIndex), "nowhere.go", record.Absence{Words: "is not in the index", Nowhere: true}},
-		{"a commit, a file it lacks", p.CommitHoldings(inCommit), "src/b.go", record.Absence{Words: "is not in this commit", Nowhere: true}},
+		{"a commit, a file it lacks", p.CommitHoldings(fake, inCommit), "src/b.go", record.Absence{Words: "is not in this commit", Nowhere: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

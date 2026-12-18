@@ -53,6 +53,7 @@ type entryJSON struct {
 	Dropped      string           `json:"dropped,omitempty"`
 	Sources      []string         `json:"sources,omitempty"`
 	Evidence     []string         `json:"evidence,omitempty"`
+	Commits      []string         `json:"commits,omitempty"`
 	Specs        []string         `json:"specs,omitempty"`
 	Agreed       []string         `json:"agreed,omitempty"`
 	Related      []string         `json:"related,omitempty"`
@@ -284,6 +285,7 @@ func entryFromJSON(w entryJSON) (Entry, error) {
 		Dropped:      w.Dropped,
 		Sources:      p.ids("sources", w.Sources),
 		Evidence:     none(w.Evidence),
+		Commits:      commits(w.Commits),
 		Specs:        specNames(w.Specs),
 		Agreed:       persons(w.Agreed),
 		Related:      p.ids("related", w.Related),
@@ -338,6 +340,7 @@ func entryToJSON(e Entry) entryJSON {
 		Dropped:      e.Dropped,
 		Sources:      idStrings(e.Sources),
 		Evidence:     e.Evidence,
+		Commits:      commitStrings(e.Commits),
 		Specs:        specStrings(e.Specs),
 		Agreed:       agreed,
 		Related:      idStrings(e.Related),

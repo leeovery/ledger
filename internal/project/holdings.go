@@ -198,8 +198,13 @@ func (p Project) IndexHoldings(r git.Runner, tree Tree) Holdings {
 }
 
 // CommitHoldings are what a commit, tree, holds.
-func (p Project) CommitHoldings(tree Tree) Holdings {
-	return Holdings{subject: commit, tree: tree, p: p}
+func (p Project) CommitHoldings(r git.Runner, tree Tree) Holdings {
+	return Holdings{subject: commit, tree: tree, p: p, git: r}
+}
+
+// repo is the repository the subject is of.
+func (h Holdings) repo() git.Repo {
+	return h.p.Git(h.git)
 }
 
 // Beside is the working tree as git sees it under paths, where the subject

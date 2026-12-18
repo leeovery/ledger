@@ -84,6 +84,40 @@ func (f Files) Unreported(ctx context.Context, n int) (string, record.Absence, e
 	return file, why, err
 }
 
+// Commit is the full hash of the commit c names, given by a hash, short or
+// full, and whether the repository holds one.
+func (f Files) Commit(ctx context.Context, c string) (record.Commit, bool, error) {
+	full, ok, err := f.holdings.repo().Commit(ctx, c)
+	return record.Commit(full), ok, err
+}
+
+// Holds reports which of objects the repository holds, asking git once.
+func (f Files) Holds(ctx context.Context, objects []record.Object) (map[record.Object]bool, error) {
+	names := make([]string, len(objects))
+	for i, o := range objects {
+		names[i] = string(o.Commit) + "^{commit}"
+		if o.Path != "" {
+			names[i] = string(o.Commit) + ":" + o.Path
+		}
+	}
+	each, err := f.holdings.repo().HoldsEach(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[record.Object]bool, len(objects))
+	for i, o := range objects {
+		held[o] = each[i]
+	}
+	return held, nil
+}
+
+// Shallow reports whether the repository is a shallow clone, which lacks
+// commits older than it fetched, so can't test the commits the record
+// names.
+func (f Files) Shallow(ctx context.Context) (bool, error) {
+	return f.holdings.repo().Shallow(ctx)
+}
+
 // researchDir holds the research reports, from the repository's root.
 const researchDir = Dir + "/research"
 
