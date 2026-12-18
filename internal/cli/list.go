@@ -49,7 +49,7 @@ func newListCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			if asJSON {
-				var enc historyEncoder
+				enc := historyEncoder{moves: state.Moves()}
 				r := ListResult{Entries: enc.all(hs)}
 				if enc.err != nil {
 					return enc.err

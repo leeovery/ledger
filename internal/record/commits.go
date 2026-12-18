@@ -59,7 +59,7 @@ func (c Commit) formError() error {
 // full, or anything git reads as a commit, as its full hash, each once, in
 // the order given, and a moved entry's to, where it moves a commit, as its
 // full hash too. It refuses one the repository doesn't hold, naming it, and
-// one a move has left, as moves says, naming where it is now.
+// where moves took a full hash it doesn't hold to another, naming that.
 func resolveCommits(ctx context.Context, e Entry, repo Commits, moves Moves) (Entry, error) {
 	var resolved []Commit
 	for _, given := range e.Commits {
@@ -73,7 +73,7 @@ func resolveCommits(ctx context.Context, e Entry, repo Commits, moves Moves) (En
 	}
 	e.Commits = resolved
 	if e.Type == TypeMoved && e.Commit != "" {
-		to, err := resolveCommit(ctx, "to", Commit(e.To), repo, Moves{})
+		to, err := resolveCommit(ctx, "to", Commit(e.To), repo, moves)
 		if err != nil {
 			return Entry{}, err
 		}
@@ -85,17 +85,18 @@ func resolveCommits(ctx context.Context, e Entry, repo Commits, moves Moves) (En
 // resolveCommit is the full hash of the commit given, in field, names, as
 // resolveCommits reads each.
 func resolveCommit(ctx context.Context, field string, given Commit, repo Commits, moves Moves) (Commit, error) {
-	if err := moves.commitMovedAway(field, given); err != nil {
-		return "", err // the commit a move has left is usually gone, so git can't read it
-	}
 	full, ok, err := repo.Commit(ctx, string(given))
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("%s %s can't be read: %w", field, given, err)
-	case !ok:
-		return "", unresolved(ctx, field, given, repo)
+	case ok:
+		return full, nil
 	}
-	return full, moves.commitMovedAway(field, full)
+	if to := moves.commit(given, beforeEvery); to != given {
+		return "", fmt.Errorf("%s %s names no commit this repository holds; a move took it to %s, after a history rewrite: name that, where it is now",
+			field, given, to)
+	}
+	return "", unresolved(ctx, field, given, repo)
 }
 
 // unresolved is the refusal of given, a commit the field names that the
@@ -137,7 +138,7 @@ func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]err
 	seen := make(map[Object]bool)
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
-			now := moves.Commit(c)
+			now := moves.commit(c, l.Entry.line)
 			for _, o := range append([]Object{{Commit: now}}, specObjects(now, l.Entry)...) {
 				if !seen[o] {
 					seen[o] = true
@@ -153,7 +154,7 @@ func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]err
 	var found []error
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
-			if err := commitHeld(Moved{Recorded: string(c), Now: string(moves.Commit(c))}, l.Entry, held); err != nil {
+			if err := commitHeld(Moved{Recorded: string(c), Now: string(moves.commit(c, l.Entry.line))}, l.Entry, held); err != nil {
 				found = append(found, l.refuse(err))
 			}
 		}

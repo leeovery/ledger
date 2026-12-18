@@ -33,7 +33,7 @@ type Adder struct {
 // Add reads one entry from input, a JSON object without an id, a date or a
 // with. It reads each commit the entry names, and the commit a moved entry
 // moves one to, as its full hash, refusing one the repository doesn't hold,
-// or one a move has left; and each person and contact it names, by
+// saying where a move took it where one did; and each person and contact it names, by
 // name or id, as their id; gives one of Claude's entries the Keyboard's id
 // in with, and a question that names no one the Keyboard in for (D8vx7x,
 // D49yqu); fills in
@@ -44,9 +44,9 @@ type Adder struct {
 // and writes nothing, while the Keyboard isn't one of the people; if it
 // breaks a rule, names an id that doesn't exist, or names a heading, an
 // evidence path or a research report that isn't there, as Places and Missing
-// find them, or evidence a move has left; if, a moved entry, it moves
-// nothing an entry names now, to somewhere that isn't there, or closes a
-// loop of moves; if it names a name that matches no one of the people or
+// find them, saying where a move took evidence that isn't there, where one
+// did; if, a moved entry, it moves nothing an entry stands at now, or to a
+// path or report that isn't there; if it names a name that matches no one of the people or
 // contacts now, or one of the people who has left, in by, for, agreed or
 // with; or if its line is one the log holds already, which ParseLog reads
 // as that one entry.
@@ -84,7 +84,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err := state.Apply(l); err != nil {
 			return nil, err
 		}
-		problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), moving, state.movedAway(l), Missing(ctx, l, a.Files, reports, state.moves))
+		problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), moving, state.moves.wentTo(Missing(ctx, l, a.Files, reports, state.moves)))
 		if len(problems) > 0 {
 			return nil, errors.Join(problems...)
 		}

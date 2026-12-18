@@ -255,7 +255,7 @@ func (s *State) record(l Line) {
 	case TypeWithdraw:
 		s.withdraw(e.ID, i)
 	case TypeMoved:
-		s.moves.add(e)
+		s.moves.add(l)
 	case TypeFinding:
 	}
 }

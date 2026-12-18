@@ -127,8 +127,8 @@ func overviewResult(o record.Overview) OverviewResult {
 	return r
 }
 
-func areaResult(v record.AreaView, specs project.Specs) (AreaResult, error) {
-	var enc historyEncoder
+func areaResult(v record.AreaView, specs project.Specs, moves record.Moves) (AreaResult, error) {
+	enc := historyEncoder{moves: moves}
 	r := AreaResult{Area: string(v.Area), Parts: make([]AreaPart, len(v.Parts))}
 	for i, p := range v.Parts {
 		entries := enc.all(p.Entries)
@@ -141,8 +141,8 @@ func areaResult(v record.AreaView, specs project.Specs) (AreaResult, error) {
 	return r, enc.err
 }
 
-func affectedResult(list []record.Affected) (AffectedResult, error) {
-	var enc historyEncoder
+func affectedResult(list []record.Affected, moves record.Moves) (AffectedResult, error) {
+	enc := historyEncoder{moves: moves}
 	r := AffectedResult{Affected: make([]AffectedEntry, len(list))}
 	for i, a := range list {
 		lapsed := make([]LapsedEntry, len(a.Lapsed))
@@ -154,14 +154,15 @@ func affectedResult(list []record.Affected) (AffectedResult, error) {
 	return r, enc.err
 }
 
-// historyEncoder maps histories as show --json shows them, keeping the
-// first error.
+// historyEncoder maps histories as show --json shows them, through moves,
+// keeping the first error.
 type historyEncoder struct {
-	err error
+	moves record.Moves
+	err   error
 }
 
 func (e *historyEncoder) one(h record.History) ShowResult {
-	r, err := showResult(h)
+	r, err := showResult(h, e.moves)
 	if err != nil && e.err == nil {
 		e.err = err
 	}

@@ -1,31 +1,54 @@
 package record
 
 import (
-	"maps"
+	"math"
 	"slices"
 	"strings"
 )
 
 // Moves are where the paths and commits entries name have moved to, as the
-// record's moved entries say (D4rrfd, D9aa3p). Only evidence and commits
+// record's moved entries say (D4rrfd, D9aa3p). A move applies to what was
+// recorded before it in the log, and only that: each path and commit an
+// entry names is read through the moves after its line, in the log's order,
+// each matching the value as it stands by then. So a chain follows by
+// itself, a path cited after a move that left it is the file at that path
+// now, and a move back is a move like any other. Only evidence and commits
 // follow a move: a path in an entry's text never does.
 type Moves struct {
-	paths   []pathMove        // in the log's order
-	commits map[Commit]Commit // each moved commit's new one, the later move's where two moved it
+	paths   []pathMove   // in the log's order
+	commits []commitMove // in the log's order
 }
 
-// pathMove is one moved entry's path, from .ledger/, and where it went: a
-// path, or a research report's id. A path ending in / is a folder, and
-// moves every path under it. root is from as a path from the repository's
-// root, "" where it is none a commit can hold, which Places refuses.
+// pathMove is the move on a line of the log of a path, from .ledger/, to
+// where it went: a path, or a research report's id. A path ending in / is
+// a folder, and moves every path under it. root is from as a path from the
+// repository's root, "" where it is none a commit can hold, which Places
+// refuses.
 type pathMove struct {
 	from, to, root string
+	line           int
 }
 
-// newPathMove is the move of from to to.
-func newPathMove(from, to string) pathMove {
-	root, _ := EvidencePath(from)
-	return pathMove{from: from, to: to, root: root}
+// commitMove is the move on a line of the log of one commit to another.
+type commitMove struct {
+	from, to Commit
+	line     int
+}
+
+// beforeEvery is a line before every line of the log: what is read from it
+// is read through every move.
+const beforeEvery = -1
+
+// follows reports whether line b comes after line a in the log: a line not
+// yet written, 0, comes after every line.
+func follows(b, a int) bool {
+	order := func(n int) int {
+		if n == 0 {
+			return math.MaxInt
+		}
+		return n
+	}
+	return order(b) > order(a)
 }
 
 // Moved is a path or a commit an entry names, as recorded and where the
@@ -51,116 +74,96 @@ func (m Moved) String() string {
 func MovesOf(lines []Line) Moves {
 	var m Moves
 	for _, l := range lines {
-		m.add(l.Entry)
+		m.add(l)
 	}
 	return m
 }
 
-// add takes in e, where it is a moved entry.
-func (m *Moves) add(e Entry) {
+// add takes in the move on l, where its entry is a moved entry.
+func (m *Moves) add(l Line) {
+	e := l.Entry
 	switch {
 	case e.Type != TypeMoved:
 	case e.Path != "":
-		m.paths = append(m.paths, newPathMove(e.Path, e.To))
+		root, _ := EvidencePath(e.Path)
+		m.paths = append(m.paths, pathMove{from: e.Path, to: e.To, root: root, line: l.Num})
 	case e.Commit != "":
-		if m.commits == nil {
-			m.commits = make(map[Commit]Commit)
-		}
-		m.commits[e.Commit] = Commit(e.To)
+		m.commits = append(m.commits, commitMove{from: e.Commit, to: Commit(e.To), line: l.Num})
 	}
 }
 
 // clone is m with its own copies, so what is added to one is never added
 // to the other.
 func (m Moves) clone() Moves {
-	return Moves{paths: slices.Clone(m.paths), commits: maps.Clone(m.commits)}
+	return Moves{paths: slices.Clone(m.paths), commits: slices.Clone(m.commits)}
 }
 
-// with is m and the move e makes.
-func (m Moves) with(e Entry) Moves {
-	out := m.clone()
-	out.add(e)
+// Evidence are e's evidence, each as recorded and where the moves after
+// e's line put it now.
+func (m Moves) Evidence(e Entry) []Moved {
+	out := make([]Moved, len(e.Evidence))
+	for i, ev := range e.Evidence {
+		out[i] = Moved{Recorded: ev, Now: m.path(ev, e.line)}
+	}
 	return out
 }
 
-// Path is where evidence is now: followed through every move, a chain of
-// them to its end, a folder's move moving each path under it. Evidence no
-// move changes is as it is.
-func (m Moves) Path(evidence string) string {
-	now, _ := m.followPath(evidence)
-	return now
+// Commits are e's commits, each as recorded and where the moves after e's
+// line put it now.
+func (m Moves) Commits(e Entry) []Moved {
+	out := make([]Moved, len(e.Commits))
+	for i, c := range e.Commits {
+		out[i] = Moved{Recorded: string(c), Now: string(m.commit(c, e.line))}
+	}
+	return out
 }
 
-// Commit is the commit c is now, followed through every move to the end of
-// the chain; c itself where no move changes it.
-func (m Moves) Commit(c Commit) Commit {
-	now, _ := m.followCommit(c)
-	return now
-}
-
-// Changed are the evidence and commits of entries that a move changes, each
+// Changed are the evidence and commits of entries that a move changed, each
 // as recorded, keyed to where it is now.
 func (m Moves) Changed(entries ...Entry) map[string]string {
 	out := make(map[string]string)
 	for _, e := range entries {
-		for _, ev := range e.Evidence {
-			if now := m.Path(ev); now != ev {
-				out[ev] = now
-			}
-		}
-		for _, c := range e.Commits {
-			if now := m.Commit(c); now != c {
-				out[string(c)] = string(now)
+		for _, v := range slices.Concat(m.Evidence(e), m.Commits(e)) {
+			if v.Changed() {
+				out[v.Recorded] = v.Now
 			}
 		}
 	}
 	return out
 }
 
-// followPath is where p, a path from .ledger/, is now, and whether its
-// chain of moves loops. In a chain that doesn't, each move applies once at
-// most, so a chain longer than the moves are has looped: it stops there.
-func (m Moves) followPath(p string) (string, bool) {
-	for range len(m.paths) + 1 {
-		next, moved := m.hop(p)
-		if !moved {
-			return p, false
-		}
-		p = next
-	}
-	return p, true
-}
-
-// hop is where the move that applies to p takes it, and whether one does:
-// of those that do, the one naming the longest path, as a file's own move
-// is more particular than its folder's, and of two naming one path, the
-// later. A research report's id moves no further.
-func (m Moves) hop(p string) (string, bool) {
-	root, ok := EvidencePath(p)
-	if !ok || IsReport(p) {
-		return "", false
-	}
-	best, bestLen := "", -1
+// path is where p, evidence recorded on line, is now: taken by each move
+// after line in turn that matches it as it stands by then. One that has
+// become a research report moves no further.
+func (m Moves) path(p string, line int) string {
+	now := p
 	for _, mv := range m.paths {
-		if to, ok := mv.apply(root); ok && len(mv.root) >= bestLen {
-			best, bestLen = to, len(mv.root)
+		if now != p && IsReport(now) {
+			break
+		}
+		if !follows(mv.line, line) {
+			continue
+		}
+		if to, ok := mv.apply(now); ok {
+			now = to
 		}
 	}
-	if !isFolder(p) {
-		best = strings.TrimSuffix(best, "/")
-	}
-	return best, bestLen >= 0
+	return now
 }
 
-// apply is where mv takes root, a path from the repository's root, if it
-// takes it: a file's move takes its own path alone, and a folder's takes
-// the folder and every path under it, by whole path segments.
-func (mv pathMove) apply(root string) (string, bool) {
+// apply is where mv takes p, a path from .ledger/, if it takes it: a
+// file's move takes its own path alone, and a folder's takes the folder
+// and every path under it, by whole path segments, each matched as it
+// reads from the repository's root, so ./notes.md is notes.md.
+func (mv pathMove) apply(p string) (string, bool) {
+	root, ok := EvidencePath(p)
 	switch {
-	case mv.root == "":
+	case !ok || mv.root == "":
 		return "", false
-	case root == mv.root:
+	case root == mv.root && isFolder(p):
 		return mv.to, true
+	case root == mv.root:
+		return strings.TrimSuffix(mv.to, "/"), true
 	case !isFolder(mv.from):
 		return "", false
 	}
@@ -168,21 +171,15 @@ func (mv pathMove) apply(root string) (string, bool) {
 	return mv.to + rest, under
 }
 
-// followCommit is the commit c is now, and whether its chain of moves
-// loops, stopping where it does.
-func (m Moves) followCommit(c Commit) (Commit, bool) {
-	seen := map[Commit]bool{c: true}
-	for {
-		next, moved := m.commits[c]
-		if !moved {
-			return c, false
+// commit is the commit c, recorded on line, is now: taken by each move
+// after line in turn that moves it as it stands by then.
+func (m Moves) commit(c Commit, line int) Commit {
+	for _, mv := range m.commits {
+		if follows(mv.line, line) && mv.from == c {
+			c = mv.to
 		}
-		if seen[next] {
-			return next, true
-		}
-		seen[next] = true
-		c = next
 	}
+	return c
 }
 
 // isFolder reports whether p, a moved entry's path or to, names a folder:

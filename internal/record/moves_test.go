@@ -5,86 +5,96 @@ import (
 	"testing"
 )
 
-// moveOf is the moved entry moving from, a path or a research report's
-// id, to to.
+// moveOf is the moved entry moving from, a path, to to.
 func moveOf(from, to string) Entry {
 	return Entry{Type: TypeMoved, By: Claude, Path: from, To: to}
 }
 
-// commitMove is the moved entry moving the commit from to to.
-func commitMove(from, to Commit) Entry {
+// commitMoveOf is the moved entry moving the commit from to to.
+func commitMoveOf(from, to Commit) Entry {
 	return Entry{Type: TypeMoved, By: Claude, Commit: from, To: string(to)}
 }
 
-// movesOf are the moves entries make, in order, as lines of the log.
-func movesOf(entries ...Entry) Moves {
-	lines := make([]Line, len(entries))
-	for i, e := range entries {
-		lines[i] = Line{Num: i + 1, Entry: e}
-	}
-	return MovesOf(lines)
+// citing is a finding citing evidence and naming commits.
+func citing(evidence string, commits ...Commit) Entry {
+	return Entry{Type: TypeFinding, By: Claude, Text: "t", Known: KnownRead, Evidence: []string{evidence}, Commits: commits}
 }
 
-func TestMovesFollowAPathToWhereItIsNow(t *testing.T) {
+// logOf is entries as the lines of a log, in order, from line 1, each
+// entry on its line, as ParseLog reads them.
+func logOf(entries ...Entry) []Line {
+	lines := make([]Line, len(entries))
+	for i, e := range entries {
+		e.line = i + 1
+		lines[i] = Line{Num: i + 1, Entry: e}
+	}
+	return lines
+}
+
+func TestAMoveAppliesToWhatWasRecordedBeforeIt(t *testing.T) {
 	tests := []struct {
-		name     string
-		moves    Moves
-		evidence string
-		want     string
+		name string
+		log  []Entry
+		at   int // the line, from 1, of the entry whose evidence is read
+		want string
 	}{
-		{"a path no move names", movesOf(moveOf("../a.md", "../b.md")), "../c.md", "../c.md"},
-		{"a file moved", movesOf(moveOf("../access-design.md", "../docs/access.md")), "../access-design.md", "../docs/access.md"},
-		{"a chain of moves, to its end", movesOf(moveOf("../a.md", "../b.md"), moveOf("../b.md", "../c.md")), "../a.md", "../c.md"},
-		{"a chain recorded out of order, as two branches merged", movesOf(moveOf("../b.md", "../c.md"), moveOf("../a.md", "../b.md")), "../a.md", "../c.md"},
-		{"a file in a folder moved", movesOf(moveOf("../docs/", "../guide/")), "../docs/access.md", "../guide/access.md"},
-		{"a file deep in a folder moved", movesOf(moveOf("../docs/", "../guide/")), "../docs/keys/ipad.md", "../guide/keys/ipad.md"},
-		{"a file whose path only starts as the folder's does", movesOf(moveOf("../docs/", "../guide/")), "../docsx/access.md", "../docsx/access.md"},
-		{"a file of a folder moved, then moved on its own", movesOf(moveOf("../docs/", "../guide/"), moveOf("../guide/access.md", "../access.md")), "../docs/access.md", "../access.md"},
-		{"a file's own move over its folder's", movesOf(moveOf("../docs/", "../guide/"), moveOf("../docs/access.md", "../access.md")), "../docs/access.md", "../access.md"},
-		{"a file that became a research report", movesOf(moveOf("../survey.md", "R8")), "../survey.md", "R8"},
-		{"a file in .ledger/ moved", movesOf(moveOf("history/a.md", "history/b.md")), "history/a.md", "history/b.md"},
-		{"one move recorded twice, as two branches both made it", movesOf(moveOf("../a.md", "../b.md"), moveOf("../a.md", "../b.md")), "../a.md", "../b.md"},
-		{"a web address", movesOf(moveOf("../a.md", "../b.md")), "https://example.com/a.md", "https://example.com/a.md"},
+		{"a file moved", []Entry{citing("../access-design.md"), moveOf("../access-design.md", "../docs/access.md")}, 1, "../docs/access.md"},
+		{"a chain of moves, to its end", []Entry{citing("../a.md"), moveOf("../a.md", "../b.md"), moveOf("../b.md", "../c.md")}, 1, "../c.md"},
+		{"a path cited again after a move left it, the file there now", []Entry{citing("../README.md"), moveOf("../README.md", "../docs/readme.md"), citing("../README.md")}, 3, "../README.md"},
+		{"a move undone", []Entry{citing("../a.md"), moveOf("../a.md", "../b.md"), moveOf("../b.md", "../a.md")}, 1, "../a.md"},
+		{"opposite moves merged from two branches, as two in a row", []Entry{citing("../a.md"), citing("../b.md"), moveOf("../a.md", "../b.md"), moveOf("../b.md", "../a.md")}, 2, "../a.md"},
+		{"a move, evidence, then a move, for the earlier", []Entry{citing("../a.md"), moveOf("../a.md", "../b.md"), citing("../b.md"), moveOf("../b.md", "../c.md")}, 1, "../c.md"},
+		{"a move, evidence, then a move, for the later", []Entry{citing("../a.md"), moveOf("../a.md", "../b.md"), citing("../b.md"), moveOf("../b.md", "../c.md")}, 3, "../c.md"},
+		{"a merge putting a move before evidence, which it leaves", []Entry{moveOf("../a.md", "../b.md"), citing("../a.md")}, 2, "../a.md"},
+		{"a file in a folder moved", []Entry{citing("../docs/keys/ipad.md"), moveOf("../docs/", "../guide/")}, 1, "../guide/keys/ipad.md"},
+		{"a folder into a folder inside it, once", []Entry{citing("../docs/access.md"), moveOf("../docs/", "../docs/old/")}, 1, "../docs/old/access.md"},
+		{"a file whose path only starts as the folder's does", []Entry{citing("../docsx/access.md"), moveOf("../docs/", "../guide/")}, 1, "../docsx/access.md"},
+		{"a folder's move, then its file's own", []Entry{citing("../docs/access.md"), moveOf("../docs/", "../guide/"), moveOf("../guide/access.md", "../access.md")}, 1, "../access.md"},
+		{"a file that became a research report, moving no further", []Entry{citing("../survey.md"), moveOf("../survey.md", "R8"), moveOf("R8", "../r8.md")}, 1, "R8"},
+		{"evidence not written plainly, matched as it reads from the root", []Entry{citing("./notes.md"), moveOf("notes.md", "history/notes.md")}, 1, "history/notes.md"},
+		{"a web address", []Entry{citing("https://example.com/a.md"), moveOf("../a.md", "../b.md")}, 1, "https://example.com/a.md"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.moves.Path(tt.evidence); got != tt.want {
-				t.Errorf("Path(%q) = %q, want %q", tt.evidence, got, tt.want)
+			lines := logOf(tt.log...)
+
+			got := MovesOf(lines).Evidence(lines[tt.at-1].Entry)[0].Now
+
+			if got != tt.want {
+				t.Errorf("Evidence(line %d) = %q, want %q", tt.at, got, tt.want)
 			}
 		})
 	}
 }
 
-// Two branches can each record a move that, merged, makes a loop: a read
-// still ends.
-func TestMovesThatLoopStillEnd(t *testing.T) {
-	m := movesOf(moveOf("../a.md", "../b.md"), moveOf("../b.md", "../a.md"))
+func TestEvidenceNotYetWrittenIsAfterEveryMove(t *testing.T) {
+	m := MovesOf(logOf(citing("../a.md"), moveOf("../a.md", "../b.md")))
 
-	if _, looped := m.followPath("../a.md"); !looped {
-		t.Errorf("followPath(../a.md) through a loop of moves = not looped, want looped")
-	}
-	commits := movesOf(commitMove(gone, spec), commitMove(spec, gone))
-	if _, looped := commits.followCommit(gone); !looped {
-		t.Errorf("followCommit(%s) through a loop of moves = not looped, want looped", gone)
+	if got := m.Evidence(citing("../a.md"))[0].Now; got != "../a.md" {
+		t.Errorf("Evidence(a new entry citing ../a.md) = %q, want it as it is", got)
 	}
 }
 
-func TestMovesFollowACommitToWhereItIsNow(t *testing.T) {
-	m := movesOf(commitMove(gone, spec), commitMove(spec, built))
+func TestACommitIsReadThroughTheMovesAfterIt(t *testing.T) {
+	lines := logOf(citing("../a.md", gone), commitMoveOf(gone, spec), citing("../a.md", spec), commitMoveOf(spec, built))
+	m := MovesOf(lines)
 
-	if got := m.Commit(gone); got != built {
-		t.Errorf("Commit(%s) = %s, want %s, the chain's end", gone, got, built)
+	for at, want := range map[int]Commit{1: built, 3: built} {
+		if got := m.Commits(lines[at-1].Entry)[0].Now; got != string(want) {
+			t.Errorf("Commits(line %d) = %s, want %s", at, got, want)
+		}
 	}
-	if got := m.Commit(code); got != code {
-		t.Errorf("Commit(%s), a commit no move names = %s, want it as it is", code, got)
+	after := logOf(commitMoveOf(gone, spec), citing("../a.md", gone))
+	if got := MovesOf(after).Commits(after[1].Entry)[0].Now; got != string(gone) {
+		t.Errorf("Commits() of a line after the commit's move = %s, want %s, as recorded", got, gone)
 	}
 }
 
-func TestChangedMapsEachRecordedValueAMoveChangesToWhereItIsNow(t *testing.T) {
-	m := movesOf(moveOf("../a.md", "../b.md"), commitMove(gone, spec))
-	e := Entry{Evidence: []string{"../a.md", "../c.md"}, Commits: []Commit{gone, code}}
+func TestChangedMapsEachRecordedValueAMoveChangedToWhereItIsNow(t *testing.T) {
+	lines := logOf(Entry{Type: TypeFinding, Evidence: []string{"../a.md", "../c.md"}, Commits: []Commit{gone, code}},
+		moveOf("../a.md", "../b.md"), commitMoveOf(gone, spec))
 
-	got := m.Changed(e)
+	got := MovesOf(lines).Changed(lines[0].Entry)
 
 	want := map[string]string{"../a.md": "../b.md", string(gone): string(spec)}
 	if !maps.Equal(got, want) {

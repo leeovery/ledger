@@ -64,3 +64,28 @@ func TestCheckIsQuietOnceTheMoveIsRecorded(t *testing.T) {
 		t.Errorf("Check(HEAD), the move recorded = problems %+v, reports %+v; want nothing of the log", got.Problems, got.Reports)
 	}
 }
+
+// A union merge can put a move from one branch before evidence from the
+// other: the move leaves that evidence, the check hints at its rename, and
+// the hint's move, added after it, applies.
+func TestCheckHintsAtEvidenceAMergedMoveLeftAndTheHintsMoveApplies(t *testing.T) {
+	r := newRepo(t, plainSettings)
+	r.write("access-design.md", "# Access\n\nWho may read the record, and how.\n")
+	move := change("moved", "path", q("../access-design.md"), "to", q("../docs/access.md"))
+	r.write(logPath, move+dec("D1", "evidence", `["../access-design.md"]`))
+	r.commit()
+	r.write("docs/.keep", "")
+	r.git("mv", "access-design.md", "docs/access.md")
+	r.commit()
+
+	want := []Finding{{File: logPath, Line: 2, Text: renameHint("is not in this commit")}}
+	if got := r.logReports(Commit("HEAD")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Check(HEAD), the move before D1 = reports of the log %+v, want %+v", got, want)
+	}
+	r.write(logPath, r.read(logPath)+change("moved", "said", `{"day":"2026-12-01","person":"`+lee+`","heading":"the-ipad-key"}`,
+		"path", q("../access-design.md"), "to", q("../docs/access.md"), "date", q("2026-12-02")))
+	r.commit()
+	if got := r.logReports(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(HEAD), the hint's move added after D1 = reports of the log %+v, want none", got)
+	}
+}

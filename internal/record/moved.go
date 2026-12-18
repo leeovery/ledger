@@ -2,8 +2,11 @@ package record
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
+	"slices"
+	"strings"
 )
 
 // movedForm are the problems with how a moved entry, e, writes what moved
@@ -34,7 +37,37 @@ func movedForm(e Entry) []error {
 	if isFolder(e.Path) != isFolder(e.To) {
 		return []error{fmt.Errorf("path %s and to %s must each be a folder, ending in /, or each a file", e.Path, e.To)}
 	}
+	return nonNil(placedForm(e.To))
+}
+
+// placedForm is the problem with to, a path a move names, if there is one:
+// it is a file Ledger places, or a folder of them, which the record names
+// by a name or a number, never by a path (D8c446).
+func placedForm(to string) error {
+	root, _ := EvidencePath(to)
+	p, inLedger := strings.CutPrefix(root, Dir+"/")
+	n, isReport := ReportNumber(path.Base(p))
+	spec, isSpec := SpecNameOf(to)
+	switch {
+	case !inLedger:
+		return nil
+	case isSpec:
+		return fmt.Errorf("to %s is a spec, which Ledger places: name it in an entry's specs, as %s, never by a path", to, spec)
+	case path.Dir(p) == ResearchDir && isReport:
+		return fmt.Errorf("to %s is the file of research report %s, which Ledger places: name the report, as %s", to, ReportID(n), ReportID(n))
+	case within(p, ResearchDir):
+		return fmt.Errorf("to %s is in %s/, where Ledger places research reports: name a report by its id, as R8", to, ResearchDir)
+	case within(p, SessionsDir):
+		return fmt.Errorf("to %s is in %s/, where Ledger places session files, which a move never names", to, SessionsDir)
+	case within(p, SpecsDir):
+		return fmt.Errorf("to %s is in %s/, where Ledger places specs, which an entry names in its specs", to, SpecsDir)
+	}
 	return nil
+}
+
+// within reports whether p, a path from .ledger/, is dir or lies under it.
+func within(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 // pathForm is the problem with p, a moved entry's path or to, given in
@@ -63,20 +96,25 @@ func fullHashForm(field string, c Commit) error {
 }
 
 // moving are the problems with the moved entry on line l, judged on the
-// record before it, as add judges it: it moves what some entry's evidence
-// or commits name now, its to is there, a path no move has left, and it
-// closes no loop of moves. Its form is Places' to judge, so a move not in
-// its form is judged no further.
+// record before it, as add judges it: it moves what some line's evidence or
+// commits stand at, once the moves before it are followed, and a path's to
+// is there. Its form is Places' to judge, so a move not in its form is
+// judged no further; whether the repository holds a commit's to is
+// resolveCommits'.
 func (s *State) moving(ctx context.Context, l Line, files Files, reports Reports) []error {
 	e := l.Entry
 	if e.Type != TypeMoved || len(movedForm(e)) > 0 {
 		return nil
 	}
 	var err error
-	if e.Commit != "" {
-		err = s.movingCommit(e)
-	} else {
-		err = s.movingPath(ctx, e, files, reports)
+	switch {
+	case e.Commit != "" && !s.namesCommit(e.Commit):
+		err = fmt.Errorf("commit %s changes nothing: no entry's commits stand at it now", e.Commit)
+	case e.Commit != "":
+	case !s.namesPath(e.Path):
+		err = fmt.Errorf("path %s changes nothing: no entry's evidence stands at it now%s", e.Path, underIt(e.Path))
+	default:
+		err = arrival(ctx, e.To, files, reports)
 	}
 	if err != nil {
 		return []error{l.refuse(err)}
@@ -84,35 +122,17 @@ func (s *State) moving(ctx context.Context, l Line, files Files, reports Reports
 	return nil
 }
 
-// movingPath is the problem with e, a path's move, if there is one.
-func (s *State) movingPath(ctx context.Context, e Entry, files Files, reports Reports) error {
-	if now := s.moves.Path(e.Path); now != e.Path {
-		return fmt.Errorf("path %s has moved already, to %s: a move names where a path is now", e.Path, now)
-	}
-	if !s.namesPath(e.Path) {
-		return fmt.Errorf("path %s changes nothing: no entry's evidence names it now%s", e.Path, underIt(e.Path))
-	}
-	if err := s.arrival(ctx, e.To, files, reports); err != nil {
-		return err
-	}
-	if s.loopsPath(s.moves.with(e), e.Path) {
-		return fmt.Errorf("path %s to %s closes a loop of moves: following them from it would never end", e.Path, e.To)
-	}
-	return nil
-}
-
 // underIt words a folder's paths, after what names the folder.
 func underIt(p string) string {
 	if isFolder(p) {
-		return ", nor any path under it"
+		return ", nor at any path under it"
 	}
 	return ""
 }
 
 // arrival is the problem with to, where a path moves, if there is one: a
-// research report the record lacks, or a path the working tree lacks, or
-// one a move has left.
-func (s *State) arrival(ctx context.Context, to string, files Files, reports Reports) error {
+// research report the record lacks, or a path the working tree lacks.
+func arrival(ctx context.Context, to string, files Files, reports Reports) error {
 	if IsReport(to) {
 		if id := ID(to); !reports.Has(id.Number()) {
 			return fmt.Errorf("to %s", ReportMissing(id))
@@ -127,90 +147,44 @@ func (s *State) arrival(ctx context.Context, to string, files Files, reports Rep
 	case !why.Held():
 		return fmt.Errorf("to %s %s", to, why.Words)
 	}
-	if now := s.moves.Path(to); now != to {
-		return fmt.Errorf("to %s is a path a move has left, for %s: a path once moved from is never named again, as its moves still apply to it", to, now)
-	}
 	return nil
 }
 
-// namesPath reports whether some entry's evidence is at p now, or under
+// namesPath reports whether some line's evidence stands at p now, or under
 // it, where p is a folder.
 func (s *State) namesPath(p string) bool {
-	mv := newPathMove(p, "")
-	for _, l := range s.lines {
-		for _, ev := range l.Entry.Evidence {
-			if root, ok := EvidencePath(s.moves.Path(ev)); ok {
-				if _, under := mv.apply(root); under {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	root, _ := EvidencePath(p)
+	mv := pathMove{from: p, root: root}
+	return slices.ContainsFunc(s.lines, func(l Line) bool {
+		return slices.ContainsFunc(s.moves.Evidence(l.Entry), func(v Moved) bool {
+			_, moves := mv.apply(v.Now)
+			return moves
+		})
+	})
 }
 
-// loopsPath reports whether, under trial, following p or any entry's
-// evidence through its moves would never end.
-func (s *State) loopsPath(trial Moves, p string) bool {
-	if _, looped := trial.followPath(p); looped {
-		return true
-	}
-	for _, l := range s.lines {
-		for _, ev := range l.Entry.Evidence {
-			if _, looped := trial.followPath(ev); looped {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// movingCommit is the problem with e, a commit's move, if there is one.
-// Whether the repository holds its to is resolveCommits' to judge.
-func (s *State) movingCommit(e Entry) error {
-	if now := s.moves.Commit(e.Commit); now != e.Commit {
-		return fmt.Errorf("commit %s has moved already, to %s: a move names a commit as it is now", e.Commit, now)
-	}
-	if !s.namesCommit(e.Commit) {
-		return fmt.Errorf("commit %s changes nothing: no entry's commits name it now", e.Commit)
-	}
-	if _, looped := s.moves.with(e).followCommit(e.Commit); looped {
-		return fmt.Errorf("commit %s to %s closes a loop of moves: following them from it would never end", e.Commit, e.To)
-	}
-	return nil
-}
-
-// namesCommit reports whether some entry's commits name c now.
+// namesCommit reports whether some line's commits stand at c now.
 func (s *State) namesCommit(c Commit) bool {
-	for _, l := range s.lines {
-		for _, named := range l.Entry.Commits {
-			if s.moves.Commit(named) == c {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(s.lines, func(l Line) bool {
+		return slices.ContainsFunc(s.moves.Commits(l.Entry), func(v Moved) bool { return v.Now == string(c) })
+	})
 }
 
-// movedAway are the problems with the evidence of the entry on line l that
-// names a path a move has left, each saying which path to name.
-func (s *State) movedAway(l Line) []error {
-	var found []error
-	for _, ev := range l.Entry.Evidence {
-		if now := s.moves.Path(ev); now != ev {
-			found = append(found, l.refuse(fmt.Errorf("evidence %s names a path a move has left: name %s, where it is now", ev, now)))
+// wentTo is found, the problems with a new entry's evidence, each saying
+// where a move took evidence the working tree lacks, where one did: a path
+// a move left is cited again only once a file is there again.
+func (m Moves) wentTo(found []error) []error {
+	out := slices.Clone(found)
+	for i, err := range out {
+		absent, ok := errors.AsType[*AbsentEvidenceError](err)
+		if !ok {
+			continue
+		}
+		if to := m.path(absent.Evidence.Recorded, beforeEvery); to != absent.Evidence.Recorded {
+			out[i] = Line{}.refuse(fmt.Errorf("%w; a move took it to %s: name that, where it is now", absent, to))
 		}
 	}
-	return found
-}
-
-// commitMovedAway is the problem with c, a commit a new entry names, if a
-// move has left it, saying which commit to name.
-func (m Moves) commitMovedAway(field string, c Commit) error {
-	if now := m.Commit(c); now != c {
-		return fmt.Errorf("%s %s names a commit a move has left, after a history rewrite: name %s, where it is now", field, c, now)
-	}
-	return nil
+	return out
 }
 
 // nonNil are the errors among errs that aren't nil.

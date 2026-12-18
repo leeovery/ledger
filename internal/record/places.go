@@ -268,8 +268,8 @@ func unplaced(l Line, files Files) []error {
 // that has no file; and a spec the subject holds neither live nor built.
 func absentFiles(ctx context.Context, l Line, files Files, reports Reports, moves Moves) []error {
 	var found []error
-	for _, ev := range l.Entry.Evidence {
-		if err := present(ctx, Moved{Recorded: ev, Now: moves.Path(ev)}, files, reports); err != nil {
+	for _, ev := range moves.Evidence(l.Entry) {
+		if err := present(ctx, ev, files, reports); err != nil {
 			found = append(found, l.refuse(err))
 		}
 	}

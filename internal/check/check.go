@@ -512,8 +512,8 @@ func evidencePaths(tree fs.FS, ks record.Kinds) []string {
 	moves := record.MovesOf(lines)
 	var paths []string
 	for _, l := range lines {
-		for _, e := range l.Entry.Evidence {
-			for _, ev := range []string{e, moves.Path(e)} {
+		for _, e := range moves.Evidence(l.Entry) {
+			for _, ev := range []string{e.Recorded, e.Now} {
 				for _, at := range []func(string) (string, bool){record.EvidencePath, record.FromRoot} {
 					if p, ok := at(ev); ok {
 						paths = append(paths, project.Listed(p))

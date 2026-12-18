@@ -57,6 +57,7 @@ func ParseLog(text []byte, ks Kinds) ([]Line, error) {
 		if err != nil {
 			return nil, l.refuse(err)
 		}
+		e.line = l.Num
 		l.Entry = e
 		lines = append(lines, l)
 	}

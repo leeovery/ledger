@@ -26,7 +26,7 @@ func newSearchCommand(deps Deps) *cobra.Command {
 			}
 			hs := state.Search(record.Query{Words: words, All: all})
 			if asJSON {
-				var enc historyEncoder
+				enc := historyEncoder{moves: state.Moves()}
 				r := SearchResult{Entries: enc.all(hs)}
 				if enc.err != nil {
 					return enc.err

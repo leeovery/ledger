@@ -64,6 +64,11 @@ type Entry struct {
 	// Origin is free-form provenance from an import, kept and shown. Only
 	// its was is read, by OldID; nothing else of it ever is.
 	Origin jsontext.Value
+
+	// line is the line of the log the entry is on, from 1, as ParseLog read
+	// it; 0 for an entry not yet written, which comes after every line. The
+	// moves after it are those its evidence and commits are read through.
+	line int
 }
 
 // OldID is the id an import kept for the entry in its origin's was, such as

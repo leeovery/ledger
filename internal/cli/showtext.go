@@ -42,9 +42,9 @@ func writeHistory(w io.Writer, h record.History, specs []string, people record.P
 		case f.Name == "specs":
 			out.say("specs: %s", strings.Join(out.at.specs(e.Specs), "; "))
 		case f.Name == "evidence":
-			out.say("evidence: %s", strings.Join(out.at.evidenceMoved(e.Evidence), "; "))
+			out.say("evidence: %s", strings.Join(out.at.evidenceMoved(e), "; "))
 		case f.Name == "commits":
-			out.say("commits: %s", strings.Join(out.at.commits(e.Commits), "; "))
+			out.say("commits: %s", strings.Join(out.at.commits(e), "; "))
 		case namesPeople(f.Name):
 			out.say("%s: %s", f.Name, out.names(f))
 		default:
@@ -92,7 +92,7 @@ func writeNotes(out *lines, notes []record.Entry) {
 	for _, n := range notes {
 		out.event("note", n, n.Text)
 		if len(n.Commits) > 0 {
-			out.say("  commits: %s", strings.Join(out.at.commits(n.Commits), "; "))
+			out.say("  commits: %s", strings.Join(out.at.commits(n), "; "))
 		}
 	}
 }
@@ -208,7 +208,7 @@ func writeProgressLists(out *lines, p record.Entry) {
 		name  string
 		items []string
 	}{
-		{"evidence", out.at.evidenceMoved(p.Evidence)}, {"commits", out.at.commits(p.Commits)},
+		{"evidence", out.at.evidenceMoved(p)}, {"commits", out.at.commits(p)},
 		{"specs", out.at.specs(p.Specs)}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)},
 	}
 	for _, l := range lists {
@@ -319,24 +319,27 @@ func (at where) specs(names []record.SpecName) []string {
 	return out
 }
 
-// evidence are the paths each evidence names now, as at's moves say, from
+// evidence are the paths e's evidence names now, as at's moves say, from
 // the repository's root; evidence naming no path a commit can hold, as a
 // web address, or moved to a research report, as it is. The record keeps
 // evidence from .ledger/.
-func (at where) evidence(list []string) []string {
-	out := make([]string, len(list))
-	for i, ev := range list {
-		out[i] = evidenceShown(at.moves.Path(ev))
+func (at where) evidence(e record.Entry) []string {
+	moved := at.moves.Evidence(e)
+	out := make([]string, len(moved))
+	for i, ev := range moved {
+		out[i] = evidenceShown(ev.Now)
 	}
 	return out
 }
 
-// evidenceMoved are each evidence as evidence gives it, with the path it was
-// recorded at beside it, as recorded, where a move changed it.
-func (at where) evidenceMoved(list []string) []string {
-	out := make([]string, len(list))
-	for i, ev := range list {
-		out[i] = record.Moved{Recorded: evidenceShown(ev), Now: evidenceShown(at.moves.Path(ev))}.String()
+// evidenceMoved are e's evidence as evidence gives it, with the path each
+// was recorded at beside it, as evidence gives a path, where a move changed
+// it.
+func (at where) evidenceMoved(e record.Entry) []string {
+	moved := at.moves.Evidence(e)
+	out := make([]string, len(moved))
+	for i, ev := range moved {
+		out[i] = record.Moved{Recorded: evidenceShown(ev.Recorded), Now: evidenceShown(ev.Now)}.String()
 	}
 	return out
 }
@@ -350,34 +353,16 @@ func evidenceShown(ev string) string {
 	return ev
 }
 
-// commits are each commit as it is now, as at's moves say, by its first 12
-// characters, as show prints one, with the commit recorded beside it where
-// a move changed it.
-func (at where) commits(list []record.Commit) []string {
-	out := make([]string, len(list))
-	for i, c := range list {
-		out[i] = record.Moved{Recorded: c.Short(), Now: at.moves.Commit(c).Short()}.String()
+// commits are e's commits as each is now, as at's moves say, by its first
+// 12 characters, as show prints one, with the commit recorded beside it
+// where a move changed it.
+func (at where) commits(e record.Entry) []string {
+	moved := at.moves.Commits(e)
+	out := make([]string, len(moved))
+	for i, c := range moved {
+		out[i] = record.Moved{Recorded: record.Commit(c.Recorded).Short(), Now: record.Commit(c.Now).Short()}.String()
 	}
 	return out
-}
-
-// moved are the evidence and commits h's entries name that a move has
-// changed, each as recorded, keyed to where it is now, as show --json
-// gives them: its own, and those of the entry that replaced it, its notes
-// and its progress entries.
-func (at where) moved(h record.History) map[string]string {
-	entries := []record.Entry{h.Entry}
-	entries = append(entries, h.Notes...)
-	if f := h.Force; f != nil && f.ReplacedBy != nil {
-		entries = append(entries, *f.ReplacedBy)
-	}
-	if a := h.Answering; a != nil {
-		entries = append(entries, a.Notes...)
-	}
-	if t := h.Trial; t != nil {
-		entries = append(entries, t.Progress...)
-	}
-	return at.moves.Changed(entries...)
 }
 
 // paths are where each said, cites, spec and evidence of h's entry lies, as
@@ -396,7 +381,7 @@ func (at where) paths(h record.History) *ShowPaths {
 
 // entryPaths are where each said, cites, spec and evidence of e lies.
 func (at where) entryPaths(e record.Entry) ShowPaths {
-	p := ShowPaths{Cites: at.cites(e.Cites), Specs: at.specs(e.Specs), Evidence: at.evidence(e.Evidence)}
+	p := ShowPaths{Cites: at.cites(e.Cites), Specs: at.specs(e.Specs), Evidence: at.evidence(e)}
 	if !e.Said.IsZero() {
 		p.Said = at.said(e.Said)
 	}

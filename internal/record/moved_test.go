@@ -22,6 +22,20 @@ func movesWorld(t *testing.T) *world {
 	return w
 }
 
+// evidenceNow is where the evidence of the entry with id stands now.
+func evidenceNow(t *testing.T, s *State, id ID) []string {
+	t.Helper()
+	e, ok := s.Entry(id)
+	if !ok {
+		t.Fatalf("Entry(%s): no such entry", id)
+	}
+	var out []string
+	for _, v := range s.Moves().Evidence(e) {
+		out = append(out, v.Now)
+	}
+	return out
+}
+
 func TestAddTakesAMovedEntryFromAnyoneMakingNoID(t *testing.T) {
 	w := movesWorld(t)
 
@@ -42,6 +56,7 @@ func TestAddTakesAMovedEntryFromAnyoneMakingNoID(t *testing.T) {
 }
 
 func TestAddRefusesAMove(t *testing.T) {
+	const pathShape = `must be a path from .ledger/ that a commit can hold, written plainly, as ../docs/access.md, or a folder's, ending in /, as ../docs/; not `
 	tests := []struct {
 		name  string
 		entry obj
@@ -52,17 +67,23 @@ func TestAddRefusesAMove(t *testing.T) {
 		{"of both a path and a commit", moved("path", "../notes.md", "commit", string(code), "to", "../guide/intro.md"),
 			"a moved entry moves a path or a commit: exactly one"},
 		{"of a path not written plainly", moved("path", "../docs/./access.md", "to", "../guide/intro.md"),
-			`path must be a path from .ledger/ that a commit can hold, written plainly, as ../docs/access.md, or a folder's, ending in /, as ../docs/; not "../docs/./access.md"`},
+			`path ` + pathShape + `"../docs/./access.md"`},
 		{"of a path outside the repository", moved("path", "../../notes.md", "to", "../guide/intro.md"),
-			`path must be a path from .ledger/ that a commit can hold, written plainly, as ../docs/access.md, or a folder's, ending in /, as ../docs/; not "../../notes.md"`},
+			`path ` + pathShape + `"../../notes.md"`},
 		{"of a folder to a file", moved("path", "../docs/", "to", "../guide/intro.md"),
 			"path ../docs/ and to ../guide/intro.md must each be a folder, ending in /, or each a file"},
 		{"of a folder to a research report", moved("path", "../docs/", "to", "R6"),
 			"to R6 is a research report, but path ../docs/ is a folder, which moves to a folder"},
-		{"of a path no entry's evidence names", moved("path", "../guide/intro.md", "to", "../notes.md"),
-			"path ../guide/intro.md changes nothing: no entry's evidence names it now"},
+		{"to a spec", moved("path", "../notes.md", "to", "specs/keys.md"),
+			"to specs/keys.md is a spec, which Ledger places: name it in an entry's specs, as keys, never by a path"},
+		{"to a research report's file", moved("path", "../notes.md", "to", "research/06-willow.md"),
+			"to research/06-willow.md is the file of research report R6, which Ledger places: name the report, as R6"},
+		{"to a session file", moved("path", "../notes.md", "to", "sessions/2026/12/01-p4tq8n.md"),
+			"to sessions/2026/12/01-p4tq8n.md is in sessions/, where Ledger places session files, which a move never names"},
+		{"of a path no entry's evidence stands at", moved("path", "../guide/intro.md", "to", "../notes.md"),
+			"path ../guide/intro.md changes nothing: no entry's evidence stands at it now"},
 		{"of a folder only the start of whose name evidence shares", moved("path", "../doc/", "to", "../guide/"),
-			"path ../doc/ changes nothing: no entry's evidence names it now, nor any path under it"},
+			"path ../doc/ changes nothing: no entry's evidence stands at it now, nor at any path under it"},
 		{"to a path the working tree lacks", moved("path", "../notes.md", "to", "../gone.md"),
 			"to ../gone.md is not in the working tree"},
 		{"to a research report the record lacks", moved("path", "../notes.md", "to", "R9"),
@@ -70,17 +91,14 @@ func TestAddRefusesAMove(t *testing.T) {
 		{"to a commit the repository doesn't hold", moved("commit", string(code), "to", "c0ffee1"),
 			"to c0ffee1 names no commit this repository holds: give one by its hash, long enough to name only it"},
 		{"of a commit no entry names", moved("commit", string(spec), "to", string(built)),
-			"commit " + string(spec) + " changes nothing: no entry's commits name it now"},
+			"commit " + string(spec) + " changes nothing: no entry's commits stand at it now"},
 		{"of a commit not given in full", moved("commit", string(code[:7]), "to", string(spec)),
 			`commit must be a commit's full hash, as ledger add writes it, not "` + string(code[:7]) + `"`},
-		{"of a path to itself", moved("path", "../notes.md", "to", "../notes.md"),
-			"path ../notes.md to ../notes.md closes a loop of moves: following them from it would never end"},
-		{"of a folder into a folder inside it", moved("path", "../docs/", "to", "../docs/old/"),
-			"path ../docs/ to ../docs/old/ closes a loop of moves: following them from it would never end"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := movesWorld(t)
+			w.files.text["research/06-willow.md"] = "# Willow\n"
 			before := string(w.log.text)
 
 			_, err := w.add(tt.entry)
@@ -95,108 +113,97 @@ func TestAddRefusesAMove(t *testing.T) {
 	}
 }
 
-func TestAddRefusesAMoveOfAPathMovedAlready(t *testing.T) {
+// A path a move left may hold a file again: evidence citing it is that
+// file, and the move, before it, leaves it.
+func TestAddTakesEvidenceAtAPathAMoveLeftOnceAFileIsThere(t *testing.T) {
+	w := movesWorld(t)
+	w.must(moved("path", "../notes.md", "to", "../guide/intro.md"), finding("evidence", ids("../notes.md")))
+	s := w.state()
+
+	if got := evidenceNow(t, s, "D1"); !slices.Equal(got, []string{"../docs/access.md", "../guide/intro.md"}) {
+		t.Errorf("D1's evidence now = %q, want ../notes.md moved", got)
+	}
+	if got := evidenceNow(t, s, "F1"); !slices.Equal(got, []string{"../notes.md"}) {
+		t.Errorf("F1's evidence now = %q, want ../notes.md, cited after the move", got)
+	}
+}
+
+func TestAddSaysWhereAMoveTookEvidenceThatIsNotThere(t *testing.T) {
 	w := movesWorld(t)
 	w.must(moved("path", "../notes.md", "to", "../guide/intro.md"))
+	w.files.beyond = []string{"docs/access.md", "guide/intro.md"}
 
-	_, err := w.add(moved("path", "../notes.md", "to", "../docs/old/keys.md"))
+	_, err := w.add(finding("evidence", ids("../notes.md")))
 
-	want := "new entry: path ../notes.md has moved already, to ../guide/intro.md: a move names where a path is now"
+	want := "new entry: evidence ../notes.md is not in the working tree; a move took it to ../guide/intro.md: name that, where it is now"
 	if err == nil || err.Error() != want {
-		t.Errorf("add(a second move of ../notes.md) error = %v, want %q", err, want)
+		t.Errorf("add(evidence a move left, gone) error = %v,\nwant %q", err, want)
 	}
 }
 
-// A path a move has left may hold a file again, but a move's to never
-// names it: the move away still applies to it.
-func TestAddRefusesAMoveToAPathAMoveHasLeft(t *testing.T) {
+func TestAddTakesAMoveUndone(t *testing.T) {
 	w := movesWorld(t)
+	w.must(moved("path", "../notes.md", "to", "../guide/intro.md"), moved("path", "../guide/intro.md", "to", "../notes.md"))
+
+	if got := evidenceNow(t, w.state(), "D1"); !slices.Equal(got, []string{"../docs/access.md", "../notes.md"}) {
+		t.Errorf("D1's evidence, moved and moved back = %q, want ../notes.md", got)
+	}
+}
+
+func TestAddTakesAMoveEvidenceThenAMove(t *testing.T) {
+	w := movesWorld(t)
+	w.files.beyond = append(w.files.beyond, "access.md")
+	w.must(
+		moved("path", "../docs/", "to", "../docs/old/"),
+		finding("evidence", ids("../docs/old/keys.md")),
+		moved("path", "../docs/old/keys.md", "to", "../access.md"),
+	)
+	s := w.state()
+
+	if got := evidenceNow(t, s, "D1"); !slices.Equal(got, []string{"../docs/old/access.md", "../notes.md"}) {
+		t.Errorf("D1's evidence, its folder moved into a folder inside it = %q, want ../docs/old/access.md", got)
+	}
+	if got := evidenceNow(t, s, "F1"); !slices.Equal(got, []string{"../access.md"}) {
+		t.Errorf("F1's evidence, cited between two moves = %q, want the later move's", got)
+	}
+}
+
+// A union merge can put a move from one branch before evidence from the
+// other: the move leaves it, and the move the check's hint offers, added
+// after it, applies.
+func TestAMoveMergedBeforeEvidenceLeavesItTillMovedAgain(t *testing.T) {
+	w := commitsWorld(t)
+	w.files.beyond = []string{"notes.md", "guide/intro.md"}
+	w.raw(moved("path", "../notes.md", "to", "../guide/intro.md", "date", "2026-12-11", "with", string(lee)))
+	w.must(dec("evidence", ids("../notes.md")))
+	w.files.beyond = []string{"guide/intro.md"}
+	s := w.state()
+	d1 := s.Lines()[1]
+
+	missing := s.Missing(t.Context(), d1, w.files, w.files.reports)
+	if _, ok := errors.AsType[*AbsentEvidenceError](errors.Join(missing...)); len(missing) != 1 || !ok {
+		t.Fatalf("Missing(D1) = %v, want ../notes.md absent, unmoved", missing)
+	}
 	w.must(moved("path", "../notes.md", "to", "../guide/intro.md"))
+	if got := evidenceNow(t, w.state(), "D1"); !slices.Equal(got, []string{"../guide/intro.md"}) {
+		t.Errorf("D1's evidence once the move is added again = %q, want ../guide/intro.md", got)
+	}
+}
 
-	_, err := w.add(moved("path", "../docs/access.md", "to", "../notes.md"))
+// After a history rewrite, the commit moved from is usually gone: a full
+// hash of it is refused, saying where it went; while git holds it, it is
+// taken.
+func TestAddSaysWhereAMoveTookACommitTheRepositoryLacks(t *testing.T) {
+	w := movesWorld(t)
+	w.must(moved("commit", string(code), "to", string(spec)), finding("commits", ids(string(code))))
+	delete(w.files.commits, code)
 
-	want := "new entry: to ../notes.md is a path a move has left, for ../guide/intro.md: " +
-		"a path once moved from is never named again, as its moves still apply to it"
+	_, err := w.add(finding("commits", ids(string(code))))
+
+	want := "new entry: commits " + string(code) + " names no commit this repository holds; a move took it to " + string(spec) +
+		", after a history rewrite: name that, where it is now"
 	if err == nil || err.Error() != want {
-		t.Errorf("add(a move to ../notes.md, moved from) error = %v, want %q", err, want)
-	}
-}
-
-func TestAddTakesALaterMoveOfAMovedFile(t *testing.T) {
-	w := movesWorld(t)
-	w.files.beyond = append(w.files.beyond, "guide/access.md", "access.md")
-	w.must(moved("path", "../docs/", "to", "../guide/"), moved("path", "../guide/access.md", "to", "../access.md"))
-
-	if got := w.state().Moves().Path("../docs/access.md"); got != "../access.md" {
-		t.Errorf("Path(../docs/access.md) after its folder's move and its own = %q, want ../access.md", got)
-	}
-}
-
-func TestAddRefusesEvidenceNamingAPathAMoveHasLeft(t *testing.T) {
-	w := movesWorld(t)
-	w.must(moved("path", "../docs/", "to", "../guide/"))
-	w.files.beyond = append(w.files.beyond, "guide/access.md")
-
-	_, err := w.add(finding("evidence", ids("../docs/access.md")))
-
-	want := "new entry: evidence ../docs/access.md names a path a move has left: name ../guide/access.md, where it is now"
-	if err == nil || err.Error() != want {
-		t.Errorf("add(evidence in a folder moved) error = %v,\nwant %q", err, want)
-	}
-}
-
-// After a history rewrite, the commit moved from is usually gone, so the
-// refusal names where it is now, not that the repository lacks it.
-func TestAddRefusesACommitAMoveHasLeft(t *testing.T) {
-	tests := []struct {
-		name  string
-		given string
-		held  bool
-	}{
-		{"in full, the repository holding it no more", string(code), false},
-		{"in full, the repository holding it still", string(code), true},
-		{"short, the repository holding it still", string(code[:7]), true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := movesWorld(t)
-			w.must(moved("commit", string(code), "to", string(spec)))
-			if !tt.held {
-				delete(w.files.commits, code)
-			}
-
-			_, err := w.add(finding("commits", ids(tt.given)))
-
-			want := "new entry: commits " + string(code) + " names a commit a move has left, after a history rewrite: name " + string(spec) + ", where it is now"
-			if err == nil || err.Error() != want {
-				t.Errorf("add(commits %s) error = %v,\nwant %q", tt.given, err, want)
-			}
-		})
-	}
-}
-
-func TestAddRefusesAMoveOfACommitThatClosesALoop(t *testing.T) {
-	w := movesWorld(t)
-	w.must(moved("commit", string(code), "to", string(spec)))
-
-	_, err := w.add(moved("commit", string(spec), "to", string(code)))
-
-	want := "new entry: commit " + string(spec) + " to " + string(code) + " closes a loop of moves: following them from it would never end"
-	if err == nil || err.Error() != want {
-		t.Errorf("add(a move back) error = %v,\nwant %q", err, want)
-	}
-}
-
-// Moves are lines of the log, and merge by union: two branches may record
-// one move, and the record replays.
-func TestOneMoveRecordedTwiceIsHarmless(t *testing.T) {
-	w := movesWorld(t)
-	move := moved("path", "../notes.md", "to", "../guide/intro.md", "date", "2026-12-11", "with", string(lee))
-	w.raw(move)
-	w.raw(move.with("date", "2026-12-12"))
-
-	if got := w.state().Moves().Path("../notes.md"); got != "../guide/intro.md" {
-		t.Errorf("Path(../notes.md), moved twice alike = %q, want ../guide/intro.md", got)
+		t.Errorf("add(commits, a commit gone that a move took) error = %v,\nwant %q", err, want)
 	}
 }
 
@@ -221,7 +228,7 @@ func TestTheCheckLooksForEvidenceWhereItIsNow(t *testing.T) {
 	}
 }
 
-func TestTheCheckFindsAResearchReportEvidenceBecame(t *testing.T) {
+func TestEvidenceThatBecameAResearchReportDrawsOnIt(t *testing.T) {
 	w := movesWorld(t)
 	w.must(moved("path", "../notes.md", "to", "R6"))
 	w.files.beyond = []string{"docs/access.md"}
@@ -230,6 +237,9 @@ func TestTheCheckFindsAResearchReportEvidenceBecame(t *testing.T) {
 
 	if got := s.Missing(t.Context(), d1, w.files, w.files.reports); len(got) != 0 {
 		t.Errorf("Missing(D1), its evidence now R6 = %v, want none", got)
+	}
+	if drawing := s.DrawingOn("R6"); len(drawing) != 1 || drawing[0].Entry.ID != "D1" {
+		t.Errorf("DrawingOn(R6) = %v, want D1, whose evidence became it", drawing)
 	}
 	w.files.reports = NewReports()
 	got := errorTexts(s.Missing(t.Context(), d1, w.files, w.files.reports))
@@ -271,14 +281,34 @@ func unheldTextsMoved(t *testing.T, lines []Line, moves Moves, repo Commits) []s
 }
 
 func TestARenamedHintNamesTheMovedEntryToAdd(t *testing.T) {
-	e := &AbsentEvidenceError{Evidence: Moved{Recorded: "../notes.md", Now: "../notes.md"}, Path: "notes.md", Words: "is not in the working tree"}
+	const said = `its said the heading of today's session file where the move is talked of: `
+	tests := []struct {
+		name     string
+		evidence string
+		root     string
+		want     string
+	}{
+		{"a file renamed", "../notes.md", "docs/notes.md",
+			`evidence ../notes.md is not in the working tree; git saw it renamed to docs/notes.md: if it moved there, record the move, ` + said +
+				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../notes.md","to":"../docs/notes.md"}`},
+		{"evidence not written plainly, its path in the move written plainly", "./notes.md", ".ledger/history/notes.md",
+			`evidence ./notes.md is not in the working tree; git saw it renamed to .ledger/history/notes.md: if it moved there, record the move, ` + said +
+				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"notes.md","to":"history/notes.md"}`},
+		{"a file renamed into a research report", "../survey.md", ".ledger/research/08-survey.md",
+			`evidence ../survey.md is not in the working tree; git saw it renamed to .ledger/research/08-survey.md: if it moved there, record the move, ` + said +
+				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../survey.md","to":"R8"}`},
+		{"a file renamed into a spec, which no move names", "../keys.md", ".ledger/specs/keys.md",
+			`evidence ../keys.md is not in the working tree`},
+		{"a file renamed into a session file, which no move names", "../talk.md", ".ledger/sessions/2026/12/01-p4tq8n.md",
+			`evidence ../talk.md is not in the working tree`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &AbsentEvidenceError{Evidence: Moved{Recorded: tt.evidence, Now: tt.evidence}, Words: "is not in the working tree"}
 
-	got := e.Renamed("docs/notes.md").Error()
-
-	want := `evidence ../notes.md is not in the working tree; git saw it renamed to docs/notes.md: if it moved there, record the move, ` +
-		`its said the heading of today's session file where the move is talked of: ` +
-		`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../notes.md","to":"../docs/notes.md"}`
-	if got != want {
-		t.Errorf("Renamed(docs/notes.md) = %q,\nwant %q", got, want)
+			if got := e.Renamed(tt.root).Error(); got != tt.want {
+				t.Errorf("Renamed(%s) = %q,\nwant %q", tt.root, got, tt.want)
+			}
+		})
 	}
 }

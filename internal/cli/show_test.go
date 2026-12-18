@@ -1,9 +1,12 @@
 package cli_test
 
 import (
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/cli"
 )
 
 // history is a record in which each kind of entry has a history to show.
@@ -171,15 +174,12 @@ func TestShowGivesTheCommitsAnEntryAndItsNotesName(t *testing.T) {
 	}
 }
 
-// Show prints each evidence path and commit where the record's moves say
-// it is now, with where it was recorded beside it; --json keeps them as
-// recorded, and maps each a move changed to where it is now (D4rrfd,
-// D9aa3p).
-func TestShowGivesEachEvidencePathAndCommitWhereItIsNow(t *testing.T) {
-	l := newLedger(t)
+// movedRecord is a record whose D1 cites a doc since moved, a file since
+// made research report R6, and a commit since rewritten, as moves say.
+func movedRecord(l *ledger) {
 	holdingCommits(l)
 	for _, f := range []string{"access-design.md", "docs/access.md", "survey.md"} {
-		write(t, filepath.Join(l.root, f), "# Notes\n")
+		write(l.t, filepath.Join(l.root, f), "# Notes\n")
 	}
 	l.add(
 		dec("title", q("Hold the globe key"), "evidence", `["../access-design.md","../survey.md","https://example.com/run/7"]`, "commits", `["`+builtAt+`"]`),
@@ -188,6 +188,15 @@ func TestShowGivesEachEvidencePathAndCommitWhereItIsNow(t *testing.T) {
 		entry("moved", "by", q("Claude"), "said", said, "path", q("../survey.md"), "to", q("R6")),
 		entry("moved", "by", q("Lee"), "said", said, "commit", q(builtAt), "to", q(landedAt)),
 	)
+}
+
+// Show prints each evidence path and commit where the record's moves say
+// it is now, with where it was recorded beside it; --json keeps them as
+// recorded, and maps each a move changed to where it is now (D4rrfd,
+// D9aa3p).
+func TestShowGivesEachEvidencePathAndCommitWhereItIsNow(t *testing.T) {
+	l := newLedger(t)
+	movedRecord(l)
 	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
 		golden := "show-moved"
 		if len(args) == 3 {
@@ -200,6 +209,34 @@ func TestShowGivesEachEvidencePathAndCommitWhereItIsNow(t *testing.T) {
 				t.Fatalf("ledger %v = %d, stderr %q", args, code, stderr)
 			}
 			checkGolden(t, golden, stdout)
+		})
+	}
+}
+
+// Every read giving entries as show --json does maps what moves changed;
+// and a report a move made of evidence is drawn on by its entry.
+func TestReadsGiveWhatMovesChanged(t *testing.T) {
+	l := newLedger(t)
+	movedRecord(l)
+	want := map[string]string{"../access-design.md": "../docs/access.md", "../survey.md": "R6", builtAt: landedAt}
+	reads := map[string]func(stdout string) map[string]string{
+		"area ipad --json": func(s string) map[string]string { return decodeJSON[cli.AreaResult](t, s).Parts[0].Entries[0].Moved },
+		"list --json":      func(s string) map[string]string { return decodeJSON[cli.ListResult](t, s).Entries[0].Moved },
+		"search globe --json": func(s string) map[string]string {
+			return decodeJSON[cli.SearchResult](t, s).Entries[0].Moved
+		},
+		"show R6 --json": func(s string) map[string]string { return decodeJSON[cli.ShowReportResult](t, s).DrawnOnBy[0].Moved },
+	}
+	for read, moved := range reads {
+		t.Run(read, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", strings.Fields(read)...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %s = %d, stderr %q", read, code, stderr)
+			}
+			if got := moved(stdout); !maps.Equal(got, want) {
+				t.Errorf("ledger %s gives moved %v, want %v", read, got, want)
+			}
 		})
 	}
 }

@@ -12,7 +12,8 @@ import (
 // but with each evidence file the subject lacks that git saw renamed, to a
 // path it holds, naming that path and the moved entry that records the
 // move. Git's rename is a hint, never the record (D4rrfd). Git is asked
-// of every such file at once.
+// of every such file at once, and where it fails to answer, found is as it
+// was.
 func renamed(ctx context.Context, found []error, v subjectView) ([]error, error) {
 	var paths []string
 	for _, err := range found {
@@ -24,6 +25,11 @@ func renamed(ctx context.Context, found []error, v subjectView) ([]error, error)
 		return found, nil
 	}
 	to, err := v.holdings.Renamed(ctx, v.tip, slices.Compact(slices.Sorted(slices.Values(paths))))
+	if err != nil && ctx.Err() == nil {
+		// git can fail to look, as in a clone without its blobs, offline:
+		// the hint is only a hint, so the plain report stands without it.
+		return found, nil
+	}
 	if err != nil {
 		return nil, err
 	}

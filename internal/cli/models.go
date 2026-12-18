@@ -48,9 +48,8 @@ type ShowResult struct {
 	Paths *ShowPaths `json:"paths,omitzero"`
 	// Moved are the evidence paths and commits the entry and its history
 	// name, as recorded, that a moved entry has changed, each keyed to
-	// where it is now: show fills it, empty where no move changed any; the
-	// other reads leave it out.
-	Moved map[string]string `json:"moved,omitzero"`
+	// where it is now; empty where no move changed any.
+	Moved map[string]string `json:"moved"`
 }
 
 // ShowPaths are where an entry's said, each of its cites, specs and
@@ -116,8 +115,9 @@ type ShowReliant struct {
 	ClaudesCall bool   `json:"claudes_call"`
 }
 
-// showResult maps a history into what show --json shows.
-func showResult(h record.History) (ShowResult, error) {
+// showResult maps a history into what show --json shows, each value moves
+// changed mapped to where it is now.
+func showResult(h record.History, moves record.Moves) (ShowResult, error) {
 	var enc encoder
 	r := ShowResult{
 		Entry:      enc.entry(h.Entry),
@@ -125,6 +125,7 @@ func showResult(h record.History) (ShowResult, error) {
 		Area:       string(h.Area),
 		Retags:     enc.entries(h.Retags),
 		ReliedOnBy: make([]ShowReliant, len(h.ReliedOnBy)),
+		Moved:      movedIn(h, moves),
 	}
 	for i, rel := range h.ReliedOnBy {
 		r.ReliedOnBy[i] = ShowReliant{ID: string(rel.ID), ClaudesCall: rel.ClaudesCall}
@@ -165,6 +166,24 @@ func showResult(h record.History) (ShowResult, error) {
 		r.Withdrawal = enc.entry(*w)
 	}
 	return r, enc.err
+}
+
+// movedIn are the evidence and commits h's entries name that moves changed,
+// each as recorded, keyed to where it is now: its own, and those of the
+// entry that replaced it, its notes and its progress entries.
+func movedIn(h record.History, moves record.Moves) map[string]string {
+	entries := []record.Entry{h.Entry}
+	entries = append(entries, h.Notes...)
+	if f := h.Force; f != nil && f.ReplacedBy != nil {
+		entries = append(entries, *f.ReplacedBy)
+	}
+	if a := h.Answering; a != nil {
+		entries = append(entries, a.Notes...)
+	}
+	if t := h.Trial; t != nil {
+		entries = append(entries, t.Progress...)
+	}
+	return moves.Changed(entries...)
 }
 
 // encoder writes entries as the record holds them, keeping the first error.
