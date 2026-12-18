@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -32,7 +33,7 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"what it staged, what each branch made before it does, who joins, on the move to format 7, by whether this machine's person is one of the people, " +
 			"and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
 			"format is refused: upgrade Ledger instead. " +
-			"Moving the record to format 9 rewrites committed lines of the log in place, once: a one-off Lee agreed for format 9 alone, " +
+			"Moving the record to format 9 rewrites committed lines of the log in place, once: a one-off made for format 9 alone, " +
 			"never a feature of Ledger. It gives each sign-off and scrapping the commit its text names, where git finds the commit holding its spec, " +
 			"and writes the rest, what needs judgement, to " + migrate.Worksheet9 + ", left uncommitted: sign-offs and scrappings it couldn't settle, " +
 			"the notes on decisions no spec cites, and each evidence path outside .ledger/. Until the worksheet is filled in, the record moves to format 8 " +
@@ -167,12 +168,21 @@ func writeMoved(out *lines, r migrate.Report, ignored []ignores.Ignored, workflo
 	}
 }
 
+// answering names the item i where an answer to it is wrong: where it is,
+// and what it asks, which a note's entry names already.
+func answering(i migrate.Item) string {
+	if i.Ask == migrate.AskNote {
+		return i.Where()
+	}
+	return i.Where() + ", " + strings.TrimSpace(string(i.Ask)+" "+i.Path)
+}
+
 // leftoverReport is what migrate reports of format 9's worksheet left over.
 const leftoverReport = migrate.Worksheet9 + ": " + migrate.LeftoverWorksheet
 
 // oneOffNotice is what migrate says of format 9's rewrite of committed
 // lines, wherever a move reaches it (D55v7q).
-const oneOffNotice = "this rewrite of committed lines is a one-off for format 9, agreed by Lee, and never to be used again once the migration is done: " +
+const oneOffNotice = "this rewrite of committed lines is a one-off made for format 9 alone, never to be used again once the migration is done: " +
 	"any later correction is a new entry"
 
 // writeWorksheetLeft prints that the move to format 9 waits on its
@@ -196,6 +206,10 @@ func writeWorksheetLeft(out *lines, o migrate.OneOff) {
 		out.say("format 9 waits on %s, which leaves %s to fill in", migrate.Worksheet9, things(len(o.Left)))
 	}
 	for _, i := range o.Left {
+		if why := o.Why[i]; why != "" {
+			out.say("left: %s: %s", answering(i), why)
+			continue
+		}
 		out.say("left: %s: %s", i.Where(), i.Question())
 	}
 	out.say("next: %s", worksheetNext)
@@ -286,13 +300,15 @@ type OneOffMigrate struct {
 
 // LeftItem is an item format 9's worksheet leaves to fill in: the line of
 // the log it is on, the entry there, what it asks, its table in the
-// worksheet, and for evidence, its path, then the question as words.
+// worksheet, and for evidence, its path, then the question as words; and
+// where it was answered with what the rewrite can't take, why.
 type LeftItem struct {
 	Line     int    `json:"line"`
 	Entry    string `json:"entry"`
 	Asks     string `json:"asks"`
 	Path     string `json:"path,omitzero"`
 	Question string `json:"question"`
+	Why      string `json:"why,omitzero"`
 }
 
 // AppliedMigrate is a migration applied: the format it moved the record to,
@@ -333,7 +349,7 @@ func oneOffResult(o *migrate.OneOff) *OneOffMigrate {
 		out.Notice = oneOffNotice
 	}
 	for _, i := range o.Left {
-		out.Left = append(out.Left, LeftItem{Line: i.Line, Entry: i.Entry, Asks: string(i.Ask), Path: i.Path, Question: i.Question()})
+		out.Left = append(out.Left, LeftItem{Line: i.Line, Entry: i.Entry, Asks: string(i.Ask), Path: i.Path, Question: i.Question(), Why: o.Why[i]})
 	}
 	return out
 }

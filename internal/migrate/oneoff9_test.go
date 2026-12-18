@@ -185,6 +185,11 @@ func TestFormat9AsksOfASignOffItCantSettle(t *testing.T) {
 // A decision naming a spec is a sign-off or a scrapping only where its
 // title or text says it signed the spec off or scrapped it: one that rests
 // on the spec is asked nothing.
+// The migration asks of more than the check holds to a spec, as an extra
+// question costs little and a missed one leaves a commit unrecorded: a
+// sign-off by its title, as the practice writes one, or by words saying it
+// signs off or scraps a spec it names, or a pre-format 9 scrapping saying
+// where its spec was last.
 func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T) {
 	tests := []struct {
 		name, line string
@@ -197,6 +202,9 @@ func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T)
 		{"a sign-off as a word alone", decided("D1", "A sign-off gives its commit.", `,"specs":["keys"]`), false},
 		{"a scrap as a word alone", decided("D1", "The window scraps any word.", `,"specs":["keys"]`), false},
 		{"a sign-off of a spec it doesn't name", decided("D1", "Lee signed off specs/other.md.", `,"specs":["keys"]`), false},
+		{"a sign-off worded as \"is signed off as it stands\"", decided("D1", "The spec specs/keys.md is signed off as it stands.", `,"specs":["keys"]`), true},
+		{"a decision keeping its spec and scrapping a draft", decided("D1", "specs/keys.md stays; the old draft is scrapped.", `,"specs":["keys"]`), true},
+		{"a scrapping saying where its spec was last", decided("D1", "No keys: specs/keys.md was last at 4444444.", ""), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,10 +251,15 @@ func TestFormat9WritesItsWorksheetOfWhatNeedsJudgement(t *testing.T) {
 	}
 	sheet := read(t, p.Root, migrate.Worksheet9)
 	header, items, _ := strings.Cut(sheet, "\n\n[[")
-	for _, says := range []string{"a one-off", "Lee\n# agreed it once", "never to be used again", "any later\n# correction is a new entry", "run ledger migrate again"} {
-		if !strings.Contains(header, says) {
+	for _, says := range []string{"a one-off", "made for format 9's migration alone", "never to be used again", "any later correction is a new entry", "run ledger migrate again",
+		"Where the work was built on a branch, give the commit where it merged into the default branch: " +
+			"a commit on a branch deleted later is reported as one the repository doesn't hold."} {
+		if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(header, "#", "")), " "), says) {
 			t.Errorf("the worksheet's header reads %q, want it to say %q", header, says)
 		}
+	}
+	if strings.Contains(header, "Lee") {
+		t.Errorf("the worksheet's header reads %q, want it to name no one, as every project that migrates reads it", header)
 	}
 	want := `signoff]]
 line = 1
@@ -385,12 +398,13 @@ func judged(t *testing.T) (project.Project, *stager) {
 
 func TestFormat9RewritesTheLinesItsFinishedWorksheetAnswers(t *testing.T) {
 	p, s := judged(t)
+	write(t, p.Root, ".git/info/exclude", "*.log\n/"+migrate.Worksheet9+"\n/build/\n")
 	write(t, p.Root, migrate.Worksheet9, filled(`commits = ["`+signedAt+`"]`, `commits = ["`+laterCode+`"]`, `kind = "code"
 commits = ["`+laterCode+`"]`))
 
 	r, err := migrate9(t, p, s)
 
-	did := "rewrote 3 committed lines in place, a one-off by Lee's agreement: 1 more gained its commit from the worksheet, " +
+	did := "rewrote 3 committed lines in place, a one-off made for format 9 alone: 1 more gained its commit from the worksheet, " +
 		"1 note gained the commits where its decision was built and 1 code path left evidence for commits, and deleted .ledger/migrate-9.toml"
 	want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: did, Brings: brings9}},
 		Changed: []string{logFile, settings.File}, OneOff: &migrate.OneOff{Rewrote: 3}}
@@ -400,6 +414,9 @@ commits = ["`+laterCode+`"]`))
 	unstaged := []string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--", ":(top,literal)" + migrate.Worksheet9}
 	if !slices.ContainsFunc(s.staged, func(args []string) bool { return slices.Equal(args, unstaged) }) {
 		t.Errorf("the migration ran %q, want the worksheet's removal staged, where git add staged it", s.staged)
+	}
+	if got := read(t, p.Root, ".git/info/exclude"); got != "*.log\n/build/\n" {
+		t.Errorf("info/exclude reads %q, want the worksheet's rule taken out and every other line kept", got)
 	}
 	wantLog := decided("D1", "Lee signed off specs/keys.md on the board.", `,"commits":["`+signedAt+`"],"specs":["keys"]`) + "\n" +
 		noted("D1", "Built in 4444444.", `,"commits":["`+laterCode+`"]`) + "\n" +
@@ -553,12 +570,6 @@ func TestFormat9RefusesAWorksheetThatCantBeRead(t *testing.T) {
 			`.ledger/record.jsonl:3, F1: kind is "docs": it is artefact or code`,
 		},
 		{
-			"a commit the repository doesn't hold",
-			filled(`commits = ["5555555"]`, "none = true", `kind = "artefact"`),
-			".ledger/migrate-9.toml: .ledger/record.jsonl:1, D1, signoff, names commit 5555555, which this repository doesn't hold: " +
-				"give one by its hash, long enough to name only it",
-		},
-		{
 			"a key it doesn't know",
 			filled("none = true\nsure = true", "none = true", `kind = "artefact"`),
 			".ledger/migrate-9.toml: unknown signoff.sure",
@@ -568,12 +579,6 @@ func TestFormat9RefusesAWorksheetThatCantBeRead(t *testing.T) {
 			strings.Replace(filled("none = true", "none = true", `kind = "artefact"`), printOf(judgedLines[1]), "0000000000000000", 1),
 			".ledger/migrate-9.toml doesn't match the record: it answers .ledger/record.jsonl:2, note on D1, a line the log no longer holds; " +
 				"delete it and run ledger migrate again, which writes it afresh",
-		},
-		{
-			"a sign-off's commit that holds none of its specs",
-			filled(`commits = ["`+laterCode+`"]`, "none = true", `kind = "artefact"`),
-			".ledger/migrate-9.toml: .ledger/record.jsonl:1, D1, signoff, names commit " + laterCode + ", which holds none of specs/keys.md, live or built: " +
-				"give the commit its spec was agreed at, or for a scrapping the last that held it",
 		},
 	}
 	for _, tt := range tests {
@@ -589,6 +594,59 @@ func TestFormat9RefusesAWorksheetThatCantBeRead(t *testing.T) {
 			}
 			if after := snapshot(t, p.Root); !maps.Equal(after, before) {
 				t.Errorf("a refused migration changed files:\n%q\nwant\n%q", after, before)
+			}
+		})
+	}
+}
+
+// An answer the rewrite can't take, a commit the repository doesn't hold,
+// or a sign-off's holding none of its specs, is no answer: its item stays
+// left, saying why, whether or not the rest is filled in, and the record
+// waits at format 8.
+func TestFormat9KeepsAnAnswerTheRewriteCantTakeLeftSayingWhy(t *testing.T) {
+	const unheld = "names commit 5555555, which this repository doesn't hold: give one by its hash, long enough to name only it"
+	signOff := migrate.Item{Ask: migrate.AskSignOff, Line: 1, Entry: "D1"}
+	note := migrate.Item{Ask: migrate.AskNote, Line: 2, Entry: "note on D1"}
+	tests := []struct {
+		name  string
+		sheet string
+		left  []migrate.Item
+		why   map[migrate.Item]string
+	}{
+		{
+			"a commit the repository doesn't hold, the rest filled in",
+			filled(`commits = ["5555555"]`, "none = true", `kind = "artefact"`),
+			[]migrate.Item{signOff}, map[migrate.Item]string{signOff: unheld},
+		},
+		{
+			"a commit the repository doesn't hold, a note not yet filled in",
+			filled(`commits = ["5555555"]`, "none = false", `kind = "artefact"`),
+			[]migrate.Item{signOff, note}, map[migrate.Item]string{signOff: unheld},
+		},
+		{
+			"a note's commit the repository doesn't hold",
+			filled(`commits = ["`+signedAt+`"]`, `commits = ["5555555"]`, `kind = "artefact"`),
+			[]migrate.Item{note}, map[migrate.Item]string{note: unheld},
+		},
+		{
+			"a sign-off's commit that holds none of its specs",
+			filled(`commits = ["`+laterCode+`"]`, "none = true", `kind = "artefact"`),
+			[]migrate.Item{signOff}, map[migrate.Item]string{signOff: "names commit " + laterCode + ", which holds none of specs/keys.md, live or built: " +
+				"give the commit its spec was agreed at, or for a scrapping the last that held it"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, s := judged(t)
+			write(t, p.Root, migrate.Worksheet9, tt.sheet)
+
+			r, err := migrate9(t, p, s)
+
+			if want := (migrate.Report{From: 8, To: 8, OneOff: &migrate.OneOff{Left: tt.left, Why: tt.why}}); err != nil || !reflect.DeepEqual(r, want) {
+				t.Errorf("Migrate() = %+v, %v; want %+v", r, err, want)
+			}
+			if got := read(t, p.Root, settings.File); got != "format = 8\n" {
+				t.Errorf(".ledger.toml reads %q, want the record waiting at format 8", got)
 			}
 		})
 	}

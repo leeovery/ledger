@@ -592,12 +592,22 @@ func heldLines(tree fs.FS, l lineage) (map[int]bool, error) {
 }
 
 // rule is how a file keeps the text a ref holds, and what it says where it
-// doesn't.
+// doesn't: why, then, where there is more to say, after the mend.
 type rule struct {
 	// kept reports whether now keeps old, and where it doesn't, the line of
 	// now, from 1, where it stops.
 	kept func(now, old []byte) (bool, int)
 	says string
+	then string
+}
+
+// after is what r says after the mend, "; " first; nothing where it says
+// nothing more.
+func (r rule) after() string {
+	if r.then == "" {
+		return ""
+	}
+	return "; " + r.then
 }
 
 // ruleFor is the rule the file f keeps rf's text by, in the lineage l. The
@@ -610,7 +620,7 @@ type rule struct {
 func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 	switch {
 	case project.Freezes(s, f):
-		return rule{kept: unchanged, says: "a frozen file never changes once committed"}
+		return rule{kept: unchanged, says: "a frozen file never changes once committed", then: "to change it on purpose, with the person's go, see ledger agent"}
 	case f == settings.File:
 		return rule{kept: func(_, _ []byte) (bool, int) { return true, 0 }, says: "a project set up for Ledger stays set up"}
 	case f == project.LogPath:
@@ -970,10 +980,10 @@ func keptBy(tree fs.FS, f string, l lineage, s settings.Settings) (*Finding, err
 		}
 		r := ruleFor(f, s, rf, l)
 		if !now.ok {
-			return &Finding{File: f, Text: fmt.Sprintf("removed, though %s holds it: %s", rf.name, r.says)}, nil
+			return &Finding{File: f, Text: fmt.Sprintf("removed, though %s holds it: %s%s", rf.name, r.says, r.after())}, nil
 		}
 		_, line := r.kept(now.data, olds[i].data)
-		return &Finding{File: f, Line: line, Text: fmt.Sprintf("changes what %s holds: %s; %s", rf.name, r.says, rf.advice)}, nil
+		return &Finding{File: f, Line: line, Text: fmt.Sprintf("changes what %s holds: %s; %s%s", rf.name, r.says, rf.advice, r.after())}, nil
 	}
 	return nil, nil
 }

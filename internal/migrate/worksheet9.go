@@ -185,10 +185,10 @@ func (g given) key() key { return key{ask: g.item.Ask, print: g.print, path: g.i
 // it is a one-off.
 const worksheetHeader = `# The worksheet of Ledger's migration to format 9: a one-off.
 #
-# Rewriting the record's committed lines is never a feature of Ledger. Lee
-# agreed it once, for format 9's migration, which rewrites the lines below in
-# place. It is never to be used again once the migration is done: any later
-# correction is a new entry.
+# Rewriting the record's committed lines is never a feature of Ledger. It is
+# a one-off made for format 9's migration alone, which rewrites the lines
+# below in place. It is never to be used again once the migration is done:
+# any later correction is a new entry.
 #
 # Each item names its line of .ledger/record.jsonl, and the entry on it: read
 # the line, then fill the item in. Give each commit by its hash. Leave each
@@ -203,7 +203,10 @@ const worksheetHeader = `# The worksheet of Ledger's migration to format 9: a on
 #   decision neither signs a spec off nor scraps one.
 # - note: a note on a decision no spec cites. commits, the commits on the
 #   default branch where the decision was built, where the note says it was
-#   built; or none = true, where it doesn't.
+#   built; or none = true, where it doesn't. Where the work was built on a
+#   branch, give the commit where it merged into the default branch: a
+#   commit on a branch deleted later is reported as one the repository
+#   doesn't hold.
 # - evidence: a path outside .ledger/ an entry gives as evidence. kind =
 #   "artefact", for a doc, a history or frozen file, data or an image, which
 #   stays in evidence; or kind = "code", config included, which leaves

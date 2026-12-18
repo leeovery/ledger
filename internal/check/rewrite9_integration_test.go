@@ -326,23 +326,29 @@ func TestALeftoverWorksheetAtFormat9IsReported(t *testing.T) {
 
 // Where a branch made before the migration added lines right after those
 // the migration rewrote, git's union rule keeps each such line twice, as it
-// was and as rewritten, whichever way the merge runs: the older is refused,
-// with how to keep the rewritten one where the older stood, and the merge
-// mended so passes.
+// was and as rewritten, whichever way the merge runs: each older one is
+// refused, with how to keep the rewritten one where the older stood, and
+// nothing else is said; the merge mended so passes.
 func TestAMergeKeepingALineAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *testing.T) {
+	const twice = "is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge or a rebase across the migration kept both; "
+	const move = "move line %d here, in place of this line, so the rewritten line stands where the older stood"
 	tests := []struct {
 		name, into, from string
-		want             Finding
+		want             []Finding
 	}{
 		{
 			"the migration merged into the branch", "feature", "main",
-			Finding{File: logPath, Line: 1, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 4 holds it: a merge or a rebase across the migration kept both; " +
-				"move line 4 here, in place of this line, so the rewritten line stands where the older stood"},
+			[]Finding{
+				{File: logPath, Line: 1, Text: fmt.Sprintf(twice+move, "D1", 4, 4)},
+				{File: logPath, Line: 2, Text: fmt.Sprintf(twice+move, "F1", 5, 5)},
+			},
 		},
 		{
 			"the branch merged into the migration", "main", "feature",
-			Finding{File: logPath, Line: 3, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 1 holds it: a merge or a rebase across the migration kept both; " +
-				"delete this line, keeping line 1"},
+			[]Finding{
+				{File: logPath, Line: 3, Text: fmt.Sprintf(twice, "D1", 1) + "delete this line, keeping line 1"},
+				{File: logPath, Line: 4, Text: fmt.Sprintf(twice, "F1", 2) + "delete this line, keeping line 2"},
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -362,11 +368,65 @@ func TestAMergeKeepingALineAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *tes
 				t.Fatalf("git's merge reads\n%s\nwant D1 kept twice, as it was and as rewritten", log)
 			}
 
-			if got := f.problems(Index()); !slices.Contains(got, tt.want) {
-				t.Errorf("Check(index) of the merge as git made it = %+v, want among them %+v", got, tt.want)
+			if got := f.problems(Index()); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Check(index) of the merge as git made it = %+v, want %+v", got, tt.want)
 			}
 			f.stage(logPath, f.signOffMigrated+f.readCodeMigrate+own)
 			if got := f.problems(Index()); len(got) != 0 {
+				t.Errorf("Check(index) of the merge mended as it says = %+v, want no problems", got)
+			}
+		})
+	}
+}
+
+// A note gains commits in the migration as a decision does, and a merge
+// keeping it twice, as it was and as rewritten, is named so too, though a
+// note's id is its decision's and the log replays: nothing else is said,
+// as "put HEAD's text back" would drop the rewritten note.
+func TestAMergeKeepingANoteAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *testing.T) {
+	const twice = "is the note on D2 as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge or a rebase across the migration kept both; "
+	tests := []struct {
+		name, into, from string
+		want             Finding
+	}{
+		{
+			"the migration merged into the branch", "feature", "main",
+			Finding{File: logPath, Line: 2, Text: fmt.Sprintf(twice, 4) + "move line 4 here, in place of this line, so the rewritten line stands where the older stood"},
+		},
+		{
+			"the branch merged into the migration", "main", "feature",
+			Finding{File: logPath, Line: 3, Text: fmt.Sprintf(twice, 2) + "delete this line, keeping line 2"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t, "format = 8\n")
+			r.write(".ledger/specs/keys.md", "# Keys\n")
+			r.commit()
+			built := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+			decided := dec("D2", "title", q("built"))
+			note := change("note", "id", q("D2"), "text", q("Built in "+built[:7]+"."))
+			migrated := change("note", "id", q("D2"), "text", q("Built in "+built[:7]+"."), "commits", `["`+built+`"]`)
+			r.write(logPath, decided+note)
+			r.commit()
+			r.shareAsMain()
+			r.git("checkout", "-q", "-b", "feature")
+			own := dec("D3", "title", q("branch"))
+			r.write(logPath, decided+note+own)
+			r.commit()
+			r.git("checkout", "-q", "main")
+			r.stage(".ledger.toml", "format = 9\n")
+			r.stage(logPath, decided+migrated)
+			r.commit()
+			r.shareAsMain()
+			r.git("checkout", "-q", tt.into)
+			r.git("merge", "-q", "--no-ff", "--no-commit", tt.from)
+
+			if got := r.problems(Index()); !reflect.DeepEqual(got, []Finding{tt.want}) {
+				t.Errorf("Check(index) of the merge as git made it, log\n%s\n= %+v, want it alone: %+v", r.read(logPath), got, tt.want)
+			}
+			r.stage(logPath, decided+migrated+own)
+			if got := r.problems(Index()); len(got) != 0 {
 				t.Errorf("Check(index) of the merge mended as it says = %+v, want no problems", got)
 			}
 		})

@@ -1,4 +1,4 @@
 format 9 waits on its one-off rewrite of committed lines: wrote .ledger/migrate-9.toml, left uncommitted, asking 1 thing of the log for you to judge
 left: .ledger/record.jsonl:1, F1: evidence ../main.go: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
 next: fill in each item .ledger/migrate-9.toml asks, reading the line it names, then run ledger migrate again; until then the record stays at format 8, commit nothing, and every other command says to run ledger migrate
-this rewrite of committed lines is a one-off for format 9, agreed by Lee, and never to be used again once the migration is done: any later correction is a new entry
+this rewrite of committed lines is a one-off made for format 9 alone, never to be used again once the migration is done: any later correction is a new entry

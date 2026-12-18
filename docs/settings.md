@@ -153,6 +153,8 @@ Sometimes a frozen file needs changing, such as a doc filed in history by mistak
 
 The path waits for the default branch because the check also compares a frozen file with the copy on the default branch. If the path goes back any sooner, the commit is refused.
 
+To change a frozen file on purpose, drop its path from `frozen` in the commit that changes the file, and push it. Once the default branch holds that commit, here and on the remote, put the path back in a commit of its own. A built spec never changes: later decisions replace its decisions.
+
 ## Encrypting the record
 
 With `encrypt = true`, git stores every line of the record encrypted, and any machine with a key keeps it plain on disk. You turn it on with `ledger encrypt on`, never by hand, because the command does more than set the line:
