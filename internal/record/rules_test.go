@@ -154,7 +154,7 @@ func TestAddRefuses(t *testing.T) {
 			name:  "a type it doesn't know",
 			entry: obj{"type": "verdict", "by": "Lee"},
 			want: "new entry: type must be one of decision, question, note, answer, assign, agree, finding, " +
-				`experiment, progress, retag, keep or withdraw, not "verdict"`,
+				`experiment, progress, retag, keep, withdraw or moved, not "verdict"`,
 		},
 		{
 			name:  "a finding known some other way",

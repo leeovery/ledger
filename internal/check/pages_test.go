@@ -326,7 +326,7 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 	p := newProject(t, settingsWith("pages = [\".ledger/now.md\", \".ledger/specs/*.md\"]\n"))
 	tree := ledgerTree(nil,
 		product, strings.Repeat("- A point.\n", 301),
-		".ledger/glossary.md", strings.Repeat("- A word.\n", 300),
+		".ledger/glossary.md", strings.Repeat("- A word.\n", 301),
 		".ledger/now.md", strings.Repeat("- A thread.\n", 41),
 		".ledger/roadmap.md", strings.Repeat("- An item.\n", 301),
 		".ledger/specs/billing.md", strings.Repeat("- A step.\n", 1000),
@@ -337,6 +337,7 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 	want := []Finding{
 		{File: product, Text: "301 lines, past its limit of 300"},
 		{File: ".ledger/now.md", Text: "41 lines, past its limit of 40"},
+		{File: ".ledger/glossary.md", Text: "301 lines, past its limit of 300"},
 		{File: ".ledger/roadmap.md", Text: "301 lines, past its limit of 300"},
 	}
 	if err != nil || !reflect.DeepEqual(j.reports, want) {
@@ -352,6 +353,33 @@ func TestALimitInPageLimitsLiftsTheRoadmaps(t *testing.T) {
 
 	if err != nil || len(j.problems) != 0 || len(j.reports) != 0 {
 		t.Errorf("judge() = problems %+v, reports %+v, %v; want none", j.problems, j.reports, err)
+	}
+}
+
+func TestADocPagesRegistersHasNoLimitWhileLedgersOwnPagesKeepTheirs(t *testing.T) {
+	p := newProject(t, settingsWith("pages = [\"docs/*.md\", \".ledger/*.md\"]\n"))
+	tree := ledgerTree(nil,
+		"docs/build.md", strings.Repeat("- A change.\n", 1000),
+		product, strings.Repeat("- A point.\n", 301),
+	)
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	want := []Finding{{File: product, Text: "301 lines, past its limit of 300"}}
+	if err != nil || !reflect.DeepEqual(j.reports, want) {
+		t.Errorf("judge() reports %+v, %v; want %+v", j.reports, err, want)
+	}
+}
+
+func TestADocPagesRegistersIsHeldToTheLimitPageLimitsSets(t *testing.T) {
+	p := newProject(t, settingsWith("pages = [\"docs/*.md\"]\npage_limits = { \"docs/build.md\" = 500 }\n"))
+	tree := ledgerTree(nil, "docs/build.md", strings.Repeat("- A change.\n", 501))
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	want := []Finding{{File: "docs/build.md", Text: "501 lines, past its limit of 500"}}
+	if err != nil || !reflect.DeepEqual(j.reports, want) {
+		t.Errorf("judge() reports %+v, %v; want %+v", j.reports, err, want)
 	}
 }
 

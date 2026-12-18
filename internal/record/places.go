@@ -156,10 +156,11 @@ func insideLedger(p string) bool {
 // Places are the problems with how the entry on line l names the files
 // Ledger places: its said and each cites in a place's form, a frozen
 // file's place in a file frozen names, a cites naming a spec frozen where
-// it lies once built; each of its specs by a spec's name; and no evidence
-// naming a spec, which specs names (D2raru). They are the line's own text
-// and the settings, so they hold wherever the line is; whether what it
-// names is there is Missing's.
+// it lies once built; each of its specs by a spec's name; no evidence
+// naming a spec, which specs names (D2raru); each of its commits by its
+// full hash; and a moved entry's path or commit and to, as movedForm says.
+// They are the line's own text and the settings, so they hold wherever the
+// line is; whether what it names is there is Missing's, and Unheld's.
 func Places(l Line, frozen func(path string) bool) []error {
 	var found []error
 	for field, p := range l.Entry.places() {
@@ -180,6 +181,14 @@ func Places(l Line, frozen func(path string) bool) []error {
 		if n, ok := SpecNameOf(ev); ok {
 			found = append(found, l.refuse(fmt.Errorf("evidence %s names a spec, which Ledger places: name it in specs, as %s", ev, n)))
 		}
+	}
+	for _, c := range l.Entry.Commits {
+		if err := c.formError(); err != nil {
+			found = append(found, l.refuse(err))
+		}
+	}
+	for _, err := range movedForm(l.Entry) {
+		found = append(found, l.refuse(err))
 	}
 	return found
 }
@@ -218,22 +227,22 @@ func (e Entry) places() iter.Seq2[string, Place] {
 
 // Missing are the problems with what the entry on line l names beside the
 // log: a said or cites that Places takes naming no heading; evidence that
-// is no path a commit can hold, or one the subject lacks; a spec with no
-// file, live or built; a research report with no file. Add refuses each,
-// when the line is written; a check reports them on any line, as a file
-// named may since have gone.
-func Missing(ctx context.Context, l Line, files Files, reports Reports) []error {
-	return slices.Concat(unplaced(l, files), absentFiles(ctx, l, files), unreportedIn(ctx, l, files, reports))
+// is no path a commit can hold, or one the subject lacks, looked for where
+// moves says it is now; a spec with no file, live or built; a research
+// report with no file. Add refuses each, when the line is written; a check
+// reports them on any line, as a file named may since have gone.
+func Missing(ctx context.Context, l Line, files Files, reports Reports, moves Moves) []error {
+	return slices.Concat(unplaced(l, files), absentFiles(ctx, l, files, reports, moves), unreportedIn(ctx, l, files, reports))
 }
 
 // Missing are the problems with what the entry on line l names beside the
-// log, as the package's Missing finds them, but for the evidence and specs
-// of an entry out of force: that is history, and the files it names may go
-// (D71), as a scrapped spec does.
+// log, as the package's Missing finds them through the record's moves, but
+// for the evidence and specs of an entry out of force: that is history,
+// and the files it names may go (D71), as a scrapped spec does.
 func (s *State) Missing(ctx context.Context, l Line, files Files, reports Reports) []error {
 	var absent []error
 	if s.InForce(l.Entry.ID) {
-		absent = absentFiles(ctx, l, files)
+		absent = absentFiles(ctx, l, files, reports, s.moves)
 	}
 	return slices.Concat(unplaced(l, files), absent, unreportedIn(ctx, l, files, reports))
 }
@@ -255,11 +264,12 @@ func unplaced(l Line, files Files) []error {
 
 // absentFiles are the problems with the evidence and the specs of the entry
 // on line l: evidence that is no path a commit can hold, or one the subject
-// lacks, and a spec the subject holds neither live nor built.
-func absentFiles(ctx context.Context, l Line, files Files) []error {
+// lacks, where moves says it is now, or a research report it has moved to
+// that has no file; and a spec the subject holds neither live nor built.
+func absentFiles(ctx context.Context, l Line, files Files, reports Reports, moves Moves) []error {
 	var found []error
-	for _, ev := range l.Entry.Evidence {
-		if err := present(ctx, ev, files); err != nil {
+	for _, ev := range moves.Evidence(l.Entry) {
+		if err := present(ctx, ev, files, reports); err != nil {
 			found = append(found, l.refuse(err))
 		}
 	}
@@ -384,37 +394,48 @@ func FromRoot(evidence string) (string, bool) {
 	return p, at == inRepo && p != "."
 }
 
-// present is the problem with evidence, if there is one: it is no path a
-// commit can hold, or the subject lacks it. Where nothing is at the path,
-// but the subject holds what is where it would be read from the
-// repository's root, it says so, with the path from .ledger/ to that.
-func present(ctx context.Context, evidence string, files Files) error {
-	p, at := evidenceSite(evidence)
+// present is the problem with ev, evidence where it is now, if there is
+// one: it is no path a commit can hold, or the subject lacks it, or it has
+// moved to a research report that has no file. Where nothing is at the
+// path, but the subject holds what is where it would be read from the
+// repository's root, it says so, with the path from .ledger/ to that;
+// where nothing is at the path and that is all, the problem is an
+// *AbsentEvidenceError.
+func present(ctx context.Context, ev Moved, files Files, reports Reports) error {
+	if ev.Changed() && IsReport(ev.Now) {
+		if id := ID(ev.Now); !reports.Has(id.Number()) {
+			return fmt.Errorf("evidence %s moved to %s", ev.Recorded, ReportMissing(id))
+		}
+		return nil
+	}
+	p, at := evidenceSite(ev.Now)
 	switch at {
 	case elsewhere:
 		return nil
 	case outsideRepo:
-		return fmt.Errorf("evidence %s is outside the repository, so no commit can hold it", evidence)
+		return fmt.Errorf("evidence %s is outside the repository, so no commit can hold it", ev)
 	case inGitDir:
-		return fmt.Errorf("evidence %s is inside .git/, which no commit holds", evidence)
+		return fmt.Errorf("evidence %s is inside .git/, which no commit holds", ev)
 	case inRepo:
 	}
 	why, err := files.Absent(ctx, p)
 	if err != nil {
-		return fmt.Errorf("evidence %s can't be read: %w", evidence, err)
+		return fmt.Errorf("evidence %s can't be read: %w", ev, err)
 	}
 	if why.Held() {
 		return nil
 	}
-	meant, err := meantFromRoot(ctx, evidence, p, files)
+	meant, err := meantFromRoot(ctx, ev.Now, p, files)
 	switch {
 	case err != nil:
-		return fmt.Errorf("evidence %s can't be read: %w", evidence, err)
+		return fmt.Errorf("evidence %s can't be read: %w", ev, err)
 	case why.Nowhere && meant != "":
 		return fmt.Errorf("evidence %s %s: a path in the record is read from %s/, so this names %s; the repository's %s is %s from there",
-			evidence, why.Words, Dir, p, path.Clean(evidence), meant)
+			ev, why.Words, Dir, p, path.Clean(ev.Now), meant)
+	case why.Nowhere:
+		return &AbsentEvidenceError{Evidence: ev, Path: p, Words: why.Words}
 	}
-	return fmt.Errorf("evidence %s %s", evidence, why.Words)
+	return fmt.Errorf("evidence %s %s", ev, why.Words)
 }
 
 // meantFromRoot is the path from .ledger/ to what the subject holds where
@@ -429,10 +450,16 @@ func meantFromRoot(ctx context.Context, evidence, p string, files Files) (string
 	if err != nil || !why.Held() {
 		return "", err
 	}
-	if rest, inLedger := strings.CutPrefix(root, Dir+"/"); inLedger {
-		return rest, nil
+	return fromLedger(root), nil
+}
+
+// fromLedger is p, a path from the repository's root, as the record writes
+// a path: from .ledger/.
+func fromLedger(p string) string {
+	if rest, inLedger := strings.CutPrefix(p, Dir+"/"); inLedger {
+		return rest
 	}
-	return path.Join("..", root), nil
+	return path.Join("..", p)
 }
 
 // locate is the problem with what p, a said or cites written as Places

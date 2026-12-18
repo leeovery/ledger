@@ -10,10 +10,6 @@ import (
 	"github.com/leeovery/ledger/internal/settings"
 )
 
-// planPage is format 1's page of what is in flight, which format 2 renamed
-// now.md.
-const planPage = Dir + "/plan.md"
-
 // nowFormat is the format from which what is in flight is now.md.
 const nowFormat = 2
 
@@ -21,7 +17,7 @@ const nowFormat = 2
 // repository's root: .ledger/plan.md at format 1, .ledger/now.md from 2.
 func InFlight(format int) string {
 	if format < nowFormat {
-		return planPage
+		return record.PlanPage
 	}
 	return record.NowPage
 }
@@ -38,7 +34,7 @@ func CurrentPicture(format int) []string {
 // specs. One that matches no file is fine, as a project has none of them
 // until its first.
 func defaultPatterns() []string {
-	return []string{record.RoadmapPage, Dir + "/product/*.md", SpecsDir + "/*.md"}
+	return []string{record.RoadmapPage, record.AreaPagesDir + "/*.md", SpecsDir + "/*.md"}
 }
 
 // Pages are the files whose citations a check holds to the record: the

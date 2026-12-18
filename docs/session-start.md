@@ -65,7 +65,7 @@ The summary says the same of the Claude Code setup: a hook missing from `.claude
 - The session-start hook runs `ledger hook session-start`, which prints the same text as `ledger agent`.
 - The practice lives in the binary, so upgrading Ledger updates it in every project.
 - The summary and the practice together run to about 140 lines, most of them the practice. Each open question for Sam adds a line, up to ten. Each live spec adds a line too, however many there are.
-- A page past its limit is for Claude to tidy, and Claude never raises it with you.
+- A page past its limit is for Claude to shorten, and Claude never raises it with you.
 - If Ledger can't read the record, the error takes the place of the summary, and the practice still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
 
 ## Reference

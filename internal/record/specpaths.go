@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"unicode"
 )
 
 // SpecsDir holds the live specs, from .ledger/.
@@ -70,10 +71,11 @@ func (n SpecName) PathNow(holds func(string) bool) string {
 }
 
 // formError is the problem with n, if there is one: a spec's name is its
-// file's name, without .md, and no path.
+// file's name, without .md, and no path, nor any control character, as a
+// newline, which no file name a person gives holds.
 func (n SpecName) formError() error {
 	s := string(n)
-	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\`) || strings.HasSuffix(s, ".md") {
+	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\`) || strings.HasSuffix(s, ".md") || strings.ContainsFunc(s, unicode.IsControl) {
 		return fmt.Errorf("specs names a spec by its name, as people for specs/people.md, not %q", s)
 	}
 	return nil

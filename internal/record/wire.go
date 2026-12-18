@@ -13,7 +13,8 @@ import (
 
 // entryJSON is an entry as a line of the log holds it, every type's fields
 // in one struct. Its field order is the line's: type, id, date, by, with,
-// from, said and area first, then the rest. Its vocabularies are typed as the entry's are;
+// from, said and area first, then a moved entry's path or commit and to,
+// then the rest. Its vocabularies are typed as the entry's are;
 // the mapper refuses a word outside one.
 type entryJSON struct {
 	Type         Type             `json:"type"`
@@ -24,6 +25,9 @@ type entryJSON struct {
 	From         string           `json:"from,omitempty"`
 	Said         jsontext.Value   `json:"said,omitzero"` // a place, as placeValue writes it
 	Area         string           `json:"area,omitempty"`
+	Path         string           `json:"path,omitempty"`
+	Commit       string           `json:"commit,omitempty"`
+	To           string           `json:"to,omitempty"`
 	IDs          []string         `json:"ids,omitempty"`
 	For          string           `json:"for,omitempty"`
 	Ask          string           `json:"ask,omitempty"`
@@ -53,6 +57,7 @@ type entryJSON struct {
 	Dropped      string           `json:"dropped,omitempty"`
 	Sources      []string         `json:"sources,omitempty"`
 	Evidence     []string         `json:"evidence,omitempty"`
+	Commits      []string         `json:"commits,omitempty"`
 	Specs        []string         `json:"specs,omitempty"`
 	Agreed       []string         `json:"agreed,omitempty"`
 	Related      []string         `json:"related,omitempty"`
@@ -101,7 +106,7 @@ func complete(t Type, ks Kinds, filled map[string]bool, excused ...string) error
 		return fmt.Errorf("missing %s", AndList(missing))
 	}
 	if len(f.oneOf) > 0 && f.chosen(filled) != 1 {
-		return errors.New("an answer names a decision, or a list of decisions, or says why the question was dropped: exactly one")
+		return errors.New(f.choice)
 	}
 	return nil
 }
@@ -255,6 +260,9 @@ func entryFromJSON(w entryJSON) (Entry, error) {
 		From:         Contact(w.From),
 		Said:         p.place("said", w.Said),
 		Area:         Area(w.Area),
+		Path:         w.Path,
+		Commit:       Commit(w.Commit),
+		To:           w.To,
 		IDs:          p.ids("ids", w.IDs),
 		For:          Person(w.For),
 		Ask:          Contact(w.Ask),
@@ -284,6 +292,7 @@ func entryFromJSON(w entryJSON) (Entry, error) {
 		Dropped:      w.Dropped,
 		Sources:      p.ids("sources", w.Sources),
 		Evidence:     none(w.Evidence),
+		Commits:      commits(w.Commits),
 		Specs:        specNames(w.Specs),
 		Agreed:       persons(w.Agreed),
 		Related:      p.ids("related", w.Related),
@@ -309,6 +318,9 @@ func entryToJSON(e Entry) entryJSON {
 		From:         string(e.From),
 		Said:         placeValue(e.Said),
 		Area:         string(e.Area),
+		Path:         e.Path,
+		Commit:       string(e.Commit),
+		To:           e.To,
 		IDs:          idStrings(e.IDs),
 		For:          string(e.For),
 		Ask:          string(e.Ask),
@@ -338,6 +350,7 @@ func entryToJSON(e Entry) entryJSON {
 		Dropped:      e.Dropped,
 		Sources:      idStrings(e.Sources),
 		Evidence:     e.Evidence,
+		Commits:      commitStrings(e.Commits),
 		Specs:        specStrings(e.Specs),
 		Agreed:       agreed,
 		Related:      idStrings(e.Related),

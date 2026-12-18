@@ -129,6 +129,32 @@ func TestJudgeHoldsOnlyTheSubjectsOwnLinesToWhoSpeaks(t *testing.T) {
 	}
 }
 
+func TestJudgeRefusesClaudesKeepOrWithdrawalOfAPersonsEntryOnlyWhereTheSubjectAddsIt(t *testing.T) {
+	byClaude := []string{"by", q("Claude"), "with", q(lee)}
+	tree := ledgerTree([]string{
+		question("Q1"),
+		question("Q2"),
+		finding("F1"),
+		finding("F2"),
+		change("keep", append(byClaude, "id", q("Q1"), "relies_on", `["F1"]`)...),
+		change("withdraw", append(byClaude, "id", q("Q2"), "why", q("too soon"))...),
+		change("keep", append(byClaude, "id", q("Q1"), "relies_on", `["F2"]`)...),
+		change("withdraw", append(byClaude, "id", q("Q1"), "why", q("too soon"))...),
+	})
+	v := inCommit(newProject(t, plainSettings), tree)
+	v.held = map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true}
+
+	got, err := judge(t.Context(), v)
+
+	want := []Finding{
+		{File: logPath, Line: 7, Text: "a keep by Claude names only an entry of Claude's own that no one agreed, and Q1 is Lee's: someone other than Claude keeps it"},
+		{File: logPath, Line: 8, Text: "a withdrawal by Claude names only an entry of Claude's own that no one agreed, and Q1 is Lee's: someone other than Claude withdraws it"},
+	}
+	if err != nil || !reflect.DeepEqual(got.problems, want) {
+		t.Errorf("judge() = %+v, %v;\nwant %+v: only the lines the commit adds", got.problems, err, want)
+	}
+}
+
 func TestJudgeNamesALineThatIsNotAnEntryAndReadsNoFurther(t *testing.T) {
 	tree := ledgerTree([]string{dec("D1"), "{\"type\":\"decision\"\n", dec("D3", "related", `["D9"]`)})
 

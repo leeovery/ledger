@@ -10,7 +10,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/markdown"
@@ -84,6 +83,40 @@ func (f Files) Unreported(ctx context.Context, n int) (string, record.Absence, e
 	return file, why, err
 }
 
+// Commit is the full hash of the commit c names, given by a hash, short or
+// full, and whether the repository holds one.
+func (f Files) Commit(ctx context.Context, c string) (record.Commit, bool, error) {
+	full, ok, err := f.holdings.repo().Commit(ctx, c)
+	return record.Commit(full), ok, err
+}
+
+// Holds reports which of objects the repository holds, asking git once.
+func (f Files) Holds(ctx context.Context, objects []record.Object) (map[record.Object]bool, error) {
+	names := make([]string, len(objects))
+	for i, o := range objects {
+		names[i] = string(o.Commit) + "^{commit}"
+		if o.Path != "" {
+			names[i] = string(o.Commit) + ":" + o.Path
+		}
+	}
+	each, err := f.holdings.repo().HoldsEach(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[record.Object]bool, len(objects))
+	for i, o := range objects {
+		held[o] = each[i]
+	}
+	return held, nil
+}
+
+// Shallow reports whether the repository is a shallow clone, which lacks
+// commits older than it fetched, so can't test the commits the record
+// names.
+func (f Files) Shallow(ctx context.Context) (bool, error) {
+	return f.holdings.repo().Shallow(ctx)
+}
+
 // researchDir holds the research reports, from the repository's root.
 const researchDir = Dir + "/research"
 
@@ -100,7 +133,7 @@ func reportFiles(tree fs.FS) (map[int]string, error) {
 	}
 	files := make(map[int]string)
 	for _, e := range entries {
-		n, ok := reportNumber(e.Name())
+		n, ok := record.ReportNumber(e.Name())
 		if _, taken := files[n]; ok && !taken && !e.IsDir() {
 			files[n] = e.Name()
 		}
@@ -123,28 +156,17 @@ func SharedReports(files []string) []SharedReport {
 	byNumber := make(map[int][]string)
 	for _, f := range files {
 		name, in := strings.CutPrefix(f, researchDir+"/")
-		if n, ok := reportNumber(name); in && ok && !strings.Contains(name, "/") {
+		if n, ok := record.ReportNumber(name); in && ok && !strings.Contains(name, "/") {
 			byNumber[n] = append(byNumber[n], f)
 		}
 	}
 	var shared []SharedReport
 	for _, n := range slices.Sorted(maps.Keys(byNumber)) {
 		if len(byNumber[n]) > 1 {
-			id := record.ID(fmt.Sprintf("%s%d", record.ResearchPrefix, n))
-			shared = append(shared, SharedReport{ID: id, Files: slices.Sorted(slices.Values(byNumber[n]))})
+			shared = append(shared, SharedReport{ID: record.ReportID(n), Files: slices.Sorted(slices.Values(byNumber[n]))})
 		}
 	}
 	return shared
-}
-
-// reportNumber reads a report's number from the start of its file name.
-func reportNumber(name string) (int, bool) {
-	digits, _, ok := strings.Cut(name, "-")
-	if !ok || len(digits) < 2 || strings.Trim(digits, "0123456789") != "" {
-		return 0, false
-	}
-	n, err := strconv.Atoi(digits)
-	return n, err == nil && n > 0
 }
 
 // folder is the files under a folder on disk, as an fs.FS that opens nothing

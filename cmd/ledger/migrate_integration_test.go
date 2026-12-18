@@ -49,10 +49,11 @@ func plainFormat6(t *testing.T) *flow {
 // atFormat6 is f, its record taken back by hand to format 6's shape, as no
 // command writes an older format: its owner Lee, with session files of 30
 // Nov and 1 Dec, all committed and pushed past the hooks, which refuse a
-// commit at an older format, as a Ledger before format 7 committed it.
+// commit at an older format, as a Ledger before format 7 committed it. The
+// commit is made the history's first, as a format only ever moves on.
 func atFormat6(t *testing.T, f *flow) *flow {
 	t.Helper()
-	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 8\n", "format = 6\nowner = \"Lee\"\n", 1))
+	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 9\n", "format = 6\nowner = \"Lee\"\n", 1))
 	var attrs strings.Builder
 	for line := range strings.Lines(f.read(".ledger/.gitattributes")) {
 		if !strings.HasPrefix(line, "people.toml ") {
@@ -67,7 +68,8 @@ func atFormat6(t *testing.T, f *flow) *flow {
 	write(t, filepath.Join(f.root, logFile), format6Lines)
 	f.git("add", "-A")
 	f.git("commit", "-q", "--no-verify", "-m", "format 6")
-	f.git("push", "-q", "--no-verify", "origin", "main")
+	f.git("reset", "-q", "--soft", strings.TrimSpace(f.git("commit-tree", "HEAD^{tree}", "-m", "format 6")))
+	f.git("push", "-q", "--no-verify", "--force", "origin", "main")
 	return f
 }
 
@@ -78,7 +80,7 @@ func TestAnEncryptedFormat6RecordMigratesThroughTheFilterAndReadsOnAnotherMachin
 
 	code, stdout, stderr := f.ledger("", "migrate")
 
-	if want := "migrated the record from format 6 to format 8\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 6 to format 9\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
 	f.git("commit", "-q", "-m", "migrate to format 7")
@@ -248,7 +250,7 @@ func TestABranchMadeBeforeMigratingMigratesItselfAndMergesAsOne(t *testing.T) {
 
 // olderHook is what a git hook says of the record at format 6, to this
 // Ledger.
-const olderHook = "the record is format 6, older than this Ledger, which writes format 8, so the commit is refused: run ledger migrate now, do the steps it prints, and commit"
+const olderHook = "the record is format 6, older than this Ledger, which writes format 9, so the commit is refused: run ledger migrate now, do the steps it prints, and commit"
 
 func TestTheHooksRefuseACommitOfCodeAloneWhileTheRecordIsOlder(t *testing.T) {
 	t.Parallel()
@@ -281,7 +283,7 @@ func TestOnAMachineWhereAnOlderRecordIsLockedItsMigrationWaitsOnSomeoneWithAcces
 	if !strings.HasSuffix(summary, "\nfix: "+migrationWaits+"\n\n") || strings.Count(summary, "fix:") != 1 || strings.Contains(summary, "onboard") {
 		t.Errorf("ledger agent on Sam's machine, the format 6 record locked there:\n%s\nwant its migration to wait on someone with access, and nothing else to run", summary)
 	}
-	olderHere := "ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 8, and locked on this machine, which can't migrate it\n"
+	olderHere := "ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 9, and locked on this machine, which can't migrate it\n"
 	for _, args := range [][]string{{"migrate"}, {"join", "--name", "Sam"}, {"access", "list"}} {
 		code, stdout, stderr := sam.ledger("", args...)
 		if code != 1 || stdout != "" || !strings.HasSuffix(stderr, "\nfix: "+migrationWaits+"\n") || strings.Count(stderr, "fix:") != 1 {
@@ -295,7 +297,7 @@ func TestOnAMachineWhereAnOlderRecordIsLockedItsMigrationWaitsOnSomeoneWithAcces
 	write(t, filepath.Join(clone, "main.go"), "package main\n")
 	sam.gitAt(clone, "add", "main.go")
 	out, stderr, err := sam.gitMayAt(clone, "commit", "-q", "-m", "code")
-	said := "ledger: the record is format 6, older than this Ledger, which writes format 8, and locked on this machine, so " + migrationWaits + "\n" +
+	said := "ledger: the record is format 6, older than this Ledger, which writes format 9, and locked on this machine, so " + migrationWaits + "\n" +
 		"ledger: " + checkedLocked
 	if err != nil || out != "" || !strings.HasPrefix(stderr, said) {
 		t.Errorf("git commit of code on Sam's machine = %v, %q, %q; want it to pass, saying the migration waits, then that the record is locked", err, out, stderr)
@@ -379,7 +381,7 @@ func TestABareFormatBumpLetsNoLineFromBeforeTheFormatPass(t *testing.T) {
 	f.git("checkout", "-q", "old")
 	f.append(logFile, asQ2(lineWith(t, format6Lines, `"id":"Q1"`, `"type":"question"`))+asQ2(claudeAnswers6))
 	f.git("commit", "-qam", "Q2, answered by Claude, at format 6", "--no-verify")
-	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 6\n", "format = 8\n", 1))
+	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 6\n", "format = 9\n", 1))
 	f.git("commit", "-qam", "the format alone", "--no-verify")
 	f.git("checkout", "-q", "main")
 	f.append(logFile, q2+answer)
@@ -407,7 +409,7 @@ func TestAPushOfABranchAtAnOlderFormatIsRefusedUntilItMigrates(t *testing.T) {
 
 	out, err := f.gitMay("push", "-q", "origin", "old")
 
-	want := ".ledger.toml: the branch old is at format 6, older than this Ledger, which writes format 8: check it out, run ledger migrate and commit, then push it; " +
+	want := ".ledger.toml: the branch old is at format 6, older than this Ledger, which writes format 9: check it out, run ledger migrate and commit, then push it; " +
 		"or, where origin may hold it since you last fetched, run git fetch origin first\n" +
 		"pre-push: pushing refs/heads/old (" + old + ") to refs/heads/old fails ledger check\n"
 	if err == nil || !strings.HasPrefix(out, want) {

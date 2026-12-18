@@ -39,7 +39,8 @@ func newCheckCommand(deps Deps) *cobra.Command {
 			"plain lines, and access changed on both sides of a merge. Where GITHUB_ACTIONS is true, it reports no git hooks off, as GitHub runs none. It prints " +
 			"each problem and exits 1 if there is one, and reports without failing a page past its limit, a heading, " +
 			"the evidence path of an entry in force or a research report the log names that isn't there, which ledger add " +
-			"refuses as a line is written, a research report a page cites that isn't there, a pages entry in .ledger.toml " +
+			"refuses as a line is written (evidence is looked for where the record's moved entries say it is now, and where git saw " +
+			"its file renamed, the report names the new path and the moved entry to add), a research report a page cites that isn't there, a pages entry in .ledger.toml " +
 			"that matches no file, the log, a Markdown file of the record, .ledger.toml or the .ledger/ folder that git ignores, once for each rule, and git hooks not turned on, but on GitHub Actions. A replaced entry's evidence is history, so its files may go.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

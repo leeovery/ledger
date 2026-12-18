@@ -45,7 +45,9 @@ You rename the branch's entry by hand, or ask Claude to, as [Two entries with on
 - A clash is rare: about 1 in 300 for five people who each add 50 entries on branches before merging.
 - GitHub runs no hooks, but `ledger github on` has it run the same check on each pull request. See [Pull requests: checked on GitHub as on your machine](pull-requests.md).
 - The merge button on GitHub may not apply the union rule. If a pull request shows a conflict in the log, run `git merge origin/main` on the branch on your machine, then push.
-- A branch made before your record moved to format 7 runs `ledger migrate` itself before it merges. Migrate the default branch first, before you merge a migrated branch into it. See [Formats: the record keeps up with Ledger](formats.md).
+- A branch made before format 7 can't come across format 9: start it again from the default branch.
+- If the format 9 migration rewrote lines, a branch made before it never runs `ledger migrate`. Merge the migrated default branch into it instead, and keep the rewritten line where the check says. [Formats: the record keeps up with Ledger](formats.md) covers both.
+- Merge one branch at a time. A merge of two or more branches at once, as `git merge a b` makes, is refused, because the check follows only two sides.
 - A squash merge on GitHub, then a rebase of a branch stacked on it, can repeat a section of a session file. See [A session file repeats a section](troubleshooting/repeated-section.md).
 
 ## Reference

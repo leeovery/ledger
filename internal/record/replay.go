@@ -67,7 +67,7 @@ func (s *State) ensure(e Entry) error {
 		return s.ensureKeep(e)
 	case TypeWithdraw:
 		return s.ensureWithdraw(e)
-	case TypeQuestion:
+	case TypeQuestion, TypeMoved:
 	}
 	return nil
 }
@@ -254,6 +254,8 @@ func (s *State) record(l Line) {
 		s.rely(e.ID)
 	case TypeWithdraw:
 		s.withdraw(e.ID, i)
+	case TypeMoved:
+		s.moves.add(l)
 	case TypeFinding:
 	}
 }

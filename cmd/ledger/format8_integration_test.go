@@ -24,10 +24,10 @@ func atFormat7(t *testing.T) *flow {
 
 // olderAt7 is what a git hook says of the record at format 7, to this
 // Ledger.
-const olderAt7 = ".ledger.toml: the record is format 7, older than this Ledger, which writes format 8, so the commit is refused: " +
+const olderAt7 = ".ledger.toml: the record is format 7, older than this Ledger, which writes format 9, so the commit is refused: " +
 	"run ledger migrate now, do the steps it prints, and commit\n"
 
-func TestAFormat7RecordMigratesToFormat8ThroughTheHooks(t *testing.T) {
+func TestAFormat7RecordMigratesThroughTheHooks(t *testing.T) {
 	t.Parallel()
 	f := atFormat7(t)
 	at7 := f.commitID("HEAD")
@@ -39,7 +39,7 @@ func TestAFormat7RecordMigratesToFormat8ThroughTheHooks(t *testing.T) {
 
 	code, stdout, stderr := f.ledger("", "migrate")
 
-	if want := "migrated the record from format 7 to format 8\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 7 to format 9\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
 	if got, want := f.read(peopleFile), leeAlone+"\nservices = [\n]\n"; got != want {

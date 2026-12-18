@@ -156,27 +156,31 @@ func heldPaths(s settings.Settings) []string {
 // of the commits before p's format, as pastFormat finds them; and a commit
 // at an older format holds every line of its own, as one before p's
 // format. A subject with nothing committed before it keeps nothing. v is
-// the subject's view: its project p, its settings' format and its tip.
-func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) (lineage, error) {
+// the subject's view: its project p, its settings' format and its tip. made
+// gives the commits whose history is the subject's own, asked only where a
+// commit it keeps is before format 9 and it isn't, as rewrite9 says.
+func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject, made func() ([]string, error)) (lineage, error) {
 	p, tip := v.p, v.tip
 	if tip == "" {
 		return lineage{}, nil
 	}
 	repo, s := rd.repo, p.Settings
 	paths, want := heldPaths(s), func(f string) bool { return held(f, s) }
-	treeOf := func(commit string) (git.Tree, error) {
+	read := func(commit string) (git.Tree, int, error) {
 		t, err := repo.CommitTree(ctx, commit, paths, want)
 		if err != nil {
-			return git.Tree{}, err
+			return git.Tree{}, 0, err
 		}
-		if format, _ := project.FormatIn(t); project.Older(format, p.Writes()) {
+		format, _ := project.FormatIn(t)
+		if project.Older(format, p.Writes()) {
 			// The migrations read files held leaves out, as the session
 			// files of the layout before format 7.
 			if t, err = repo.ReadAll(ctx, t); err != nil {
-				return git.Tree{}, err
+				return git.Tree{}, 0, err
 			}
 		}
-		return rd.current(ctx, p, commit, t)
+		t, err = rd.current(ctx, p, commit, t)
+		return t, format, err
 	}
 	d, err := repo.DefaultBranch(ctx)
 	if err != nil {
@@ -185,6 +189,21 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) 
 	bases, err := repo.DefaultBases(ctx, d, tip)
 	if err != nil {
 		return lineage{}, err
+	}
+	found := migrations9{repo: repo, read: read, ks: p.Rules().Kinds}
+	r9 := rewrite9{lines: sync.OnceValues(func() (map[string]string, error) {
+		tips, err := made()
+		if err != nil {
+			return nil, err
+		}
+		return found.rewritten(ctx, tips, v, subject)
+	})}
+	treeOf := func(commit string) (git.Tree, error) {
+		t, format, err := read(commit)
+		if err != nil {
+			return git.Tree{}, err
+		}
+		return r9.across(t, format, v.format)
 	}
 	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) },
 		before: subject.isCommit() && project.Older(v.format, p.Writes())}
@@ -573,12 +592,22 @@ func heldLines(tree fs.FS, l lineage) (map[int]bool, error) {
 }
 
 // rule is how a file keeps the text a ref holds, and what it says where it
-// doesn't.
+// doesn't: why, then, where there is more to say, after the mend.
 type rule struct {
 	// kept reports whether now keeps old, and where it doesn't, the line of
 	// now, from 1, where it stops.
 	kept func(now, old []byte) (bool, int)
 	says string
+	then string
+}
+
+// after is what r says after the mend, "; " first; nothing where it says
+// nothing more.
+func (r rule) after() string {
+	if r.then == "" {
+		return ""
+	}
+	return "; " + r.then
 }
 
 // ruleFor is the rule the file f keeps rf's text by, in the lineage l. The
@@ -587,11 +616,15 @@ type rule struct {
 // where rf is a side of a merge or the default branch's text, as git's
 // union rule merges them (D121). A line of the log that l's mend frees may
 // be renamed, to mend a clash, and a session file's later copy of a section
-// may go.
+// may go. A frozen file never changes: a built spec, whose decisions later
+// ones replace, and a file frozen lists, which changes on purpose only as
+// ledger agent says.
 func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 	switch {
-	case project.Freezes(s, f):
-		return rule{kept: unchanged, says: "a frozen file never changes once committed"}
+	case project.IsBuiltSpec(f):
+		return rule{kept: unchanged, says: "a built spec never changes once committed", then: "a later decision replaces its decisions"}
+	case s.Freezes(f):
+		return rule{kept: unchanged, says: "a frozen file never changes once committed", then: "to change it on purpose, with the person's go, see ledger agent"}
 	case f == settings.File:
 		return rule{kept: func(_, _ []byte) (bool, int) { return true, 0 }, says: "a project set up for Ledger stays set up"}
 	case f == project.LogPath:
@@ -951,10 +984,10 @@ func keptBy(tree fs.FS, f string, l lineage, s settings.Settings) (*Finding, err
 		}
 		r := ruleFor(f, s, rf, l)
 		if !now.ok {
-			return &Finding{File: f, Text: fmt.Sprintf("removed, though %s holds it: %s", rf.name, r.says)}, nil
+			return &Finding{File: f, Text: fmt.Sprintf("removed, though %s holds it: %s%s", rf.name, r.says, r.after())}, nil
 		}
 		_, line := r.kept(now.data, olds[i].data)
-		return &Finding{File: f, Line: line, Text: fmt.Sprintf("changes what %s holds: %s; %s", rf.name, r.says, rf.advice)}, nil
+		return &Finding{File: f, Line: line, Text: fmt.Sprintf("changes what %s holds: %s; %s%s", rf.name, r.says, rf.advice, r.after())}, nil
 	}
 	return nil, nil
 }

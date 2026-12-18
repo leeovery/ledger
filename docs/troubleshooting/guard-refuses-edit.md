@@ -9,7 +9,7 @@ ledger: the record is written only by ledger add: pipe the entry to it as one JS
 If the message goes on to say `newer than this Ledger`, the record is at a newer format. Upgrade Ledger first, as [The record is at a newer format](newer-format.md) says:
 
 ```text
-ledger: the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 9, newer than this Ledger, which can't add to it: upgrade Ledger, then use ledger add
+ledger: the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 10, newer than this Ledger, which can't add to it: upgrade Ledger, then use ledger add
 ```
 
 ## Cause: only ledger add writes the log

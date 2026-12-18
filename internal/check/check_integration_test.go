@@ -1059,8 +1059,8 @@ func TestAFrozenFileNeverChangesOnceCommitted(t *testing.T) {
 	r.stage("docs/old.md", "# New docs\n")
 	r.stage(".ledger/history/new.md", "# New\n")
 	want := []Finding{
-		{File: ".ledger/history/old.md", Line: 4, Text: "changes what HEAD holds: " + why + "; put HEAD's text back"},
-		{File: "docs/old.md", Line: 1, Text: "changes what HEAD holds: " + why + "; put HEAD's text back"},
+		{File: ".ledger/history/old.md", Line: 4, Text: "changes what HEAD holds: " + why + "; put HEAD's text back" + onPurpose},
+		{File: "docs/old.md", Line: 1, Text: "changes what HEAD holds: " + why + "; put HEAD's text back" + onPurpose},
 	}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) = %+v, want %+v", got, want)
@@ -1068,8 +1068,8 @@ func TestAFrozenFileNeverChangesOnceCommitted(t *testing.T) {
 
 	r.commit()
 	want = []Finding{
-		{File: ".ledger/history/old.md", Line: 4, Text: "changes what origin/main holds: " + why + "; put origin/main's text back"},
-		{File: "docs/old.md", Line: 1, Text: "changes what origin/main holds: " + why + "; put origin/main's text back"},
+		{File: ".ledger/history/old.md", Line: 4, Text: "changes what origin/main holds: " + why + "; put origin/main's text back" + onPurpose},
+		{File: "docs/old.md", Line: 1, Text: "changes what origin/main holds: " + why + "; put origin/main's text back" + onPurpose},
 	}
 	if got := r.problems(Commit("HEAD")); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(commit HEAD) = %+v, want %+v", got, want)
@@ -1085,7 +1085,7 @@ func TestABuiltSpecNeverChangesOnceCommittedWithNoSettingFreezingIt(t *testing.T
 
 	r.stage(built, "# First, rewritten\n")
 
-	want := []Finding{{File: built, Line: 1, Text: "changes what HEAD holds: a frozen file never changes once committed; put HEAD's text back"}}
+	want := []Finding{{File: built, Line: 1, Text: "changes what HEAD holds: a built spec never changes once committed; put HEAD's text back; a later decision replaces its decisions"}}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) = %+v, want %+v", got, want)
 	}
@@ -2000,7 +2000,7 @@ func TestAHookSaysTheCommitOfAnOlderRecordIsRefused(t *testing.T) {
 
 	got, err := Checker{Git: git.Exec{}, Migrations: migrate.Migrations(), ByHook: true}.Check(t.Context(), r.project(), Index())
 
-	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 8, so the commit is refused: " + project.MigrateNow}}
+	want := []Finding{{File: ".ledger.toml", Text: "the record is format 6, older than this Ledger, which writes format 9, so the commit is refused: " + project.MigrateNow}}
 	if err != nil || !reflect.DeepEqual(got.Problems, want) {
 		t.Errorf("Check(index) by a hook of a format 6 record = %+v, %v; want only %+v", got.Problems, err, want)
 	}
@@ -2214,3 +2214,7 @@ func TestAMergeBringingLinesFromBeforeFormat7IsRefusedOnceNamingTheBranchAtMerge
 		t.Errorf("Check(index) of a merge of a branch that never migrated = %+v, want only %+v", got, want)
 	}
 }
+
+// onPurpose ends the refusal of a change to a frozen file: where to read how
+// to change one on purpose (D6ujxa).
+const onPurpose = "; to change it on purpose, with the person's go, see ledger agent"

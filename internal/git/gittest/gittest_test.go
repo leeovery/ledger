@@ -74,3 +74,14 @@ func TestTheLocalConfigSeededIsSetAndListedAsGitWould(t *testing.T) {
 		t.Errorf("LocalSettings(^core.) = %q, %v; want none", none, noneErr)
 	}
 }
+
+func TestBatchCheckAnswersTheCommitsAndFilesTheSeededTreesHold(t *testing.T) {
+	fake := gittest.New().Tree("c0ffee", map[string]string{"docs/a.md": "# A\n"})
+	names := []string{"c0ffee^{commit}", "c0ffee:docs/a.md", "c0ffee:docs/b.md", "bad^{commit}", "bad:docs/a.md"}
+
+	got, err := git.Repo{Runner: fake}.HoldsEach(t.Context(), names)
+
+	if want := []bool{true, true, false, false, false}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("HoldsEach(%q) = %v, %v; want %v", names, got, err, want)
+	}
+}

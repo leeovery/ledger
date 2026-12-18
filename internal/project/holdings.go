@@ -198,8 +198,13 @@ func (p Project) IndexHoldings(r git.Runner, tree Tree) Holdings {
 }
 
 // CommitHoldings are what a commit, tree, holds.
-func (p Project) CommitHoldings(tree Tree) Holdings {
-	return Holdings{subject: commit, tree: tree, p: p}
+func (p Project) CommitHoldings(r git.Runner, tree Tree) Holdings {
+	return Holdings{subject: commit, tree: tree, p: p, git: r}
+}
+
+// repo is the repository the subject is of.
+func (h Holdings) repo() git.Repo {
+	return h.p.Git(h.git)
 }
 
 // Beside is the working tree as git sees it under paths, where the subject
@@ -230,6 +235,23 @@ func (h Holdings) Absent(ctx context.Context, path string) (record.Absence, erro
 	case working:
 	}
 	return h.unseen(ctx, path)
+}
+
+// Renamed is where git saw each of paths, each from the repository's root,
+// renamed to: in what the working tree or the index changes, where it is
+// the subject, then in the history tip, the commit the subject builds on,
+// ends. A path git saw no rename of, or whose rename's file it saw deleted
+// since, is left out.
+func (h Holdings) Renamed(ctx context.Context, tip string, paths []string) (map[string]string, error) {
+	read := git.UncommittedNone
+	switch h.subject {
+	case working:
+		read = git.UncommittedWorking
+	case index:
+		read = git.UncommittedStaged
+	case commit:
+	}
+	return h.repo().Renamed(ctx, tip, read, paths)
 }
 
 func (h Holdings) holds(ctx context.Context, path string) (bool, error) {

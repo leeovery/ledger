@@ -190,8 +190,9 @@ func TestGitHooksSaySilentlyThereIsNothingToCheck(t *testing.T) {
 	}
 }
 
-// pushed is a project whose commits good and bad git can read, bad's page
-// citing an entry that doesn't exist, with no default branch.
+// pushed is a project whose commits good and bad git can read, each with no
+// parent, bad's page citing an entry that doesn't exist, with no default
+// branch.
 func pushed(t *testing.T) (l *ledger, good, bad string) {
 	t.Helper()
 	good, bad = "1111111111111111111111111111111111111111", "bad0000000000000000000000000000000000000"
@@ -207,7 +208,9 @@ func pushed(t *testing.T) (l *ledger, good, bad string) {
 	l = newLedger(t)
 	noDefaultBranch(l.git.
 		Stdout("rev-parse --verify --quiet --end-of-options "+good+"^{commit}", good+"\n").Tree(good, tree("D1")).
-		Stdout("rev-parse --verify --quiet --end-of-options "+bad+"^{commit}", bad+"\n").Tree(bad, tree("D9")))
+		Stdout("rev-list --parents --max-count=1 --end-of-options "+good, good+"\n").
+		Stdout("rev-parse --verify --quiet --end-of-options "+bad+"^{commit}", bad+"\n").Tree(bad, tree("D9")).
+		Stdout("rev-list --parents --max-count=1 --end-of-options "+bad, bad+"\n"))
 	return l, good, bad
 }
 
@@ -352,9 +355,9 @@ func passing(t *testing.T) (*ledger, string) {
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
-// olderCommitRefused is what a git hook says of the commit of a format 8 record,
-// to a Ledger writing format 9.
-const olderCommitRefused = ".ledger.toml: the record is format 8, older than this Ledger, which writes format 9, so the commit is refused: " +
+// olderCommitRefused is what a git hook says of the commit of a format 9 record,
+// to a Ledger writing format 10.
+const olderCommitRefused = ".ledger.toml: the record is format 9, older than this Ledger, which writes format 10, so the commit is refused: " +
 	"run ledger migrate now, do the steps it prints, and commit\n"
 
 func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
@@ -371,12 +374,12 @@ func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l, stdin := tt.arrange(t)
-			writingFormat9(l)
+			writingFormat10(l)
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
 			if code != 1 || stdout != "" || stderr != tt.want {
-				t.Errorf("ledger %q of a format 8 record, by a Ledger writing format 9 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
+				t.Errorf("ledger %q of a format 9 record, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
 					tt.args, code, stdout, stderr, tt.want)
 			}
 		})
@@ -388,7 +391,7 @@ func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testin
 	const none = "0000000000000000000000000000000000000000"
 	_, good, bad := pushed(t)
 	older := func(branch string) string {
-		return ".ledger.toml: the branch " + branch + " is at format 8, older than this Ledger, which writes format 9: check it out, run ledger migrate and commit, then push it\n"
+		return ".ledger.toml: the branch " + branch + " is at format 9, older than this Ledger, which writes format 10: check it out, run ledger migrate and commit, then push it\n"
 	}
 	fetch := func(notice string) string {
 		return strings.TrimSuffix(notice, "\n") + "; or, where origin may hold it since you last fetched, run git fetch origin first\n"
@@ -430,12 +433,12 @@ func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testin
 				fetched = "refs/remotes/origin/main\n"
 			}
 			l.git.Stdout("for-each-ref --count=1 --format=%(refname) refs/remotes/origin/", fetched)
-			writingFormat9(l)
+			writingFormat10(l)
 
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, prePush...)
 
 			if code != tt.code || stdout != "" || stderr != tt.want {
-				t.Errorf("ledger hook pre-push of %s at format 8, by a Ledger writing format 9 = %d, stdout %q, stderr %q; want %d, nothing, and %q",
+				t.Errorf("ledger hook pre-push of %s at format 9, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want %d, nothing, and %q",
 					tt.name, code, stdout, stderr, tt.code, tt.want)
 			}
 		})
@@ -446,12 +449,12 @@ func TestGitHooksOnABranchFromBeforeLedgerSayNothingOfTheFormat(t *testing.T) {
 	for _, args := range [][]string{{"hook", "pre-commit"}, {"hook", "pre-push", "origin", "https://example.com/shop.git"}} {
 		t.Run(args[1], func(t *testing.T) {
 			l, stdin := beforeLedger(t)
-			writingFormat9(l)
+			writingFormat10(l)
 
 			code, stdout, stderr := l.run(t.Context(), stdin, args...)
 
 			if code != 0 || stdout != "" || stderr != "" {
-				t.Errorf("ledger %q on a branch from before Ledger, by a Ledger writing format 9 = %d, stdout %q, stderr %q; want 0 and nothing", args, code, stdout, stderr)
+				t.Errorf("ledger %q on a branch from before Ledger, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want 0 and nothing", args, code, stdout, stderr)
 			}
 		})
 	}

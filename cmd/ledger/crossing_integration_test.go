@@ -560,6 +560,35 @@ func TestPrePushOfAnotherBranchNamesItAndTheMergeInTheFix(t *testing.T) {
 	}
 }
 
+// A merge of more than one branch at once, as git's octopus merge makes, is
+// refused by pre-merge-commit whatever it holds, as Ledger's check follows
+// a merge's two sides, never more; merged one at a time, they pass.
+func TestAMergeOfMoreThanOneBranchAtOnceIsRefusedByTheHooks(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	f.decide("Keys at start", "the-ipad-key", "")
+	f.commit("the record")
+	for _, branch := range []string{"two", "three"} {
+		f.git("checkout", "-q", "-b", branch, "main")
+		write(t, filepath.Join(f.root, branch+".md"), "# "+branch+"\n")
+		f.commit("the " + branch + " page")
+	}
+	f.git("checkout", "-q", "main")
+	write(t, filepath.Join(f.root, "README.md"), "# Shop\n")
+	f.commit("a readme")
+	const refused = "this merge joins 3 commits, and Ledger's check follows a merge's two sides, never more, so a line only another side holds " +
+		"could change unseen; undo it with git merge --abort, then merge one branch at a time"
+
+	out, err := f.gitMay("merge", "-q", "--no-edit", "two", "three")
+
+	if err == nil || !strings.Contains(out, refused) {
+		t.Fatalf("git merge of two branches at once = %v, %q; want pre-merge-commit to refuse it, saying %q", err, out, refused)
+	}
+	f.git("merge", "--abort")
+	f.git("merge", "-q", "--no-edit", "two")
+	f.git("merge", "-q", "--no-edit", "three")
+}
+
 // A merge of three commits, one of them a grant, crossing a rotate on
 // main, is refused by pre-merge-commit, and by pre-push where it was made
 // past the hooks: a rotate locks two sides' rings, so they merge one at a

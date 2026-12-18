@@ -45,7 +45,7 @@ func TestASaidOrCitesNamesAHeadingThatIsThere(t *testing.T) {
 			w := placesWorld(t)
 			l := Line{Entry: Entry{Said: tt.said}}
 
-			if problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...); len(problems) > 0 {
+			if problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...); len(problems) > 0 {
 				t.Errorf("Places and Missing(said %s) = %v, want none", tt.said, problems)
 			}
 		})
@@ -187,9 +187,9 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := placesWorld(t)
 
-			l := Line{Num: 4, Entry: Entry{Said: tt.said}}
+			l := NewLine(4, Entry{Said: tt.said})
 
-			problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...)
+			problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...)
 
 			want := ".ledger/record.jsonl:4: " + tt.want
 			if len(problems) != 1 || problems[0].Error() != want {
@@ -216,7 +216,7 @@ func TestEachCitesIsCheckedAsASaidIs(t *testing.T) {
 	w := placesWorld(t)
 	l := Line{Entry: Entry{Said: said, Cites: []Place{frozen(frozenLog + "other-route/decision"), section("2026-12-01", lee, "nothing"), frozen("elsewhere#x")}}}
 
-	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...))
 
 	want := []string{
 		"new entry: cites elsewhere#x, but elsewhere is not frozen in .ledger.toml",
@@ -239,7 +239,7 @@ func TestMissingNamesEvidenceAndReportsThatAreNotThere(t *testing.T) {
 		Related: []ID{"D1", "R12"},
 	}
 
-	got := errorTexts(Missing(t.Context(), Line{Num: 3, Entry: e}, w.files, w.files.reports))
+	got := errorTexts(Missing(t.Context(), NewLine(3, e), w.files, w.files.reports, Moves{}))
 
 	const at = ".ledger/record.jsonl:3: "
 	want := []string{
@@ -261,9 +261,9 @@ func TestMissingEvidenceNamesThePathFromLedgerToWhatTheRootHolds(t *testing.T) {
 	w := placesWorld(t)
 	w.files.beyond = []string{"notes/b2.txt"}
 	w.files.text["product/keys.md"] = "# Keys\n"
-	l := Line{Num: 3, Entry: Entry{Evidence: []string{"notes/b2.txt", ".ledger/product/keys.md", "notes/b3.txt"}}}
+	l := NewLine(3, Entry{Evidence: []string{"notes/b2.txt", ".ledger/product/keys.md", "notes/b3.txt"}})
 
-	got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports))
+	got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports, Moves{}))
 
 	const at = ".ledger/record.jsonl:3: "
 	want := []string{
@@ -282,7 +282,7 @@ func TestMissingSaysWhereAReportTheSubjectLacksIs(t *testing.T) {
 	w := placesWorld(t)
 	w.files.unreported = map[int]string{7: "research/07-survey.md"}
 
-	got := errorTexts(Missing(t.Context(), Line{Entry: Entry{Sources: []ID{"R7"}}}, w.files, w.files.reports))
+	got := errorTexts(Missing(t.Context(), Line{Entry: Entry{Sources: []ID{"R7"}}}, w.files, w.files.reports, Moves{}))
 
 	want := []string{"new entry: sources R7, whose report research/07-survey.md is not in the index: git add .ledger/research/07-survey.md"}
 	if !slices.Equal(got, want) {
@@ -292,12 +292,12 @@ func TestMissingSaysWhereAReportTheSubjectLacksIs(t *testing.T) {
 
 func TestAPlacesFormAndFileArePlaces(t *testing.T) {
 	w := placesWorld(t)
-	l := Line{Num: 2, Entry: Entry{
+	l := NewLine(2, Entry{
 		Said:  section("2026-12-01", lee, "The iPad key"),
 		Cites: []Place{section("2026-12-01", lee, "nowhere"), {Section: Section{Heading: "nowhere"}}, frozen("product.md#product")},
-	}}
+	})
 
-	places, missing := Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)
+	places, missing := Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})
 
 	want := []string{
 		`.ledger/record.jsonl:2: said's heading must be a heading's slug: lower-cased, its punctuation dropped and its spaces turned to hyphens, as billing, not "The iPad key"`,
@@ -362,7 +362,7 @@ func TestAMissingHeadingListsAtMostThirtyOfTheFilesHeadings(t *testing.T) {
 	}
 	w.files.text[leesFirst.Path()] = text.String()
 
-	problems := Missing(t.Context(), Line{Entry: Entry{Said: section("2026-12-01", lee, "nowhere")}}, w.files, w.files.reports)
+	problems := Missing(t.Context(), Line{Entry: Entry{Said: section("2026-12-01", lee, "nowhere")}}, w.files, w.files.reports, Moves{})
 
 	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `"Part 30" (part-30), and 2 more`) {
 		t.Errorf("Missing(said a heading a file of 32 hasn't) = %v, want thirty listed, and 2 more", problems)
@@ -373,7 +373,7 @@ func TestAMissingHeadingInAFileWithNoneSaysSo(t *testing.T) {
 	w := newWorld(t)
 	w.files.text[leesFirst.Path()] = "No headings.\n"
 
-	problems := Missing(t.Context(), Line{Entry: Entry{Said: section("2026-12-01", lee, "nowhere")}}, w.files, w.files.reports)
+	problems := Missing(t.Context(), Line{Entry: Entry{Said: section("2026-12-01", lee, "nowhere")}}, w.files, w.files.reports, Moves{})
 
 	if len(problems) != 1 || !strings.HasSuffix(problems[0].Error(), `has no heading "nowhere"; it has no headings`) {
 		t.Errorf("Missing(said a heading of a file with none) = %v", problems)
