@@ -92,8 +92,10 @@ func (s *State) claudesChange(l Line) error {
 		words.change, l.Entry.ID, s.whose(changed, at), words.verb)
 }
 
-// index is where line l stands in the record replayed: a new entry, which
-// has no line number yet, is the last.
+// index is where line l stands in the record replayed, found by its
+// number: not by number less one, as replay skips the log's blank and
+// repeated lines. A new entry add has applied is numbered 0, and is found
+// as the last; a line not replayed stands past the last.
 func (s *State) index(l Line) int {
 	for i, made := range slices.Backward(s.lines) {
 		if made.Num == l.Num {

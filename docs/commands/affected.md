@@ -54,7 +54,7 @@ keep E8493a
 
 Ledger now reads E8493a as resting on F6qmwc, so `ledger affected` and the summary stop naming it. Nothing else about E8493a changes, and `ledger show E8493a` lists the keep. A later keep overrides an earlier one.
 
-Claude keeps its own calls. A keep of a person's decision, or of a call a person agreed, is for a person to make, never Claude.
+A person may keep any entry. Claude keeps only an entry of its own that no one agreed.
 
 ## Exit codes
 
