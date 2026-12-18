@@ -158,7 +158,7 @@ Three topics hold what most sessions never need, so they cost no tokens at each 
 
 - when a tidy runs, and that it is never a step of setting up;
 - the question asked of each file, "what job does this file do today?", and where each answer places it;
-- the steps, from listing every file to repointing old paths, with each doc checked against the code first;
+- the steps, from listing every file to repointing old paths, with each doc checked against the code before anything is placed;
 - moving, never copying, and deleting only what can be made again;
 - the history folder, `frozen`, and how to change a frozen file on purpose;
 - work in progress, which gets one spec;

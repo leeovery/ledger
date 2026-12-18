@@ -51,7 +51,7 @@ drawn on by:
   D48gpz 2026-12-18, billing, in force: Refunds pro-rate by the day
 ```
 
-The title is the first heading of the report. `drawn on by` lists each entry naming the report in `sources`, and `cited by specs` lists each spec citing it. With `--json`, it prints `id`, `title`, `path`, `drawn_on_by` and `specs`. Each entry in `drawn_on_by` is given as `ledger show` gives it. `ledger list research` lists every report.
+The title is the first heading of the report. `drawn on by` lists each entry naming the report in `sources`, or whose evidence a move took to it. `cited by specs` lists each spec citing it. With `--json`, it prints `id`, `title`, `path`, `drawn_on_by` and `specs`. Each entry in `drawn_on_by` is given as `ledger show` gives it, without `paths` and `specs`. `ledger list research` lists every report.
 
 ## Old ids from an import
 

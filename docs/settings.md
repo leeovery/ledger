@@ -91,7 +91,7 @@ Every project has these pages, with no setting:
 - an entry may name files under `.ledger/`, such as `.ledger/architecture.md`;
 - a file two entries reach is checked once.
 
-The check holds a doc in `pages` only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them. A decision replaced later then names the lines of the doc to change.
+The check holds a doc in `pages` only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them. If a decision is replaced later, the check names the lines of the doc that cite it.
 
 An entry that matches no file is reported at every check, because it would turn a check off without a word:
 
@@ -141,17 +141,17 @@ Format 1 had one `page_limit` for every page. `ledger migrate` moves it into `pa
 
 A frozen file is one you keep for its history, such as notes brought over from before Ledger. Once committed, `ledger check` refuses any change to it, or its deletion. An entry can name a heading in a frozen file in `said`, if the file is under `.ledger/`. [Entries: every field `ledger add` takes](entries.md) shows the form.
 
-A tidy moves the docs a newer one replaced into a history folder, and lists it in `frozen`. [Tidying: every doc in its place, in one pass](tidying.md) shows how.
+A tidy moves the docs a newer one replaced into a history folder, and lists the folder in `frozen`. [Tidying: every doc in its place, in one pass](tidying.md) shows how.
 
 ### Changing a frozen file on purpose
 
-Sometimes a frozen file needs changing, such as a doc filed in history by mistake. Claude does it only with your go, in three steps:
+Sometimes a frozen file needs changing, such as a doc filed in history by mistake. Claude does it only once you agree, in three steps:
 
 1. In one commit, change the file and drop its path from `frozen`, then push.
 2. Once the default branch holds that commit, here and on the remote, put the path back in a commit of its own.
 3. Say why in the session file of the day.
 
-The path waits for the default branch because the check also compares a frozen file with the copy on the default branch. Put back any sooner, and the commit is refused.
+The path waits for the default branch because the check also compares a frozen file with the copy on the default branch. If the path goes back any sooner, the commit is refused.
 
 ## Encrypting the record
 

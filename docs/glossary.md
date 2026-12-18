@@ -22,7 +22,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
-**Commits:** the field that names code, config included, by the commits it was built or read at, never by a path. A decision, finding, experiment, progress entry or note may hold it. `ledger add` stores each commit as its full hash. A sign-off gives the commit the spec was agreed at there, and a moved entry keeps each commit accurate after a history rewrite.
+**Commits:** the field that names code, config included, by the commits it was built or read at, never by a path. A decision, finding, experiment, progress entry or note may hold it. `ledger add` stores each commit as its full hash. A sign-off gives in `commits` the commit the spec was agreed at, and a moved entry keeps each commit accurate after a history rewrite.
 
 **Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
 
@@ -69,9 +69,9 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 
-**`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
-
 **Moved entry:** an entry saying a file that entries cite as evidence has moved, or that a history rewrite replaced a commit they name. It gives the old path or commit and the new one, or the research report the file became. It makes no id, and no one agrees it. Ledger reads the evidence and commits recorded before it through the move.
+
+**`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 
 **Old id:** the id an entry had before an import brought it into the record, such as B22, kept as `was` in the entry's `origin`. `ledger show B22` and `ledger search B22` find the entry by its old id, unless B22 is an id the record has now.
 
@@ -112,7 +112,7 @@ Ledger checks every id a page cites before each commit.
 
 **Request:** a file in `.ledger/access/` asking for access to an encrypted record, named by the person's id and `.request`, such as `.ledger/access/p57dyh.request`. `ledger join` writes it, holding only the public key of your key. It gives no access, and nothing encrypts the ring for it. `ledger access add NAME` grants it, renaming it to your access file. A request beside your access file asks for nothing, so Ledger passes over it.
 
-**Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`. `ledger list research` lists the reports, and `ledger show R1` shows what draws on one.
+**Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`, or when a move takes its evidence to the report. `ledger list research` lists the reports, and `ledger show R1` shows what draws on one.
 
 **Ring:** every project key an encrypted record has had, newest last. New lines seal with the newest, and each older key still opens the lines sealed with it. The ring only grows, and each access file holds a copy while encryption is on.
 
@@ -134,8 +134,6 @@ Ledger checks every id a page cites before each commit.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 
-**Tidy:** one pass in which Claude places every file that holds what a project knows, by the job each file does today. You ask for it, and nothing moves until you agree the proposal. Claude follows `ledger agent tidy`. [Tidying: every doc in its place, in one pass](tidying.md) shows one.
-
 **The guard:** the Claude Code hook that runs `ledger hook guard` before each of Claude's edit tools. It refuses any edit of the log, so only `ledger add` writes it. It lets an edit through while the log is being mended by hand, such as during a merge, or while a clash stands.
 
 **The hooks:** the three git hooks `ledger init` writes: pre-commit, pre-merge-commit and pre-push. Each is a config entry, such as `hook.ledger-pre-commit`. Each runs `ledger hook`, which refuses a commit, a merge or a push that would break the record.
@@ -147,6 +145,8 @@ Ledger checks every id a page cites before each commit.
 **The record:** the log, the session files and the research reports in `.ledger/`, and the pages that cite them. A page can live outside `.ledger/`, such as `CLAUDE.md`.
 
 **The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit.
+
+**Tidy:** one pass in which Claude places every file that holds what a project knows, by the job each file does today. You ask for it, and nothing moves until you agree the proposal. Claude follows `ledger agent tidy`. [Tidying: every doc in its place, in one pass](tidying.md) shows one.
 
 **Topic:** guidance Claude reads only in a session that needs it, printed by `ledger agent people`, `ledger agent encryption` or `ledger agent tidy`. The practice says when to read each one.
 

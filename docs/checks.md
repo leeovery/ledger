@@ -60,9 +60,9 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a research report that a page cites but that isn't there;
 - an `evidence` path that an entry in force names but that is no longer there, read through any moved entries;
 - a commit in `commits` that the repository doesn't hold, read through any moved entries;
-- a decision naming specs, such as a sign-off, whose commit holds none of them, live or built;
+- a decision naming specs, such as a sign-off, whose commits hold none of them, live or built;
 - in a shallow clone, once, that the commits can't be tested there;
-- once, that git couldn't test the commits, as in a partial clone offline;
+- once, that git couldn't test the commits, for example in a partial clone with no network;
 - a page longer than its limit;
 - a page that's a symbolic link Ledger can't follow, such as one to a missing file;
 - an entry in `pages` that matches no file;
@@ -72,7 +72,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds;
 - a request beside its person's access file, which asks for nothing.
 
-The evidence and commits a replaced entry names are history, so Ledger stops looking for them. None of these reports blocks a commit, because a history rewrite or a moved file can make them true of any line.
+The evidence and commits a replaced entry names are history, so Ledger stops looking for them. None of the reports on evidence or commits blocks a commit, because a history rewrite or a moved file can make them true of any line.
 
 If an evidence file is missing and git saw it renamed, the report names the new path and the moved entry to add:
 
@@ -80,7 +80,7 @@ If an evidence file is missing and git saw it renamed, the report names the new 
 report: .ledger/record.jsonl:1: evidence ../notes/billing-design.md is not in the working tree; git saw it renamed to billing.md: if it moved there, record the move, its said the heading of today's session file where the move is talked of: ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../notes/billing-design.md","to":"../billing.md"}
 ```
 
-A rename git detects is only a hint. Claude confirms it before adding the move, and the moved entry is the record. [Entries: every field `ledger add` takes](entries.md) shows the moved entry.
+A rename git detects is only a hint. Claude confirms it before adding the move, and only the moved entry counts. [Entries: every field `ledger add` takes](entries.md) shows the moved entry.
 
 A commit the repository doesn't hold reads like this:
 

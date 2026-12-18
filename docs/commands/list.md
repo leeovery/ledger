@@ -22,7 +22,7 @@ It prints one line for each entry, or `no entries match`. A withdrawn entry is n
 ledger list [KIND] [flags]
 ```
 
-`KIND` is `decision`, `question`, `finding` or `experiment`. Without it, `ledger list` prints every kind. A `KIND` of `research` or `R` lists the research reports instead. The filters don't apply to them.
+`KIND` is `decision`, `question`, `finding` or `experiment`. Without it, `ledger list` prints every kind. A `KIND` of `research` or `R` lists the research reports instead. A filter given with it is refused, such as `--area filters entries, not research reports`.
 
 | Flag | What it does |
 |---|---|
@@ -66,7 +66,7 @@ Each line gives the id and the path of a report, then the title, which is its fi
 |---|---|
 | 0 | Printed, even if nothing matched |
 | 1 | A log or `.ledger.toml` it can't read |
-| 2 | An unknown kind, status, person or contact, or a flag it can't read |
+| 2 | An unknown kind, status, person or contact, a filter given with `research`, or a flag it can't read |
 
 ## Related
 
