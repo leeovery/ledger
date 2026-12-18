@@ -17,10 +17,11 @@ type appender interface {
 
 // Adder appends entries to the record: the record's only writer.
 type Adder struct {
-	Log   appender
-	Files Files
-	Rules Rules
-	Now   func() time.Time
+	Log     appender
+	Files   Files
+	Commits Commits
+	Rules   Rules
+	Now     func() time.Time
 	// NewID draws an id for a new entry of the kind with a prefix:
 	// RandomID, or a source a test fixes.
 	NewID func(Prefix) ID
@@ -30,9 +31,11 @@ type Adder struct {
 }
 
 // Add reads one entry from input, a JSON object without an id, a date or a
-// with. It reads each person and contact the entry names, by name or id, as
-// their id; gives one of Claude's entries the Keyboard's id in with, and a
-// question that names no one the Keyboard in for (D8vx7x, D49yqu); fills in
+// with. It reads each commit the entry names as its full hash, refusing one
+// the repository doesn't hold; and each person and contact it names, by
+// name or id, as their id; gives one of Claude's entries the Keyboard's id
+// in with, and a question that names no one the Keyboard in for (D8vx7x,
+// D49yqu); fills in
 // a section its said or cites names by its heading alone, or its day and
 // heading, with today and the Keyboard (D2raru); gives it today's date and,
 // if it makes one, an id NewID draws that the log doesn't hold; replays the
@@ -47,6 +50,9 @@ type Adder struct {
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 	given, err := entryFromInput(input, a.Rules.Kinds)
 	if err != nil {
+		return Entry{}, Line{}.refuse(err)
+	}
+	if given, err = resolveCommits(ctx, given, a.Commits); err != nil {
 		return Entry{}, Line{}.refuse(err)
 	}
 	reports, err := a.Files.Reports()

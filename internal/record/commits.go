@@ -1,0 +1,200 @@
+package record
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Commits are the commits of the repository the record is in, which
+// entries name.
+type Commits interface {
+	// Commit is the full hash of the commit c names, given by a hash, short
+	// or full, and whether the repository holds one.
+	Commit(ctx context.Context, c string) (Commit, bool, error)
+	// Holds reports which of objects the repository holds, asked of it at
+	// once however many there are.
+	Holds(ctx context.Context, objects []Object) (map[Object]bool, error)
+	// Shallow reports whether the repository is a shallow clone, which lacks
+	// the commits older than it fetched.
+	Shallow(ctx context.Context) (bool, error)
+}
+
+// Object is what a commit holds that a check asks after: the commit itself,
+// where Path is "", or the file it holds at Path, a path from the
+// repository's root.
+type Object struct {
+	Commit Commit
+	Path   string
+}
+
+// Commit is a commit an entry names in commits, by its full hash: code,
+// config included, is named so, never by a path (D8c446).
+type Commit string
+
+// fullHash is a commit's full hash: SHA-1's 40 hex digits, or SHA-256's 64.
+var fullHash = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// shortLength is how many of a hash's characters show prints.
+const shortLength = 12
+
+// Short is the commit's first 12 characters, as show prints it.
+func (c Commit) Short() string {
+	return string(c[:min(len(c), shortLength)])
+}
+
+// formError is the problem with c, if there is one: the record holds a
+// commit by its full hash, as add writes it.
+func (c Commit) formError() error {
+	if !fullHash.MatchString(string(c)) {
+		return fmt.Errorf("commits must each be a commit's full hash, as ledger add writes it, not %q", c)
+	}
+	return nil
+}
+
+// resolveCommits is e with each of its commits, given by a hash, short or
+// full, or anything git reads as a commit, as its full hash, each once, in
+// the order given. It refuses one the repository doesn't hold, naming it.
+func resolveCommits(ctx context.Context, e Entry, repo Commits) (Entry, error) {
+	var resolved []Commit
+	for _, given := range e.Commits {
+		full, ok, err := repo.Commit(ctx, string(given))
+		if err != nil {
+			return Entry{}, fmt.Errorf("commits %s can't be read: %w", given, err)
+		}
+		if !ok {
+			return Entry{}, unresolved(ctx, given, repo)
+		}
+		if !slices.Contains(resolved, full) {
+			resolved = append(resolved, full)
+		}
+	}
+	e.Commits = resolved
+	return e, nil
+}
+
+// unresolved is the refusal of given, a commit the repository doesn't hold:
+// in a shallow clone, one older than its history reaches, it may be.
+func unresolved(ctx context.Context, given Commit, repo Commits) error {
+	shallow, err := repo.Shallow(ctx)
+	switch {
+	case err != nil:
+		return fmt.Errorf("commits %s can't be read: %w", given, err)
+	case shallow:
+		return fmt.Errorf("commits %s names no commit this repository holds, but it is a shallow clone, "+
+			"so the commit may be older than the history it fetched: git fetch --unshallow fetches the rest", given)
+	}
+	return fmt.Errorf("commits %s names no commit this repository holds: give one by its hash, long enough to name only it", given)
+}
+
+// CommitsTested are the lines among lines whose commits a check tests, of
+// a log that doesn't replay, so can't say which entries are in force: each
+// naming a commit.
+func CommitsTested(lines []Line) []Line {
+	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return len(formed(l.Entry.Commits)) == 0 })
+}
+
+// CommitsTested are the package's CommitsTested of an entry in force, or a
+// note on one, as D71 tests evidence: the commits of an entry out of force
+// are history.
+func (s *State) CommitsTested(lines []Line) []Line {
+	return slices.DeleteFunc(CommitsTested(lines), func(l Line) bool { return !s.InForce(l.Entry.ID) })
+}
+
+// Unheld are the problems with the commits the entries on lines name: one
+// the repository doesn't hold; and, on a decision naming specs, one holding
+// none of them, live or built (D4cez8). The repository is asked of them all
+// at once. A check reports them, never refusing a line, as a history
+// rewrite can make them true of any line.
+func Unheld(ctx context.Context, lines []Line, repo Commits) ([]error, error) {
+	var asked []Object
+	seen := make(map[Object]bool)
+	for _, l := range lines {
+		for _, c := range formed(l.Entry.Commits) {
+			for _, o := range append([]Object{{Commit: c}}, specObjects(c, l.Entry)...) {
+				if !seen[o] {
+					seen[o] = true
+					asked = append(asked, o)
+				}
+			}
+		}
+	}
+	held, err := repo.Holds(ctx, asked)
+	if err != nil {
+		return nil, fmt.Errorf("the commits the record names couldn't be tested: %w", err)
+	}
+	var found []error
+	for _, l := range lines {
+		for _, c := range formed(l.Entry.Commits) {
+			if err := commitHeld(c, l.Entry, held); err != nil {
+				found = append(found, l.refuse(err))
+			}
+		}
+	}
+	return found, nil
+}
+
+// formed are the commits among commits in their form, each a full hash:
+// Places refuses any other, so nothing is asked of it.
+func formed(commits []Commit) []Commit {
+	return slices.DeleteFunc(slices.Clone(commits), func(c Commit) bool { return c.formError() != nil })
+}
+
+// specObjects are the specs a decision, e, names, live and built, as c
+// would hold them: none for any other entry, nor any spec not in its form,
+// which Places refuses.
+func specObjects(c Commit, e Entry) []Object {
+	if e.Type != TypeDecision {
+		return nil
+	}
+	var out []Object
+	for _, n := range e.Specs {
+		if n.formError() == nil {
+			out = append(out, Object{c, path.Join(Dir, n.Live())}, Object{c, path.Join(Dir, n.Built())})
+		}
+	}
+	return out
+}
+
+// commitHeld is the problem with c, a commit e names, if there is one, as
+// held says what the repository holds: it doesn't hold c, or e is a
+// decision naming specs and c holds none of them, live or built.
+func commitHeld(c Commit, e Entry, held map[Object]bool) error {
+	if !held[Object{Commit: c}] {
+		return fmt.Errorf("commits %s names a commit this repository doesn't hold", c)
+	}
+	specs := specObjects(c, e)
+	if len(specs) == 0 || slices.ContainsFunc(specs, func(o Object) bool { return held[o] }) {
+		return nil
+	}
+	looked := make([]string, len(specs))
+	for i, o := range specs {
+		looked[i] = strings.TrimPrefix(o.Path, Dir+"/")
+	}
+	return fmt.Errorf("commits %s holds none of the decision's specs: it holds no %s", c, OrList(looked))
+}
+
+func commits(list []string) []Commit {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]Commit, len(list))
+	for i, s := range list {
+		out[i] = Commit(s)
+	}
+	return out
+}
+
+func commitStrings(list []Commit) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, len(list))
+	for i, c := range list {
+		out[i] = string(c)
+	}
+	return out
+}

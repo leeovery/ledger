@@ -34,11 +34,11 @@ func ownFields(t Type) fieldSet {
 	switch t {
 	case TypeDecision:
 		return fields("title text",
-			"why rules_out alternatives grounds replaces updates reason relies_on sources evidence specs agreed related cites product_wide origin")
+			"why rules_out alternatives grounds replaces updates reason relies_on sources evidence commits specs agreed related cites product_wide origin")
 	case TypeQuestion:
 		return fields("text", "for ask related relies_on part_of cites origin")
 	case TypeNote:
-		return fields("id text", "")
+		return fields("id text", "commits")
 	case TypeAnswer:
 		f := fields("id", "origin")
 		f.oneOf = strings.Fields("decision decisions dropped")
@@ -49,11 +49,11 @@ func ownFields(t Type) fieldSet {
 		return fields("ids", "")
 	case TypeFinding:
 		return fields("text known",
-			"how command result relies_on replaces reason evidence specs sources related cites product_wide origin")
+			"how command result relies_on replaces reason evidence commits specs sources related cites product_wide origin")
 	case TypeExperiment:
-		return fields("title question method status", "prediction rule results evidence specs sources why related relies_on")
+		return fields("title question method status", "prediction rule results evidence commits specs sources why related relies_on")
 	case TypeProgress:
-		return fields("id", "status results why evidence specs sources related")
+		return fields("id", "status results why evidence commits specs sources related")
 	case TypeRetag:
 		return fields("ids area why", "")
 	case TypeKeep:

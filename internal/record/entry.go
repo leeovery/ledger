@@ -48,6 +48,7 @@ type Entry struct {
 
 	Sources     []ID // research reports
 	Evidence    []string
+	Commits     []Commit   // code, config included, by its commits (D8c446)
 	Specs       []SpecName // specs, by name, live or built (D2raru)
 	Agreed      []Person
 	Related     []ID
@@ -179,6 +180,7 @@ func (e Entry) clone() Entry {
 	e.Decisions = slices.Clone(e.Decisions)
 	e.Sources = slices.Clone(e.Sources)
 	e.Evidence = slices.Clone(e.Evidence)
+	e.Commits = slices.Clone(e.Commits)
 	e.Specs = slices.Clone(e.Specs)
 	e.Agreed = slices.Clone(e.Agreed)
 	e.Related = slices.Clone(e.Related)

@@ -338,7 +338,7 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		file string
 		want string
 	}{
-		{".ledger.toml", "format = 8\n"},
+		{".ledger.toml", "format = 9\n"},
 		{".ledger/record.jsonl", ""},
 		{".ledger/people.toml", "people = [\n  { id = \"p4tq8n\", name = \"Lee\" },\n\n]\n\ncontacts = [\n]\n\nservices = [\n]\n"},
 		{".ledger/.gitattributes", "record.jsonl merge=union\nsessions/** merge=union\npeople.toml merge=union\n"},

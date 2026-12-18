@@ -64,7 +64,7 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) adder() Adder {
 	return Adder{
-		Log: w.log, Files: w.files, Rules: w.rules, Now: func() time.Time { return today },
+		Log: w.log, Files: w.files, Commits: w.files, Rules: w.rules, Now: func() time.Time { return today },
 		NewID: numbered(w.log, w.rules.Kinds), Keyboard: w.keyboard,
 	}
 }
@@ -226,7 +226,10 @@ type fakeFiles struct {
 	ignored    []string          // the files on disk git ignores, by path from the repository's root
 	frozen     []string
 	reports    Reports
-	unreported map[int]string // the report files the working tree holds but the subject lacks, by number
+	unreported map[int]string      // the report files the working tree holds but the subject lacks, by number
+	commits    map[Commit][]string // the commits the repository holds, by full hash, each with the files it holds, by path from the repository's root
+	shallow    bool                // whether the repository is a shallow clone
+	asked      [][]Object          // what each call of Holds was asked
 }
 
 func (f *fakeFiles) Headings(p string) ([]markdown.Heading, error) {
@@ -272,3 +275,30 @@ func (f *fakeFiles) Unreported(_ context.Context, n int) (string, Absence, error
 	}
 	return file, Absence{Words: "is not in the index: git add " + path.Join(Dir, file)}, nil
 }
+
+// Commit is the commit the repository holds whose full hash starts with c,
+// where only one does, as git reads a short hash.
+func (f *fakeFiles) Commit(_ context.Context, c string) (Commit, bool, error) {
+	var found []Commit
+	for full := range f.commits {
+		if c != "" && strings.HasPrefix(string(full), c) {
+			found = append(found, full)
+		}
+	}
+	if len(found) != 1 {
+		return "", false, nil
+	}
+	return found[0], true, nil
+}
+
+func (f *fakeFiles) Holds(_ context.Context, objects []Object) (map[Object]bool, error) {
+	f.asked = append(f.asked, objects)
+	held := make(map[Object]bool)
+	for _, o := range objects {
+		files, ok := f.commits[o.Commit]
+		held[o] = ok && (o.Path == "" || slices.Contains(files, o.Path))
+	}
+	return held, nil
+}
+
+func (f *fakeFiles) Shallow(context.Context) (bool, error) { return f.shallow, nil }

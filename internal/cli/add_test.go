@@ -64,7 +64,7 @@ func TestAddAppendsTheLineTheRecordHolds(t *testing.T) {
 }
 
 func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
-	const refused = ".ledger.toml: the record is format 9, newer than this Ledger, which knows format 8 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
+	const refused = ".ledger.toml: the record is format 10, newer than this Ledger, which knows format 9 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n"
 	tests := []struct {
 		args []string
 		says string // what the refusal names before the settings
@@ -79,7 +79,7 @@ func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
 			l.add(dec())
-			newer := "format = 9\nlenses = [\"x\"]\n"
+			newer := "format = 10\nlenses = [\"x\"]\n"
 			write(t, filepath.Join(l.root, ".ledger.toml"), newer)
 			write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), line("D1")+`{"type":"lens","id":"L1"}`+"\n")
 			l.git.Index(map[string]string{".ledger.toml": newer, ".ledger/record.jsonl": line("D1")})
@@ -94,6 +94,25 @@ func TestEveryCommandRefusesARecordOfANewerFormat(t *testing.T) {
 				t.Errorf("ledger %q of a newer record changed the files", args)
 			}
 		})
+	}
+}
+
+// A record at format 8 can't hold commits, though the field's rules are
+// every format's: add refuses it as older, before it reads the entry.
+func TestAddRefusesCommitsToAFormat8RecordUntilItsMigrated(t *testing.T) {
+	l := newLedger(t)
+	holdingCommits(l)
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 8\n")
+	before := snapshot(t, l.root)
+
+	code, stdout, stderr := l.run(t.Context(), dec("commits", `["`+builtAt[:7]+`"]`), "add")
+
+	want := "ledger: .ledger.toml: the record is format 8, older than this Ledger, which writes format 9, so it neither reads nor writes it until it's migrated\n" + migrateFix
+	if code != 1 || stdout != "" || stderr != want {
+		t.Errorf("ledger add of commits to a format 8 record = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
+	}
+	if after := snapshot(t, l.root); !maps.Equal(after, before) {
+		t.Error("ledger add refused changed the files")
 	}
 }
 
