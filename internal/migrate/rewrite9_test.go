@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,6 +79,46 @@ func TestRewritesKeepsTheCommitsALineHeld(t *testing.T) {
 
 // A line dropped, or changed beyond what the migration may, maps to
 // nothing, so a check reading the commit before keeps it as it was.
+// Two branches that each ran the migration leave one entry rewritten two
+// ways: every other field the same, the commits or the evidence apart.
+func TestRewrittenApartIsOneEntryRewrittenTwoWays(t *testing.T) {
+	old := finding("x", `"../main.go","../docs/a.md"`, "")
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"commits apart", finding("x", `"../docs/a.md"`, `"`+signedAt+`"`), finding("x", `"../docs/a.md"`, `"`+builtIn+`"`), true},
+		{"evidence apart", finding("x", `"../docs/a.md"`, `"`+signedAt+`"`), finding("x", `"../docs/b.md"`, `"`+signedAt+`"`), true},
+		{"one a rewrite of the other", old, finding("x", `"../docs/a.md"`, `"`+signedAt+`"`), false},
+		{"another field apart", finding("x", "", `"`+signedAt+`"`), finding("y", "", `"`+builtIn+`"`), false},
+		{"the same line", old, old, false},
+		{"its fields reordered alone", finding("x", "", `"`+signedAt+`"`), `{"id":"F1","type":"finding","date":"2026-12-01","by":"` + lee +
+			`","said":{"day":"2026-12-01","person":"` + lee + `","heading":"the-ipad-key"},"area":"ipad","text":"x","known":"read","commits":["` + signedAt + `"]}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := migrate.RewrittenApart(tt.a, tt.b, record.DefaultKinds()); got != tt.want {
+				t.Errorf("RewrittenApart(\n%s,\n%s) = %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestApartFromMapsEachLineToTheLinesHoldingItsEntryRewrittenOtherwise(t *testing.T) {
+	ours := finding("x", "", `"`+signedAt+`"`)
+	theirs := finding("x", "", `"`+builtIn+`"`)
+	unrelated := finding("y", "", `"`+builtIn+`"`)
+	old := finding("x", `"../main.go"`, "")
+
+	got := migrate.ApartFrom([]string{ours, unrelated}, []string{ours, theirs, unrelated, old}, record.DefaultKinds())
+
+	want := map[string][]string{ours: {theirs}}
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("ApartFrom = %v, want %v", got, want)
+	}
+}
+
 func TestRewrittenMapsEachLineTheMigrationRewroteToWhatItBecame(t *testing.T) {
 	kept := decided("D1", "kept", "")
 	code := finding("x", `"../main.go"`, "")

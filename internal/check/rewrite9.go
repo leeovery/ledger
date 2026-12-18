@@ -50,11 +50,13 @@ func (r rewrite9) across(t git.Tree, before, after int) (git.Tree, error) {
 	return t.Changed(map[string][]byte{project.LogPath: migrate.Became(log.data, lines)}, nil), nil
 }
 
-// migrations9 finds, in repo, the commit that moved the record across
-// format 9, each tree read by read, with the record's format its settings
-// named before the migrations read it, and each log by ks.
+// migrations9 finds, in repo, whose default branch is d, the commit that
+// moved the record across format 9, each tree read by read, with the
+// record's format its settings named before the migrations read it, and
+// each log by ks.
 type migrations9 struct {
 	repo git.Repo
+	d    git.DefaultBranch
 	read func(commit string) (git.Tree, int, error)
 	ks   record.Kinds
 }
@@ -63,7 +65,8 @@ type migrations9 struct {
 // to the line that took its place, as migrate.Rewritten finds them, in the
 // history of tips, the commits the subject is made of: the first commit
 // there to move the record across format 9, one with no commit at format 9
-// or later before it, as the commit that moved it back and on again isn't.
+// or later before it, as the commit that moved it back and on again isn't;
+// where two branches each ran it, the default branch's first.
 // Where tips hold no commit at format 9 or later, the subject s itself, v
 // its view, may be the migration: the index or the working tree on HEAD,
 // the one tip, with no merge under way, as a merge takes the migration from
@@ -85,6 +88,9 @@ func (m migrations9) rewritten(ctx context.Context, tips []string, v subjectView
 	if err != nil {
 		return nil, err
 	}
+	if firsts, err = m.defaultsFirst(ctx, firsts); err != nil {
+		return nil, err
+	}
 	for _, c := range firsts {
 		before, _, err := m.read(c.Parents[0])
 		if err != nil {
@@ -99,6 +105,32 @@ func (m migrations9) rewritten(ctx context.Context, tips []string, v subjectView
 		}
 	}
 	return out, nil
+}
+
+// defaultsFirst is firsts with those the default branch holds before the
+// rest, so that where two branches each ran the migration, a commit from
+// before it is read with the default branch's rewrites.
+func (m migrations9) defaultsFirst(ctx context.Context, firsts []git.Parented) ([]git.Parented, error) {
+	if len(firsts) < 2 {
+		return firsts, nil
+	}
+	var held, rest []git.Parented
+	for _, c := range firsts {
+		bases, err := m.repo.DefaultBases(ctx, m.d, c.Commit)
+		if err != nil {
+			return nil, err
+		}
+		on, err := onDefault(ctx, m.repo, m.d, bases, c.Commit)
+		if err != nil {
+			return nil, err
+		}
+		if on {
+			held = append(held, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	return append(held, rest...), nil
 }
 
 // subjectMigrates adds to out the lines the subject rewrote, its tree after
@@ -211,10 +243,12 @@ func movedBack(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]
 // a branch, or a rebase of the migration onto one, as a pull with rebase
 // makes, keeps both where the branch's lines touch those the migration
 // rewrote, as git's union rule does. Each is found on the older line, as
-// rewrittenTwice says. Only a record at format 9 or later is read so, and
-// only the lines of one entry, by its type and id, are compared; a log that
-// doesn't read is judgeLog's to report.
-func keptTwice(v subjectView) ([]Finding, error) {
+// twice.rewritten says. So too where it keeps an entry rewritten two ways,
+// as migrate.RewrittenApart reads the two, by two branches that each ran
+// the migration, as twice.migrated says by l. Only a record at format 9 or
+// later is read so, and only the lines of one entry, by its type and id,
+// are compared; a log that doesn't read is judgeLog's to report.
+func keptTwice(v subjectView, l lineage) ([]Finding, error) {
 	if project.Older(v.format, migrate.RewriteFormat) {
 		return nil, nil
 	}
@@ -227,36 +261,71 @@ func keptTwice(v subjectView) ([]Finding, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // judgeLog reports a log that doesn't read
 	}
-	texts := record.LineTexts(log.data)
+	t := twice{texts: record.LineTexts(log.data), ks: ks, commit: v.at, onDefault: l.mend.onDefault}
+	var found []Finding
+	var apart [][2]record.Line
+	for _, pair := range samePairs(lines) {
+		if f, ok := t.rewritten(pair[0], pair[1]); ok {
+			found = append(found, f)
+		} else if migrate.RewrittenApart(t.texts[pair[0].Num-1], t.texts[pair[1].Num-1], ks) {
+			apart = append(apart, pair)
+		}
+	}
+	if len(apart) == 0 {
+		return found, nil
+	}
+	if t.defaultMigrated, err = l.defaultMigrated(); err != nil {
+		return nil, err
+	}
+	for _, pair := range apart {
+		if f, ok := t.migrated(pair[0], pair[1]); ok {
+			found = append(found, f)
+		}
+	}
+	return found, nil
+}
+
+// samePairs are each two of lines, the earlier first, that hold one entry,
+// by its type and id.
+func samePairs(lines []record.Line) [][2]record.Line {
 	type entryOf struct {
 		kind record.Type
 		id   record.ID
 	}
 	before := make(map[entryOf][]record.Line)
-	var found []Finding
+	var pairs [][2]record.Line
 	for _, l := range lines {
 		of := entryOf{l.Entry.Type, l.Entry.ID}
 		for _, earlier := range before[of] {
-			if twice, ok := rewrittenTwice(earlier, l, texts, ks, v.at); ok {
-				found = append(found, twice)
-			}
+			pairs = append(pairs, [2]record.Line{earlier, l})
 		}
 		before[of] = append(before[of], l)
 	}
-	return found, nil
+	return pairs
 }
 
-// rewrittenTwice is the problem with first and later, two lines of the log
-// whose texts are texts, where they are one entry as it was and as format
-// 9's one-off migration rewrote it. It is found on the older line, and says
-// to keep the rewritten one where the older stood, in commit, where the
-// subject is one, once it is undone, as undoCommit says; false where the
-// two are not one entry so.
-func rewrittenTwice(first, later record.Line, texts []string, ks record.Kinds, commit string) (Finding, bool) {
+// twice reads two lines of a log that hold one entry, texts its lines, by
+// ks, in commit, where the subject is one. Of two branches that each ran
+// format 9's migration, onDefault gives the lines a ref of the default
+// branch's holds, and defaultMigrated whether the default branch ran it.
+type twice struct {
+	texts           []string
+	ks              record.Kinds
+	commit          string
+	onDefault       map[string]bool
+	defaultMigrated bool
+}
+
+// rewritten is the problem with first and later where they are one entry
+// as it was and as format 9's one-off migration rewrote it. It is found on
+// the older line, and says to keep the rewritten one where the older
+// stood, in commit, where the subject is one, once it is undone, as
+// undoCommit says; false where the two are not one entry so.
+func (t twice) rewritten(first, later record.Line) (Finding, bool) {
 	older, rewritten := first, later
 	switch {
-	case migrate.Rewrites(texts[first.Num-1], texts[later.Num-1], ks):
-	case migrate.Rewrites(texts[later.Num-1], texts[first.Num-1], ks):
+	case migrate.Rewrites(t.texts[first.Num-1], t.texts[later.Num-1], t.ks):
+	case migrate.Rewrites(t.texts[later.Num-1], t.texts[first.Num-1], t.ks):
 		older, rewritten = later, first
 	default:
 		return Finding{}, false
@@ -265,12 +334,43 @@ func rewrittenTwice(first, later record.Line, texts []string, ks record.Kinds, c
 	if older.Num < rewritten.Num {
 		mend = fmt.Sprintf("move line %d here, in place of this line, so the rewritten line stands where the older stood", rewritten.Num)
 	}
-	if commit != "" {
-		mend = undoCommit(commit) + ", then " + mend + ", and commit again"
-	}
 	return Finding{File: project.LogPath, Line: older.Num, Text: fmt.Sprintf(
 		"is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge or a rebase across the migration kept both; %s",
-		named(older.Entry, ks), rewritten.Num, mend)}, true
+		named(older.Entry, t.ks), rewritten.Num, t.undone(mend))}, true
+}
+
+// migrated is the problem with first and later, one entry rewritten two
+// ways by two branches that each ran format 9's one-off migration, which
+// isn't supported. It says to keep the line a ref of the default branch's
+// holds and delete the other, found on it: the default branch's own line
+// where it ran the migration, and otherwise the line its history is read
+// with, as rewrite9 reads it. It is false where the default branch holds
+// both, as it does once merged, which no mend can change.
+func (t twice) migrated(first, later record.Line) (Finding, bool) {
+	firstHeld, laterHeld := t.onDefault[t.texts[first.Num-1]], t.onDefault[t.texts[later.Num-1]]
+	if firstHeld && laterHeld {
+		return Finding{}, false
+	}
+	other, kept := later, first
+	if laterHeld {
+		other, kept = first, later
+	}
+	mend := fmt.Sprintf("delete this line, keeping line %d", kept.Num)
+	if t.defaultMigrated {
+		mend += ", the default branch's"
+	}
+	return Finding{File: project.LogPath, Line: other.Num, Text: fmt.Sprintf(
+		"is %s rewritten otherwise than line %d rewrote it: two branches each ran format 9's one-off migration, which isn't supported; %s",
+		named(other.Entry, t.ks), kept.Num, t.undone(mend))}, true
+}
+
+// undone is mend, in commit where the subject is one, once it is undone,
+// as undoCommit says, and committed again.
+func (t twice) undone(mend string) string {
+	if t.commit == "" {
+		return mend
+	}
+	return undoCommit(t.commit) + ", then " + mend + ", and commit again"
 }
 
 // named is how a finding names e: by its id, where it makes one, else as

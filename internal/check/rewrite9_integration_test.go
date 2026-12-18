@@ -5,6 +5,7 @@ package check
 import (
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -485,5 +486,110 @@ func TestAMigrationMadeInAMergeIsRefused(t *testing.T) {
 
 	if want := "changes what HEAD holds: " + logKept + "; put HEAD's text back"; len(got) == 0 || got[0].Text != want {
 		t.Errorf("Check(index) of a migration made mid-merge = %+v, want the rewrite refused: %q", got, want)
+	}
+}
+
+// twoMigrations is a repository at format 8 whose note on D2 two branches,
+// feature and second, each migrated to format 9, naming a commit of their
+// own, main shared at format 8 unless it is second. It gives the log each
+// branch's migration leaves.
+func twoMigrations(t *testing.T, second string) (r *repo, firstLog, secondLog string) {
+	t.Helper()
+	r = newRepo(t, "format = 8\n")
+	r.write(".ledger/specs/keys.md", "# Keys\n")
+	r.commit()
+	specAt := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	r.write("main.go", "package main\n")
+	r.commit()
+	codeAt := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	decided := dec("D2", "title", q("built"))
+	note := func(commit string) string {
+		return decided + change("note", "id", q("D2"), "text", q("Built."), "commits", `["`+commit+`"]`)
+	}
+	r.write(logPath, decided+change("note", "id", q("D2"), "text", q("Built.")))
+	r.commit()
+	r.shareAsMain()
+	for _, migrated := range [][2]string{{"feature", specAt}, {second, codeAt}} {
+		r.git("checkout", "-q", "-B", migrated[0], "main")
+		r.stage(".ledger.toml", "format = 9\n")
+		r.stage(logPath, note(migrated[1]))
+		r.commit()
+	}
+	if second == "main" {
+		r.shareAsMain()
+	}
+	return r, note(specAt), note(codeAt)
+}
+
+// Two branches that each ran format 9's migration, answering a note two
+// ways, merge keeping both rewrites: that is refused, whichever way the
+// merge runs, saying to keep the default branch's line, the only mend the
+// guard allows.
+func TestAMergeOfTwoBranchesThatEachMigratedKeepsTheDefaultBranchsLine(t *testing.T) {
+	const twice = "is the note on D2 rewritten otherwise than line %d rewrote it: two branches each ran format 9's one-off migration, which isn't supported; delete this line, keeping line %d, the default branch's"
+	tests := []struct {
+		name, into, from string
+		want             Finding
+	}{
+		{"main merged into the branch", "feature", "main", Finding{File: logPath, Line: 2, Text: fmt.Sprintf(twice, 3, 3)}},
+		{"the branch merged into main", "main", "feature", Finding{File: logPath, Line: 3, Text: fmt.Sprintf(twice, 2, 2)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, branchs, mains := twoMigrations(t, "main")
+			r.git("checkout", "-q", tt.into)
+
+			r.git("merge", "-q", "--no-ff", "--no-commit", tt.from)
+
+			if got := r.problems(Index()); !reflect.DeepEqual(got, []Finding{tt.want}) {
+				t.Errorf("Check(index) of the merge as git made it, log\n%s\n= %+v, want %+v", r.read(logPath), got, tt.want)
+			}
+			r.stage(logPath, branchs)
+			if got := r.problems(Index()); len(got) == 0 {
+				t.Errorf("Check(index) of the merge keeping the branch's line = no problems, want the default branch's line kept")
+			}
+			r.stage(logPath, strings.SplitAfter(mains, "\n")[0])
+			if got := r.problems(Index()); len(got) == 0 {
+				t.Errorf("Check(index) of the merge keeping neither line = no problems, want one kept")
+			}
+			r.stage(logPath, mains)
+			if got := r.problems(Index()); len(got) != 0 {
+				t.Errorf("Check(index) of the merge mended as it says = %+v, want no problems", got)
+			}
+		})
+	}
+}
+
+// Where neither branch is the default branch's, the merge is refused too,
+// naming the line to keep: either would do, but the guard reads the history
+// with one of them.
+func TestAMergeOfTwoBranchesThatEachMigratedNeitherTheDefaultBranchsKeepsOne(t *testing.T) {
+	r, _, _ := twoMigrations(t, "other")
+	r.git("checkout", "-q", "feature")
+
+	r.git("merge", "-q", "--no-ff", "--no-commit", "other")
+
+	got := r.problems(Index())
+	pattern := regexp.MustCompile(`^is the note on D2 rewritten otherwise than line (\d) rewrote it: two branches each ran format 9's one-off migration, which isn't supported; delete this line, keeping line (\d)$`)
+	if len(got) != 1 || !pattern.MatchString(got[0].Text) {
+		t.Fatalf("Check(index) of the merge as git made it = %+v, want one finding naming the line to keep", got)
+	}
+	lines := strings.SplitAfter(r.read(logPath), "\n")
+	r.stage(logPath, strings.Join(slices.Delete(lines, got[0].Line-1, got[0].Line), ""))
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of the merge mended as it says = %+v, want no problems", got)
+	}
+}
+
+// A default branch that already holds both rewrites, merged before they
+// were refused, holds them for good: no mend can change what it holds, so
+// they aren't refused.
+func TestTwoMigrationsTheDefaultBranchHoldsAreNotRefused(t *testing.T) {
+	r, _, _ := twoMigrations(t, "main")
+	r.git("merge", "-q", "--no-ff", "-m", "both", "feature")
+	r.shareAsMain()
+
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of the default branch holding both rewrites = %+v, want no problems", got)
 	}
 }

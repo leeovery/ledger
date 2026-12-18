@@ -315,7 +315,7 @@ func waitsOnMigration(v subjectView, notice func(format, writes int) string) Res
 // rewrote it, is all it finds, as keptTwice says: until it is mended, what
 // the lineage says of it would only mislead.
 func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, error) {
-	twice, err := keptTwice(v)
+	twice, err := keptTwice(v, held)
 	if err != nil || len(twice) > 0 {
 		return judged{problems: twice}, err
 	}
