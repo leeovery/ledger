@@ -79,6 +79,21 @@ func Rewrites(old, now string, ks record.Kinds) bool {
 	return ok && rewrites(o, n)
 }
 
+// RewrittenApart reports whether a and b, two lines of the log, are one
+// entry rewritten two ways, as two branches that each ran format 9's
+// migration leave it: every field but commits and evidence the same,
+// compared decoded, and those differing, neither line a rewrite of the
+// other, as Rewrites reads them.
+func RewrittenApart(a, b string, ks record.Kinds) bool {
+	x, ok := parsedLine(a, ks)
+	if !ok {
+		return false
+	}
+	y, ok := parsedLine(b, ks)
+	return ok && a != b && x.rest == y.rest && !rewrites(x, y) && !rewrites(y, x) &&
+		(!slices.Equal(x.entry.Commits, y.entry.Commits) || !slices.Equal(x.entry.Evidence, y.entry.Evidence))
+}
+
 // Rewritten are the lines of old, a log, that now, the log after format 9's
 // migration, holds rewritten, as Rewrites allows, each mapped to the line
 // that took its place: each line of old now lacks, to a line of now that

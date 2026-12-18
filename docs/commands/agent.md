@@ -35,6 +35,7 @@ ledger agent close [--area NAME | --since DATE]
 ledger agent spec
 ledger agent people
 ledger agent encryption
+ledger agent tidy
 ```
 
 ## The summary and the practice
@@ -60,19 +61,23 @@ The practice follows. It covers:
 - when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;
 - who speaks: whose agreement a call waits on, who answers and signs off, and saying whose decision it was before changing it;
 - when to record, pulling first, and bringing in an area's past when work first touches that area;
+- catching the record up whenever Claude finds it behind the product, which is never a fault;
+- reading `ledger agent tidy` when you ask Claude to tidy or organise the project's existing docs;
 - when to write a spec;
-- how to keep each file and page;
+- how to keep each file and page, and what `pages` holds a doc to;
+- how to change a frozen file on purpose, with your go;
 - keeping an encrypted record as usual, recording nothing while it is locked, and reading `ledger agent encryption` first to turn encryption on or change who holds access;
 - what to do when a page runs past its limit;
 - whose decision it is;
-- how to read the record, and the note for a decision built but cited by no spec;
+- how to read the record, and the note giving the commits where a decision was built, if no spec cites it;
 - branches, and keeping the record on the default branch while work is built on another;
-- one example of each entry type;
+- evidence naming an artefact, such as a doc, by path, and code only by commits;
+- one example of each entry type, the moved entry among them;
 - what to do when Ledger lacks something a project needs.
 
 If the record doesn't load, the summary says why, and the practice still prints.
 
-A page past its limit is reported for Claude alone. Claude tidies the page, or raises its limit with the reason in today's session file, and never raises it with you:
+A page past its limit is reported for Claude alone. Claude shortens the page, or raises its limit with the reason in today's session file, and never raises it with you:
 
 ```text
 pages past their limit: .ledger/now.md (45 lines, limit 40)
@@ -116,20 +121,21 @@ It covers:
 
 - the audit before a spec, with the brief for the fresh agent that runs it;
 - writing a spec, and naming it in `now.md`;
-- the sign-off, made at the commit that holds the spec, with an example entry;
+- the sign-off, giving in `commits` the commit that holds the spec, with an example entry;
 - building, then moving the spec into `.ledger/specs/built/`;
-- scrapping a piece of work, naming the last commit that held its live spec.
+- scrapping a piece of work, giving in `commits` the last commit that held its live spec.
 
 [Specs: build from a document you signed off](../specs.md) shows a spec from start to sign-off.
 
 ## Topics for rare sessions
 
-Two topics hold what most sessions never need, so it costs no tokens at each session start. The practice keeps one line for each, saying when Claude reads it:
+Three topics hold what most sessions never need, so they cost no tokens at each session start. The practice keeps one line for each, saying when Claude reads it:
 
 | Topic | Claude reads it when |
 |---|---|
 | `ledger agent people` | Someone joins, asks for access or leaves, or the talk needs a contact |
 | `ledger agent encryption` | You ask to encrypt the record, or to change who holds access |
+| `ledger agent tidy` | You ask to tidy or organise the project's existing docs |
 
 `ledger agent people` covers:
 
@@ -148,6 +154,18 @@ Two topics hold what most sessions never need, so it costs no tokens at each ses
 - a record locked on this machine, and what each fix line means;
 - `LEDGER_KEY` for a cloud session, and the filter in the git config;
 - what never goes in the repository or on a command line.
+
+`ledger agent tidy` covers:
+
+- when a tidy runs, and that it is never a step of setting up;
+- the question asked of each file, "what job does this file do today?", and where each answer places it;
+- the steps, from listing every file to repointing old paths, with each doc checked against the code before anything is placed;
+- moving, never copying, and deleting only what can be made again;
+- the history folder, `frozen`, and how to change a frozen file on purpose;
+- work in progress, which gets one spec;
+- the moved entry, with an example for a file, a folder, a report and a commit.
+
+[Tidying: every doc in its place, in one pass](../tidying.md) shows a tidy from your side.
 
 Each topic speaks to the person at the keyboard by name, and every example entry in it is one `ledger add` takes.
 

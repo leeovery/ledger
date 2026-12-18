@@ -616,10 +616,14 @@ func (r rule) after() string {
 // where rf is a side of a merge or the default branch's text, as git's
 // union rule merges them (D121). A line of the log that l's mend frees may
 // be renamed, to mend a clash, and a session file's later copy of a section
-// may go.
+// may go. A frozen file never changes: a built spec, whose decisions later
+// ones replace, and a file frozen lists, which changes on purpose only as
+// ledger agent says.
 func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 	switch {
-	case project.Freezes(s, f):
+	case project.IsBuiltSpec(f):
+		return rule{kept: unchanged, says: "a built spec never changes once committed", then: "a later decision replaces its decisions"}
+	case s.Freezes(f):
 		return rule{kept: unchanged, says: "a frozen file never changes once committed", then: "to change it on purpose, with the person's go, see ledger agent"}
 	case f == settings.File:
 		return rule{kept: func(_, _ []byte) (bool, int) { return true, 0 }, says: "a project set up for Ledger stays set up"}

@@ -487,3 +487,113 @@ func TestAMigrationMadeInAMergeIsRefused(t *testing.T) {
 		t.Errorf("Check(index) of a migration made mid-merge = %+v, want the rewrite refused: %q", got, want)
 	}
 }
+
+// twoMigrations is a repository at format 8 whose note on D2 two branches,
+// feature and second, each migrated to format 9, naming a commit of their
+// own, main shared at format 8 unless it is second.
+func twoMigrations(t *testing.T, second string) *repo {
+	t.Helper()
+	r := newRepo(t, "format = 8\n")
+	r.write(".ledger/specs/keys.md", "# Keys\n")
+	r.commit()
+	specAt := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	r.write("main.go", "package main\n")
+	r.commit()
+	codeAt := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	decided := dec("D2", "title", q("built"))
+	r.write(logPath, decided+change("note", "id", q("D2"), "text", q("Built.")))
+	r.commit()
+	r.shareAsMain()
+	for _, migrated := range [][2]string{{"feature", specAt}, {second, codeAt}} {
+		r.git("checkout", "-q", "-B", migrated[0], "main")
+		r.stage(".ledger.toml", "format = 9\n")
+		r.stage(logPath, decided+change("note", "id", q("D2"), "text", q("Built."), "commits", `["`+migrated[1]+`"]`))
+		r.commit()
+	}
+	if second == "main" {
+		r.shareAsMain()
+	}
+	return r
+}
+
+// migratedTwice is what a check says of a merge of two branches that each
+// ran format 9's migration, undone as undo says.
+func migratedTwice(undo string) []Finding {
+	return []Finding{{File: logPath, Line: 3, Text: "is the note on D2 rewritten otherwise than line 2 rewrote it: two branches each ran format 9's one-off migration, " +
+		"which isn't supported; " + undo + ", then start the branch again from the default branch"}}
+}
+
+// Two branches that each ran format 9's migration, answering a note two
+// ways, merge keeping both rewrites: that is refused, whichever way the
+// merge runs and whether or not one is the default branch, and undoing
+// the merge leaves nothing to report.
+func TestAMergeOfTwoBranchesThatEachMigratedIsRefused(t *testing.T) {
+	tests := []struct {
+		name, second, into, from string
+	}{
+		{"main merged into the branch", "main", "feature", "main"},
+		{"the branch merged into main", "main", "main", "feature"},
+		{"neither the default branch", "other", "feature", "other"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := twoMigrations(t, tt.second)
+			r.git("checkout", "-q", tt.into)
+
+			r.git("merge", "-q", "--no-ff", "--no-commit", tt.from)
+
+			want := migratedTwice("undo the merge with git merge --abort")
+			if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
+				t.Errorf("Check(index) of the merge, log\n%s\n= %+v, want %+v", r.read(logPath), got, want)
+			}
+			r.git("merge", "--abort")
+			if got := r.problems(Index()); len(got) != 0 {
+				t.Errorf("Check(index) once the merge is undone = %+v, want no problems", got)
+			}
+		})
+	}
+}
+
+// The merge's hook runs before git writes MERGE_HEAD, and says the same:
+// the merge is staged as git stages it then.
+func TestAMergeOfTwoBranchesThatEachMigratedIsRefusedByItsHook(t *testing.T) {
+	r := twoMigrations(t, "main")
+	r.git("checkout", "-q", "feature")
+	r.git("merge", "-q", "--no-ff", "--no-commit", "main")
+	merged := r.read(logPath)
+	r.git("merge", "--abort")
+	r.stage(logPath, merged)
+
+	if got, want := r.problems(Merge()), migratedTwice("undo the merge with git merge --abort"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(merge) = %+v, want %+v", got, want)
+	}
+}
+
+// A merge of two branches that each ran the migration, committed unchecked,
+// is undone before it's pushed: as a commit, by the commit mend.
+func TestACommittedMergeOfTwoBranchesThatEachMigratedIsRefused(t *testing.T) {
+	r := twoMigrations(t, "main")
+	r.git("checkout", "-q", "feature")
+	r.git("merge", "-q", "--no-ff", "-m", "both", "main")
+	merge := r.commitID("HEAD")
+
+	if got, want := r.problems(WorkingTree()), migratedTwice("undo the merge that joined them before it's pushed"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(working tree) = %+v, want %+v", got, want)
+	}
+	if got, want := r.problems(Commit(merge)), migratedTwice(undoCommit(merge)); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(%s) = %+v, want %+v", merge, got, want)
+	}
+}
+
+// A default branch that already holds both rewrites, merged before they
+// were refused, holds them for good: no mend can change what it holds, so
+// they aren't refused.
+func TestTwoMigrationsTheDefaultBranchHoldsAreNotRefused(t *testing.T) {
+	r := twoMigrations(t, "main")
+	r.git("merge", "-q", "--no-ff", "-m", "both", "feature")
+	r.shareAsMain()
+
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of the default branch holding both rewrites = %+v, want no problems", got)
+	}
+}

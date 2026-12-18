@@ -49,7 +49,7 @@ The guide speaks to Claude, like `ledger agent`. It calls Claude "you", and you 
 - checks the record and the hooks, then commits what init made;
 - tells you what's set up and anything left for you to do, then runs `ledger agent` and carries on where you left off.
 
-Ledger backdates nothing, and your existing docs stay where they are until work first reaches their area. Then a doc the code was built from moves into the record's built specs, and the rest stay.
+Ledger backdates nothing, and your existing docs stay where they are until work first reaches their area. Then a doc the code was built from moves into the record's built specs, and the rest stay. For a product already under way, Claude ends by saying you can ask for a tidy instead. A tidy places every doc in one pass, as [Tidying: every doc in its place, in one pass](../tidying.md) shows.
 
 If `ledger init` refuses, or reports something, its output says what's wrong and how to fix it. Claude reads that and acts on it with you, so the guide doesn't list each case.
 

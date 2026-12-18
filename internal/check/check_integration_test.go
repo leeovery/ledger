@@ -1085,7 +1085,7 @@ func TestABuiltSpecNeverChangesOnceCommittedWithNoSettingFreezingIt(t *testing.T
 
 	r.stage(built, "# First, rewritten\n")
 
-	want := []Finding{{File: built, Line: 1, Text: "changes what HEAD holds: a frozen file never changes once committed; put HEAD's text back" + onPurpose}}
+	want := []Finding{{File: built, Line: 1, Text: "changes what HEAD holds: a built spec never changes once committed; put HEAD's text back; a later decision replaces its decisions"}}
 	if got := r.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) = %+v, want %+v", got, want)
 	}

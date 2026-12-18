@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
@@ -211,10 +212,14 @@ func movedBack(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]
 // a branch, or a rebase of the migration onto one, as a pull with rebase
 // makes, keeps both where the branch's lines touch those the migration
 // rewrote, as git's union rule does. Each is found on the older line, as
-// rewrittenTwice says. Only a record at format 9 or later is read so, and
-// only the lines of one entry, by its type and id, are compared; a log that
-// doesn't read is judgeLog's to report.
-func keptTwice(v subjectView) ([]Finding, error) {
+// twice.rewritten says. So too where it keeps an entry rewritten two ways,
+// as migrate.RewrittenApart reads the two, by two branches that each ran
+// the migration, which isn't supported, as twice.migrated says, unless the
+// default branch, in l, holds both, as it does once merged, which no mend
+// can change. Only a record at format 9 or later is read so, and only the
+// lines of one entry, by its type and id, are compared; a log that doesn't
+// read is judgeLog's to report.
+func keptTwice(v subjectView, l lineage) ([]Finding, error) {
 	if project.Older(v.format, migrate.RewriteFormat) {
 		return nil, nil
 	}
@@ -227,36 +232,85 @@ func keptTwice(v subjectView) ([]Finding, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // judgeLog reports a log that doesn't read
 	}
-	texts := record.LineTexts(log.data)
+	t := twice{texts: record.LineTexts(log.data), ks: ks, commit: v.at, undo: undoMerge(v.at, l)}
+	var found []Finding
+	var apart [][2]record.Line
+	for _, pair := range samePairs(lines) {
+		if f, ok := t.rewritten(pair[0], pair[1]); ok {
+			found = append(found, f)
+		} else if migrate.RewrittenApart(t.texts[pair[0].Num-1], t.texts[pair[1].Num-1], ks) {
+			apart = append(apart, pair)
+		}
+	}
+	if len(apart) == 0 {
+		return found, nil
+	}
+	held, err := l.defaultLines()
+	if err != nil {
+		return nil, err
+	}
+	for _, pair := range apart {
+		if !held[t.texts[pair[0].Num-1]] || !held[t.texts[pair[1].Num-1]] {
+			found = append(found, t.migrated(pair[0], pair[1]))
+		}
+	}
+	return found, nil
+}
+
+// samePairs are each two of lines, the earlier first, that hold one entry,
+// by its type and id.
+func samePairs(lines []record.Line) [][2]record.Line {
 	type entryOf struct {
 		kind record.Type
 		id   record.ID
 	}
 	before := make(map[entryOf][]record.Line)
-	var found []Finding
+	var pairs [][2]record.Line
 	for _, l := range lines {
 		of := entryOf{l.Entry.Type, l.Entry.ID}
 		for _, earlier := range before[of] {
-			if twice, ok := rewrittenTwice(earlier, l, texts, ks, v.at); ok {
-				found = append(found, twice)
-			}
+			pairs = append(pairs, [2]record.Line{earlier, l})
 		}
 		before[of] = append(before[of], l)
 	}
-	return found, nil
+	return pairs
 }
 
-// rewrittenTwice is the problem with first and later, two lines of the log
-// whose texts are texts, where they are one entry as it was and as format
-// 9's one-off migration rewrote it. It is found on the older line, and says
-// to keep the rewritten one where the older stood, in commit, where the
-// subject is one, once it is undone, as undoCommit says; false where the
-// two are not one entry so.
-func rewrittenTwice(first, later record.Line, texts []string, ks record.Kinds, commit string) (Finding, bool) {
+// undoMerge is how to undo the merge that joined two branches that each ran
+// format 9's migration, the subject being commit, where it is one, in the
+// lineage l: with git merge --abort while it is under way, as its hook
+// sees it too, as undoCommit says where it is the commit, and before it's
+// pushed otherwise.
+func undoMerge(commit string, l lineage) string {
+	switch {
+	case commit != "":
+		return undoCommit(commit)
+	case slices.ContainsFunc(l.refs, func(rf ref) bool { return rf.role == atMergeHead }):
+		return "undo the merge with git merge --abort"
+	}
+	return "undo the merge that joined them before it's pushed"
+}
+
+// twice reads two lines of a log that hold one entry, texts its lines, by
+// ks, in commit, where the subject is one; undo is how to undo the merge
+// that joined two branches that each ran format 9's migration.
+type twice struct {
+	texts  []string
+	ks     record.Kinds
+	commit string
+	undo   string
+}
+
+// rewritten is the problem with first and later where they are one entry
+// as it was and as format 9's one-off migration rewrote it. It is found on
+// the older line, and says to keep the rewritten one where the older
+// stood, in commit, where the subject is one, once it is undone, as
+// undoCommit says; false where the two are not one entry so.
+func (t twice) rewritten(first, later record.Line) (Finding, bool) {
 	older, rewritten := first, later
 	switch {
-	case migrate.Rewrites(texts[first.Num-1], texts[later.Num-1], ks):
-	case migrate.Rewrites(texts[later.Num-1], texts[first.Num-1], ks):
+	case migrate.Rewrites(t.texts[first.Num-1], t.texts[later.Num-1], t.ks):
+	case migrate.Rewrites(t.texts[later.Num-1], t.texts[first.Num-1], t.ks):
 		older, rewritten = later, first
 	default:
 		return Finding{}, false
@@ -265,12 +319,29 @@ func rewrittenTwice(first, later record.Line, texts []string, ks record.Kinds, c
 	if older.Num < rewritten.Num {
 		mend = fmt.Sprintf("move line %d here, in place of this line, so the rewritten line stands where the older stood", rewritten.Num)
 	}
-	if commit != "" {
-		mend = undoCommit(commit) + ", then " + mend + ", and commit again"
-	}
 	return Finding{File: project.LogPath, Line: older.Num, Text: fmt.Sprintf(
 		"is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge or a rebase across the migration kept both; %s",
-		named(older.Entry, ks), rewritten.Num, mend)}, true
+		named(older.Entry, t.ks), rewritten.Num, t.undone(mend))}, true
+}
+
+// migrated is the problem with first and later, one entry rewritten two
+// ways by two branches that each ran format 9's one-off migration, which
+// isn't supported. It is found on the later line, and says to undo the
+// merge that joined them and start the branch again from the default
+// branch.
+func (t twice) migrated(first, later record.Line) Finding {
+	return Finding{File: project.LogPath, Line: later.Num, Text: fmt.Sprintf(
+		"is %s rewritten otherwise than line %d rewrote it: two branches each ran format 9's one-off migration, which isn't supported; %s, then start the branch again from the default branch",
+		named(later.Entry, t.ks), first.Num, t.undo)}
+}
+
+// undone is mend, in commit where the subject is one, once it is undone,
+// as undoCommit says, and committed again.
+func (t twice) undone(mend string) string {
+	if t.commit == "" {
+		return mend
+	}
+	return undoCommit(t.commit) + ", then " + mend + ", and commit again"
 }
 
 // named is how a finding names e: by its id, where it makes one, else as
