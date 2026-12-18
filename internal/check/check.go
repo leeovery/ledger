@@ -164,12 +164,16 @@ type Checker struct {
 // commit at an older format holding all its own. Where the subject's log
 // holds a line from before format 7, held or not, that is the one problem
 // it finds, saying where the lines came from and how to undo them, as
-// beforeFormat7 says. Otherwise it finds every problem there is, what
-// .ledger/access holds against it among them, and a merge whose sides both
+// beforeFormat7 says. Of the index or the working tree, a merge of more
+// than one branch at once is the one problem it finds, as octopus says.
+// Otherwise it finds every problem there is: a commit
+// moving the record's format back, what .ledger/access holds against it,
+// and a merge whose sides both
 // changed its access files with no rotate run in it, as crossing says, and
 // reports a request asking for nothing there, a page past its limit, a
 // heading, an evidence path or a research report the log names that isn't
-// there, what of the record git ignores, and git hooks not turned on, or
+// there, format 9's worksheet left over once the record is past it, what
+// of the record git ignores, and git hooks not turned on, or
 // Ledger's Claude Code setup incomplete. Where the index or the commit keeps
 // the record encrypted, by its own settings, it refuses a file of it that
 // git stored with a line left plain (D104), read as git stores it; but a
@@ -231,7 +235,14 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{Problems: []Finding{problem.finding()}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 		}
 	}
-	held, err := lineageOf(ctx, rd, v, s)
+	octopus, many, err := c.octopus(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
+	if many {
+		return Result{Problems: octopus, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
+	}
+	held, err := lineageOf(ctx, rd, v, s, func() ([]string, error) { return c.madeOf(ctx, repo, v, s) })
 	if err != nil {
 		return Result{}, err
 	}
@@ -260,6 +271,14 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	back, err := movedBack(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
+	leftover, err := leftoverWorksheet(v, s)
+	if err != nil {
+		return Result{}, err
+	}
 	b, err := c.brought(ctx, repo, v, s)
 	if err != nil {
 		return Result{}, err
@@ -268,8 +287,8 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		v.plain = nil // the commit that stored the line is named, with how to rewrite it
 	}
 	return Result{
-		Problems:   slices.Concat(v.plain, b.plain, accessProblems, crossed, b.crossed, found.problems),
-		Reports:    slices.Concat(accessReports, found.reports, ignored, hooks),
+		Problems:   slices.Concat(v.plain, b.plain, back, accessProblems, crossed, b.crossed, found.problems),
+		Reports:    slices.Concat(accessReports, found.reports, leftover, ignored, hooks),
 		Format:     v.format,
 		Encrypted:  v.p.Settings.Encrypt,
 		Lock:       rd.lock,
@@ -381,6 +400,7 @@ type subjectView struct {
 	p        project.Project
 	format   int // the record's format, as the subject's settings name it, before the migrations read it
 	tip      string
+	at       string       // the commit the subject is: "" for the index and the working tree
 	what     string       // the subject, as a finding names it
 	plain    []Finding    // the files git stored with a line left plain, in a record the subject keeps encrypted
 	held     map[int]bool // the lines of the log a ref holds, as heldLines gives them; every other is the subject's own
@@ -449,7 +469,7 @@ func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjec
 	if s.index {
 		holdings = sp.IndexHoldings(repo.Runner, tree)
 	}
-	return subjectView{tree: tree, holdings: holdings, p: sp, format: format, tip: src.tip, what: src.what, plain: plain}, true, nil
+	return subjectView{tree: tree, holdings: holdings, p: sp, format: format, tip: src.tip, at: src.at, what: src.what, plain: plain}, true, nil
 }
 
 // workingTree is the working tree as a check of it reads it: .ledger/, and

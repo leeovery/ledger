@@ -71,15 +71,24 @@ func (r Repo) independent(ctx context.Context, commits []string) ([]string, erro
 // others it joins; and whether it is a merge. A commit of one parent has
 // none.
 func (r Repo) ParentSides(ctx context.Context, commit string) (Sides, bool, error) {
-	out, err := r.git(ctx, "rev-list", "--parents", "--max-count=1", "--end-of-options", commit)
-	if err != nil {
+	parents, err := r.Parents(ctx, commit)
+	if err != nil || len(parents) < 2 {
 		return Sides{}, false, err
 	}
-	parents := strings.Fields(string(out))
-	if len(parents) < 3 {
-		return Sides{}, false, nil
+	return r.sides(ctx, parents[0], parents[1:])
+}
+
+// Parents are the parents of commit, the first first: none for a root.
+func (r Repo) Parents(ctx context.Context, commit string) ([]string, error) {
+	out, err := r.git(ctx, "rev-list", "--parents", "--max-count=1", "--end-of-options", commit)
+	if err != nil {
+		return nil, err
 	}
-	return r.sides(ctx, parents[1], parents[2:])
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return ids[1:], nil
 }
 
 // Merging reports whether a merge is under way: git has written

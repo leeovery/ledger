@@ -49,7 +49,8 @@ func plainFormat6(t *testing.T) *flow {
 // atFormat6 is f, its record taken back by hand to format 6's shape, as no
 // command writes an older format: its owner Lee, with session files of 30
 // Nov and 1 Dec, all committed and pushed past the hooks, which refuse a
-// commit at an older format, as a Ledger before format 7 committed it.
+// commit at an older format, as a Ledger before format 7 committed it. The
+// commit is made the history's first, as a format only ever moves on.
 func atFormat6(t *testing.T, f *flow) *flow {
 	t.Helper()
 	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 9\n", "format = 6\nowner = \"Lee\"\n", 1))
@@ -67,7 +68,8 @@ func atFormat6(t *testing.T, f *flow) *flow {
 	write(t, filepath.Join(f.root, logFile), format6Lines)
 	f.git("add", "-A")
 	f.git("commit", "-q", "--no-verify", "-m", "format 6")
-	f.git("push", "-q", "--no-verify", "origin", "main")
+	f.git("reset", "-q", "--soft", strings.TrimSpace(f.git("commit-tree", "HEAD^{tree}", "-m", "format 6")))
+	f.git("push", "-q", "--no-verify", "--force", "origin", "main")
 	return f
 }
 
