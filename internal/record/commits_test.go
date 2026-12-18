@@ -181,6 +181,23 @@ func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
 	}
 }
 
+// A commit not in its form is never tested, so a line naming only such is
+// none a check tests; and a spec not in its form, as one holding a newline,
+// is asked nothing of.
+func TestOnlyCommitsAndSpecsInTheirFormAreTested(t *testing.T) {
+	w := commitsWorld(t)
+	malformed := Line{Num: 1, Entry: Entry{Type: TypeFinding, Commits: []Commit{"5f824a1", "HEAD"}}}
+	signOff := Line{Num: 2, Entry: Entry{Type: TypeDecision, Specs: []SpecName{"keys\nmore", "keys"}, Commits: []Commit{spec}}}
+
+	tested := CommitsTested([]Line{malformed, signOff})
+	found := unheldTexts(t, tested, w.files)
+
+	want := [][]Object{{{Commit: spec}, {spec, ".ledger/specs/keys.md"}, {spec, ".ledger/specs/built/keys.md"}}}
+	if len(tested) != 1 || tested[0].Num != 2 || len(found) != 0 || !reflect.DeepEqual(w.files.asked, want) {
+		t.Errorf("CommitsTested() = %v, Unheld() = %q, asking %v; want line 2 alone, nothing found, asking %v", tested, found, w.files.asked, want)
+	}
+}
+
 // The state tests the commits of an entry in force, and of a note on one,
 // and of one out of force none, as D71 does evidence.
 func TestTheCommitsOfAnEntryOutOfForceAreHistory(t *testing.T) {

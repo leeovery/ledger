@@ -130,8 +130,10 @@ func TestSpecsNamingNoSpecIsReported(t *testing.T) {
 	}
 }
 
-func TestSpecsGivenAPathIsRefused(t *testing.T) {
-	tests := []SpecName{"specs/keys.md", "keys.md", "built/keys", ""}
+// A name holding a control character, as a newline a hand edit leaves, is
+// no file's name, and would split a line git is asked of the specs.
+func TestSpecsGivenAPathOrAControlCharacterIsRefused(t *testing.T) {
+	tests := []SpecName{"specs/keys.md", "keys.md", "built/keys", "", "keys\nmore", "keys\x00", "ke\tys"}
 	for _, n := range tests {
 		t.Run(string(n), func(t *testing.T) {
 			w := builtWorld(t)

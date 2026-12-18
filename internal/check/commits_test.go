@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/git/gittest"
 )
 
@@ -108,6 +109,7 @@ func TestJudgeAsksGitNothingWhereNoEntryInForceNamesACommit(t *testing.T) {
 	}{
 		{"no entry naming a commit", []string{dec("D1", "specs", `["keys"]`)}},
 		{"only a replaced one naming one", []string{dec("D1", "commits", `["`+gone+`"]`), dec("D2", "replaces", `["D1"]`, "reason", q("changed-mind"))}},
+		{"only a commit not in its form, which Places refuses", []string{dec("D1", "commits", `["5f824a1"]`)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -115,7 +117,7 @@ func TestJudgeAsksGitNothingWhereNoEntryInForceNamesACommit(t *testing.T) {
 
 			got := judgeIn(t, withSpec(tt.log...), fake)
 
-			if ran := fake.Ran(); len(ran) != 0 || len(got.reports) != 0 {
+			if ran := fake.Ran(); len(ran) != 0 || len(slices.DeleteFunc(got.reports, func(f Finding) bool { return f.Line != 0 })) != 0 {
 				t.Errorf("judge() = reports %+v, running git %+v; want neither", got.reports, ran)
 			}
 		})
@@ -135,5 +137,20 @@ func TestJudgeAsksGitOfEveryCommitInOneRun(t *testing.T) {
 	}
 	if want := []string{shallowAsked, "cat-file --batch-check"}; !slices.Equal(asked, want) {
 		t.Errorf("judge() ran git %q, want %q", asked, want)
+	}
+}
+
+// Where git fails to answer, as a partial clone offline fetching a spec
+// does, the check reports it once and passes: commits never block.
+func TestJudgeReportsOnceThatGitCouldntTestTheCommitsAndPasses(t *testing.T) {
+	fake := gittest.New().Stdout(shallowAsked, "false\n").Seed("cat-file --batch-check",
+		git.Result{Stderr: []byte("fatal: unable to access 'https://example.com/r.git/': Could not resolve host\n")}, &gittest.ExitError{Code: 128})
+
+	got := judgeIn(t, withSpec(dec("D1", "specs", `["keys"]`, "commits", `["`+signed+`"]`), finding("F1", "commits", `["`+gone+`"]`)), fake)
+
+	want := []Finding{{File: logPath, Text: "the commits the record names couldn't be tested: git cat-file: " +
+		"fatal: unable to access 'https://example.com/r.git/': Could not resolve host"}}
+	if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, want) {
+		t.Errorf("judge() as git fails = problems %+v, reports %+v; want no problems, and only %+v", got.problems, got.reports, want)
 	}
 }

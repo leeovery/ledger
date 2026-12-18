@@ -145,8 +145,8 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 // commitReports are what the check reports of the commits the entries on
 // lines name, lines a check tests, as Unheld finds them: in a shallow clone,
 // which lacks commits older than it fetched, one report that they can't be
-// tested there in place of any; and nothing, asking git nothing, where
-// lines are none.
+// tested there in place of any, and where git fails to answer, one report
+// naming its error; and nothing, asking git nothing, where lines are none.
 func commitReports(ctx context.Context, lines []record.Line, files project.Files) ([]Finding, error) {
 	if len(lines) == 0 {
 		return nil, nil
@@ -159,6 +159,12 @@ func commitReports(ctx context.Context, lines []record.Line, files project.Files
 		return []Finding{{File: project.LogPath, Text: shallowClone}}, nil
 	}
 	unheld, err := record.Unheld(ctx, lines, files)
+	if err != nil && ctx.Err() == nil {
+		// git can fail to answer, as a partial clone offline does, fetching
+		// a spec to test it: commits never block, so as in a shallow clone,
+		// that is one report.
+		return []Finding{{File: project.LogPath, Text: err.Error()}}, nil
+	}
 	return logProblems(unheld...), err
 }
 

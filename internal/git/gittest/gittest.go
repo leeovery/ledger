@@ -306,7 +306,9 @@ func (f *Runner) batch(stdin []byte) (string, bool) {
 
 // batchCheck is git cat-file --batch-check's answer to the names piped to
 // it, from the trees seeded: <commit>^{commit} a commit seeded with Tree,
-// and <commit>:<path> a file it holds.
+// and <commit>:<path> a file it holds. It doesn't model a bare commit's id,
+// with no ^{commit}, which it answers missing, nor a folder a commit holds
+// at path, which git answers as a tree and it answers missing.
 func (f *Runner) batchCheck(stdin []byte) string {
 	var out strings.Builder
 	for name := range strings.Lines(string(stdin)) {

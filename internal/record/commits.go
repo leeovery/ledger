@@ -94,7 +94,7 @@ func unresolved(ctx context.Context, given Commit, repo Commits) error {
 // a log that doesn't replay, so can't say which entries are in force: each
 // naming a commit.
 func CommitsTested(lines []Line) []Line {
-	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return len(l.Entry.Commits) == 0 })
+	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return len(formed(l.Entry.Commits)) == 0 })
 }
 
 // CommitsTested are the package's CommitsTested of an entry in force, or a
@@ -124,7 +124,7 @@ func Unheld(ctx context.Context, lines []Line, repo Commits) ([]error, error) {
 	}
 	held, err := repo.Holds(ctx, asked)
 	if err != nil {
-		return nil, fmt.Errorf("test the commits the record names: %w", err)
+		return nil, fmt.Errorf("the commits the record names couldn't be tested: %w", err)
 	}
 	var found []error
 	for _, l := range lines {
