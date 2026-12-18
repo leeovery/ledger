@@ -739,6 +739,13 @@ func movedSheet() string {
 	return "[[evidence]]\nline = 2\nentry = \"F1\"\nfingerprint = \"" + hex.EncodeToString(print[:8]) + "\"\npath = \"../main.go\"\nkind = \"\"\ncommits = []\n"
 }
 
+// unheldSheet is a worksheet answering codeEvidence's item with a commit the
+// repository doesn't hold, which leaves it to fill in, saying why.
+func unheldSheet() string {
+	print := sha256.Sum256([]byte(strings.TrimSuffix(codeEvidence, "\n")))
+	return "[[evidence]]\nline = 1\nentry = \"F1\"\nfingerprint = \"" + hex.EncodeToString(print[:8]) + "\"\npath = \"../main.go\"\nkind = \"code\"\ncommits = [\"5555555\"]\n"
+}
+
 // readAt is the commit the code codeEvidence names was read at.
 const readAt = "4444444444444444444444444444444444444444"
 
@@ -753,6 +760,8 @@ func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 		{"migrate-waits-added", "# written before the log gained its line\n", []string{"migrate"}},
 		{"migrate-waits-moved", movedSheet(), []string{"migrate"}},
 		{"migrate-waits-moved.json", movedSheet(), []string{"migrate", "--json"}},
+		{"migrate-waits-unheld", unheldSheet(), []string{"migrate"}},
+		{"migrate-waits-unheld.json", unheldSheet(), []string{"migrate", "--json"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
@@ -771,6 +780,27 @@ func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 				t.Errorf(".ledger.toml reads %q, want the record left at format 8", got)
 			}
 		})
+	}
+}
+
+// A note answered with a commit the repository doesn't hold is left, its
+// line naming the note once, as its entry does, then why.
+func TestMigrateNamesANoteAnsweredWithACommitItCantTakeOnce(t *testing.T) {
+	l := newLedger(t)
+	note := `{"type":"note","id":"D1","date":"2026-12-01","by":"` + lee + `","said":` + saidLine + `,"text":"Built."}`
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 8\n")
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), `{"type":"decision","id":"D1","date":"2026-12-01","by":"`+lee+`","said":`+saidLine+
+		`,"area":"ipad","title":"Keys","text":"Keys are read."}`+"\n"+note+"\n")
+	l.git.Stdout("rev-parse --path-format=absolute --git-path info/exclude", filepath.Join(t.TempDir(), "exclude")+"\n")
+	print := sha256.Sum256([]byte(note))
+	write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), "[[note]]\nline = 2\nentry = \"note on D1\"\nfingerprint = \""+hex.EncodeToString(print[:8])+
+		"\"\ncommits = [\"5555555\"]\nnone = false\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "migrate")
+
+	want := "left: .ledger/record.jsonl:2, note on D1: names commit 5555555, which this repository doesn't hold: give one by its hash, long enough to name only it\n"
+	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 0, saying %q", code, stdout, stderr, want)
 	}
 }
 

@@ -3,7 +3,7 @@ package migrate
 import (
 	"context"
 	"fmt"
-	"path"
+	"maps"
 	"regexp"
 	"slices"
 
@@ -14,25 +14,29 @@ import (
 )
 
 // oneOff is format 9's migration of the log's committed lines, a one-off by
-// Lee's agreement (D55v7q), read with git: repo, the log's kinds ks, and
-// cited, whether a spec cites an entry.
+// Lee's agreement (D55v7q), read with git: repo, and commits, which asks it
+// what commits hold, as a check asks; the log's kinds ks; and cited,
+// whether a spec cites an entry.
 type oneOff struct {
-	repo  git.Repo
-	ks    record.Kinds
-	cited func(record.ID) bool
+	repo    git.Repo
+	commits record.Commits
+	ks      record.Kinds
+	cited   func(record.ID) bool
 }
 
 // rewrite is what the one-off makes of the log: rewritten, what it did,
 // how many lines it rewrote, and whether it read a worksheet, to delete,
 // once nothing is left to fill in; else the items left, and the worksheet
 // to write, where it writes one, with how many items it adds to one
-// written before, and how many of its items it moves to another line.
+// written before, and how many of its items it moves to another line; and
+// why each item left that was answered is no answer.
 type rewrite struct {
 	log     []byte
 	did     string
 	lines   int
 	sheeted bool
 	left    []Item
+	why     map[Item]string
 	sheet   []byte
 	added   int
 	moved   int
@@ -47,10 +51,10 @@ type rewrite struct {
 // is written with every answer sheet gives kept, each matched to its line
 // by the line's fingerprint, and each evidence item new to it suggesting
 // the commit that first held its line, where HEAD holds the log at format
-// 8, as read here. Its error is a log that doesn't read, git failing, or a
-// worksheet that doesn't read, answers an item whose line the log no longer
-// holds, or gives a commit the repository doesn't hold, or a sign-off's
-// that holds none of its specs.
+// 8, as read here. An item answered with a commit the rewrite can't take,
+// as answered judges it, is left, saying why. Its error is a log that
+// doesn't read, git failing, or a worksheet that doesn't read or answers an
+// item whose line the log no longer holds.
 func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	lines, err := record.ParseLog(log, o.ks)
 	if err != nil {
@@ -72,13 +76,17 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 			return rewrite{}, err
 		}
 	}
-	left, err := unfilled(items, answers)
+	full, why, err := o.answered(ctx, lines, items, answers)
+	if err != nil {
+		return rewrite{}, err
+	}
+	left, err := unfilled(items, answers, why)
 	if err != nil {
 		return rewrite{}, err
 	}
 	fresh := missing(items, answers)
 	if len(fresh) > 0 || len(left) > 0 && moved > 0 {
-		r := rewrite{left: left}
+		r := rewrite{left: left, why: why}
 		if sheet != nil {
 			r.added, r.moved = len(fresh), moved
 		}
@@ -86,12 +94,9 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 		return r, err
 	}
 	if len(left) > 0 {
-		return rewrite{left: left}, nil
+		return rewrite{left: left, why: why}, nil
 	}
-	edits, n, err := o.edits(ctx, lines, settled, items, answers)
-	if err != nil {
-		return rewrite{}, err
-	}
+	edits, n := editsOf(lines, settled, items, answers, full)
 	var rewritten []byte
 	if rewritten, n.lines, err = rewriteLines(log, lines, edits, o.ks); err != nil {
 		return rewrite{}, err
@@ -132,15 +137,16 @@ func missing(items []Item, answers map[Item]answer) []Item {
 	return out
 }
 
-// unfilled are the items of items answers leaves unfilled, in order.
-func unfilled(items []Item, answers map[Item]answer) ([]Item, error) {
+// unfilled are the items of items answers leaves unfilled, or answers
+// with what why says is no answer, in order.
+func unfilled(items []Item, answers map[Item]answer, why map[Item]string) ([]Item, error) {
 	var left []Item
 	for _, i := range items {
 		filled, err := answers[i].filled(i)
 		if err != nil {
 			return nil, err
 		}
-		if !filled {
+		if !filled || why[i] != "" {
 			left = append(left, i)
 		}
 	}
@@ -186,27 +192,33 @@ func byLineNum(lines []record.Line) map[int]record.Entry {
 	return out
 }
 
-// signOffLike reports whether e is a decision that signs a spec off or
-// scraps one: its title or text says so of one of the specs it names, as
-// signsOff reads it; or its text gives where a spec was last.
-func signOffLike(e record.Entry) bool {
+// asksSignOff reports whether the migration asks of e as a sign-off or a
+// scrapping: a net wider than the check's, as an extra question costs
+// little and a missed one leaves a commit unrecorded. e is a decision that
+// is a sign-off, as record.SignOff reads it; or whose title or text says it
+// signs off or scraps one of the specs it names, as signOffWords reads it;
+// or whose text gives where a spec was last, as a scrapping gave it before
+// format 9.
+func asksSignOff(e record.Entry) bool {
 	if e.Type != record.TypeDecision {
 		return false
 	}
+	if _, ok := record.SignOff(e); ok {
+		return true
+	}
 	return slices.ContainsFunc(e.Specs, func(n record.SpecName) bool {
-		says := signsOff(n)
+		says := signOffWords(n)
 		return says.MatchString(e.Title) || says.MatchString(e.Text)
 	}) || len(lastSpecs(e)) > 0
 }
 
-// signsOff reads a title or a text that says the spec n was signed off or
-// scrapped, as the practice writes a sign-off, "Sign off specs/<name>.md"
-// and "signed off specs/<name>.md", and a scrapping, "specs/<name>.md is
-// scrapped": the spec named by its path, so a word alone, as "a sign-off
-// gives its commit", is none.
-func signsOff(n record.SpecName) *regexp.Regexp {
+// signOffWords reads a title or a text that says the spec n was signed off
+// or scrapped, the spec named by its path, as "signed off specs/<name>.md",
+// "specs/<name>.md is signed off" and "specs/<name>.md is scrapped" do. A
+// word alone, as "a sign-off gives its commit", is none.
+func signOffWords(n record.SpecName) *regexp.Regexp {
 	at := regexp.QuoteMeta(n.Live())
-	return regexp.MustCompile(`(?is)\bsign(s|ed)?[ -]off ` + at + `\b|` + at + `\b.*\bscrap(s|ped)\b`)
+	return regexp.MustCompile(`(?is)\bsign(s|ed)?[ -]off ` + at + `\b|` + at + `\b.*\b(sign(s|ed)?[ -]off|scrap(s|ped))\b`)
 }
 
 // specsOf are the specs e, a decision, signs off or scraps: those it
@@ -252,35 +264,24 @@ func (o oneOff) settle(ctx context.Context, lines []record.Line) (map[int][]reco
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var asked []record.Object
 	for _, p := range all {
-		names = append(names, specObjects(full[p.claim.hash], p.claim.specs)...)
+		if c := full[p.claim.hash]; c != "" {
+			asked = append(asked, record.SpecObjects(c, p.claim.specs)...)
+		}
 	}
-	held, err := o.holds(ctx, names)
+	held, err := o.commits.Holds(ctx, asked)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[int][]record.Commit)
 	for _, p := range all {
 		c := full[p.claim.hash]
-		if c != "" && slices.ContainsFunc(specObjects(c, p.claim.specs), func(n string) bool { return held[n] }) && !slices.Contains(out[p.line], c) {
+		if c != "" && record.HoldsASpec(c, p.claim.specs, held) && !slices.Contains(out[p.line], c) {
 			out[p.line] = append(out[p.line], c)
 		}
 	}
 	return out, nil
-}
-
-// specObjects are the names git reads of each of specs, live and built, as
-// the commit c holds it; none where c is "".
-func specObjects(c record.Commit, specs []record.SpecName) []string {
-	if c == "" {
-		return nil
-	}
-	var names []string
-	for _, n := range specs {
-		names = append(names, string(c)+":"+path.Join(record.Dir, n.Live()), string(c)+":"+path.Join(record.Dir, n.Built()))
-	}
-	return names
 }
 
 // resolve is the full hash of the commit each of hashes names, by the
@@ -301,23 +302,6 @@ func (o oneOff) resolve(ctx context.Context, hashes []string) (map[string]record
 	return out, nil
 }
 
-// holds is whether the repository holds what each of names names, asked of
-// git once.
-func (o oneOff) holds(ctx context.Context, names []string) (map[string]bool, error) {
-	out := make(map[string]bool, len(names))
-	if len(names) == 0 {
-		return out, nil
-	}
-	each, err := o.repo.HoldsEach(ctx, names)
-	if err != nil {
-		return nil, err
-	}
-	for i, n := range names {
-		out[n] = each[i]
-	}
-	return out, nil
-}
-
 // items are what of lines needs judgement, as the worksheet asks it: each
 // sign-off or scrapping that settled, its commits by line, leaves without
 // one; each note on a decision no spec cites; and each path outside
@@ -327,7 +311,7 @@ func (o oneOff) items(lines []record.Line, settled map[int][]record.Commit) []It
 	var signOffs, notes, evidence []Item
 	for _, l := range lines {
 		e := l.Entry
-		if signOffLike(e) && len(settled[l.Num]) == 0 {
+		if asksSignOff(e) && len(settled[l.Num]) == 0 {
 			signOffs = append(signOffs, Item{Ask: AskSignOff, Line: l.Num, Entry: o.entryName(e)})
 		}
 		if e.Type == record.TypeNote && o.isDecision(e.ID) && !o.cited(e.ID) {
@@ -442,21 +426,11 @@ type tally struct {
 	sheeted                               bool
 }
 
-// edits are what the one-off makes of each line of lines that changes, by
+// editsOf are what the one-off makes of each line of lines that changes, by
 // its line: the commits settled gives first, then those answers gives each
-// item, in the items' order, each resolved to its full hash; and what it
-// made, counted. Its error is a commit answers gives that the repository
-// doesn't hold, or that a sign-off or a scrapping is given and that holds
-// none of its specs.
-func (o oneOff) edits(ctx context.Context, lines []record.Line, settled map[int][]record.Commit, items []Item, answers map[Item]answer) (map[int]*edit, tally, error) {
-	var given []string
-	for _, i := range items {
-		given = append(given, answers[i].commits...)
-	}
-	full, err := o.resolve(ctx, given)
-	if err != nil {
-		return nil, tally{}, err
-	}
+// item, in the items' order, each by its full hash, as full gives them, as
+// answered found every one; and what it made, counted.
+func editsOf(lines []record.Line, settled map[int][]record.Commit, items []Item, answers map[Item]answer, full map[string]record.Commit) (map[int]*edit, tally) {
 	edits := make(map[int]*edit)
 	at := func(line int) *edit {
 		if edits[line] == nil {
@@ -476,11 +450,9 @@ func (o oneOff) edits(ctx context.Context, lines []record.Line, settled map[int]
 		if len(given) == 0 {
 			continue
 		}
-		commits, err := resolved(i, given, full)
-		if err != nil {
-			return nil, tally{}, err
+		for _, g := range given {
+			at(i.Line).gain(full[g])
 		}
-		at(i.Line).gain(commits...)
 		switch i.Ask {
 		case AskSignOff:
 			n.signOffs++
@@ -491,65 +463,86 @@ func (o oneOff) edits(ctx context.Context, lines []record.Line, settled map[int]
 			n.code++
 		}
 	}
-	if err := o.holdTheirSpecs(ctx, lines, items, answers, full); err != nil {
-		return nil, tally{}, err
-	}
-	return edits, n, nil
+	return edits, n
 }
 
-// holdTheirSpecs is why a commit answers gives a sign-off or a scrapping of
-// items, by its full hash as full gives it, is none of its, where one
-// isn't: it holds none of the specs the decision on its line of lines signs
-// off or scraps, live or built, as settle asks of a commit its text gives.
-// git is asked once.
-func (o oneOff) holdTheirSpecs(ctx context.Context, lines []record.Line, items []Item, answers map[Item]answer, full map[string]record.Commit) error {
-	type given struct {
-		item  Item
-		hash  string
-		specs []record.SpecName
-	}
-	entries := byLineNum(lines)
-	var all []given
-	var names []string
+// answered judges each answer answers gives an item of items, as the
+// rewrite takes it: full is each commit given, by its full hash; and why
+// says what is wrong with an answer that is none, by its item: a commit the
+// repository doesn't hold, or, given a sign-off or a scrapping, one holding
+// none of the specs the decision on its line of lines signs off or scraps,
+// live or built, as settle asks of a commit its text gives. git is asked
+// twice, however many there are.
+func (o oneOff) answered(ctx context.Context, lines []record.Line, items []Item, answers map[Item]answer) (map[string]record.Commit, map[Item]string, error) {
+	var given []string
 	for _, i := range items {
-		if i.Ask != AskSignOff {
+		given = append(given, answers[i].gives(i)...)
+	}
+	full, err := o.resolve(ctx, given)
+	if err != nil {
+		return nil, nil, err
+	}
+	why := make(map[Item]string)
+	entries := byLineNum(lines)
+	var signOffs []signOffGiven
+	for _, i := range items {
+		gives := answers[i].gives(i)
+		if g := slices.IndexFunc(gives, func(g string) bool { return full[g] == "" }); g >= 0 {
+			why[i] = fmt.Sprintf("names commit %s, which this repository doesn't hold: give one by its hash, long enough to name only it", gives[g])
 			continue
 		}
-		for _, h := range answers[i].commits {
-			g := given{item: i, hash: h, specs: specsOf(entries[i.Line])}
-			all = append(all, g)
-			names = append(names, specObjects(full[h], g.specs)...)
-		}
-	}
-	held, err := o.holds(ctx, names)
-	if err != nil {
-		return err
-	}
-	for _, g := range all {
-		if !slices.ContainsFunc(specObjects(full[g.hash], g.specs), func(n string) bool { return held[n] }) {
-			paths := make([]string, len(g.specs))
-			for i, n := range g.specs {
-				paths[i] = n.Live()
+		for _, g := range gives {
+			if i.Ask == AskSignOff {
+				signOffs = append(signOffs, signOffGiven{item: i, hash: g, commit: full[g], specs: specsOf(entries[i.Line])})
 			}
-			return fmt.Errorf("%s: %s, %s, names commit %s, which holds none of %s, live or built: give the commit its spec was agreed at, or for a scrapping the last that held it",
-				Worksheet9, g.item.Where(), g.item.Ask, g.hash, record.AndList(paths))
 		}
 	}
-	return nil
+	held, err := o.holdTheirSpecs(ctx, signOffs)
+	if err != nil {
+		return nil, nil, err
+	}
+	maps.Copy(why, held)
+	if len(why) == 0 {
+		return full, nil, nil
+	}
+	return full, why, nil
 }
 
-// resolved are given, the commits the worksheet gives item, each by its
-// full hash, as full gives them; its error names one the repository
-// doesn't hold.
-func resolved(item Item, given []string, full map[string]record.Commit) ([]record.Commit, error) {
-	out := make([]record.Commit, len(given))
-	for i, g := range given {
-		if out[i] = full[g]; out[i] == "" {
-			return nil, fmt.Errorf("%s: %s, %s, names commit %s, which this repository doesn't hold: give one by its hash, long enough to name only it",
-				Worksheet9, item.Where(), item.Ask, g)
-		}
+// signOffGiven is a commit the worksheet gives a sign-off or a scrapping:
+// its item, the hash as given, the commit it names, and the specs the
+// decision signs off or scraps.
+type signOffGiven struct {
+	item   Item
+	hash   string
+	commit record.Commit
+	specs  []record.SpecName
+}
+
+// holdTheirSpecs is why each commit of given is none of its item's, by the
+// item, where one isn't: it holds none of the specs the decision signs off
+// or scraps, live or built. git is asked once.
+func (o oneOff) holdTheirSpecs(ctx context.Context, given []signOffGiven) (map[Item]string, error) {
+	var asked []record.Object
+	for _, g := range given {
+		asked = append(asked, record.SpecObjects(g.commit, g.specs)...)
 	}
-	return out, nil
+	held, err := o.commits.Holds(ctx, asked)
+	if err != nil {
+		return nil, err
+	}
+	why := make(map[Item]string)
+	for _, g := range given {
+		if _, wrong := why[g.item]; wrong || record.HoldsASpec(g.commit, g.specs, held) {
+			continue
+		}
+		paths := make([]string, len(g.specs))
+		for n, spec := range g.specs {
+			paths[n] = spec.Live()
+		}
+		why[g.item] = fmt.Sprintf("names commit %s, which holds none of %s, live or built: give the commit its spec was agreed at, or for a scrapping the last that held it",
+			g.hash, record.AndList(paths))
+	}
+	return why, nil
 }
 
 // rewriteLines is log with each line of lines that edits changes
@@ -616,7 +609,7 @@ func (n tally) did() string {
 	add(n.signOffs, "more gained its commit from the worksheet", "more gained theirs from the worksheet")
 	add(n.notes, "note gained the commits where its decision was built", "notes gained the commits where their decision was built")
 	add(n.code, "code path left evidence for commits", "code paths left evidence for commits")
-	return fmt.Sprintf("rewrote %d committed %s in place, a one-off by Lee's agreement: %s%s",
+	return fmt.Sprintf("rewrote %d committed %s in place, a one-off made for format 9 alone: %s%s",
 		n.lines, plural(n.lines, "line", "lines"), record.AndList(made), deleted)
 }
 

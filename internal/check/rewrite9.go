@@ -204,6 +204,91 @@ func movedBack(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]
 	return nil, nil
 }
 
+// keptTwice are the problems with the log v holds where it keeps a line
+// twice, as it was and as format 9's one-off migration rewrote it, as
+// migrate.Rewrites reads the two, whatever the entry: a decision, or a note
+// on one. A merge of the migration into a branch made before it, or of such
+// a branch, or a rebase of the migration onto one, as a pull with rebase
+// makes, keeps both where the branch's lines touch those the migration
+// rewrote, as git's union rule does. Each is found on the older line, as
+// rewrittenTwice says. Only a record at format 9 or later is read so, and
+// only the lines of one entry, by its type and id, are compared; a log that
+// doesn't read is judgeLog's to report.
+func keptTwice(v subjectView) ([]Finding, error) {
+	if project.Older(v.format, migrate.RewriteFormat) {
+		return nil, nil
+	}
+	log, err := read(v.tree, project.LogPath)
+	if err != nil || !log.ok {
+		return nil, err
+	}
+	ks := v.p.Rules().Kinds
+	lines, err := record.ParseLog(log.data, ks)
+	if err != nil {
+		return nil, nil //nolint:nilerr // judgeLog reports a log that doesn't read
+	}
+	texts := record.LineTexts(log.data)
+	type entryOf struct {
+		kind record.Type
+		id   record.ID
+	}
+	before := make(map[entryOf][]record.Line)
+	var found []Finding
+	for _, l := range lines {
+		of := entryOf{l.Entry.Type, l.Entry.ID}
+		for _, earlier := range before[of] {
+			if twice, ok := rewrittenTwice(earlier, l, texts, ks, v.at); ok {
+				found = append(found, twice)
+			}
+		}
+		before[of] = append(before[of], l)
+	}
+	return found, nil
+}
+
+// rewrittenTwice is the problem with first and later, two lines of the log
+// whose texts are texts, where they are one entry as it was and as format
+// 9's one-off migration rewrote it. It is found on the older line, and says
+// to keep the rewritten one where the older stood, in commit, where the
+// subject is one, once it is undone, as undoCommit says; false where the
+// two are not one entry so.
+func rewrittenTwice(first, later record.Line, texts []string, ks record.Kinds, commit string) (Finding, bool) {
+	older, rewritten := first, later
+	switch {
+	case migrate.Rewrites(texts[first.Num-1], texts[later.Num-1], ks):
+	case migrate.Rewrites(texts[later.Num-1], texts[first.Num-1], ks):
+		older, rewritten = later, first
+	default:
+		return Finding{}, false
+	}
+	mend := fmt.Sprintf("delete this line, keeping line %d", rewritten.Num)
+	if older.Num < rewritten.Num {
+		mend = fmt.Sprintf("move line %d here, in place of this line, so the rewritten line stands where the older stood", rewritten.Num)
+	}
+	if commit != "" {
+		mend = undoCommit(commit) + ", then " + mend + ", and commit again"
+	}
+	return Finding{File: project.LogPath, Line: older.Num, Text: fmt.Sprintf(
+		"is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge or a rebase across the migration kept both; %s",
+		named(older.Entry, ks), rewritten.Num, mend)}, true
+}
+
+// named is how a finding names e: by its id, where it makes one, else as
+// what it is on, as "the note on D2".
+func named(e record.Entry, ks record.Kinds) string {
+	if _, makes := ks.MadeBy(e.Type); makes {
+		return string(e.ID)
+	}
+	return fmt.Sprintf("the %s on %s", e.Type, e.ID)
+}
+
+// undoCommit is how to undo commit, made, so its log can be mended and
+// committed again: a later commit that mends it would change lines a
+// commit holds, which the log never does.
+func undoCommit(commit string) string {
+	return "a later commit can't mend it, so undo it and any after it before they're pushed, keeping their changes, with git reset --soft '" + commit + "^'"
+}
+
 // leftoverWorksheet is the report of format 9's worksheet where s, v its
 // view, holds one once the record is at format 9 or later: a leftover of
 // the one-off, as a teammate's is once a pull brings the migration in, to

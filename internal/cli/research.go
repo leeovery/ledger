@@ -90,21 +90,14 @@ func reportLine(r project.Report) string {
 // entry's old id is asked either, as a current id wins over an old one
 // (D85). Otherwise show looks asked up as an entry's id or old id.
 func reportAsked(ctx context.Context, p project.Project, state *record.State, asked string) (shownReport, bool, error) {
-	id, ok := reportID(asked)
-	if !ok {
+	if !record.IsReport(asked) {
 		return shownReport{}, false, nil
 	}
-	shown, err := lookUpReport(ctx, p, state, id)
+	shown, err := lookUpReport(ctx, p, state, record.ID(asked))
 	if errors.Is(err, errNoReport) && len(state.WithOldID(asked)) > 0 {
 		return shownReport{}, false, nil
 	}
 	return shown, true, err
-}
-
-// reportID is the research report's id asked is, if it is one.
-func reportID(asked string) (record.ID, bool) {
-	id, err := record.ParseID(asked)
-	return id, err == nil && id.Prefix() == record.ResearchPrefix
 }
 
 // shownReport is a research report as show shows it: the report, the

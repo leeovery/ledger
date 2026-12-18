@@ -311,9 +311,14 @@ func waitsOnMigration(v subjectView, notice func(format, writes int) string) Res
 // judgeContent is what the record's content holds against it, the subject
 // v against what the lineage held keeps: the log and the session files kept,
 // the frozen files unchanged, no new blank line in the log, and the record
-// judged.
+// judged. A log keeping a line twice, as it was and as format 9's migration
+// rewrote it, is all it finds, as keptTwice says: until it is mended, what
+// the lineage says of it would only mislead.
 func judgeContent(ctx context.Context, v subjectView, held lineage) (judged, error) {
-	var err error
+	twice, err := keptTwice(v)
+	if err != nil || len(twice) > 0 {
+		return judged{problems: twice}, err
+	}
 	if v.held, err = heldLines(v.tree, held); err != nil {
 		return judged{}, err
 	}

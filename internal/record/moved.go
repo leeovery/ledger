@@ -20,7 +20,7 @@ func movedForm(e Entry) []error {
 	case e.Type != TypeMoved:
 		return nil
 	case e.Commit != "":
-		return nonNil(fullHashForm("commit", e.Commit), fullHashForm("to", Commit(e.To)))
+		return nonNil(oldCommitForm(e.Commit), fullHashForm("to", Commit(e.To)))
 	}
 	if err := pathForm("path", e.Path); err != nil {
 		return []error{err}
@@ -92,8 +92,18 @@ func pathForm(field, p string) error {
 	return nil
 }
 
-// fullHashForm is the problem with c, a moved entry's commit or to, given
-// in field, if there is one: a full hash, as add writes it.
+// oldCommitForm is the problem with c, a moved entry's commit, if there is
+// one: the full hash, given so, as the commit a rewrite replaced is usually
+// gone, so add can't look a short one up, as it looks up to's.
+func oldCommitForm(c Commit) error {
+	if !fullHash.MatchString(string(c)) {
+		return fmt.Errorf("commit must be the old commit's full hash, not %q: the old commit is usually gone after a rewrite, so it can't be looked up: give it in full", c)
+	}
+	return nil
+}
+
+// fullHashForm is the problem with c, a moved entry's to, given in field,
+// if there is one: a full hash, as add writes it.
 func fullHashForm(field string, c Commit) error {
 	if !fullHash.MatchString(string(c)) {
 		return fmt.Errorf("%s must be a commit's full hash, as ledger add writes it, not %q", field, c)
@@ -102,9 +112,9 @@ func fullHashForm(field string, c Commit) error {
 }
 
 // moving are the problems with the moved entry on line l, judged on the
-// record before it, as add judges it: it moves what some line's evidence or
-// commits stand at, once the moves before it are followed, and a path's to
-// is there. Its form is Places' to judge, so a move not in its form is
+// record before it, as add judges it: it moves somewhere else, what some
+// line's evidence or commits stand at, once the moves before it are
+// followed, and a path's to is there. Its form is Places' to judge, so a move not in its form is
 // judged no further; whether the repository holds a commit's to is
 // resolveCommits'.
 func (s *State) moving(ctx context.Context, l Line, files Files, reports Reports) []error {
@@ -114,6 +124,10 @@ func (s *State) moving(ctx context.Context, l Line, files Files, reports Reports
 	}
 	var err error
 	switch {
+	case e.Commit != "" && Commit(e.To) == e.Commit:
+		err = fmt.Errorf("commit %s moves to itself, which changes nothing", e.Commit)
+	case e.Commit == "" && e.To == e.Path:
+		err = fmt.Errorf("path %s moves to itself, which changes nothing", e.Path)
 	case e.Commit != "" && !s.namesCommit(e.Commit):
 		err = fmt.Errorf("commit %s changes nothing: no entry's commits stand at it now", e.Commit)
 	case e.Commit != "":

@@ -583,6 +583,43 @@ func TestTidyIsReadWhenThePersonAsksAndNeverWhileInstalling(t *testing.T) {
 	}
 }
 
+// A doc registered in pages is held to its citations at once, so the tidy
+// sets frozen as it moves the files, and registers each doc in pages once
+// it cites the decisions it rests on, mending each citation the check
+// names.
+func TestTidyRegistersADocInPagesOnlyOnceItCitesItsDecisions(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"Set frozen in .ledger.toml, never pages yet, run `ledger check`, and commit.",
+		"Each doc cites the decisions it rests on. Then register each doc in pages in .ledger.toml, run `ledger check`, and mend each citation it names: " +
+			"one that no longer stands, as a finished experiment's, a decision's out of force or an answered question's. Then commit.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+	if strings.Contains(got, "Set pages and frozen") {
+		t.Errorf("Tidy() sets pages as it moves the files:\n%s", got)
+	}
+}
+
+// D6ujxa: where Ledger explains frozen, it says how to change a frozen file
+// on purpose, as the check's refusal of one points to.
+func TestThePracticeSaysHowToChangeAFrozenFileOnPurpose(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		"A frozen file never changes once committed: a built spec, and each file or folder frozen lists in .ledger.toml.",
+		"To change a file frozen lists on purpose, first get Sam's go. Drop its path from frozen in a commit that changes the file, and push it.",
+		"put the path back in a commit of its own. Say why in today's session file.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the practice never says %q", want)
+		}
+	}
+}
+
 // D3rrs4, D539nk: each file is placed by the job it does today.
 func TestTidyPlacesEachFileByTheJobItDoesToday(t *testing.T) {
 	got := agent.Tidy("Sam")

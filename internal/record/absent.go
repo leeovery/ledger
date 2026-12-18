@@ -19,8 +19,9 @@ func (e *AbsentEvidenceError) Error() string {
 }
 
 // Renamed is e, with what git saw: the file at e.Path renamed to root, a
-// path from the repository's root, and the moved entry that records the
-// move, if that is where it went. Git's rename is a hint, never the record
+// path from the repository's root, named as evidence names it, from
+// .ledger/, and the moved entry that records the move, if that is where it
+// went. Git's rename is a hint, never the record
 // (D4rrfd). A rename to a file Ledger places that a move names by its
 // report's id offers the move to that; one to any other, a spec or a
 // session file, offers none, so it is e.
@@ -29,8 +30,8 @@ func (e *AbsentEvidenceError) Renamed(root string) error {
 	if !ok {
 		return e
 	}
-	return fmt.Errorf("%w; git saw it renamed to %s: if it moved there, record the move, its said the heading of today's session "+
-		"file where the move is talked of: ledger add %s", e, root, movedInput(path.Clean(e.Evidence.Now), to))
+	return fmt.Errorf("%w; git saw it renamed to %s: if it moved there, record the move, with said as the heading of today's session "+
+		"file where the move is talked of: ledger add %s", e, fromLedger(root), movedInput(offeredMove{Path: path.Clean(e.Evidence.Now), To: to}))
 }
 
 // movedTo is what a moved entry names root, a path from the repository's
@@ -45,15 +46,22 @@ func movedTo(root string) (string, bool) {
 	return to, placedForm(to) == nil
 }
 
-// movedInput is the moved entry add takes for a move of from to to, both
-// paths from .ledger/, said at a heading for Claude to fill in.
-func movedInput(from, to string) string {
+// offeredMove is a move a report offers to record: of a path, from .ledger/, or
+// of a commit, by its full hash, to To.
+type offeredMove struct {
+	Path, Commit, To string
+}
+
+// movedInput is the moved entry add takes for m, said at a heading for
+// Claude to fill in.
+func movedInput(m offeredMove) string {
 	b, _ := json.Marshal(struct { // strings always encode
-		Type Type   `json:"type"`
-		By   string `json:"by"`
-		Said string `json:"said"`
-		Path string `json:"path"`
-		To   string `json:"to"`
-	}{TypeMoved, string(Claude), "<heading>", from, to})
+		Type   Type   `json:"type"`
+		By     string `json:"by"`
+		Said   string `json:"said"`
+		Path   string `json:"path,omitempty"`
+		Commit string `json:"commit,omitempty"`
+		To     string `json:"to"`
+	}{TypeMoved, string(Claude), "<heading>", m.Path, m.Commit, m.To})
 	return string(b)
 }
