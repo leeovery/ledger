@@ -190,8 +190,9 @@ func TestGitHooksSaySilentlyThereIsNothingToCheck(t *testing.T) {
 	}
 }
 
-// pushed is a project whose commits good and bad git can read, bad's page
-// citing an entry that doesn't exist, with no default branch.
+// pushed is a project whose commits good and bad git can read, each with no
+// parent, bad's page citing an entry that doesn't exist, with no default
+// branch.
 func pushed(t *testing.T) (l *ledger, good, bad string) {
 	t.Helper()
 	good, bad = "1111111111111111111111111111111111111111", "bad0000000000000000000000000000000000000"
@@ -207,7 +208,9 @@ func pushed(t *testing.T) (l *ledger, good, bad string) {
 	l = newLedger(t)
 	noDefaultBranch(l.git.
 		Stdout("rev-parse --verify --quiet --end-of-options "+good+"^{commit}", good+"\n").Tree(good, tree("D1")).
-		Stdout("rev-parse --verify --quiet --end-of-options "+bad+"^{commit}", bad+"\n").Tree(bad, tree("D9")))
+		Stdout("rev-list --parents --max-count=1 --end-of-options "+good, good+"\n").
+		Stdout("rev-parse --verify --quiet --end-of-options "+bad+"^{commit}", bad+"\n").Tree(bad, tree("D9")).
+		Stdout("rev-list --parents --max-count=1 --end-of-options "+bad, bad+"\n"))
 	return l, good, bad
 }
 
