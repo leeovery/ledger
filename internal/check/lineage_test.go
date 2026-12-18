@@ -116,12 +116,14 @@ func TestKeepsRefusesCommittedTextChangedOrRemoved(t *testing.T) {
 		{
 			"a frozen file added to",
 			files(logPath, "one\ntwo\n", sessionPath, session, historyPath, "# Old\nMore.\n"),
-			Finding{File: historyPath, Line: 2, Text: "changes what HEAD holds: a frozen file never changes once committed; put HEAD's text back"},
+			Finding{File: historyPath, Line: 2, Text: "changes what HEAD holds: a frozen file never changes once committed; put HEAD's text back" +
+				"; to change it on purpose, with the person's go, see ledger agent"},
 		},
 		{
 			"a frozen file removed",
 			files(logPath, "one\ntwo\n", sessionPath, session),
-			Finding{File: historyPath, Text: "removed, though HEAD holds it: a frozen file never changes once committed"},
+			Finding{File: historyPath, Text: "removed, though HEAD holds it: a frozen file never changes once committed" +
+				"; to change it on purpose, with the person's go, see ledger agent"},
 		},
 	}
 	for _, tt := range tests {

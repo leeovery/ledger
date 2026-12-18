@@ -35,13 +35,13 @@ A doc doing more than one job is split by section, each going where its job does
 1. List everything that holds the project's knowledge: files git doesn't track first, the ignored ones included (git status --ignored), since they live on one machine only; then tracked files; then any other place {person} names, such as a board. An item kept elsewhere, such as on a board, stays there unless {person} says otherwise.
 2. Send a fresh agent to read each doc, section by section, against the code on the default branch, and sort each section as current, stale, analysis, plan or replaced. Never skip this step: a doc reads as current until something checks it. Then a stale section is corrected to what the code does, or, where the code is the one behind, becomes a question. A choice the code made that no decision records is caught up, as "When to record" in ` + "`ledger agent`" + ` says.
 3. Put a proposal to {person}: each file's home, the tree of folders that gives, and what you would record. Nothing moves until {person}'s go.
-4. Move everything in one pass, with git mv, or mv then git add for a file git doesn't track, changing .gitignore where it ignores the file's new home. Start a section of today's session file for the tidy, as Tidying, and add a moved entry for each file, or folder, that an entry already cites as evidence. Set pages and frozen in .ledger.toml, run ` + "`ledger check`" + `, and commit.
+4. Move everything in one pass, with git mv, or mv then git add for a file git doesn't track, changing .gitignore where it ignores the file's new home. Start a section of today's session file for the tidy, as Tidying, and add a moved entry for each file, or folder, that an entry already cites as evidence. Set frozen in .ledger.toml, never pages yet, run ` + "`ledger check`" + `, and commit.
 5. Record, saying in that section what went where and why:
    - choices one of the people settled in the docs become that person's decisions; a choice someone outside the project settled is by {person}, "from" that contact; anything else the docs or the code do is your own call, waiting on {person}'s agreement. Each cites the doc as evidence at its new path, and code by its commits;
    - open points become questions, and your leans notes;
    - anyone the docs name who isn't one of the people, whose word an entry records or whom a question asks, becomes a contact, as ` + "`ledger agent people`" + ` says, labelled as a name, a group, a role or a description, as the docs or {person} prefer;
    - a mention no entry draws on stays in the doc.
-6. The pages follow: product.md, roadmap.md and now.md. Each doc that pages registers cites the decisions it rests on.
+6. The pages follow: product.md, roadmap.md and now.md. Each doc that pages registers cites the decisions it rests on, so only once it does, add it to pages in .ledger.toml: the check holds a page to its citations from then on. Then run ` + "`ledger check`" + `, and commit.
 7. Repoint references to the old paths, in the docs, CLAUDE.md and the README. History stays as it was.
 Ask {person} at the proposal, and again before anything is deleted.
 

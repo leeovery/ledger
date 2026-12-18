@@ -28,7 +28,7 @@ func judgeRenamed(t *testing.T, fake *gittest.Runner) []Finding {
 func TestJudgeNamesWhereGitSawMissingEvidenceRenamed(t *testing.T) {
 	got := judgeRenamed(t, gittest.New().Stdout(renamesLog, "R100\x00notes.md\x00docs/notes.md\x00"))
 
-	want := []Finding{{File: logPath, Line: 1, Text: "evidence ../notes.md is not in this commit; git saw it renamed to docs/notes.md: " +
+	want := []Finding{{File: logPath, Line: 1, Text: "evidence ../notes.md is not in this commit; git saw it renamed to ../docs/notes.md: " +
 		"if it moved there, record the move, its said the heading of today's session file where the move is talked of: " +
 		`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../notes.md","to":"../docs/notes.md"}`}}
 	if !reflect.DeepEqual(got, want) {

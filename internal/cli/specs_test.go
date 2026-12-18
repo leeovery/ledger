@@ -16,12 +16,15 @@ func specs(l *ledger) {
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "ipad.md"), "# iPad\n\nBuilds D5, answers Q2, as Q1 asked.\n")
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "billing.md"), "# Billing\n\nWaits on Q2. Not `D5 and more`.\n")
 	write(l.t, filepath.Join(l.root, ".ledger", "specs", "built", "first.md"), "# First\n\nBuilt D5.\n")
-	l.add(dec("title", q("The iPad spec signed off"), "specs", `["ipad"]`))
+	l.add(dec("title", q("Sign off specs/ipad.md"), "specs", `["ipad"]`))
 }
 
+// A decision resting on a spec, naming it in specs, signs nothing off: only
+// one saying it signs the spec off does, as record.SignsOff reads it.
 func TestAgentListsEachLiveSpecWithItsSignOffAndTheOpenQuestionsItCites(t *testing.T) {
 	l := newLedger(t)
 	specs(l)
+	l.add(dec("title", q("Billing monthly"), "specs", `["billing"]`))
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 

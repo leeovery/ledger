@@ -54,19 +54,24 @@ func TestJudgeReportsACommitTheRepositoryDoesntHoldNeverRefusingIt(t *testing.T)
 		dec("D3", "replaces", `["D2"]`, "reason", q("changed-mind")),
 	), holdingCommits())
 
-	unheld := "commits " + gone + " names a commit this repository doesn't hold"
+	unheld := notHeld(gone)
 	want := []Finding{{File: logPath, Line: 1, Text: unheld}, {File: logPath, Line: 2, Text: unheld}}
 	if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, want) {
 		t.Errorf("judge() = problems %+v, reports %+v; want no problems, and reports %+v: D1 and its note, in force, alone", got.problems, got.reports, want)
 	}
 }
 
-func TestJudgeReportsADecisionsCommitHoldingNoneOfItsSpecs(t *testing.T) {
-	got := judgeIn(t, withSpec(dec("D1", "specs", `["keys"]`, "commits", `["`+signed+`","`+code+`"]`)), holdingCommits())
+// A sign-off's commit must hold its spec; a decision resting on the spec
+// names its code by commits, which may predate it, and is reported nothing.
+func TestJudgeReportsASignOffsCommitHoldingNoneOfItsSpecs(t *testing.T) {
+	got := judgeIn(t, withSpec(
+		dec("D1", "title", q("Sign off specs/keys.md"), "specs", `["keys"]`, "commits", `["`+signed+`","`+code+`"]`),
+		dec("D2", "title", q("Keys at start"), "specs", `["keys"]`, "commits", `["`+code+`"]`),
+	), holdingCommits())
 
 	want := []Finding{{File: logPath, Line: 1, Text: "commits " + code + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md"}}
 	if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, want) {
-		t.Errorf("judge() = problems %+v, reports %+v; want no problems, and reports %+v", got.problems, got.reports, want)
+		t.Errorf("judge() = problems %+v, reports %+v; want no problems, and reports %+v: the sign-off's alone", got.problems, got.reports, want)
 	}
 }
 
@@ -81,7 +86,7 @@ func TestJudgeTestsEveryEntrysCommitsWhereTheRecordDoesNotReplay(t *testing.T) {
 		change("assign", "ids", `["Q9"]`, "for", q(lee)),
 	), holdingCommits())
 
-	want := Finding{File: logPath, Line: 1, Text: "commits " + gone + " names a commit this repository doesn't hold"}
+	want := Finding{File: logPath, Line: 1, Text: notHeld(gone)}
 	if !slices.Contains(got.reports, want) {
 		t.Errorf("judge() with a log that won't replay = reports %+v, want %+v among them", got.reports, want)
 	}
@@ -153,4 +158,13 @@ func TestJudgeReportsOnceThatGitCouldntTestTheCommitsAndPasses(t *testing.T) {
 	if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, want) {
 		t.Errorf("judge() as git fails = problems %+v, reports %+v; want no problems, and only %+v", got.problems, got.reports, want)
 	}
+}
+
+// notHeld is what the check reports of commits c, a commit the repository
+// doesn't hold: with the move that maps it to the commit a history rewrite
+// put in its place.
+func notHeld(c string) string {
+	return "commits " + c + " names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit " +
+		"that took its place, its said the heading of today's session file where the rewrite is talked of: " +
+		`ledger add {"type":"moved","by":"Claude","said":"<heading>","commit":"` + c + `","to":"<new commit>"}`
 }

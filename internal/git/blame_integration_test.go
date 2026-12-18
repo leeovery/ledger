@@ -76,4 +76,10 @@ func TestExcludeKeepsAFileOutOfWhatGitAdds(t *testing.T) {
 	if err != nil || strings.Count(string(exclude), "/.ledger/migrate-9.toml\n") != 1 {
 		t.Errorf("info/exclude reads %q, %v; want the rule once", exclude, err)
 	}
+	if err := r.Unexclude(t.Context(), ".ledger/migrate-9.toml"); err != nil {
+		t.Fatalf("Unexclude(.ledger/migrate-9.toml) error = %v", err)
+	}
+	if now, err := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude")); err != nil || string(now) != strings.Replace(string(exclude), "/.ledger/migrate-9.toml\n", "", 1) {
+		t.Errorf("info/exclude once the rule is taken out reads %q, %v; want the file as git wrote it", now, err)
+	}
 }

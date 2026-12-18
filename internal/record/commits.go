@@ -3,7 +3,6 @@ package record
 import (
 	"context"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -130,7 +129,9 @@ func (s *State) CommitsTested(lines []Line) []Line {
 
 // Unheld are the problems with the commits the entries on lines name, each
 // where moves says it is now: one the repository doesn't hold; and, on a
-// decision naming specs, one holding none of them, live or built (D4cez8).
+// sign-off or a scrapping, as SignsOff reads it, one holding none of its
+// specs, live or built (D4cez8). Any other entry's code commits are only
+// held.
 // The repository is asked of them all at once. A check reports them, never
 // refusing a line, as a history rewrite can make them true of any line.
 func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]error, error) {
@@ -139,7 +140,7 @@ func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]err
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
 			now := moves.commit(c, l.Entry.line)
-			for _, o := range append([]Object{{Commit: now}}, specObjects(now, l.Entry)...) {
+			for _, o := range append([]Object{{Commit: now}}, specsTested(now, l.Entry)...) {
 				if !seen[o] {
 					seen[o] = true
 					asked = append(asked, o)
@@ -168,33 +169,28 @@ func formed(commits []Commit) []Commit {
 	return slices.DeleteFunc(slices.Clone(commits), func(c Commit) bool { return c.formError() != nil })
 }
 
-// specObjects are the specs a decision, e, names, live and built, as c
-// would hold them: none for any other entry, nor any spec not in its form,
-// which Places refuses.
-func specObjects(c Commit, e Entry) []Object {
-	if e.Type != TypeDecision {
+// specsTested are the specs, live and built, as c would hold them, that a
+// commit e names must hold one of: a sign-off's or a scrapping's, as
+// SignsOff reads it; none for any other entry.
+func specsTested(c Commit, e Entry) []Object {
+	if !SignsOff(e) {
 		return nil
 	}
-	var out []Object
-	for _, n := range e.Specs {
-		if n.formError() == nil {
-			out = append(out, Object{c, path.Join(Dir, n.Live())}, Object{c, path.Join(Dir, n.Built())})
-		}
-	}
-	return out
+	return SpecObjects(c, e.Specs)
 }
 
 // commitHeld is the problem with c, a commit e names, if there is one, as
 // held says what the repository holds of where c is now: it doesn't hold
-// it, or e is a decision naming specs and it holds none of them, live or
-// built.
+// it, or e is a sign-off or a scrapping and it holds none of its specs,
+// live or built.
 func commitHeld(c Moved, e Entry, held map[Object]bool) error {
 	now := Commit(c.Now)
 	if !held[Object{Commit: now}] {
-		return fmt.Errorf("commits %s names a commit this repository doesn't hold", c)
+		return fmt.Errorf("commits %s names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit "+
+			"that took its place, its said the heading of today's session file where the rewrite is talked of: ledger add %s", c, movedInput(offeredMove{Commit: c.Now, To: "<new commit>"}))
 	}
-	specs := specObjects(now, e)
-	if len(specs) == 0 || slices.ContainsFunc(specs, func(o Object) bool { return held[o] }) {
+	specs := specsTested(now, e)
+	if len(specs) == 0 || HoldsASpec(now, e.Specs, held) {
 		return nil
 	}
 	looked := make([]string, len(specs))

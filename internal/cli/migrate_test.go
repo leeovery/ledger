@@ -739,6 +739,13 @@ func movedSheet() string {
 	return "[[evidence]]\nline = 2\nentry = \"F1\"\nfingerprint = \"" + hex.EncodeToString(print[:8]) + "\"\npath = \"../main.go\"\nkind = \"\"\ncommits = []\n"
 }
 
+// unheldSheet is a worksheet answering codeEvidence's item with a commit the
+// repository doesn't hold, which leaves it to fill in, saying why.
+func unheldSheet() string {
+	print := sha256.Sum256([]byte(strings.TrimSuffix(codeEvidence, "\n")))
+	return "[[evidence]]\nline = 1\nentry = \"F1\"\nfingerprint = \"" + hex.EncodeToString(print[:8]) + "\"\npath = \"../main.go\"\nkind = \"code\"\ncommits = [\"5555555\"]\n"
+}
+
 // readAt is the commit the code codeEvidence names was read at.
 const readAt = "4444444444444444444444444444444444444444"
 
@@ -753,6 +760,8 @@ func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 		{"migrate-waits-added", "# written before the log gained its line\n", []string{"migrate"}},
 		{"migrate-waits-moved", movedSheet(), []string{"migrate"}},
 		{"migrate-waits-moved.json", movedSheet(), []string{"migrate", "--json"}},
+		{"migrate-waits-unheld", unheldSheet(), []string{"migrate"}},
+		{"migrate-waits-unheld.json", unheldSheet(), []string{"migrate", "--json"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {

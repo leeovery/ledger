@@ -64,9 +64,12 @@ type Report struct {
 // many it added to one written before, and how many it moved to the line
 // they stand on now, every answer there kept; or none, once it has
 // rewritten the lines, as many as Rewrote, and the record moved on to
-// format 9. Until then, the record stays at format 8.
+// format 9. Until then, the record stays at format 8. Why says what is
+// wrong with each item left that was answered, by its item: a commit the
+// rewrite can't take.
 type OneOff struct {
 	Left    []Item
+	Why     map[Item]string
 	Wrote   bool
 	Added   int
 	Moved   int
@@ -101,7 +104,8 @@ func (r Report) Waits() bool { return r.OneOff != nil && r.OneOff.Waits() }
 // where there is none, or adding what the log asks that it lacks, which it
 // keeps out of git by the repository's own exclude file; once nothing is,
 // it rewrites the lines and deletes the worksheet, staging its removal
-// where git holds it, as OneOff says.
+// where git holds it, and takes its rule out of the exclude file, as
+// OneOff says.
 func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error) {
 	var r Report
 	var removed []string
@@ -116,6 +120,11 @@ func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error
 	if r.Waits() {
 		if err := p.Git(m.Git).Exclude(ctx, Worksheet9); err != nil {
 			return r, fmt.Errorf("keep %s out of git: %w", Worksheet9, err)
+		}
+	}
+	if slices.Contains(removed, Worksheet9) {
+		if err := p.Git(m.Git).Unexclude(ctx, Worksheet9); err != nil {
+			return r, fmt.Errorf("take %s's rule out of git's exclude file: %w", Worksheet9, err)
 		}
 	}
 	if r.From == r.To {
@@ -195,7 +204,7 @@ func (m Migrator) moveAcross(ctx context.Context, mv move, parts map[Part][]stri
 		}
 		return mv, nil
 	}
-	mv.oneOff = &OneOff{Left: rw.left, Wrote: rw.sheet != nil, Added: rw.added, Moved: rw.moved}
+	mv.oneOff = &OneOff{Left: rw.left, Why: rw.why, Wrote: rw.sheet != nil, Added: rw.added, Moved: rw.moved}
 	if rw.sheet != nil {
 		mv.sheet = &atomicfile.File{Path: sheetAt, Data: rw.sheet, Perm: atomicfile.PermOf(sheetAt)}
 	}
@@ -218,7 +227,7 @@ func (m Migrator) rewrite(ctx context.Context, p project.Project, log []byte) (r
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return rewrite{}, err
 	}
-	o := oneOff{repo: p.Git(m.Git), ks: p.Rules().Kinds, cited: func(id record.ID) bool { return len(specs.Citing(id)) > 0 }}
+	o := oneOff{repo: p.Git(m.Git), commits: p.Files(m.Git), ks: p.Rules().Kinds, cited: func(id record.ID) bool { return len(specs.Citing(id)) > 0 }}
 	return o.plan(ctx, log, sheet)
 }
 

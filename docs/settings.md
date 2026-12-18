@@ -130,6 +130,8 @@ Format 1 had one `page_limit` for every page. `ledger migrate` moves it into `pa
 
 A frozen file is one you keep for its history, such as notes brought over from before Ledger. Once committed, `ledger check` refuses any change to it. An entry can name a heading in a frozen file in `said`, if the file is under `.ledger/`. [Entries: every field `ledger add` takes](entries.md) shows the form.
 
+To change a frozen file on purpose, drop its path from `frozen` in the commit that changes the file, and push it. Once the default branch holds that commit, here and on the remote, put the path back in a commit of its own. A built spec never changes: later decisions replace its decisions.
+
 ## Encrypting the record
 
 With `encrypt = true`, git stores every line of the record encrypted, and any machine with a key keeps it plain on disk. You turn it on with `ledger encrypt on`, never by hand, because the command does more than set the line:

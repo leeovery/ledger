@@ -237,7 +237,7 @@ func TestSignedOffFindsABuiltSpecByItsName(t *testing.T) {
 		{"specs/built/2026/keys.md", "", false},
 	}
 	w := builtWorld(t)
-	w.must(dec("title", "Keys signed off", "specs", ids("keys")))
+	w.must(dec("title", "Sign off specs/keys.md", "specs", ids("keys")))
 	s := w.state()
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {

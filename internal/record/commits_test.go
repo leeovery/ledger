@@ -122,10 +122,19 @@ func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
 
 	got := unheldTexts(t, []Line{l}, w.files)
 
-	want := []string{".ledger/record.jsonl:2: commits " + string(gone) + " names a commit this repository doesn't hold"}
+	want := []string{".ledger/record.jsonl:2: " + notHeld(string(gone), gone)}
 	if !slices.Equal(got, want) {
 		t.Errorf("Unheld() = %q, want %q", got, want)
 	}
+}
+
+// notHeld is what Unheld says of a commit, named so, the repository doesn't
+// hold, where it is now: with the move that maps it to the commit a history
+// rewrite put in its place.
+func notHeld(named string, now Commit) string {
+	return "commits " + named + " names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit " +
+		"that took its place, its said the heading of today's session file where the rewrite is talked of: " +
+		`ledger add {"type":"moved","by":"Claude","said":"<heading>","commit":"` + string(now) + `","to":"<new commit>"}`
 }
 
 // unheldTexts are the problems Unheld finds with the commits of lines.
@@ -142,7 +151,7 @@ func unheldTexts(t *testing.T, lines []Line, repo Commits) []string {
 // and each thing once; a commit not in its form, never.
 func TestUnheldAsksTheRepositoryOnceForEveryLine(t *testing.T) {
 	w := commitsWorld(t)
-	signOff := Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}
+	signOff := Entry{Type: TypeDecision, Title: "Sign off specs/keys.md", Specs: []SpecName{"keys"}, Commits: []Commit{spec}}
 	lines := []Line{NewLine(1, signOff), NewLine(2, signOff), NewLine(3, Entry{Type: TypeNote, Commits: []Commit{code, "HEAD", spec}})}
 
 	found := unheldTexts(t, lines, w.files)
@@ -153,18 +162,26 @@ func TestUnheldAsksTheRepositoryOnceForEveryLine(t *testing.T) {
 	}
 }
 
-func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
+// Only a sign-off's or a scrapping's commits must hold one of its specs:
+// any other decision naming specs, as one resting on a spec, names its code
+// by commits, which may be older than the spec.
+func TestASignOffsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
+	const signOff = "Sign off specs/keys.md"
 	tests := []struct {
 		name  string
 		entry Entry
 		want  []string
 	}{
-		{"a commit holding the spec live", Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}, nil},
-		{"a commit holding it built", Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{built}}, nil},
-		{"one of two specs held", Entry{Type: TypeDecision, Specs: []SpecName{"billing", "keys"}, Commits: []Commit{spec}}, nil},
-		{"a commit holding neither", Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec, code}}, []string{
+		{"a commit holding the spec live", Entry{Type: TypeDecision, Title: signOff, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}, nil},
+		{"a commit holding it built", Entry{Type: TypeDecision, Title: signOff, Specs: []SpecName{"keys"}, Commits: []Commit{built}}, nil},
+		{"one of two specs held", Entry{Type: TypeDecision, Text: "Lee signed off specs/keys.md.", Specs: []SpecName{"billing", "keys"}, Commits: []Commit{spec}}, nil},
+		{"a commit holding neither", Entry{Type: TypeDecision, Title: signOff, Specs: []SpecName{"keys"}, Commits: []Commit{spec, code}}, []string{
 			".ledger/record.jsonl:2: commits " + string(code) + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md",
 		}},
+		{"a scrapping's commit holding neither", Entry{Type: TypeDecision, Text: "No keys: specs/keys.md is scrapped.", Specs: []SpecName{"keys"}, Commits: []Commit{code}}, []string{
+			".ledger/record.jsonl:2: commits " + string(code) + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md",
+		}},
+		{"a decision resting on the spec, its code committed before it", Entry{Type: TypeDecision, Title: "Keys at start", Specs: []SpecName{"keys"}, Commits: []Commit{code}}, nil},
 		{"a decision naming no specs", Entry{Type: TypeDecision, Commits: []Commit{code}}, nil},
 		{"a finding naming specs", Entry{Type: TypeFinding, Specs: []SpecName{"keys"}, Commits: []Commit{code}}, nil},
 	}
@@ -187,7 +204,7 @@ func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
 func TestOnlyCommitsAndSpecsInTheirFormAreTested(t *testing.T) {
 	w := commitsWorld(t)
 	malformed := NewLine(1, Entry{Type: TypeFinding, Commits: []Commit{"5f824a1", "HEAD"}})
-	signOff := NewLine(2, Entry{Type: TypeDecision, Specs: []SpecName{"keys\nmore", "keys"}, Commits: []Commit{spec}})
+	signOff := NewLine(2, Entry{Type: TypeDecision, Title: "Sign off specs/keys.md", Specs: []SpecName{"keys\nmore", "keys"}, Commits: []Commit{spec}})
 
 	tested := CommitsTested([]Line{malformed, signOff})
 	found := unheldTexts(t, tested, w.files)
@@ -215,10 +232,9 @@ func TestTheCommitsOfAnEntryOutOfForceAreHistory(t *testing.T) {
 
 	got := unheldTexts(t, s.CommitsTested(s.lines), w.files)
 
-	unheld := " names a commit this repository doesn't hold"
 	want := []string{
-		".ledger/record.jsonl:1: commits " + string(gone) + unheld,
-		".ledger/record.jsonl:2: commits " + string(gone) + unheld,
+		".ledger/record.jsonl:1: " + notHeld(string(gone), gone),
+		".ledger/record.jsonl:2: " + notHeld(string(gone), gone),
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Unheld() of the lines tested = %q, want %q: D1 and its note, in force, alone", got, want)

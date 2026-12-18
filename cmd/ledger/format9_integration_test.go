@@ -93,7 +93,7 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	first := f.mustLedger("migrate")
 
 	if !strings.Contains(first, "wrote .ledger/migrate-9.toml, left uncommitted, asking 3 things of the log for you to judge\n") ||
-		!strings.Contains(first, "left: .ledger/record.jsonl:3, note on D2: ") || !strings.Contains(first, "agreed by Lee") {
+		!strings.Contains(first, "left: .ledger/record.jsonl:3, note on D2: ") || !strings.Contains(first, "a one-off made for format 9 alone") {
 		t.Fatalf("ledger migrate of a record needing judgement = %q; want it to write the worksheet, name what's left, and say the rewrite is a one-off", first)
 	}
 	if got := f.read(".ledger.toml"); got != "format = 8\n" || f.read(logFile) != before {
@@ -117,7 +117,7 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	f.git("add", "-f", worksheet)
 	done := f.mustLedger("migrate")
 
-	if !strings.Contains(done, "migrated the record from format 8 to format 9\n") || !strings.Contains(done, "a one-off for format 9, agreed by Lee") {
+	if !strings.Contains(done, "migrated the record from format 8 to format 9\n") || !strings.Contains(done, "a one-off made for format 9 alone, never to be used again") {
 		t.Fatalf("ledger migrate with the worksheet filled in = %q; want the record at format 9, and the rewrite said to be a one-off", done)
 	}
 	if log := f.read(logFile); !strings.Contains(log, `"text":"Lee signed off specs/keys.md at commit `+f.spec[:7]+`.","commits":["`+f.spec+`"]`) ||
@@ -127,6 +127,9 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	}
 	if _, err := os.Stat(filepath.Join(f.root, worksheet)); err == nil {
 		t.Errorf("the migration left %s", worksheet)
+	}
+	if exclude := f.read(".git/info/exclude"); strings.Contains(exclude, "/"+worksheet) {
+		t.Errorf("info/exclude reads %q once the migration is done, want the worksheet's rule taken out", exclude)
 	}
 	if staged := f.git("diff", "--cached", "--name-only"); staged != ".ledger.toml\n.ledger/record.jsonl\n" {
 		t.Errorf("the migration staged %q, want the settings and the log, the worksheet staged by hand taken out", staged)
@@ -192,7 +195,7 @@ func TestAFormat8RecordWithNothingToJudgeMigratesToFormat9InOneRun(t *testing.T)
 
 	stdout := f.mustLedger("migrate")
 
-	if !strings.Contains(stdout, "format 9: rewrote 1 committed line in place, a one-off by Lee's agreement: 1 sign-off or scrapping gained the commit its text gives\n") {
+	if !strings.Contains(stdout, "format 9: rewrote 1 committed line in place, a one-off made for format 9 alone: 1 sign-off or scrapping gained the commit its text gives\n") {
 		t.Errorf("ledger migrate = %q, want the sign-off given its commit in one run", stdout)
 	}
 	if out, err := f.gitMay("commit", "-q", "-m", "migrate to format 9"); err != nil || out != "" {

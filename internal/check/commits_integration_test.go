@@ -34,16 +34,20 @@ func (r *repo) logReports(s Subject) []Finding {
 	return slices.DeleteFunc(r.check(s).Reports, func(f Finding) bool { return f.File != logPath })
 }
 
-func TestCheckReportsADecisionsCommitHoldingNoneOfItsSpecs(t *testing.T) {
+// A sign-off's commit holding none of its specs is reported; a decision
+// resting on the spec, naming the code it was built at, older than the
+// spec, by commits, is not.
+func TestCheckReportsASignOffsCommitHoldingNoneOfItsSpecs(t *testing.T) {
 	r, code, signed := specAndCode(t)
-	r.write(logPath, dec("D1", "specs", `["keys"]`, "commits", `["`+signed+`","`+code+`"]`))
+	r.write(logPath, dec("D1", "title", q("Sign off specs/keys.md"), "specs", `["keys"]`, "commits", `["`+signed+`","`+code+`"]`)+
+		dec("D2", "title", q("Keys at start"), "specs", `["keys"]`, "commits", `["`+code+`"]`))
 	r.commit()
 
 	got := r.check(Commit("HEAD"))
 
 	want := []Finding{{File: logPath, Line: 1, Text: "commits " + code + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md"}}
 	if got.Refused() || !reflect.DeepEqual(r.logReports(Commit("HEAD")), want) {
-		t.Errorf("Check(HEAD) = problems %+v, reports %+v; want no problems, and the log's reports %+v", got.Problems, got.Reports, want)
+		t.Errorf("Check(HEAD) = problems %+v, reports %+v; want no problems, and the log's reports %+v: the sign-off's alone", got.Problems, got.Reports, want)
 	}
 }
 
@@ -67,7 +71,7 @@ func TestCheckReportsACommitTheRepositoryNoLongerHolds(t *testing.T) {
 
 	got := r.check(Commit("HEAD"))
 
-	want := []Finding{{File: logPath, Line: 1, Text: "commits " + spike + " names a commit this repository doesn't hold"}}
+	want := []Finding{{File: logPath, Line: 1, Text: notHeld(spike)}}
 	if got.Refused() || !reflect.DeepEqual(r.logReports(Commit("HEAD")), want) {
 		t.Errorf("Check(HEAD) once the spike is gone = problems %+v, reports %+v; want no problems, and the log's reports %+v", got.Problems, got.Reports, want)
 	}

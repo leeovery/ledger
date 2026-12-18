@@ -93,7 +93,12 @@ func TestAddRefusesAMove(t *testing.T) {
 		{"of a commit no entry names", moved("commit", string(spec), "to", string(built)),
 			"commit " + string(spec) + " changes nothing: no entry's commits stand at it now"},
 		{"of a commit not given in full", moved("commit", string(code[:7]), "to", string(spec)),
-			`commit must be a commit's full hash, as ledger add writes it, not "` + string(code[:7]) + `"`},
+			`commit must be the old commit's full hash, not "` + string(code[:7]) + `": the old commit is usually gone after a rewrite, ` +
+				`so it can't be looked up: give it in full`},
+		{"of a path to itself", moved("path", "../notes.md", "to", "../notes.md"),
+			"path ../notes.md moves to itself, which changes nothing"},
+		{"of a commit to itself, given short", moved("commit", string(code), "to", string(code[:7])),
+			"commit " + string(code) + " moves to itself, which changes nothing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -321,7 +326,7 @@ func TestTheCheckTestsACommitWhereItIsNow(t *testing.T) {
 	}
 	delete(w.files.commits, spec)
 	got := unheldTextsMoved(t, s.CommitsTested(s.Lines()), s.Moves(), w.files)
-	want := ".ledger/record.jsonl:1: commits " + string(spec) + " (moved from " + string(code) + ") names a commit this repository doesn't hold"
+	want := ".ledger/record.jsonl:1: " + notHeld(string(spec)+" (moved from "+string(code)+")", spec)
 	if !slices.Equal(got, []string{want}) {
 		t.Errorf("Unheld(), the commit it moved to gone = %q, want %q", got, want)
 	}
@@ -338,6 +343,8 @@ func unheldTextsMoved(t *testing.T, lines []Line, moves Moves, repo Commits) []s
 	return errorTexts(found)
 }
 
+// The hint names where git saw the file go as evidence and the moved entry
+// name a path, from .ledger/, so the two read alike.
 func TestARenamedHintNamesTheMovedEntryToAdd(t *testing.T) {
 	const said = `its said the heading of today's session file where the move is talked of: `
 	tests := []struct {
@@ -347,16 +354,16 @@ func TestARenamedHintNamesTheMovedEntryToAdd(t *testing.T) {
 		want     string
 	}{
 		{"a file renamed", "../notes.md", "docs/notes.md",
-			`evidence ../notes.md is not in the working tree; git saw it renamed to docs/notes.md: if it moved there, record the move, ` + said +
+			`evidence ../notes.md is not in the working tree; git saw it renamed to ../docs/notes.md: if it moved there, record the move, ` + said +
 				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../notes.md","to":"../docs/notes.md"}`},
 		{"evidence not written plainly, its path in the move written plainly", "./notes.md", ".ledger/history/notes.md",
-			`evidence ./notes.md is not in the working tree; git saw it renamed to .ledger/history/notes.md: if it moved there, record the move, ` + said +
+			`evidence ./notes.md is not in the working tree; git saw it renamed to history/notes.md: if it moved there, record the move, ` + said +
 				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"notes.md","to":"history/notes.md"}`},
 		{"a file renamed into a research report", "../survey.md", ".ledger/research/08-survey.md",
-			`evidence ../survey.md is not in the working tree; git saw it renamed to .ledger/research/08-survey.md: if it moved there, record the move, ` + said +
+			`evidence ../survey.md is not in the working tree; git saw it renamed to research/08-survey.md: if it moved there, record the move, ` + said +
 				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../survey.md","to":"R8"}`},
 		{"an image renamed into research/, the project's own", "../chart.png", ".ledger/research/images/chart.png",
-			`evidence ../chart.png is not in the working tree; git saw it renamed to .ledger/research/images/chart.png: if it moved there, record the move, ` + said +
+			`evidence ../chart.png is not in the working tree; git saw it renamed to research/images/chart.png: if it moved there, record the move, ` + said +
 				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../chart.png","to":"research/images/chart.png"}`},
 		{"a file renamed into a spec, which no move names", "../keys.md", ".ledger/specs/keys.md",
 			`evidence ../keys.md is not in the working tree`},
