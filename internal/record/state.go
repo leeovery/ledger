@@ -1,6 +1,9 @@
 package record
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // State is the record replayed: every entry in order, and where each id
 // stands. Every read and check asks it, so each rule about where an entry
@@ -162,7 +165,23 @@ func (s *State) Agreed(id ID) bool {
 // agreed is the one rule for whether someone agreed decision e: on it, or
 // in an agree entry, which replay allows only after the decision.
 func (s *State) agreed(e Entry) bool {
-	return s.agreedOn(e) || len(s.agreements[e.ID]) > 0
+	return s.agreedBefore(e, len(s.lines))
+}
+
+// agreedBefore reports whether someone agreed e before the entry at index
+// at: on it, or in an agree entry before at.
+func (s *State) agreedBefore(e Entry, at int) bool {
+	return s.agreedOn(e) || len(s.agreementsBefore(e.ID, at)) > 0
+}
+
+// agreementsBefore are the agree entries naming id before the entry at
+// index at, by index.
+func (s *State) agreementsBefore(id ID, at int) []int {
+	all := s.agreements[id]
+	if n := slices.IndexFunc(all, func(i int) bool { return i >= at }); n >= 0 {
+		return all[:n]
+	}
+	return all
 }
 
 // agreedOn reports whether the decision's own agreed names anyone.
@@ -181,7 +200,14 @@ func (s *State) ClaudesCall(id ID) bool {
 // Claude's no one has agreed. It waits on the person whose session made it,
 // in its with (D2gns6), though anyone may agree it.
 func (s *State) claudesCall(e Entry) bool {
-	return e.Type == TypeDecision && e.By == Claude && !s.agreed(e)
+	return e.Type == TypeDecision && s.claudesOwn(e, len(s.lines))
+}
+
+// claudesOwn is the one rule for whether e, of any kind, is Claude's own
+// before the entry at index at: made by Claude, and agreed by no one before
+// it. Only such an entry may Claude keep or withdraw on its own (D8ueut).
+func (s *State) claudesOwn(e Entry, at int) bool {
+	return e.By == Claude && !s.agreedBefore(e, at)
 }
 
 // For is who answers question id now.

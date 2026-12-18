@@ -204,7 +204,7 @@ It also needs `type`, `by` and `said`. Never give `date`.
 
 A keep says an entry still holds, and names what it rests on now. `ledger affected` and the summary read the latest keep's `relies_on` in place of the entry's own. Nothing else about the entry changes. A keep may come at any time, even for an entry that isn't affected.
 
-Of the decisions, Claude keeps only its own calls, because a Claude's call can't change another decision. Anyone but Claude may keep any decision, and anyone may keep a question, finding or experiment. A keep naming an entry no longer in force or open, or relying on one, is refused.
+A person may keep any entry. Claude keeps only an entry of its own that no one agreed. A keep naming an entry no longer in force or open, or relying on one, is refused.
 
 ### withdraw
 
@@ -227,9 +227,9 @@ Who may withdraw an entry depends on whose it is:
 
 | If the entry is | Who may withdraw it |
 |---|---|
-| A person's decision, or a call a person agreed | Any person, never Claude |
-| A Claude's call no one has agreed | Anyone |
-| A question, finding or experiment | Anyone |
+| A person's entry, of any kind | Any person, never Claude |
+| An entry of Claude's that a person agreed | Any person, never Claude |
+| An entry of Claude's that no one agreed | Anyone |
 
 A withdrawal is by whoever makes it, in their own name. Claude withdraws a person's entry, or one a person agreed, only on the word of the person at the keyboard, saying whose it was. Claude records the withdrawal, by that person.
 
