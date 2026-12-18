@@ -131,7 +131,7 @@ func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
 // unheldTexts are the problems Unheld finds with the commits of lines.
 func unheldTexts(t *testing.T, lines []Line, repo Commits) []string {
 	t.Helper()
-	found, err := Unheld(t.Context(), lines, repo)
+	found, err := Unheld(t.Context(), lines, Moves{}, repo)
 	if err != nil {
 		t.Fatalf("Unheld() error = %v", err)
 	}

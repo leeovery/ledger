@@ -47,7 +47,7 @@ func newShowCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			at := inWorkingTree(p)
+			at := inWorkingTree(p, state.Moves())
 			if asJSON {
 				return writeShownJSON(deps.Out, found, specs, at)
 			}
@@ -127,6 +127,7 @@ func writeShownJSON(w io.Writer, found shown, specs project.Specs, at where) err
 		r.Specs = specs.Citing(h.Entry.ID)
 		r.Parts = partIDs(h)
 		r.Paths = at.paths(h)
+		r.Moved = at.moved(h)
 		results[i] = r
 	}
 	if found.OldID == "" {

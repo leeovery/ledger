@@ -495,10 +495,11 @@ func beyondLedger(ledger fs.FS, p project.Project) []string {
 	return project.OutsideDir(slices.Concat(p.Pages().Under(), p.Settings.Frozen, evidencePaths(ledger, p.Rules().Kinds)))
 }
 
-// evidencePaths are where to list what the log's evidence names, and where
-// each would lie read from the repository's root, which a report of it
-// missing offers: the folder at the root each lies in, so a submodule it
-// lies inside is listed too. None where the log can't be read.
+// evidencePaths are where to list what the log's evidence names, as
+// recorded and where the log's moves say it is now, and where each would
+// lie read from the repository's root, which a report of it missing
+// offers: the folder at the root each lies in, so a submodule it lies
+// inside is listed too. None where the log can't be read.
 func evidencePaths(tree fs.FS, ks record.Kinds) []string {
 	log, err := fs.ReadFile(tree, project.LogPath)
 	if err != nil {
@@ -508,12 +509,15 @@ func evidencePaths(tree fs.FS, ks record.Kinds) []string {
 	if err != nil {
 		return nil
 	}
+	moves := record.MovesOf(lines)
 	var paths []string
 	for _, l := range lines {
 		for _, e := range l.Entry.Evidence {
-			for _, at := range []func(string) (string, bool){record.EvidencePath, record.FromRoot} {
-				if p, ok := at(e); ok {
-					paths = append(paths, project.Listed(p))
+			for _, ev := range []string{e, moves.Path(e)} {
+				for _, at := range []func(string) (string, bool){record.EvidencePath, record.FromRoot} {
+					if p, ok := at(ev); ok {
+						paths = append(paths, project.Listed(p))
+					}
 				}
 			}
 		}

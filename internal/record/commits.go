@@ -57,37 +57,60 @@ func (c Commit) formError() error {
 
 // resolveCommits is e with each of its commits, given by a hash, short or
 // full, or anything git reads as a commit, as its full hash, each once, in
-// the order given. It refuses one the repository doesn't hold, naming it.
-func resolveCommits(ctx context.Context, e Entry, repo Commits) (Entry, error) {
+// the order given, and a moved entry's to, where it moves a commit, as its
+// full hash too. It refuses one the repository doesn't hold, naming it, and
+// one a move has left, as moves says, naming where it is now.
+func resolveCommits(ctx context.Context, e Entry, repo Commits, moves Moves) (Entry, error) {
 	var resolved []Commit
 	for _, given := range e.Commits {
-		full, ok, err := repo.Commit(ctx, string(given))
+		full, err := resolveCommit(ctx, "commits", given, repo, moves)
 		if err != nil {
-			return Entry{}, fmt.Errorf("commits %s can't be read: %w", given, err)
-		}
-		if !ok {
-			return Entry{}, unresolved(ctx, given, repo)
+			return Entry{}, err
 		}
 		if !slices.Contains(resolved, full) {
 			resolved = append(resolved, full)
 		}
 	}
 	e.Commits = resolved
+	if e.Type == TypeMoved && e.Commit != "" {
+		to, err := resolveCommit(ctx, "to", Commit(e.To), repo, Moves{})
+		if err != nil {
+			return Entry{}, err
+		}
+		e.To = string(to)
+	}
 	return e, nil
 }
 
-// unresolved is the refusal of given, a commit the repository doesn't hold:
-// in a shallow clone, one older than its history reaches, it may be.
-func unresolved(ctx context.Context, given Commit, repo Commits) error {
+// resolveCommit is the full hash of the commit given, in field, names, as
+// resolveCommits reads each.
+func resolveCommit(ctx context.Context, field string, given Commit, repo Commits, moves Moves) (Commit, error) {
+	if err := moves.commitMovedAway(field, given); err != nil {
+		return "", err // the commit a move has left is usually gone, so git can't read it
+	}
+	full, ok, err := repo.Commit(ctx, string(given))
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%s %s can't be read: %w", field, given, err)
+	case !ok:
+		return "", unresolved(ctx, field, given, repo)
+	}
+	return full, moves.commitMovedAway(field, full)
+}
+
+// unresolved is the refusal of given, a commit the field names that the
+// repository doesn't hold: in a shallow clone, one older than its history
+// reaches, it may be.
+func unresolved(ctx context.Context, field string, given Commit, repo Commits) error {
 	shallow, err := repo.Shallow(ctx)
 	switch {
 	case err != nil:
-		return fmt.Errorf("commits %s can't be read: %w", given, err)
+		return fmt.Errorf("%s %s can't be read: %w", field, given, err)
 	case shallow:
-		return fmt.Errorf("commits %s names no commit this repository holds, but it is a shallow clone, "+
-			"so the commit may be older than the history it fetched: git fetch --unshallow fetches the rest", given)
+		return fmt.Errorf("%s %s names no commit this repository holds, but it is a shallow clone, "+
+			"so the commit may be older than the history it fetched: git fetch --unshallow fetches the rest", field, given)
 	}
-	return fmt.Errorf("commits %s names no commit this repository holds: give one by its hash, long enough to name only it", given)
+	return fmt.Errorf("%s %s names no commit this repository holds: give one by its hash, long enough to name only it", field, given)
 }
 
 // CommitsTested are the lines among lines whose commits a check tests, of
@@ -104,17 +127,18 @@ func (s *State) CommitsTested(lines []Line) []Line {
 	return slices.DeleteFunc(CommitsTested(lines), func(l Line) bool { return !s.InForce(l.Entry.ID) })
 }
 
-// Unheld are the problems with the commits the entries on lines name: one
-// the repository doesn't hold; and, on a decision naming specs, one holding
-// none of them, live or built (D4cez8). The repository is asked of them all
-// at once. A check reports them, never refusing a line, as a history
-// rewrite can make them true of any line.
-func Unheld(ctx context.Context, lines []Line, repo Commits) ([]error, error) {
+// Unheld are the problems with the commits the entries on lines name, each
+// where moves says it is now: one the repository doesn't hold; and, on a
+// decision naming specs, one holding none of them, live or built (D4cez8).
+// The repository is asked of them all at once. A check reports them, never
+// refusing a line, as a history rewrite can make them true of any line.
+func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]error, error) {
 	var asked []Object
 	seen := make(map[Object]bool)
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
-			for _, o := range append([]Object{{Commit: c}}, specObjects(c, l.Entry)...) {
+			now := moves.Commit(c)
+			for _, o := range append([]Object{{Commit: now}}, specObjects(now, l.Entry)...) {
 				if !seen[o] {
 					seen[o] = true
 					asked = append(asked, o)
@@ -129,7 +153,7 @@ func Unheld(ctx context.Context, lines []Line, repo Commits) ([]error, error) {
 	var found []error
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
-			if err := commitHeld(c, l.Entry, held); err != nil {
+			if err := commitHeld(Moved{Recorded: string(c), Now: string(moves.Commit(c))}, l.Entry, held); err != nil {
 				found = append(found, l.refuse(err))
 			}
 		}
@@ -160,13 +184,15 @@ func specObjects(c Commit, e Entry) []Object {
 }
 
 // commitHeld is the problem with c, a commit e names, if there is one, as
-// held says what the repository holds: it doesn't hold c, or e is a
-// decision naming specs and c holds none of them, live or built.
-func commitHeld(c Commit, e Entry, held map[Object]bool) error {
-	if !held[Object{Commit: c}] {
+// held says what the repository holds of where c is now: it doesn't hold
+// it, or e is a decision naming specs and it holds none of them, live or
+// built.
+func commitHeld(c Moved, e Entry, held map[Object]bool) error {
+	now := Commit(c.Now)
+	if !held[Object{Commit: now}] {
 		return fmt.Errorf("commits %s names a commit this repository doesn't hold", c)
 	}
-	specs := specObjects(c, e)
+	specs := specObjects(now, e)
 	if len(specs) == 0 || slices.ContainsFunc(specs, func(o Object) bool { return held[o] }) {
 		return nil
 	}

@@ -56,7 +56,7 @@ func TestTheSpecsOfAnEntryOutOfForceAreHistory(t *testing.T) {
 	if got := s.Missing(t.Context(), Line{Entry: scrapped}, w.files, w.files.reports); len(got) != 0 {
 		t.Errorf("Missing(D4, signing off a spec since scrapped, itself replaced) = %v, want none", got)
 	}
-	if got := Missing(t.Context(), Line{Entry: scrapped}, w.files, w.files.reports); len(got) != 1 {
+	if got := Missing(t.Context(), Line{Entry: scrapped}, w.files, w.files.reports, Moves{}); len(got) != 1 {
 		t.Errorf("the package's Missing(D4) = %v, want its spec reported", got)
 	}
 }

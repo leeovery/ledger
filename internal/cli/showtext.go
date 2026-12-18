@@ -21,7 +21,9 @@ import (
 // by whom, and last the specs citing it, where any do. Each person and
 // contact is named by their current name in people, and each path from the
 // repository's root: where it was said, each place it cites, each spec it
-// names, as at says each lies now (D2raru), and its evidence.
+// names, as at says each lies now (D2raru), and its evidence. Its evidence
+// and commits are each where at's moves say it is now, with where it was
+// recorded beside it where a move changed it (D4rrfd, D9aa3p).
 func writeHistory(w io.Writer, h record.History, specs []string, people record.People, at where) error {
 	out := &lines{w: w, people: people, at: at}
 	e := h.Entry
@@ -40,9 +42,9 @@ func writeHistory(w io.Writer, h record.History, specs []string, people record.P
 		case f.Name == "specs":
 			out.say("specs: %s", strings.Join(out.at.specs(e.Specs), "; "))
 		case f.Name == "evidence":
-			out.say("evidence: %s", strings.Join(out.at.evidence(e.Evidence), "; "))
+			out.say("evidence: %s", strings.Join(out.at.evidenceMoved(e.Evidence), "; "))
 		case f.Name == "commits":
-			out.say("commits: %s", strings.Join(shorts(e.Commits), "; "))
+			out.say("commits: %s", strings.Join(out.at.commits(e.Commits), "; "))
 		case namesPeople(f.Name):
 			out.say("%s: %s", f.Name, out.names(f))
 		default:
@@ -90,18 +92,9 @@ func writeNotes(out *lines, notes []record.Entry) {
 	for _, n := range notes {
 		out.event("note", n, n.Text)
 		if len(n.Commits) > 0 {
-			out.say("  commits: %s", strings.Join(shorts(n.Commits), "; "))
+			out.say("  commits: %s", strings.Join(out.at.commits(n.Commits), "; "))
 		}
 	}
-}
-
-// shorts are commits, each by its first 12 characters, as show prints one.
-func shorts(commits []record.Commit) []string {
-	out := make([]string, len(commits))
-	for i, c := range commits {
-		out[i] = c.Short()
-	}
-	return out
 }
 
 func writeKeeps(out *lines, keeps []record.Entry) {
@@ -215,7 +208,7 @@ func writeProgressLists(out *lines, p record.Entry) {
 		name  string
 		items []string
 	}{
-		{"evidence", out.at.evidence(p.Evidence)}, {"commits", shorts(p.Commits)},
+		{"evidence", out.at.evidenceMoved(p.Evidence)}, {"commits", out.at.commits(p.Commits)},
 		{"specs", out.at.specs(p.Specs)}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)},
 	}
 	for _, l := range lists {
@@ -280,10 +273,12 @@ func fieldText(f record.Field) string {
 // where says where what an entry names lies now, each by its path from the
 // repository's root, as the summary gives a path: a section of a session
 // file built from the layout, a spec, or a cites into one, live or built
-// (D2raru, D69), and evidence. holds reports whether a path from .ledger/
-// is there; the zero where knows of no file, so gives each spec live.
+// (D2raru, D69), and evidence, where moves says it is now. holds reports
+// whether a path from .ledger/ is there; the zero where knows of no file,
+// so gives each spec live, and of no move.
 type where struct {
 	holds func(string) bool
+	moves record.Moves
 }
 
 // has reports whether the path from .ledger/, f, is there, as holds says.
@@ -291,10 +286,11 @@ func (at where) has(f string) bool {
 	return at.holds != nil && at.holds(f)
 }
 
-// inWorkingTree is where, as p's working tree holds its files.
-func inWorkingTree(p project.Project) where {
+// inWorkingTree is where, as p's working tree holds its files, and moves
+// say evidence and commits have moved.
+func inWorkingTree(p project.Project, moves record.Moves) where {
 	tree := p.WorkingTree()
-	return where{holds: func(f string) bool {
+	return where{moves: moves, holds: func(f string) bool {
 		_, err := fs.Stat(tree, path.Join(project.Dir, f))
 		return err == nil
 	}}
@@ -323,19 +319,65 @@ func (at where) specs(names []record.SpecName) []string {
 	return out
 }
 
-// evidence are the paths each evidence names, from the repository's root;
-// evidence naming no path a commit can hold, as a web address, as it is.
-// The record keeps evidence from .ledger/.
-func (where) evidence(list []string) []string {
+// evidence are the paths each evidence names now, as at's moves say, from
+// the repository's root; evidence naming no path a commit can hold, as a
+// web address, or moved to a research report, as it is. The record keeps
+// evidence from .ledger/.
+func (at where) evidence(list []string) []string {
 	out := make([]string, len(list))
 	for i, ev := range list {
-		p, inRepo := record.EvidencePath(ev)
-		out[i] = ev
-		if inRepo {
-			out[i] = p
-		}
+		out[i] = evidenceShown(at.moves.Path(ev))
 	}
 	return out
+}
+
+// evidenceMoved are each evidence as evidence gives it, with the path it was
+// recorded at beside it, as recorded, where a move changed it.
+func (at where) evidenceMoved(list []string) []string {
+	out := make([]string, len(list))
+	for i, ev := range list {
+		out[i] = record.Moved{Recorded: evidenceShown(ev), Now: evidenceShown(at.moves.Path(ev))}.String()
+	}
+	return out
+}
+
+// evidenceShown is ev, evidence, as show prints it: from the repository's
+// root where it is a path a commit can hold, or else as it is.
+func evidenceShown(ev string) string {
+	if p, inRepo := record.EvidencePath(ev); inRepo && !record.IsReport(ev) {
+		return p
+	}
+	return ev
+}
+
+// commits are each commit as it is now, as at's moves say, by its first 12
+// characters, as show prints one, with the commit recorded beside it where
+// a move changed it.
+func (at where) commits(list []record.Commit) []string {
+	out := make([]string, len(list))
+	for i, c := range list {
+		out[i] = record.Moved{Recorded: c.Short(), Now: at.moves.Commit(c).Short()}.String()
+	}
+	return out
+}
+
+// moved are the evidence and commits h's entries name that a move has
+// changed, each as recorded, keyed to where it is now, as show --json
+// gives them: its own, and those of the entry that replaced it, its notes
+// and its progress entries.
+func (at where) moved(h record.History) map[string]string {
+	entries := []record.Entry{h.Entry}
+	entries = append(entries, h.Notes...)
+	if f := h.Force; f != nil && f.ReplacedBy != nil {
+		entries = append(entries, *f.ReplacedBy)
+	}
+	if a := h.Answering; a != nil {
+		entries = append(entries, a.Notes...)
+	}
+	if t := h.Trial; t != nil {
+		entries = append(entries, t.Progress...)
+	}
+	return at.moves.Changed(entries...)
 }
 
 // paths are where each said, cites, spec and evidence of h's entry lies, as

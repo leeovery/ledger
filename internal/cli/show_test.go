@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,39 @@ func TestShowGivesTheCommitsAnEntryAndItsNotesName(t *testing.T) {
 	)
 	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
 		golden := "show-commits"
+		if len(args) == 3 {
+			golden += ".json"
+		}
+		t.Run(golden, func(t *testing.T) {
+			code, stdout, stderr := l.run(t.Context(), "", args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %v = %d, stderr %q", args, code, stderr)
+			}
+			checkGolden(t, golden, stdout)
+		})
+	}
+}
+
+// Show prints each evidence path and commit where the record's moves say
+// it is now, with where it was recorded beside it; --json keeps them as
+// recorded, and maps each a move changed to where it is now (D4rrfd,
+// D9aa3p).
+func TestShowGivesEachEvidencePathAndCommitWhereItIsNow(t *testing.T) {
+	l := newLedger(t)
+	holdingCommits(l)
+	for _, f := range []string{"access-design.md", "docs/access.md", "survey.md"} {
+		write(t, filepath.Join(l.root, f), "# Notes\n")
+	}
+	l.add(
+		dec("title", q("Hold the globe key"), "evidence", `["../access-design.md","../survey.md","https://example.com/run/7"]`, "commits", `["`+builtAt+`"]`),
+		entry("note", "by", q("Claude"), "said", said, "id", q("D1"), "text", q("Built, cited by no spec."), "commits", `["`+builtAt+`"]`),
+		entry("moved", "by", q("Claude"), "said", said, "path", q("../access-design.md"), "to", q("../docs/access.md")),
+		entry("moved", "by", q("Claude"), "said", said, "path", q("../survey.md"), "to", q("R6")),
+		entry("moved", "by", q("Lee"), "said", said, "commit", q(builtAt), "to", q(landedAt)),
+	)
+	for _, args := range [][]string{{"show", "D1"}, {"show", "D1", "--json"}} {
+		golden := "show-moved"
 		if len(args) == 3 {
 			golden += ".json"
 		}

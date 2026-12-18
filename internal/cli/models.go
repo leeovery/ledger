@@ -46,6 +46,11 @@ type ShowResult struct {
 	// beside what its line holds, and an experiment's progress entries':
 	// show fills it; the other reads leave it out.
 	Paths *ShowPaths `json:"paths,omitzero"`
+	// Moved are the evidence paths and commits the entry and its history
+	// name, as recorded, that a moved entry has changed, each keyed to
+	// where it is now: show fills it, empty where no move changed any; the
+	// other reads leave it out.
+	Moved map[string]string `json:"moved,omitzero"`
 }
 
 // ShowPaths are where an entry's said, each of its cites, specs and
@@ -208,9 +213,11 @@ func ids(list []record.ID) []string {
 	return out
 }
 
-// writeJSON writes one result as the run's one JSON document.
+// writeJSON writes one result as the run's one JSON document, a map's
+// members in order of their names, so a run prints the same document each
+// time.
 func writeJSON(w io.Writer, v any) error {
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		return fmt.Errorf("encode the result: %w", err)
 	}
