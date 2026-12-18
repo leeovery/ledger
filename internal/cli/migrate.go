@@ -157,7 +157,8 @@ func writeMoved(out *lines, r migrate.Report, ignored []ignores.Ignored, workflo
 	case r.Waits():
 	case r.OneOff.Rewrites():
 		out.say("then merge this commit into each branch made before it, before that branch merges back, and never run ledger migrate on such a branch: " +
-			"two branches each moving to format 9 can't merge, as each rewrote committed lines")
+			"two branches each moving to format 9 can't merge, as each rewrote committed lines; where that merge keeps a line twice, " +
+			"as it was and as rewritten, keep the rewritten one where the older stood and delete the older, as ledger check says")
 	default:
 		out.say("then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one")
 	}

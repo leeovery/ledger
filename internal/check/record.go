@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/ledger/internal/markdown"
+	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
@@ -135,7 +136,7 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	j.missing = append(j.missing, commits...)
 	if err != nil {
-		found, err := unreplayed(err, log.data, v.lineage)
+		found, err := unreplayed(err, log.data, v.lineage, v.p.Rules().Kinds)
 		j.problems = append(j.problems, found)
 		return nil, record.Reports{}, j, err
 	}
@@ -200,21 +201,27 @@ func (v subjectView) ifAdded(l record.Line, text string, refused []error) ([]Fin
 }
 
 // unreplayed is why the log, text, doesn't replay, on its line, with how to
-// mend two entries with one id where that's why. Of two such entries, it
+// mend two entries with one id where that's why. Where the two are one
+// entry, as it was and as format 9's one-off migration rewrote it, as
+// migrate.Rewrites reads them by ks, a merge of the migration kept both, and
+// the older goes, as rewrittenTwice says. Of two other such entries, it
 // names the one to change: the later, unless the default branch, as l
 // reads it, holds the later and not the first. Where it holds both, a
 // clash that reached it past the hooks, the mend skips them too.
-func unreplayed(err error, text []byte, l lineage) (Finding, error) {
+func unreplayed(err error, text []byte, l lineage, ks record.Kinds) (Finding, error) {
 	found := logProblems(err)[0]
 	dup, ok := errors.AsType[*record.DuplicateIDError](err)
 	if !ok {
 		return found, nil
 	}
+	lines := record.LineTexts(text)
+	if twice, ok := rewrittenTwice(dup, found.Line, lines, ks); ok {
+		return twice, nil
+	}
 	held, err := l.defaultLines()
 	if err != nil {
 		return Finding{}, err
 	}
-	lines := record.LineTexts(text)
 	later, first := held[lines[found.Line-1]], held[lines[dup.First-1]]
 	switch {
 	case later && first:
@@ -225,6 +232,31 @@ func unreplayed(err error, text []byte, l lineage) (Finding, error) {
 	}
 	found.Text += "; " + dup.Fix()
 	return found, nil
+}
+
+// rewrittenTwice is the problem with dup, the id of line at and of an
+// earlier one, of lines, where the two are one entry as it was and as format
+// 9's one-off migration rewrote it: a merge of the migration into a branch
+// made before it, or of such a branch, where the branch's lines touch those
+// the migration rewrote, as git's union rule keeps both. It is found on the
+// older line, and says to keep the rewritten one where the older stood; false
+// where the two are not one entry so.
+func rewrittenTwice(dup *record.DuplicateIDError, at int, lines []string, ks record.Kinds) (Finding, bool) {
+	first, later := dup.First, at
+	older, rewritten := first, later
+	switch {
+	case migrate.Rewrites(lines[first-1], lines[later-1], ks):
+	case migrate.Rewrites(lines[later-1], lines[first-1], ks):
+		older, rewritten = later, first
+	default:
+		return Finding{}, false
+	}
+	mend := fmt.Sprintf("delete this line, keeping line %d", rewritten)
+	if older < rewritten {
+		mend = fmt.Sprintf("move line %d here, in place of this line, so the rewritten line stands where the older stood", rewritten)
+	}
+	return Finding{File: project.LogPath, Line: older, Text: fmt.Sprintf(
+		"is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge kept both; %s", dup.ID, rewritten, mend)}, true
 }
 
 // logProblems are the record's refusals as findings, each on its line of

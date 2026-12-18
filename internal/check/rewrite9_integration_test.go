@@ -323,3 +323,52 @@ func TestALeftoverWorksheetAtFormat9IsReported(t *testing.T) {
 		t.Errorf("Check(index) reports %+v, want nothing of a worksheet git doesn't hold", r.Reports)
 	}
 }
+
+// Where a branch made before the migration added lines right after those
+// the migration rewrote, git's union rule keeps each such line twice, as it
+// was and as rewritten, whichever way the merge runs: the older is refused,
+// with how to keep the rewritten one where the older stood, and the merge
+// mended so passes.
+func TestAMergeKeepingALineAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *testing.T) {
+	tests := []struct {
+		name, into, from string
+		want             Finding
+	}{
+		{
+			"the migration merged into the branch", "feature", "main",
+			Finding{File: logPath, Line: 1, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 4 holds it: a merge kept both; " +
+				"move line 4 here, in place of this line, so the rewritten line stands where the older stood"},
+		},
+		{
+			"the branch merged into the migration", "main", "feature",
+			Finding{File: logPath, Line: 3, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 1 holds it: a merge kept both; " +
+				"delete this line, keeping line 1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := atFormat8(t)
+			f.git("checkout", "-q", "-b", "feature")
+			own := dec("D2", "title", q("branch"))
+			f.write(logPath, f.signOff+f.readCode+own)
+			f.commit()
+			f.git("checkout", "-q", "main")
+			f.migrate(f.signOffMigrated + f.readCodeMigrate)
+			f.commit()
+			f.shareAsMain()
+			f.git("checkout", "-q", tt.into)
+			f.git("merge", "-q", "--no-ff", "--no-commit", tt.from)
+			if log := f.read(logPath); strings.Count(log, `"id":"D1"`) != 2 {
+				t.Fatalf("git's merge reads\n%s\nwant D1 kept twice, as it was and as rewritten", log)
+			}
+
+			if got := f.problems(Index()); !slices.Contains(got, tt.want) {
+				t.Errorf("Check(index) of the merge as git made it = %+v, want among them %+v", got, tt.want)
+			}
+			f.stage(logPath, f.signOffMigrated+f.readCodeMigrate+own)
+			if got := f.problems(Index()); len(got) != 0 {
+				t.Errorf("Check(index) of the merge mended as it says = %+v, want no problems", got)
+			}
+		})
+	}
+}
