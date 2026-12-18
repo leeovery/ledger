@@ -128,19 +128,18 @@ func (s *State) CommitsTested(lines []Line) []Line {
 }
 
 // Unheld are the problems with the commits the entries on lines name, each
-// where moves says it is now: one the repository doesn't hold; and, on a
-// sign-off or a scrapping, as SignsOff reads it, one holding none of its
-// specs, live or built (D4cez8). Any other entry's code commits are only
-// held.
+// where moves says it is now: one the repository doesn't hold; and one
+// holding none of the specs that specs, as SpecsTested gives them by line,
+// says it must hold one of, live or built (D4cez8).
 // The repository is asked of them all at once. A check reports them, never
 // refusing a line, as a history rewrite can make them true of any line.
-func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]error, error) {
+func Unheld(ctx context.Context, lines []Line, specs map[int][]SpecName, moves Moves, repo Commits) ([]error, error) {
 	var asked []Object
 	seen := make(map[Object]bool)
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
 			now := moves.commit(c, l.Entry.line)
-			for _, o := range append([]Object{{Commit: now}}, specsTested(now, l.Entry)...) {
+			for _, o := range append([]Object{{Commit: now}}, SpecObjects(now, specs[l.Num])...) {
 				if !seen[o] {
 					seen[o] = true
 					asked = append(asked, o)
@@ -155,7 +154,7 @@ func Unheld(ctx context.Context, lines []Line, moves Moves, repo Commits) ([]err
 	var found []error
 	for _, l := range lines {
 		for _, c := range formed(l.Entry.Commits) {
-			if err := commitHeld(Moved{Recorded: string(c), Now: string(moves.commit(c, l.Entry.line))}, l.Entry, held); err != nil {
+			if err := commitHeld(Moved{Recorded: string(c), Now: string(moves.commit(c, l.Entry.line))}, specs[l.Num], held); err != nil {
 				found = append(found, l.refuse(err))
 			}
 		}
@@ -169,35 +168,25 @@ func formed(commits []Commit) []Commit {
 	return slices.DeleteFunc(slices.Clone(commits), func(c Commit) bool { return c.formError() != nil })
 }
 
-// specsTested are the specs, live and built, as c would hold them, that a
-// commit e names must hold one of: a sign-off's or a scrapping's, as
-// SignsOff reads it; none for any other entry.
-func specsTested(c Commit, e Entry) []Object {
-	if !SignsOff(e) {
-		return nil
-	}
-	return SpecObjects(c, e.Specs)
-}
-
-// commitHeld is the problem with c, a commit e names, if there is one, as
-// held says what the repository holds of where c is now: it doesn't hold
-// it, or e is a sign-off or a scrapping and it holds none of its specs,
-// live or built.
-func commitHeld(c Moved, e Entry, held map[Object]bool) error {
+// commitHeld is the problem with c, a commit an entry names, if there is
+// one, as held says what the repository holds of where c is now: it doesn't
+// hold it, or it holds none of specs, live or built, where the entry is a
+// sign-off or a scrapping that names them.
+func commitHeld(c Moved, specs []SpecName, held map[Object]bool) error {
 	now := Commit(c.Now)
 	if !held[Object{Commit: now}] {
 		return fmt.Errorf("commits %s names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit "+
-			"that took its place, its said the heading of today's session file where the rewrite is talked of: ledger add %s", c, movedInput(offeredMove{Commit: c.Now, To: "<new commit>"}))
+			"that took its place, with said as the heading of today's session file where the rewrite is talked of: ledger add %s", c, movedInput(offeredMove{Commit: c.Now, To: "<new commit>"}))
 	}
-	specs := specsTested(now, e)
-	if len(specs) == 0 || HoldsASpec(now, e.Specs, held) {
+	objects := SpecObjects(now, specs)
+	if len(objects) == 0 || HoldsASpec(now, specs, held) {
 		return nil
 	}
-	looked := make([]string, len(specs))
-	for i, o := range specs {
+	looked := make([]string, len(objects))
+	for i, o := range objects {
 		looked[i] = strings.TrimPrefix(o.Path, Dir+"/")
 	}
-	return fmt.Errorf("commits %s holds none of the decision's specs: it holds no %s", c, OrList(looked))
+	return fmt.Errorf("commits %s holds none of the specs the decision signs off or scraps: it holds no %s", c, OrList(looked))
 }
 
 func commits(list []string) []Commit {

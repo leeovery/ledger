@@ -336,7 +336,7 @@ func TestTheCheckTestsACommitWhereItIsNow(t *testing.T) {
 // where moves says each is now.
 func unheldTextsMoved(t *testing.T, lines []Line, moves Moves, repo Commits) []string {
 	t.Helper()
-	found, err := Unheld(t.Context(), lines, moves, repo)
+	found, err := Unheld(t.Context(), lines, SpecsTested(lines), moves, repo)
 	if err != nil {
 		t.Fatalf("Unheld() error = %v", err)
 	}
@@ -346,7 +346,7 @@ func unheldTextsMoved(t *testing.T, lines []Line, moves Moves, repo Commits) []s
 // The hint names where git saw the file go as evidence and the moved entry
 // name a path, from .ledger/, so the two read alike.
 func TestARenamedHintNamesTheMovedEntryToAdd(t *testing.T) {
-	const said = `its said the heading of today's session file where the move is talked of: `
+	const said = `with said as the heading of today's session file where the move is talked of: `
 	tests := []struct {
 		name     string
 		evidence string

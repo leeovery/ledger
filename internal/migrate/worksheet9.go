@@ -203,8 +203,10 @@ const worksheetHeader = `# The worksheet of Ledger's migration to format 9: a on
 #   decision neither signs a spec off nor scraps one.
 # - note: a note on a decision no spec cites. commits, the commits on the
 #   default branch where the decision was built, where the note says it was
-#   built; or none = true, where it doesn't. A commit not on the default
-#   branch is no answer: give the commit where the work merged into it.
+#   built; or none = true, where it doesn't. Where the work was built on a
+#   branch, give the commit where it merged into the default branch: a
+#   commit on a branch deleted later is reported as one the repository
+#   doesn't hold.
 # - evidence: a path outside .ledger/ an entry gives as evidence. kind =
 #   "artefact", for a doc, a history or frozen file, data or an image, which
 #   stays in evidence; or kind = "code", config included, which leaves

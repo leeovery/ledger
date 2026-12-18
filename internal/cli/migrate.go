@@ -168,6 +168,15 @@ func writeMoved(out *lines, r migrate.Report, ignored []ignores.Ignored, workflo
 	}
 }
 
+// answering names the item i where an answer to it is wrong: where it is,
+// and what it asks, which a note's entry names already.
+func answering(i migrate.Item) string {
+	if i.Ask == migrate.AskNote {
+		return i.Where()
+	}
+	return i.Where() + ", " + strings.TrimSpace(string(i.Ask)+" "+i.Path)
+}
+
 // leftoverReport is what migrate reports of format 9's worksheet left over.
 const leftoverReport = migrate.Worksheet9 + ": " + migrate.LeftoverWorksheet
 
@@ -198,7 +207,7 @@ func writeWorksheetLeft(out *lines, o migrate.OneOff) {
 	}
 	for _, i := range o.Left {
 		if why := o.Why[i]; why != "" {
-			out.say("left: %s, %s: %s", i.Where(), strings.TrimSpace(string(i.Ask)+" "+i.Path), why)
+			out.say("left: %s: %s", answering(i), why)
 			continue
 		}
 		out.say("left: %s: %s", i.Where(), i.Question())

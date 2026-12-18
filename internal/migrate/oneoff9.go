@@ -192,11 +192,33 @@ func byLineNum(lines []record.Line) map[int]record.Entry {
 	return out
 }
 
-// signOffLike reports whether e is a decision that signs a spec off or
-// scraps one, as record.SignsOff reads it, as a check does; or one whose
-// text gives where a spec was last, as a scrapping gave it before format 9.
-func signOffLike(e record.Entry) bool {
-	return record.SignsOff(e) || e.Type == record.TypeDecision && len(lastSpecs(e)) > 0
+// asksSignOff reports whether the migration asks of e as a sign-off or a
+// scrapping: a net wider than the check's, as an extra question costs
+// little and a missed one leaves a commit unrecorded. e is a decision that
+// is a sign-off, as record.SignOff reads it; or whose title or text says it
+// signs off or scraps one of the specs it names, as signOffWords reads it;
+// or whose text gives where a spec was last, as a scrapping gave it before
+// format 9.
+func asksSignOff(e record.Entry) bool {
+	if e.Type != record.TypeDecision {
+		return false
+	}
+	if _, ok := record.SignOff(e); ok {
+		return true
+	}
+	return slices.ContainsFunc(e.Specs, func(n record.SpecName) bool {
+		says := signOffWords(n)
+		return says.MatchString(e.Title) || says.MatchString(e.Text)
+	}) || len(lastSpecs(e)) > 0
+}
+
+// signOffWords reads a title or a text that says the spec n was signed off
+// or scrapped, the spec named by its path, as "signed off specs/<name>.md",
+// "specs/<name>.md is signed off" and "specs/<name>.md is scrapped" do. A
+// word alone, as "a sign-off gives its commit", is none.
+func signOffWords(n record.SpecName) *regexp.Regexp {
+	at := regexp.QuoteMeta(n.Live())
+	return regexp.MustCompile(`(?is)\bsign(s|ed)?[ -]off ` + at + `\b|` + at + `\b.*\b(sign(s|ed)?[ -]off|scrap(s|ped))\b`)
 }
 
 // specsOf are the specs e, a decision, signs off or scraps: those it
@@ -289,7 +311,7 @@ func (o oneOff) items(lines []record.Line, settled map[int][]record.Commit) []It
 	var signOffs, notes, evidence []Item
 	for _, l := range lines {
 		e := l.Entry
-		if signOffLike(e) && len(settled[l.Num]) == 0 {
+		if asksSignOff(e) && len(settled[l.Num]) == 0 {
 			signOffs = append(signOffs, Item{Ask: AskSignOff, Line: l.Num, Entry: o.entryName(e)})
 		}
 		if e.Type == record.TypeNote && o.isDecision(e.ID) && !o.cited(e.ID) {

@@ -2,14 +2,13 @@ package record
 
 import (
 	"path"
-	"regexp"
 	"slices"
 )
 
 // SignedOff is the decision that signs off the spec at file, a path from
-// .ledger/, live or built: the latest decision in force that signs it off,
-// as SignsOff reads it (D2raru). The decision's own words say at which
-// commit and whether it was read; this reads neither.
+// .ledger/, live or built: the latest decision in force naming it, by its
+// name, in its specs (D2raru). The decision's own words say at which commit
+// and whether it was read; this reads neither.
 func (s *State) SignedOff(file string) (ID, bool) {
 	name, ok := SpecNameOf(file)
 	if !ok {
@@ -17,7 +16,7 @@ func (s *State) SignedOff(file string) (ID, bool) {
 	}
 	signing := s.pick(func(id ID) bool {
 		e, _ := s.entry(id)
-		return s.InForce(id) && slices.Contains(e.Specs, name) && SignsOff(e)
+		return e.Type == TypeDecision && s.InForce(id) && slices.Contains(e.Specs, name)
 	})
 	if len(signing) == 0 {
 		return "", false
@@ -25,28 +24,45 @@ func (s *State) SignedOff(file string) (ID, bool) {
 	return signing[len(signing)-1], true
 }
 
-// SignsOff reports whether e is a decision that signs off or scraps one of
-// the specs it names: its title or text says so of the spec, named by its
-// path, as the practice writes a sign-off, "Sign off specs/<name>.md" and
-// "signed off specs/<name>.md", and a scrapping, "specs/<name>.md is
-// scrapped". A word alone, as "a sign-off gives its commit", is none, nor
-// a decision naming a spec it rests on. Only a sign-off's or a scrapping's
-// commits must hold one of its specs (D4cez8).
-func SignsOff(e Entry) bool {
+// SignOff is the spec e signs off, and whether it signs one off: e is a
+// decision titled as the practice writes a sign-off, "Sign off
+// specs/<name>.md", naming <name> in its specs.
+func SignOff(e Entry) (SpecName, bool) {
 	if e.Type != TypeDecision {
-		return false
+		return "", false
 	}
-	return slices.ContainsFunc(e.Specs, func(n SpecName) bool {
-		says := signsOff(n)
-		return says.MatchString(e.Title) || says.MatchString(e.Text)
-	})
+	at := slices.IndexFunc(e.Specs, func(n SpecName) bool { return e.Title == "Sign off "+n.Live() })
+	if at < 0 {
+		return "", false
+	}
+	return e.Specs[at], true
 }
 
-// signsOff reads a title or a text that says the spec n was signed off or
-// scrapped, the spec named by its path.
-func signsOff(n SpecName) *regexp.Regexp {
-	at := regexp.QuoteMeta(n.Live())
-	return regexp.MustCompile(`(?is)\bsign(s|ed)?[ -]off ` + at + `\b|` + at + `\b.*\bscrap(s|ped)\b`)
+// SpecsTested are the specs the commits of the entry on each of lines, the
+// whole log in order, must hold one of, live or built, by its line
+// (D4cez8): a sign-off's, the spec it signs off, as SignOff reads it; and a
+// scrapping's, a decision with commits that replaces a sign-off, the spec
+// of each sign-off it replaces. Any other entry's commits are only held.
+func SpecsTested(lines []Line) map[int][]SpecName {
+	signedOff := make(map[ID]SpecName)
+	out := make(map[int][]SpecName)
+	for _, l := range lines {
+		e := l.Entry
+		if n, ok := SignOff(e); ok {
+			signedOff[e.ID] = n
+			out[l.Num] = []SpecName{n}
+			continue
+		}
+		if e.Type != TypeDecision || len(e.Commits) == 0 {
+			continue
+		}
+		for _, id := range e.Replaces {
+			if n, ok := signedOff[id]; ok && !slices.Contains(out[l.Num], n) {
+				out[l.Num] = append(out[l.Num], n)
+			}
+		}
+	}
+	return out
 }
 
 // SpecObjects are each of specs, live and built, as the commit c would hold

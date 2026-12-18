@@ -30,7 +30,7 @@ func (e *AbsentEvidenceError) Renamed(root string) error {
 	if !ok {
 		return e
 	}
-	return fmt.Errorf("%w; git saw it renamed to %s: if it moved there, record the move, its said the heading of today's session "+
+	return fmt.Errorf("%w; git saw it renamed to %s: if it moved there, record the move, with said as the heading of today's session "+
 		"file where the move is talked of: ledger add %s", e, fromLedger(root), movedInput(offeredMove{Path: path.Clean(e.Evidence.Now), To: to}))
 }
 

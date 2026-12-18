@@ -61,17 +61,23 @@ func TestJudgeReportsACommitTheRepositoryDoesntHoldNeverRefusingIt(t *testing.T)
 	}
 }
 
-// A sign-off's commit must hold its spec; a decision resting on the spec
-// names its code by commits, which may predate it, and is reported nothing.
-func TestJudgeReportsASignOffsCommitHoldingNoneOfItsSpecs(t *testing.T) {
+// A sign-off's commit must hold its spec, and a scrapping's, replacing a
+// sign-off, the spec that sign-off signed off; a decision resting on the
+// spec names its code by commits, which may predate it, and is reported
+// nothing.
+func TestJudgeReportsASignOffsOrAScrappingsCommitHoldingNoneOfItsSpecs(t *testing.T) {
 	got := judgeIn(t, withSpec(
 		dec("D1", "title", q("Sign off specs/keys.md"), "specs", `["keys"]`, "commits", `["`+signed+`","`+code+`"]`),
 		dec("D2", "title", q("Keys at start"), "specs", `["keys"]`, "commits", `["`+code+`"]`),
+		dec("D3", "title", q("Sign off specs/keys.md"), "specs", `["keys"]`, "commits", `["`+signed+`"]`),
+		dec("D4", "title", q("No keys"), "text", q("Nothing is keyed. specs/keys.md is scrapped."), "replaces", `["D3"]`, "reason", q("changed-mind"),
+			"commits", `["`+code+`"]`),
 	), holdingCommits())
 
-	want := []Finding{{File: logPath, Line: 1, Text: "commits " + code + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md"}}
+	holdsNone := " holds none of the specs the decision signs off or scraps: it holds no specs/keys.md or specs/built/keys.md"
+	want := []Finding{{File: logPath, Line: 1, Text: "commits " + code + holdsNone}, {File: logPath, Line: 4, Text: "commits " + code + holdsNone}}
 	if len(got.problems) != 0 || !reflect.DeepEqual(got.reports, want) {
-		t.Errorf("judge() = problems %+v, reports %+v; want no problems, and reports %+v: the sign-off's alone", got.problems, got.reports, want)
+		t.Errorf("judge() = problems %+v, reports %+v; want no problems, and reports %+v: the sign-off's and the scrapping's alone", got.problems, got.reports, want)
 	}
 }
 
@@ -165,6 +171,6 @@ func TestJudgeReportsOnceThatGitCouldntTestTheCommitsAndPasses(t *testing.T) {
 // put in its place.
 func notHeld(c string) string {
 	return "commits " + c + " names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit " +
-		"that took its place, its said the heading of today's session file where the rewrite is talked of: " +
+		"that took its place, with said as the heading of today's session file where the rewrite is talked of: " +
 		`ledger add {"type":"moved","by":"Claude","said":"<heading>","commit":"` + c + `","to":"<new commit>"}`
 }

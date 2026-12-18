@@ -185,6 +185,11 @@ func TestFormat9AsksOfASignOffItCantSettle(t *testing.T) {
 // A decision naming a spec is a sign-off or a scrapping only where its
 // title or text says it signed the spec off or scrapped it: one that rests
 // on the spec is asked nothing.
+// The migration asks of more than the check holds to a spec, as an extra
+// question costs little and a missed one leaves a commit unrecorded: a
+// sign-off by its title, as the practice writes one, or by words saying it
+// signs off or scraps a spec it names, or a pre-format 9 scrapping saying
+// where its spec was last.
 func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T) {
 	tests := []struct {
 		name, line string
@@ -197,6 +202,9 @@ func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T)
 		{"a sign-off as a word alone", decided("D1", "A sign-off gives its commit.", `,"specs":["keys"]`), false},
 		{"a scrap as a word alone", decided("D1", "The window scraps any word.", `,"specs":["keys"]`), false},
 		{"a sign-off of a spec it doesn't name", decided("D1", "Lee signed off specs/other.md.", `,"specs":["keys"]`), false},
+		{"a sign-off worded as \"is signed off as it stands\"", decided("D1", "The spec specs/keys.md is signed off as it stands.", `,"specs":["keys"]`), true},
+		{"a decision keeping its spec and scrapping a draft", decided("D1", "specs/keys.md stays; the old draft is scrapped.", `,"specs":["keys"]`), true},
+		{"a scrapping saying where its spec was last", decided("D1", "No keys: specs/keys.md was last at 4444444.", ""), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -244,7 +252,8 @@ func TestFormat9WritesItsWorksheetOfWhatNeedsJudgement(t *testing.T) {
 	sheet := read(t, p.Root, migrate.Worksheet9)
 	header, items, _ := strings.Cut(sheet, "\n\n[[")
 	for _, says := range []string{"a one-off", "made for format 9's migration alone", "never to be used again", "any later correction is a new entry", "run ledger migrate again",
-		"A commit not on the default branch is no answer: give the commit where the work merged into it."} {
+		"Where the work was built on a branch, give the commit where it merged into the default branch: " +
+			"a commit on a branch deleted later is reported as one the repository doesn't hold."} {
 		if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(header, "#", "")), " "), says) {
 			t.Errorf("the worksheet's header reads %q, want it to say %q", header, says)
 		}

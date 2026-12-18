@@ -783,6 +783,27 @@ func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 	}
 }
 
+// A note answered with a commit the repository doesn't hold is left, its
+// line naming the note once, as its entry does, then why.
+func TestMigrateNamesANoteAnsweredWithACommitItCantTakeOnce(t *testing.T) {
+	l := newLedger(t)
+	note := `{"type":"note","id":"D1","date":"2026-12-01","by":"` + lee + `","said":` + saidLine + `,"text":"Built."}`
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 8\n")
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), `{"type":"decision","id":"D1","date":"2026-12-01","by":"`+lee+`","said":`+saidLine+
+		`,"area":"ipad","title":"Keys","text":"Keys are read."}`+"\n"+note+"\n")
+	l.git.Stdout("rev-parse --path-format=absolute --git-path info/exclude", filepath.Join(t.TempDir(), "exclude")+"\n")
+	print := sha256.Sum256([]byte(note))
+	write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), "[[note]]\nline = 2\nentry = \"note on D1\"\nfingerprint = \""+hex.EncodeToString(print[:8])+
+		"\"\ncommits = [\"5555555\"]\nnone = false\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "migrate")
+
+	want := "left: .ledger/record.jsonl:2, note on D1: names commit 5555555, which this repository doesn't hold: give one by its hash, long enough to name only it\n"
+	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 0, saying %q", code, stdout, stderr, want)
+	}
+}
+
 func TestMigrateAcrossFormat9SaysItsRewriteIsAOneOff(t *testing.T) {
 	tests := []struct {
 		golden string

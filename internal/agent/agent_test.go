@@ -584,15 +584,16 @@ func TestTidyIsReadWhenThePersonAsksAndNeverWhileInstalling(t *testing.T) {
 }
 
 // A doc registered in pages is held to its citations at once, so the tidy
-// sets frozen as it moves the files, and registers each doc in pages only
-// once it cites the decisions it rests on.
+// sets frozen as it moves the files, and registers each doc in pages once
+// it cites the decisions it rests on, mending each citation the check
+// names.
 func TestTidyRegistersADocInPagesOnlyOnceItCitesItsDecisions(t *testing.T) {
 	got := agent.Tidy("Sam")
 
 	for _, want := range []string{
 		"Set frozen in .ledger.toml, never pages yet, run `ledger check`, and commit.",
-		"Each doc that pages registers cites the decisions it rests on, so only once it does, add it to pages in .ledger.toml: " +
-			"the check holds a page to its citations from then on. Then run `ledger check`, and commit.",
+		"Each doc cites the decisions it rests on. Then register each doc in pages in .ledger.toml, run `ledger check`, and mend each citation it names: " +
+			"one that no longer stands, as a finished experiment's, a decision's out of force or an answered question's. Then commit.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Tidy() never says %q", want)

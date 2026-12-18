@@ -34,18 +34,22 @@ func (r *repo) logReports(s Subject) []Finding {
 	return slices.DeleteFunc(r.check(s).Reports, func(f Finding) bool { return f.File != logPath })
 }
 
-// A sign-off's commit holding none of its specs is reported; a decision
-// resting on the spec, naming the code it was built at, older than the
-// spec, by commits, is not.
-func TestCheckReportsASignOffsCommitHoldingNoneOfItsSpecs(t *testing.T) {
+// A sign-off's commit holding none of its specs is reported, as is a
+// scrapping's, replacing a sign-off; a decision resting on the spec,
+// naming the code it was built at, older than the spec, by commits, is not.
+func TestCheckReportsASignOffsOrAScrappingsCommitHoldingNoneOfItsSpecs(t *testing.T) {
 	r, code, signed := specAndCode(t)
 	r.write(logPath, dec("D1", "title", q("Sign off specs/keys.md"), "specs", `["keys"]`, "commits", `["`+signed+`","`+code+`"]`)+
-		dec("D2", "title", q("Keys at start"), "specs", `["keys"]`, "commits", `["`+code+`"]`))
+		dec("D2", "title", q("Keys at start"), "specs", `["keys"]`, "commits", `["`+code+`"]`)+
+		dec("D3", "title", q("Sign off specs/keys.md"), "specs", `["keys"]`, "commits", `["`+signed+`"]`)+
+		dec("D4", "title", q("No keys"), "text", q("Nothing is keyed. specs/keys.md is scrapped."), "replaces", `["D3"]`, "reason", q("changed-mind"),
+			"commits", `["`+code+`"]`))
 	r.commit()
 
 	got := r.check(Commit("HEAD"))
 
-	want := []Finding{{File: logPath, Line: 1, Text: "commits " + code + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md"}}
+	holdsNone := " holds none of the specs the decision signs off or scraps: it holds no specs/keys.md or specs/built/keys.md"
+	want := []Finding{{File: logPath, Line: 1, Text: "commits " + code + holdsNone}, {File: logPath, Line: 4, Text: "commits " + code + holdsNone}}
 	if got.Refused() || !reflect.DeepEqual(r.logReports(Commit("HEAD")), want) {
 		t.Errorf("Check(HEAD) = problems %+v, reports %+v; want no problems, and the log's reports %+v: the sign-off's alone", got.Problems, got.Reports, want)
 	}

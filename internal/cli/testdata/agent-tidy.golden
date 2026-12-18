@@ -27,7 +27,7 @@ A doc doing more than one job is split by section, each going where its job does
    - open points become questions, and your leans notes;
    - anyone the docs name who isn't one of the people, whose word an entry records or whom a question asks, becomes a contact, as `ledger agent people` says, labelled as a name, a group, a role or a description, as the docs or Lee prefer;
    - a mention no entry draws on stays in the doc.
-6. The pages follow: product.md, roadmap.md and now.md. Each doc that pages registers cites the decisions it rests on, so only once it does, add it to pages in .ledger.toml: the check holds a page to its citations from then on. Then run `ledger check`, and commit.
+6. The pages follow: product.md, roadmap.md and now.md. Each doc cites the decisions it rests on. Then register each doc in pages in .ledger.toml, run `ledger check`, and mend each citation it names: one that no longer stands, as a finished experiment's, a decision's out of force or an answered question's. Then commit.
 7. Repoint references to the old paths, in the docs, CLAUDE.md and the README. History stays as it was.
 Ask Lee at the proposal, and again before anything is deleted.
 

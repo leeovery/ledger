@@ -12,7 +12,7 @@ import (
 // docs/access.md.
 func renameHint(what string) string {
 	return "evidence ../access-design.md " + what + "; git saw it renamed to ../docs/access.md: if it moved there, record the move, " +
-		"its said the heading of today's session file where the move is talked of: " +
+		"with said as the heading of today's session file where the move is talked of: " +
 		`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../access-design.md","to":"../docs/access.md"}`
 }
 

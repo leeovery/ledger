@@ -15,6 +15,9 @@ const (
 	code  Commit = "db8cbf3feedface4e5a6b7c8d9e0f1a2b3c4d5e6"
 	// gone is a full hash the repository doesn't hold.
 	gone Commit = "1bfe740deadbeef4e5a6b7c8d9e0f1a2b3c4d5e6"
+	// billing is a commit holding another spec, billing, where a test gives
+	// the repository it.
+	billing Commit = "b111aa9badc0de0d4e5a6b7c8d9e0f1a2b3c4d5e"
 )
 
 // commitsWorld is a world whose repository holds spec, built and code.
@@ -133,14 +136,14 @@ func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
 // rewrite put in its place.
 func notHeld(named string, now Commit) string {
 	return "commits " + named + " names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit " +
-		"that took its place, its said the heading of today's session file where the rewrite is talked of: " +
+		"that took its place, with said as the heading of today's session file where the rewrite is talked of: " +
 		`ledger add {"type":"moved","by":"Claude","said":"<heading>","commit":"` + string(now) + `","to":"<new commit>"}`
 }
 
 // unheldTexts are the problems Unheld finds with the commits of lines.
 func unheldTexts(t *testing.T, lines []Line, repo Commits) []string {
 	t.Helper()
-	found, err := Unheld(t.Context(), lines, Moves{}, repo)
+	found, err := Unheld(t.Context(), lines, SpecsTested(lines), Moves{}, repo)
 	if err != nil {
 		t.Fatalf("Unheld() error = %v", err)
 	}
@@ -164,32 +167,60 @@ func TestUnheldAsksTheRepositoryOnceForEveryLine(t *testing.T) {
 
 // Only a sign-off's or a scrapping's commits must hold one of its specs:
 // any other decision naming specs, as one resting on a spec, names its code
-// by commits, which may be older than the spec.
-func TestASignOffsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
-	const signOff = "Sign off specs/keys.md"
+// by commits, which may be older than the spec, and a decision worded as a
+// sign-off or a scrapping, but not one, is held to no spec either.
+func TestASignOffsOrAScrappingsCommitHoldsItsSpecLiveOrBuilt(t *testing.T) {
+	const (
+		signOff   = "Sign off specs/keys.md"
+		holdsNone = " holds none of the specs the decision signs off or scraps: it holds no specs/keys.md or specs/built/keys.md"
+	)
+	keys := []SpecName{"keys"}
+	// signed and scrapped are the practice's own examples, as ledger agent
+	// spec gives them.
+	signed := Entry{Type: TypeDecision, ID: "D6wn3t", Title: "Sign off specs/billing.md", Text: "Sam signed off specs/billing.md, having read it.",
+		Specs: []SpecName{"billing"}, Commits: []Commit{billing}}
+	scrapped := func(c Commit) Entry {
+		return Entry{Type: TypeDecision, ID: "D9qb3s", Title: "No billing", Text: "The product is free; nothing is billed. specs/billing.md is scrapped.",
+			Replaces: []ID{"D7k2mx", "D4hq9r", "D6wn3t"}, Reason: "changed-mind", Commits: []Commit{c}}
+	}
 	tests := []struct {
-		name  string
-		entry Entry
-		want  []string
+		name string
+		log  []Entry
+		want []string
 	}{
-		{"a commit holding the spec live", Entry{Type: TypeDecision, Title: signOff, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}, nil},
-		{"a commit holding it built", Entry{Type: TypeDecision, Title: signOff, Specs: []SpecName{"keys"}, Commits: []Commit{built}}, nil},
-		{"one of two specs held", Entry{Type: TypeDecision, Text: "Lee signed off specs/keys.md.", Specs: []SpecName{"billing", "keys"}, Commits: []Commit{spec}}, nil},
-		{"a commit holding neither", Entry{Type: TypeDecision, Title: signOff, Specs: []SpecName{"keys"}, Commits: []Commit{spec, code}}, []string{
-			".ledger/record.jsonl:2: commits " + string(code) + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md",
-		}},
-		{"a scrapping's commit holding neither", Entry{Type: TypeDecision, Text: "No keys: specs/keys.md is scrapped.", Specs: []SpecName{"keys"}, Commits: []Commit{code}}, []string{
-			".ledger/record.jsonl:2: commits " + string(code) + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md",
-		}},
-		{"a decision resting on the spec, its code committed before it", Entry{Type: TypeDecision, Title: "Keys at start", Specs: []SpecName{"keys"}, Commits: []Commit{code}}, nil},
-		{"a decision naming no specs", Entry{Type: TypeDecision, Commits: []Commit{code}}, nil},
-		{"a finding naming specs", Entry{Type: TypeFinding, Specs: []SpecName{"keys"}, Commits: []Commit{code}}, nil},
+		{"the practice's sign-off, its commit holding the spec live", []Entry{signed}, nil},
+		{"the practice's sign-off, its commit holding neither", []Entry{{Type: TypeDecision, Title: "Sign off specs/billing.md",
+			Text: "Sam signed off specs/billing.md, having read it.", Specs: []SpecName{"billing"}, Commits: []Commit{code}}},
+			[]string{".ledger/record.jsonl:1: commits " + string(code) + " holds none of the specs the decision signs off or scraps: " +
+				"it holds no specs/billing.md or specs/built/billing.md"}},
+		{"a sign-off's commit holding it built", []Entry{{Type: TypeDecision, Title: signOff, Specs: keys, Commits: []Commit{built}}}, nil},
+		{"a sign-off's commit holding neither", []Entry{{Type: TypeDecision, Title: signOff, Specs: keys, Commits: []Commit{spec, code}}},
+			[]string{".ledger/record.jsonl:1: commits " + string(code) + holdsNone}},
+		{"a sign-off of one of two specs, its commit holding the other alone",
+			[]Entry{{Type: TypeDecision, Title: signOff, Specs: []SpecName{"billing", "keys"}, Commits: []Commit{billing}}},
+			[]string{".ledger/record.jsonl:1: commits " + string(billing) + holdsNone}},
+		{"the practice's scrapping, its commit holding the spec", []Entry{signed, scrapped(billing)}, nil},
+		{"the practice's scrapping, its commit holding neither", []Entry{signed, scrapped(code)},
+			[]string{".ledger/record.jsonl:2: commits " + string(code) + " holds none of the specs the decision signs off or scraps: " +
+				"it holds no specs/billing.md or specs/built/billing.md"}},
+		{"a sign-off worded otherwise, as \"is signed off as it stands\"",
+			[]Entry{{Type: TypeDecision, Title: "Pages and specs signed off, unread", Text: "The spec specs/keys.md is signed off as it stands.", Specs: keys, Commits: []Commit{code}}}, nil},
+		{"a decision saying a draft is scrapped, which replaces no sign-off",
+			[]Entry{{Type: TypeDecision, Title: "Keys", Text: "specs/keys.md stays; the old draft is scrapped.", Specs: keys, Commits: []Commit{code}}}, nil},
+		{"a decision resting on the spec, its code committed before it", []Entry{{Type: TypeDecision, Title: "Keys at start", Specs: keys, Commits: []Commit{code}}}, nil},
+		{"a decision naming no specs", []Entry{{Type: TypeDecision, Commits: []Commit{code}}}, nil},
+		{"a finding naming specs", []Entry{{Type: TypeFinding, Specs: keys, Commits: []Commit{code}}}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := commitsWorld(t)
+			w.files.commits[billing] = []string{".ledger/specs/billing.md"}
+			lines := make([]Line, len(tt.log))
+			for i, e := range tt.log {
+				lines[i] = NewLine(i+1, e)
+			}
 
-			got := unheldTexts(t, []Line{NewLine(2, tt.entry)}, w.files)
+			got := unheldTexts(t, lines, w.files)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("Unheld() = %q, want %q", got, tt.want)
