@@ -93,10 +93,10 @@ func TestEditsReadsWhatEachCommitChangedFromOneLog(t *testing.T) {
 	got, err := git.Repo{Runner: fake}.Edits(t.Context(), []string{"HEAD", "MERGE_HEAD"}, ".ledger.toml")
 
 	want := []git.Edit{
-		{Parented: git.Parented{Commit: firstCommit, Parents: []string{secondCommit}}, Removed: []string{"format = 6", "-- old"}, Added: []string{"format = 7"}},
-		{Parented: git.Parented{Commit: fourthCommit, Parents: []string{secondCommit, thirdCommit}}},
-		{Parented: git.Parented{Commit: secondCommit, Parents: []string{thirdCommit}}, Added: []string{"encrypt = true"}},
-		{Parented: git.Parented{Commit: thirdCommit, Parents: []string{}}, Added: []string{"format = 6", "-- old"}},
+		{Commit: firstCommit, Parents: []string{secondCommit}, Removed: []string{"format = 6", "-- old"}, Added: []string{"format = 7"}},
+		{Commit: fourthCommit, Parents: []string{secondCommit, thirdCommit}},
+		{Commit: secondCommit, Parents: []string{thirdCommit}, Added: []string{"encrypt = true"}},
+		{Commit: thirdCommit, Parents: []string{}, Added: []string{"format = 6", "-- old"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) || len(fake.Ran()) != 1 {
 		t.Errorf("Edits(HEAD MERGE_HEAD, .ledger.toml) = %+v, %v, in %d runs; want %+v, in one", got, err, len(fake.Ran()), want)

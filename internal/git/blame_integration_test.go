@@ -3,9 +3,11 @@
 package git_test
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/ledger/internal/git"
@@ -36,9 +38,9 @@ func TestLineCommitsBlamePastACommitThatRewroteEachLine(t *testing.T) {
 	edits, err := r.Edits(t.Context(), []string{"HEAD"}, ".ledger.toml")
 
 	wantEdits := []git.Edit{
-		{Parented: git.Parented{Commit: encrypted, Parents: []string{migrated}}, Added: []string{"encrypt = true"}},
-		{Parented: git.Parented{Commit: migrated, Parents: []string{two}}, Removed: []string{"format = 6"}, Added: []string{"format = 7"}},
-		{Parented: git.Parented{Commit: one, Parents: []string{}}, Added: []string{"format = 6"}},
+		{Commit: encrypted, Parents: []string{migrated}, Added: []string{"encrypt = true"}},
+		{Commit: migrated, Parents: []string{two}, Removed: []string{"format = 6"}, Added: []string{"format = 7"}},
+		{Commit: one, Parents: []string{}, Added: []string{"format = 6"}},
 	}
 	if err != nil || !reflect.DeepEqual(edits, wantEdits) {
 		t.Errorf("Edits(HEAD, .ledger.toml) = %+v, %v; want %+v", edits, err, wantEdits)
@@ -49,5 +51,29 @@ func TestLineCommitsBlamePastACommitThatRewroteEachLine(t *testing.T) {
 	got, err := r.LineCommits(t.Context(), "HEAD", "log", []string{migrated})
 	if want := []string{one, one, two, migrated}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("LineCommits(HEAD, log, past the migration) = %q, %v; want %q", got, err, want)
+	}
+}
+
+// A file excluded is one git add -A passes over, by a rule nothing commits,
+// written once however often it is asked.
+func TestExcludeKeepsAFileOutOfWhatGitAdds(t *testing.T) {
+	repo := realRepo(t)
+	r := git.Repo{Runner: git.Exec{}, Dir: repo}
+	writeFile(t, filepath.Join(repo, ".ledger/migrate-9.toml"), "# a worksheet\n")
+	writeFile(t, filepath.Join(repo, ".ledger/record.jsonl"), "{}\n")
+
+	for range 2 {
+		if err := r.Exclude(t.Context(), ".ledger/migrate-9.toml"); err != nil {
+			t.Fatalf("Exclude(.ledger/migrate-9.toml) error = %v", err)
+		}
+	}
+	runGit(t, repo, "add", "-A")
+
+	if got, err := r.Staged(t.Context(), []string{".ledger"}); err != nil || !slices.Equal(got, []string{".ledger/record.jsonl"}) {
+		t.Errorf("git add -A staged %q, %v; want the log alone", got, err)
+	}
+	exclude, err := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude"))
+	if err != nil || strings.Count(string(exclude), "/.ledger/migrate-9.toml\n") != 1 {
+		t.Errorf("info/exclude reads %q, %v; want the rule once", exclude, err)
 	}
 }

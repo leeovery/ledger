@@ -700,20 +700,29 @@ func waitsOnItsWorksheet(t *testing.T) *ledger {
 	l := newLedger(t)
 	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 8\n")
 	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), codeEvidence)
+	l.git.Stdout("rev-parse --path-format=absolute --git-path info/exclude", filepath.Join(t.TempDir(), "exclude")+"\n")
 	return l
 }
+
+// readAt is the commit the code codeEvidence names was read at.
+const readAt = "4444444444444444444444444444444444444444"
 
 func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 	tests := []struct {
 		golden string
+		sheet  string // the worksheet before, where there is one
 		args   []string
 	}{
-		{"migrate-waits", []string{"migrate"}},
-		{"migrate-waits.json", []string{"migrate", "--json"}},
+		{"migrate-waits", "", []string{"migrate"}},
+		{"migrate-waits.json", "", []string{"migrate", "--json"}},
+		{"migrate-waits-added", "# written before the log gained its line\n", []string{"migrate"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
 			l := waitsOnItsWorksheet(t)
+			if tt.sheet != "" {
+				write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), tt.sheet)
+			}
 
 			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 
@@ -731,17 +740,24 @@ func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 func TestMigrateAcrossFormat9SaysItsRewriteIsAOneOff(t *testing.T) {
 	tests := []struct {
 		golden string
+		answer string
 		args   []string
 	}{
-		{"migrate-across-9", []string{"migrate"}},
-		{"migrate-across-9.json", []string{"migrate", "--json"}},
+		{"migrate-across-9", `kind = "code"` + "\ncommits = [\"" + readAt + "\"]", []string{"migrate"}},
+		{"migrate-across-9.json", `kind = "code"` + "\ncommits = [\"" + readAt + "\"]", []string{"migrate", "--json"}},
+		{"migrate-across-9-none", `kind = "artefact"` + "\ncommits = []", []string{"migrate"}},
+		{"migrate-across-9-none.json", `kind = "artefact"` + "\ncommits = []", []string{"migrate", "--json"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
 			l := waitsOnItsWorksheet(t)
-			write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"),
-				"[[evidence]]\nline = 1\nentry = \"F1\"\npath = \"../main.go\"\nkind = \"artefact\"\ncommits = []\n")
-			l.stages([]string{".ledger.toml"})
+			l.git.Tree(readAt, map[string]string{"main.go": "package main\n"})
+			write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), "[[evidence]]\nline = 1\nentry = \"F1\"\npath = \"../main.go\"\n"+tt.answer+"\n")
+			written := []string{".ledger.toml"}
+			if strings.HasPrefix(tt.answer, `kind = "code"`) {
+				written = []string{".ledger/record.jsonl", ".ledger.toml"}
+			}
+			l.stages(written, ".ledger/migrate-9.toml")
 
 			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 

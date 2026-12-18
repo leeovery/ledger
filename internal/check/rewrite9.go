@@ -2,8 +2,11 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
@@ -61,11 +64,11 @@ type migrations9 struct {
 // history of tips, the commits the subject is made of: the first commit
 // there to move the record across format 9, one with no commit at format 9
 // or later before it, as the commit that moved it back and on again isn't.
-// Where tips hold no commit at format 9 or later, the subject itself, its
-// tree after at the format to, may be the migration: the index or the
-// working tree on HEAD, the one tip, with no merge under way, as a merge
-// takes the migration from the branch it joins, and never makes it.
-func (m migrations9) rewritten(ctx context.Context, tips []string, after fs.FS, to int, index bool) (map[string]string, error) {
+// Where tips hold no commit at format 9 or later, the subject s itself, v
+// its view, may be the migration: the index or the working tree on HEAD,
+// the one tip, with no merge under way, as a merge takes the migration from
+// the branch it joins, and never makes it.
+func (m migrations9) rewritten(ctx context.Context, tips []string, v subjectView, s Subject) (map[string]string, error) {
 	edits, err := m.repo.Edits(ctx, tips, settings.File)
 	if err != nil {
 		return nil, err
@@ -73,8 +76,8 @@ func (m migrations9) rewritten(ctx context.Context, tips []string, after fs.FS, 
 	out := make(map[string]string)
 	moves := crossings(edits)
 	if len(moves.atNine) == 0 {
-		if index && len(tips) == 1 {
-			return out, m.subjectMigrates(tips[0], after, to, out)
+		if !s.isCommit() && len(tips) == 1 {
+			return out, m.subjectMigrates(tips[0], v.tree, v.format, out)
 		}
 		return out, nil
 	}
@@ -199,4 +202,27 @@ func movedBack(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]
 		}
 	}
 	return nil, nil
+}
+
+// leftoverWorksheet is the report of format 9's worksheet where s, v its
+// view, holds one once the record is at format 9 or later: a leftover of
+// the one-off, as a teammate's is once a pull brings the migration in, to
+// delete. The working tree's is read on disk, as git keeps it out of what
+// it lists there.
+func leftoverWorksheet(v subjectView, s Subject) ([]Finding, error) {
+	if project.Older(v.format, migrate.RewriteFormat) {
+		return nil, nil
+	}
+	held := v.tree.Holds(migrate.Worksheet9)
+	if !s.FromGit() {
+		_, err := os.Stat(filepath.Join(v.p.Root, filepath.FromSlash(migrate.Worksheet9)))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		held = err == nil
+	}
+	if !held {
+		return nil, nil
+	}
+	return []Finding{{File: migrate.Worksheet9, Text: "is left over from format 9's one-off migration, which is done: delete it"}}, nil
 }

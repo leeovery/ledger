@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +61,8 @@ func asked(id string) string {
 // keys live, builtIn holds it built, laterCode holds code, and HEAD names
 // headAt8, holding the settings settingsEdits made and the log at format
 // 8, each line first held by the commit whose id is its number, repeated,
-// as git blame reads it past movedTo8 alone.
+// as git blame reads it past movedTo8 alone; and the repository's own
+// exclude file in the project's .git.
 func at8(t *testing.T, lines ...string) (project.Project, *stager) {
 	t.Helper()
 	p := newProject(t, 9)
@@ -75,9 +77,13 @@ func at8(t *testing.T, lines ...string) (project.Project, *stager) {
 		Tree(headAt8, map[string]string{settings.File: "format = 8\n", logFile: log}).
 		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", headAt8+"\n").
 		Stdout("log --full-history -p -U0 --format=%H %P --no-color --no-ext-diff --no-textconv --no-renames --end-of-options "+headAt8+" -- :(top,literal).ledger.toml", settingsEdits).
-		Stdout("blame --porcelain --ignore-rev "+movedTo8+" "+headAt8+" -- "+logFile, blameOf(len(lines)))
+		Stdout("blame --porcelain --ignore-rev "+movedTo8+" "+headAt8+" -- "+logFile, blameOf(len(lines))).
+		Stdout("rev-parse --path-format=absolute --git-path info/exclude", excludeFile(p)+"\n")
 	return p, s
 }
+
+// excludeFile is the repository's own exclude file of a project at8 makes.
+func excludeFile(p project.Project) string { return filepath.Join(p.Root, ".git", "info", "exclude") }
 
 // blameOf is git blame's answer for a log of n lines, each first held by
 // the commit lineCommit names.
@@ -112,7 +118,7 @@ func TestFormat9GivesASignOffOrAScrappingTheCommitItsTextNamesInOneRun(t *testin
 
 			r, err := migrate9(t, p, s)
 
-			if err != nil || r.To != 9 || !reflect.DeepEqual(r.OneOff, &migrate.OneOff{}) {
+			if err != nil || r.To != 9 || !reflect.DeepEqual(r.OneOff, &migrate.OneOff{Rewrote: 1}) {
 				t.Fatalf("Migrate() = %+v, %v; want the record at format 9, the one-off done in one run", r, err)
 			}
 			want := decided("D1", tt.text, `,"commits":["`+tt.commit+`"]`+tt.specs) + "\n"
@@ -151,6 +157,36 @@ func TestFormat9AsksOfASignOffItCantSettle(t *testing.T) {
 			}
 			if got := read(t, p.Root, settings.File); got != "format = 8\n" {
 				t.Errorf("the settings read %q, want the record left at format 8", got)
+			}
+		})
+	}
+}
+
+// A decision naming a spec is a sign-off or a scrapping only where its
+// title or text says it signed the spec off or scrapped it: one that rests
+// on the spec is asked nothing.
+func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T) {
+	tests := []struct {
+		name, line string
+		asked      bool
+	}{
+		{"a decision resting on a spec", decided("D1", "Keys are read at start.", `,"specs":["keys"]`), false},
+		{"a sign-off by its title", strings.Replace(decided("D1", "Lee read it, and agreed.", `,"specs":["keys"]`), `"title":"t"`, `"title":"Sign off specs/keys.md"`, 1), true},
+		{"a scrapping", decided("D1", "No keys: specs/keys.md is scrapped.", `,"specs":["keys"]`), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, s := at8(t, tt.line)
+
+			r, err := migrate9(t, p, s)
+
+			want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: "rewrote no committed line: nothing in the log needed it", Brings: brings9}},
+				Changed: []string{settings.File}, OneOff: &migrate.OneOff{}}
+			if tt.asked {
+				want = migrate.Report{From: 8, To: 8, OneOff: &migrate.OneOff{Left: []migrate.Item{{Ask: migrate.AskSignOff, Line: 1, Entry: "D1"}}, Wrote: true}}
+			}
+			if err != nil || !reflect.DeepEqual(r, want) {
+				t.Errorf("Migrate() = %+v, %v; want %+v", r, err, want)
 			}
 		})
 	}
@@ -218,6 +254,9 @@ commits = ["` + lineCommit(8) + `"]
 	}
 	if len(s.staged) != 0 {
 		t.Errorf("the migration staged %q, want nothing, the worksheet left uncommitted", s.staged)
+	}
+	if got, err := os.ReadFile(excludeFile(p)); err != nil || string(got) != "/"+migrate.Worksheet9+"\n" {
+		t.Errorf("the repository's own exclude file reads %q, %v; want the worksheet kept out of git", got, err)
 	}
 }
 
@@ -290,9 +329,13 @@ commits = ["`+laterCode+`"]`))
 	did := "rewrote 3 committed lines in place, a one-off by Lee's agreement: 1 more gained its commit from the worksheet, " +
 		"1 note gained the commits where its decision was built and 1 code path left evidence for commits, and deleted .ledger/migrate-9.toml"
 	want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: did, Brings: brings9}},
-		Changed: []string{logFile, settings.File}, OneOff: &migrate.OneOff{}}
+		Changed: []string{logFile, settings.File}, OneOff: &migrate.OneOff{Rewrote: 3}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
+	}
+	unstaged := []string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--", ":(top,literal)" + migrate.Worksheet9}
+	if !slices.ContainsFunc(s.staged, func(args []string) bool { return slices.Equal(args, unstaged) }) {
+		t.Errorf("the migration ran %q, want the worksheet's removal staged, where git add staged it", s.staged)
 	}
 	wantLog := decided("D1", "Lee signed off specs/keys.md on the board.", `,"commits":["`+signedAt+`"],"specs":["keys"]`) + "\n" +
 		noted("D1", "Built in 4444444.", `,"commits":["`+laterCode+`"]`) + "\n" +
@@ -308,6 +351,8 @@ commits = ["`+laterCode+`"]`))
 	}
 }
 
+// A worksheet staged by hand before it was kept out of git, as by git add
+// -A, is kept out of it from then on.
 func TestFormat9WaitsOnAWorksheetNotYetFinished(t *testing.T) {
 	p, s := judged(t)
 	sheet := filled(`commits = ["`+signedAt+`"]`, "none = false", `kind = ""`)
@@ -320,8 +365,67 @@ func TestFormat9WaitsOnAWorksheetNotYetFinished(t *testing.T) {
 	if want := (migrate.Report{From: 8, To: 8, OneOff: &migrate.OneOff{Left: left}}); err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
 	}
-	if after := snapshot(t, p.Root); !maps.Equal(after, before) {
-		t.Errorf("the migration waiting on its worksheet changed files:\n%q\nwant\n%q", after, before)
+	after := snapshot(t, p.Root)
+	if got := after[".git/info/exclude"]; got != "/"+migrate.Worksheet9+"\n" {
+		t.Errorf("the repository's own exclude file reads %q, want the worksheet kept out of git", got)
+	}
+	delete(after, ".git/info/exclude")
+	if !maps.Equal(after, before) {
+		t.Errorf("the migration waiting on its worksheet changed the record:\n%q\nwant\n%q", after, before)
+	}
+}
+
+// The log only grows: a line gained while the worksheet waits, as by a
+// pull, adds what it asks to the worksheet, each answer given kept; and an
+// item the log no longer asks, whose line holds it still, as a note on a
+// decision a spec now cites, is passed over.
+func TestFormat9CarriesAWorksheetsAnswersOverToTheLinesTheLogGains(t *testing.T) {
+	p, s := at8(t,
+		decided("D1", "Lee signed off specs/keys.md on the board.", `,"specs":["keys"]`),
+		noted("D1", "Built in 4444444.", ""),
+		finding("Read.", `"../main.go","../docs/a.md"`, ""),
+		decided("D2", "Built with no spec.", ""),
+		noted("D2", "Built again.", ""),
+	)
+	write(t, p.Root, migrate.Worksheet9, filled(`commits = ["`+signedAt+`"]`, "none = true", `kind = "code"
+commits = ["`+laterCode+`"]`))
+	write(t, p.Root, ".ledger/specs/other.md", "# Other\n\nAs D1 says.\n")
+
+	r, err := migrate9(t, p, s)
+
+	left := []migrate.Item{{Ask: migrate.AskNote, Line: 5, Entry: "note on D2"}}
+	if want := (migrate.Report{From: 8, To: 8, OneOff: &migrate.OneOff{Left: left, Wrote: true, Added: 1}}); err != nil || !reflect.DeepEqual(r, want) {
+		t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
+	}
+	_, items, _ := strings.Cut(read(t, p.Root, migrate.Worksheet9), "\n\n[[")
+	want := `signoff]]
+line = 1
+entry = "D1"
+commits = ["` + signedAt + `"]
+none = false
+
+[[note]]
+line = 5
+entry = "note on D2"
+commits = []
+none = false
+
+[[evidence]]
+line = 3
+entry = "F1"
+path = "../main.go"
+kind = "code"
+commits = ["` + laterCode + `"]
+
+[[evidence]]
+line = 3
+entry = "F1"
+path = "../docs/a.md"
+kind = "artefact"
+commits = ["` + lineCommit(3) + `"]
+`
+	if items != want {
+		t.Errorf("the worksheet's items read\n%s\nwant\n%s", items, want)
 	}
 }
 
@@ -353,10 +457,16 @@ func TestFormat9RefusesAWorksheetThatCantBeRead(t *testing.T) {
 			".ledger/migrate-9.toml: unknown signoff.sure",
 		},
 		{
-			"an item the record doesn't ask",
+			"an item on a line that doesn't hold its entry",
 			strings.Replace(filled("none = true", "none = true", `kind = "artefact"`), "line = 2", "line = 7", 1),
-			".ledger/migrate-9.toml doesn't match the record: it lacks .ledger/record.jsonl:2, note on D1, a note on a decision no spec cites: " +
-				"commits, where the decision was built, or none = true where it names no build; delete it and run ledger migrate again, which writes it afresh",
+			".ledger/migrate-9.toml doesn't match the record: .ledger/record.jsonl:7 doesn't hold note on D1; " +
+				"delete it and run ledger migrate again, which writes it afresh",
+		},
+		{
+			"a sign-off's commit that holds none of its specs",
+			filled(`commits = ["`+laterCode+`"]`, "none = true", `kind = "artefact"`),
+			".ledger/migrate-9.toml: .ledger/record.jsonl:1, D1, signoff, names commit " + laterCode + ", which holds none of specs/keys.md, live or built: " +
+				"give the commit its spec was agreed at, or for a scrapping the last that held it",
 		},
 	}
 	for _, tt := range tests {

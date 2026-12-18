@@ -196,7 +196,7 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject, 
 		if err != nil {
 			return nil, err
 		}
-		return found.rewritten(ctx, tips, v.tree, v.format, !subject.isCommit())
+		return found.rewritten(ctx, tips, v, subject)
 	})}
 	treeOf := func(commit string) (git.Tree, error) {
 		t, format, err := read(commit)

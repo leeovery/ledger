@@ -56,17 +56,24 @@ type Report struct {
 
 // OneOff is where format 9's one-off rewrite of the log's committed lines
 // stands (D55v7q): the items its worksheet leaves to fill in, each a line of
-// the log, and whether this run wrote the worksheet; or none, once it has
-// rewritten the lines, and the record moved on to format 9. Until then,
-// the record stays at format 8.
+// the log, whether this run wrote the worksheet, and of the items left,
+// how many it added to one written before, every answer there kept; or
+// none, once it has rewritten the lines, as many as Rewrote, and the record
+// moved on to format 9. Until then, the record stays at format 8.
 type OneOff struct {
-	Left  []Item
-	Wrote bool
+	Left    []Item
+	Wrote   bool
+	Added   int
+	Rewrote int
 }
 
 // Waits reports whether the one-off waits on its worksheet, so the record
 // stays at format 8.
 func (o OneOff) Waits() bool { return len(o.Left) > 0 }
+
+// Rewrites reports whether the one-off rewrote committed lines, as a move
+// that reached it and found none to rewrite didn't: false for none.
+func (o *OneOff) Rewrites() bool { return o != nil && o.Rewrote > 0 }
 
 // Waits reports whether the move waits on format 9's worksheet, so the
 // record stays at format 8, or moved to it alone.
@@ -85,8 +92,10 @@ func (r Report) Waits() bool { return r.OneOff != nil && r.OneOff.Waits() }
 // format 9 also makes that format's one-off rewrite of committed lines, with
 // git and the worksheet Worksheet9 (D55v7q): until nothing is left to fill
 // in, it moves the record to format 8 and no further, writing the worksheet
-// where there is none, which it never stages; once nothing is, it rewrites
-// the lines and deletes the worksheet, as OneOff says.
+// where there is none, or adding what the log asks that it lacks, which it
+// keeps out of git by the repository's own exclude file; once nothing is,
+// it rewrites the lines and deletes the worksheet, staging its removal
+// where git holds it, as OneOff says.
 func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error) {
 	var r Report
 	var removed []string
@@ -95,8 +104,16 @@ func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error
 		r, removed, err = m.migrate(ctx, p)
 		return err
 	})
-	if err != nil || r.From == r.To {
+	if err != nil {
 		return r, err
+	}
+	if r.Waits() {
+		if err := p.Git(m.Git).Exclude(ctx, Worksheet9); err != nil {
+			return r, fmt.Errorf("keep %s out of git: %w", Worksheet9, err)
+		}
+	}
+	if r.From == r.To {
+		return r, nil
 	}
 	r.Unstaged = m.stage(ctx, p, r.Changed, removed)
 	return r, nil
@@ -165,13 +182,13 @@ func (m Migrator) moveAcross(ctx context.Context, mv move, parts map[Part][]stri
 	if len(rw.left) == 0 {
 		mv.after.texts[record.LogPath] = rw.log
 		mv.applied = withDid(mv.applied, RewriteFormat, rw.did)
-		mv.oneOff = &OneOff{}
+		mv.oneOff = &OneOff{Rewrote: rw.lines}
 		if rw.sheeted {
 			mv.sheet = &atomicfile.File{Path: sheetAt, Remove: true}
 		}
 		return mv, nil
 	}
-	mv.oneOff = &OneOff{Left: rw.left, Wrote: rw.sheet != nil}
+	mv.oneOff = &OneOff{Left: rw.left, Wrote: rw.sheet != nil, Added: rw.added}
 	if rw.sheet != nil {
 		mv.sheet = &atomicfile.File{Path: sheetAt, Data: rw.sheet, Perm: atomicfile.PermOf(sheetAt)}
 	}
@@ -212,7 +229,9 @@ func withDid(applied []Applied, to int, did string) []Applied {
 // write writes mv: where it moves the record on, its log must load, and
 // every file it changed is written together, the worksheet's change last;
 // where it doesn't, the worksheet's change alone. It gives what it did,
-// and the files it removed.
+// and the files it removed to stage the removal of, the worksheet among
+// them where it removed it, as one staged by hand is left out of the
+// commit.
 func (m Migrator) write(ctx context.Context, mv move) (Report, []string, error) {
 	r := Report{From: mv.from, To: mv.to, OneOff: mv.oneOff}
 	if mv.from == mv.to {
@@ -245,6 +264,9 @@ func (m Migrator) write(ctx context.Context, mv move) (Report, []string, error) 
 	}
 	writes, removes = tracked(writes), tracked(removes)
 	r.Applied, r.Changed = mv.applied, slices.Concat(writes, removes, []string{settings.File})
+	if mv.sheet != nil && mv.sheet.Remove {
+		removes = append(removes, Worksheet9)
+	}
 	return r, removes, nil
 }
 

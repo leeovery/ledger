@@ -5,6 +5,7 @@ package check
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -300,5 +301,25 @@ func TestAMergeOfTheMigrationMayNotRewriteTheBranchsOwnLines(t *testing.T) {
 	want := []Finding{{File: logPath, Line: 4, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}
 	if got := f.problems(Index()); !reflect.DeepEqual(got, want) {
 		t.Errorf("Check(index) of the merge rewriting the branch's own line = %+v, want %+v", got, want)
+	}
+}
+
+// A teammate's worksheet, written while the record waited at format 8, is
+// left over once a pull brings the migration in: reported, never refused.
+func TestALeftoverWorksheetAtFormat9IsReported(t *testing.T) {
+	f := atFormat8(t)
+	f.migrate(f.signOffMigrated + f.readCodeMigrate)
+	f.commit()
+	f.write(".ledger/migrate-9.toml", "# written while the record waited\n")
+	f.write(".git/info/exclude", "/.ledger/migrate-9.toml\n")
+	leftover := Finding{File: ".ledger/migrate-9.toml", Text: "is left over from format 9's one-off migration, which is done: delete it"}
+
+	r := f.check(WorkingTree())
+
+	if len(r.Problems) != 0 || !slices.Contains(r.Reports, leftover) {
+		t.Errorf("Check(working tree) = problems %+v, reports %+v; want none, and %+v reported", r.Problems, r.Reports, leftover)
+	}
+	if r := f.check(Index()); slices.Contains(r.Reports, leftover) {
+		t.Errorf("Check(index) reports %+v, want nothing of a worksheet git doesn't hold", r.Reports)
 	}
 }

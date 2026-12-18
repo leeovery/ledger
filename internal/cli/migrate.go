@@ -116,7 +116,7 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join
 		writeWorksheetLeft(out, *r.OneOff)
 		return out.err
 	}
-	if r.OneOff != nil {
+	if r.OneOff.Rewrites() {
 		out.say("%s", oneOffNotice)
 	}
 	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
@@ -155,7 +155,7 @@ func writeMoved(out *lines, r migrate.Report, ignored []ignores.Ignored, workflo
 	}
 	switch {
 	case r.Waits():
-	case r.OneOff != nil:
+	case r.OneOff.Rewrites():
 		out.say("then merge this commit into each branch made before it, before that branch merges back, and never run ledger migrate on such a branch: " +
 			"two branches each moving to format 9 can't merge, as each rewrote committed lines")
 	default:
@@ -171,19 +171,27 @@ const oneOffNotice = "this rewrite of committed lines is a one-off for format 9,
 // writeWorksheetLeft prints that the move to format 9 waits on its
 // worksheet: the items left, and what to do.
 func writeWorksheetLeft(out *lines, o migrate.OneOff) {
-	if o.Wrote {
+	switch {
+	case o.Added > 0:
+		out.say("format 9 waits on %s: added %s the log now asks, keeping each answer given, which leaves %s to fill in",
+			migrate.Worksheet9, things(o.Added), things(len(o.Left)))
+	case o.Wrote:
 		out.say("format 9 waits on its one-off rewrite of committed lines: wrote %s, left uncommitted, asking %s of the log for you to judge",
 			migrate.Worksheet9, things(len(o.Left)))
-	} else {
+	default:
 		out.say("format 9 waits on %s, which leaves %s to fill in", migrate.Worksheet9, things(len(o.Left)))
 	}
 	for _, i := range o.Left {
 		out.say("left: %s: %s", i.Where(), i.Question())
 	}
-	out.say("next: fill in each item %s asks, reading the line it names, then run ledger migrate again; until then the record stays at format %d, "+
-		"commit nothing, and every other command says to run ledger migrate", migrate.Worksheet9, migrate.RewriteFormat-1)
+	out.say("next: %s", worksheetNext)
 	out.say("%s", oneOffNotice)
 }
+
+// worksheetNext is what to do while the move to format 9 waits on its
+// worksheet.
+var worksheetNext = fmt.Sprintf("fill in each item %s asks, reading the line it names, then run ledger migrate again; until then the record stays at format %d, "+
+	"commit nothing, and every other command says to run ledger migrate", migrate.Worksheet9, migrate.RewriteFormat-1)
 
 // things counts n things a worksheet asks.
 func things(n int) string {
@@ -245,13 +253,18 @@ type MigrateResult struct {
 
 // OneOffMigrate is where format 9's one-off rewrite of committed lines
 // stands, where the move reached it: the worksheet it waits on, whether
-// this run wrote it, and each item it leaves, left out once the lines are
-// rewritten; and that the rewrite is a one-off.
+// this run wrote it, how many items it added to one written before, each
+// item it leaves, and what to do next, left out once the lines are
+// rewritten; then how many lines it rewrote; and that the rewrite is a
+// one-off, left out where it rewrote none.
 type OneOffMigrate struct {
 	Worksheet string     `json:"worksheet,omitzero"`
 	Wrote     bool       `json:"wrote,omitzero"`
+	Added     int        `json:"added,omitzero"`
 	Left      []LeftItem `json:"left,omitzero"`
-	Notice    string     `json:"notice"`
+	Next      string     `json:"next,omitzero"`
+	Rewrote   int        `json:"rewrote,omitzero"`
+	Notice    string     `json:"notice,omitzero"`
 }
 
 // LeftItem is an item format 9's worksheet leaves to fill in: the line of
@@ -292,9 +305,12 @@ func oneOffResult(o *migrate.OneOff) *OneOffMigrate {
 	if o == nil {
 		return nil
 	}
-	out := &OneOffMigrate{Wrote: o.Wrote, Notice: oneOffNotice}
+	out := &OneOffMigrate{Wrote: o.Wrote, Added: o.Added, Rewrote: o.Rewrote}
 	if o.Waits() {
-		out.Worksheet = migrate.Worksheet9
+		out.Worksheet, out.Next = migrate.Worksheet9, worksheetNext
+	}
+	if o.Waits() || o.Rewrites() {
+		out.Notice = oneOffNotice
 	}
 	for _, i := range o.Left {
 		out.Left = append(out.Left, LeftItem{Line: i.Line, Entry: i.Entry, Asks: string(i.Ask), Path: i.Path, Question: i.Question()})

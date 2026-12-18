@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -26,8 +24,9 @@ type Ask string
 // What the worksheet asks.
 const (
 	// AskSignOff asks the commit of a sign-off or a scrapping the migration
-	// couldn't find in its text: a decision naming specs, or one whose text
-	// gives where a spec was last.
+	// couldn't find in its text: a decision naming specs whose title or text
+	// says it signed one off or scrapped it, or one whose text gives where a
+	// spec was last.
 	AskSignOff Ask = "signoff"
 	// AskNote asks the commits a note on a decision no spec cites names as
 	// where the decision was built, or that it names none.
@@ -56,11 +55,13 @@ func (i Item) Where() string {
 func (i Item) Question() string {
 	switch i.Ask {
 	case AskSignOff:
-		return "a sign-off or a scrapping: commits, the commit its spec was agreed at or last held at, or none = true"
+		return "a sign-off or a scrapping, as its title or text says: commits, a commit holding its spec, the one it was agreed at or, " +
+			"for a scrapping, the last that held it; or none = true where it signs off or scraps no spec"
 	case AskNote:
 		return "a note on a decision no spec cites: commits, where the decision was built, or none = true where it names no build"
 	case AskEvidence:
-		return "evidence " + i.Path + ": kind, artefact or code, and for code, its commits"
+		return "evidence " + i.Path + ": kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; " +
+			"code not committed yet is an artefact"
 	}
 	return string(i.Ask)
 }
@@ -145,41 +146,50 @@ const worksheetHeader = `# The worksheet of Ledger's migration to format 9: a on
 # Each item names its line of .ledger/record.jsonl, and the entry on it: read
 # the line, then fill the item in. Give each commit by its hash.
 #
-# - signoff: a decision naming a spec, or a scrapping, whose commit wasn't
-#   found in its text. commits = ["<hash>"], the commit its spec was agreed
-#   at, or for a scrapping the last that held it; or none = true, where it is
-#   neither.
+# - signoff: a decision naming a spec whose title or text says it signed
+#   the spec off or scrapped it, as "Sign off specs/<name>.md" or
+#   "specs/<name>.md is scrapped" do, whose commit wasn't found in its text.
+#   commits = ["<hash>"], a commit holding the spec: the one it was agreed
+#   at, or for a scrapping the last that held it. none = true, where the
+#   decision neither signs a spec off nor scraps one.
 # - note: a note on a decision no spec cites. commits, the commits on the
 #   default branch where the decision was built, where the note says it was
 #   built; or none = true, where it doesn't.
 # - evidence: a path outside .ledger/ an entry gives as evidence. kind =
 #   "artefact", for a doc, a history or frozen file, data or an image, which
 #   stays in evidence; or kind = "code", config included, which leaves
-#   evidence for commits. commits holds the commit that first held the
-#   entry's line, where there is one: for code, keep it or change it.
+#   evidence for commits. For code, give the commit the code was read at
+#   where the entry's own text names it; else keep the suggestion, the
+#   commit that recorded the entry's line. Code not committed yet stays a
+#   path: give it kind = "artefact", as nothing is committed while the
+#   migration waits.
 #
 # Then run ledger migrate again. Leave this file uncommitted: the migration
 # deletes it.
 
 `
 
-// encodeWorksheet is the worksheet asking items, in order, each evidence
-// item's commits suggested by suggest, which gives the commit that first
-// held a line, by its number, or "".
-func encodeWorksheet(items []Item, suggest func(line int) string) ([]byte, error) {
+// encodeWorksheet is the worksheet asking items, in order, each as answers
+// answers it, where it does; else unfilled, an evidence item's commits
+// suggested by suggest, which gives the commit that first held a line, by
+// its number, or "".
+func encodeWorksheet(items []Item, answers map[Item]answer, suggest func(line int) string) ([]byte, error) {
 	var sheet sheetTOML
 	for _, i := range items {
+		a, ok := answers[i]
+		if !ok && i.Ask == AskEvidence {
+			if c := suggest(i.Line); c != "" {
+				a.commits = []string{c}
+			}
+		}
+		commits := append([]string{}, a.commits...)
 		switch i.Ask {
 		case AskSignOff:
-			sheet.SignOff = append(sheet.SignOff, answerTOML{Line: i.Line, Entry: i.Entry, Commits: []string{}})
+			sheet.SignOff = append(sheet.SignOff, answerTOML{Line: i.Line, Entry: i.Entry, Commits: commits, None: a.none})
 		case AskNote:
-			sheet.Note = append(sheet.Note, answerTOML{Line: i.Line, Entry: i.Entry, Commits: []string{}})
+			sheet.Note = append(sheet.Note, answerTOML{Line: i.Line, Entry: i.Entry, Commits: commits, None: a.none})
 		case AskEvidence:
-			commits := []string{}
-			if c := suggest(i.Line); c != "" {
-				commits = append(commits, c)
-			}
-			sheet.Evidence = append(sheet.Evidence, evidenceTOML{Line: i.Line, Entry: i.Entry, Path: i.Path, Commits: commits})
+			sheet.Evidence = append(sheet.Evidence, evidenceTOML{Line: i.Line, Entry: i.Entry, Path: i.Path, Kind: string(a.kind), Commits: commits})
 		}
 	}
 	var out bytes.Buffer
@@ -228,24 +238,8 @@ func readWorksheet(text []byte) (map[Item]answer, error) {
 	return answers, errors.Join(errs...)
 }
 
-// unmatched is why answers, the worksheet's, aren't for items, those the
-// record asks now, where they aren't: the first item either holds that the
-// other lacks. A record changed since the worksheet was written, as by a
-// pull, has it written afresh.
-func unmatched(items []Item, answers map[Item]answer) error {
-	for _, i := range items {
-		if _, ok := answers[i]; !ok {
-			return worksheetStale("it lacks " + i.Where() + ", " + i.Question())
-		}
-	}
-	for _, i := range slices.SortedFunc(maps.Keys(answers), byLine) {
-		if !slices.Contains(items, i) {
-			return worksheetStale("it holds " + i.Where() + ", which the record doesn't ask")
-		}
-	}
-	return nil
-}
-
+// worksheetStale is the error of a worksheet that no longer fits the
+// record, why saying where.
 func worksheetStale(why string) error {
 	return fmt.Errorf("%s doesn't match the record: %s; delete it and run ledger migrate again, which writes it afresh", Worksheet9, why)
 }

@@ -3,6 +3,7 @@ package migrate
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -23,24 +24,32 @@ type oneOff struct {
 }
 
 // rewrite is what the one-off makes of the log: rewritten, what it did,
-// and whether it read a worksheet, to delete, once nothing is left to fill
-// in; else the items left, and the worksheet to write, where it writes one.
+// how many lines it rewrote, and whether it read a worksheet, to delete,
+// once nothing is left to fill in; else the items left, and the worksheet
+// to write, where it writes one, with how many items it adds to one
+// written before.
 type rewrite struct {
 	log     []byte
 	did     string
+	lines   int
 	sheeted bool
 	left    []Item
 	sheet   []byte
+	added   int
 }
 
 // plan is the one-off over log, the log as format 8 leaves it, given sheet,
 // the worksheet's text, nil where there is none. With nothing needing
 // judgement, or sheet answering all of it, the log is rewritten. Else the
-// items left are named, and where there was no worksheet, one is written,
-// each evidence item suggesting the commit that first held its line, where
-// HEAD holds the log at format 8, as read here. Its error is a log that
-// doesn't read, git failing, or a worksheet that doesn't read, doesn't match
-// what the record asks, or names a commit the repository doesn't hold.
+// items left are named; and where the log asks an item sheet lacks, as
+// where there is no worksheet, or the log has gained lines since it was
+// written, the worksheet is written with every answer sheet gives kept,
+// each evidence item new to it suggesting the commit that first held its
+// line, where HEAD holds the log at format 8, as read here. Its error is a
+// log that doesn't read, git failing, or a worksheet that doesn't read,
+// answers an item on a line that no longer holds its entry, or gives a
+// commit the repository doesn't hold, or a sign-off's that holds none of
+// its specs.
 func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	lines, err := record.ParseLog(log, o.ks)
 	if err != nil {
@@ -52,20 +61,27 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	}
 	items := o.items(lines, settled)
 	answers := map[Item]answer{}
-	switch {
-	case sheet != nil:
+	if sheet != nil {
 		if answers, err = readWorksheet(sheet); err != nil {
 			return rewrite{}, err
 		}
-		if err := unmatched(items, answers); err != nil {
+		if err := o.stale(lines, items, answers); err != nil {
 			return rewrite{}, err
 		}
-	case len(items) > 0:
-		return o.firstSheet(ctx, items)
 	}
 	left, err := unfilled(items, answers)
-	if err != nil || len(left) > 0 {
-		return rewrite{left: left}, err
+	if err != nil {
+		return rewrite{}, err
+	}
+	if fresh := missing(items, answers); len(fresh) > 0 {
+		r, err := o.sheetWith(ctx, items, answers, left)
+		if sheet != nil {
+			r.added = len(fresh)
+		}
+		return r, err
+	}
+	if len(left) > 0 {
+		return rewrite{left: left}, nil
 	}
 	edits, n, err := o.edits(ctx, lines, settled, items, answers)
 	if err != nil {
@@ -76,17 +92,49 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 		return rewrite{}, err
 	}
 	n.sheeted = sheet != nil
-	return rewrite{log: rewritten, did: n.did(), sheeted: n.sheeted}, nil
+	return rewrite{log: rewritten, did: n.did(), lines: n.lines, sheeted: n.sheeted}, nil
 }
 
-// firstSheet is the worksheet asking items, none yet filled in.
-func (o oneOff) firstSheet(ctx context.Context, items []Item) (rewrite, error) {
+// sheetWith is the worksheet asking items, with answers kept, left being
+// the items it leaves to fill in.
+func (o oneOff) sheetWith(ctx context.Context, items []Item, answers map[Item]answer, left []Item) (rewrite, error) {
 	suggest, err := o.suggestions(ctx)
 	if err != nil {
 		return rewrite{}, err
 	}
-	sheet, err := encodeWorksheet(items, suggest)
-	return rewrite{left: items, sheet: sheet}, err
+	sheet, err := encodeWorksheet(items, answers, suggest)
+	return rewrite{left: left, sheet: sheet}, err
+}
+
+// missing are the items of items answers holds none for, in order.
+func missing(items []Item, answers map[Item]answer) []Item {
+	var out []Item
+	for _, i := range items {
+		if _, ok := answers[i]; !ok {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// stale is why answers, the worksheet's, no longer fit lines, the log,
+// where they don't: an item the log no longer asks whose line no longer
+// holds its entry, or for evidence, its path. The log only grows, so a
+// line keeps its entry; one that doesn't was rewritten since. An item the
+// log no longer asks, whose line still holds it, as a note on a decision a
+// spec now cites, is passed over.
+func (o oneOff) stale(lines []record.Line, items []Item, answers map[Item]answer) error {
+	byNum := byLineNum(lines)
+	for _, i := range slices.SortedFunc(maps.Keys(answers), byLine) {
+		if slices.Contains(items, i) {
+			continue
+		}
+		e, ok := byNum[i.Line]
+		if !ok || o.entryName(e) != i.Entry || i.Ask == AskEvidence && !slices.Contains(e.Evidence, i.Path) {
+			return worksheetStale(fmt.Sprintf("%s:%d doesn't hold %s", record.LogPath, i.Line, i.Entry))
+		}
+	}
+	return nil
 }
 
 // unfilled are the items of items answers leaves unfilled, in order.
@@ -134,10 +182,46 @@ func claimsOf(e record.Entry) []claim {
 	return out
 }
 
-// signOffLike reports whether e is a decision that may sign a spec off or
-// scrap one: it names specs, or its text gives where a spec was last.
+// byLineNum are the entries of lines, by their line's number.
+func byLineNum(lines []record.Line) map[int]record.Entry {
+	out := make(map[int]record.Entry, len(lines))
+	for _, l := range lines {
+		out[l.Num] = l.Entry
+	}
+	return out
+}
+
+// signsOff reads a title or a text that says a spec was signed off or
+// scrapped, as the practice writes a sign-off, "Sign off
+// specs/<name>.md", and a scrapping, "specs/<name>.md is scrapped".
+var signsOff = regexp.MustCompile(`(?i)\b(sign(s|ed|ing)?[ -]off|scrap(s|ped|ping)?)\b`)
+
+// signOffLike reports whether e is a decision that signs a spec off or
+// scraps one: it names specs, and its title or text says it signed one off
+// or scrapped it; or its text gives where a spec was last.
 func signOffLike(e record.Entry) bool {
-	return e.Type == record.TypeDecision && (len(e.Specs) > 0 || lastAt.MatchString(e.Text))
+	if e.Type != record.TypeDecision {
+		return false
+	}
+	return len(e.Specs) > 0 && (signsOff.MatchString(e.Title) || signsOff.MatchString(e.Text)) || len(lastSpecs(e)) > 0
+}
+
+// specsOf are the specs e, a decision, signs off or scraps: those it
+// names, then those its text gives where they were last.
+func specsOf(e record.Entry) []record.SpecName {
+	return slices.Concat(e.Specs, lastSpecs(e))
+}
+
+// lastSpecs are the specs e's text gives where they were last, as a
+// scrapping gave it before format 9.
+func lastSpecs(e record.Entry) []record.SpecName {
+	var out []record.SpecName
+	for _, m := range lastAt.FindAllStringSubmatch(e.Text, -1) {
+		if n, ok := record.SpecNameOf(m[1]); ok {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // settle is what the one-off settles itself (D798ts): the commits each
@@ -349,7 +433,8 @@ type tally struct {
 // its line: the commits settled gives first, then those answers gives each
 // item, in the items' order, each resolved to its full hash; and what it
 // made, counted. Its error is a commit answers gives that the repository
-// doesn't hold.
+// doesn't hold, or that a sign-off or a scrapping is given and that holds
+// none of its specs.
 func (o oneOff) edits(ctx context.Context, lines []record.Line, settled map[int][]record.Commit, items []Item, answers map[Item]answer) (map[int]*edit, tally, error) {
 	var given []string
 	for _, i := range items {
@@ -393,7 +478,51 @@ func (o oneOff) edits(ctx context.Context, lines []record.Line, settled map[int]
 			n.code++
 		}
 	}
+	if err := o.holdTheirSpecs(ctx, lines, items, answers, full); err != nil {
+		return nil, tally{}, err
+	}
 	return edits, n, nil
+}
+
+// holdTheirSpecs is why a commit answers gives a sign-off or a scrapping of
+// items, by its full hash as full gives it, is none of its, where one
+// isn't: it holds none of the specs the decision on its line of lines signs
+// off or scraps, live or built, as settle asks of a commit its text gives.
+// git is asked once.
+func (o oneOff) holdTheirSpecs(ctx context.Context, lines []record.Line, items []Item, answers map[Item]answer, full map[string]record.Commit) error {
+	type given struct {
+		item  Item
+		hash  string
+		specs []record.SpecName
+	}
+	entries := byLineNum(lines)
+	var all []given
+	var names []string
+	for _, i := range items {
+		if i.Ask != AskSignOff {
+			continue
+		}
+		for _, h := range answers[i].commits {
+			g := given{item: i, hash: h, specs: specsOf(entries[i.Line])}
+			all = append(all, g)
+			names = append(names, specObjects(full[h], g.specs)...)
+		}
+	}
+	held, err := o.holds(ctx, names)
+	if err != nil {
+		return err
+	}
+	for _, g := range all {
+		if !slices.ContainsFunc(specObjects(full[g.hash], g.specs), func(n string) bool { return held[n] }) {
+			paths := make([]string, len(g.specs))
+			for i, n := range g.specs {
+				paths[i] = n.Live()
+			}
+			return fmt.Errorf("%s: %s, %s, names commit %s, which holds none of %s, live or built: give the commit its spec was agreed at, or for a scrapping the last that held it",
+				Worksheet9, g.item.Where(), g.item.Ask, g.hash, record.AndList(paths))
+		}
+	}
+	return nil
 }
 
 // resolved are given, the commits the worksheet gives item, each by its

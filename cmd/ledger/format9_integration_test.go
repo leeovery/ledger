@@ -107,8 +107,13 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	if again := f.mustLedger("migrate"); !strings.HasPrefix(again, "format 9 waits on .ledger/migrate-9.toml, which leaves 3 things to fill in\n") {
 		t.Errorf("ledger migrate again, nothing filled in = %q, want it to name what's left", again)
 	}
+	f.git("add", "-A")
+	if staged := f.git("diff", "--cached", "--name-only"); staged != "" {
+		t.Errorf("git add -A while the worksheet waits staged %q, want nothing, the worksheet kept out of git", staged)
+	}
 
 	f.fill()
+	f.git("add", "-f", worksheet)
 	done := f.mustLedger("migrate")
 
 	if !strings.Contains(done, "migrated the record from format 8 to format 9\n") || !strings.Contains(done, "a one-off for format 9, agreed by Lee") {
@@ -121,6 +126,9 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	}
 	if _, err := os.Stat(filepath.Join(f.root, worksheet)); err == nil {
 		t.Errorf("the migration left %s", worksheet)
+	}
+	if staged := f.git("diff", "--cached", "--name-only"); staged != ".ledger.toml\n.ledger/record.jsonl\n" {
+		t.Errorf("the migration staged %q, want the settings and the log, the worksheet staged by hand taken out", staged)
 	}
 	if out, err := f.gitMay("commit", "-q", "-m", "migrate to format 9"); err != nil || out != "" {
 		t.Fatalf("git commit of the migration = %v, %q; want the pre-commit check to pass, saying nothing", err, out)

@@ -83,7 +83,7 @@ func edited(out string) []Edit {
 		ids := strings.Fields(line)
 		inHunk = strings.HasPrefix(line, "@@") && len(edits) > 0
 		if len(ids) > 0 && allHashes(ids) {
-			edits = append(edits, Edit{Parented: Parented{Commit: ids[0], Parents: ids[1:]}})
+			edits = append(edits, Edit{Commit: ids[0], Parents: ids[1:]})
 		}
 	}
 	return edits
