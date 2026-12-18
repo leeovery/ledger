@@ -231,7 +231,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 			return Result{Problems: []Finding{problem.finding()}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 		}
 	}
-	held, err := lineageOf(ctx, rd, v, s)
+	held, err := lineageOf(ctx, rd, v, s, func() ([]string, error) { return c.madeOf(ctx, repo, v, s) })
 	if err != nil {
 		return Result{}, err
 	}
@@ -260,6 +260,10 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	back, err := movedBack(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
 	b, err := c.brought(ctx, repo, v, s)
 	if err != nil {
 		return Result{}, err
@@ -268,7 +272,7 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		v.plain = nil // the commit that stored the line is named, with how to rewrite it
 	}
 	return Result{
-		Problems:   slices.Concat(v.plain, b.plain, accessProblems, crossed, b.crossed, found.problems),
+		Problems:   slices.Concat(v.plain, b.plain, back, accessProblems, crossed, b.crossed, found.problems),
 		Reports:    slices.Concat(accessReports, found.reports, ignored, hooks),
 		Format:     v.format,
 		Encrypted:  v.p.Settings.Encrypt,

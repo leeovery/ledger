@@ -39,18 +39,21 @@ func (r Repo) LineCommits(ctx context.Context, rev, path string, past []string) 
 	return blamed(string(out)), nil
 }
 
-// Edit is what a commit changed in a file: the commit's full id, and the
-// lines it removed and those it added, in order, each without its line end.
+// Edit is what a commit changed in a file: the commit and its parents, and
+// the lines it removed and those it added, in order, each without its line
+// end.
 type Edit struct {
-	Commit         string
+	Parented
 	Removed, Added []string
 }
 
-// Edits are what each commit rev holds changed in the file at path, from
-// the repository's root, newest first, read from git log in one run. A
-// merge is left out, as git log shows none of its changes.
-func (r Repo) Edits(ctx context.Context, rev, path string) ([]Edit, error) {
-	args := []string{"log", "-p", "-U0", "--format=%H", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--end-of-options", rev, "--"}
+// Edits are what each commit revs hold changed in the file at path, from
+// the repository's root, newest first, read from git log in one run, every
+// side of a merge followed. A merge is listed with no lines, as git log
+// shows none of its changes.
+func (r Repo) Edits(ctx context.Context, revs []string, path string) ([]Edit, error) {
+	args := []string{"log", "--full-history", "-p", "-U0", "--format=%H %P", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--end-of-options"}
+	args = append(append(args, revs...), "--")
 	out, err := r.git(ctx, append(args, pathspecs([]string{path})...)...)
 	if err != nil {
 		return nil, err
@@ -58,33 +61,42 @@ func (r Repo) Edits(ctx context.Context, rev, path string) ([]Edit, error) {
 	return edited(string(out)), nil
 }
 
-// edited reads git log -p -U0 --format=%H's answer: each commit's id on a
-// line of its own, then its diff, whose headers run to its first hunk's
-// @@ line, and whose hunks each give a line removed after a "-", and one
-// added after a "+".
+// edited reads git log -p -U0 --format="%H %P"'s answer: each commit's id
+// and its parents' on a line of their own, then its diff, whose hunks each
+// follow an @@ line, a line removed after a "-", one added after a "+", and
+// git's note of a missing line end after a backslash.
 func edited(out string) []Edit {
 	var edits []Edit
 	inHunk := false
 	for line := range strings.Lines(out) {
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-		switch {
-		case isHash(line):
-			edits = append(edits, Edit{Commit: line})
-			inHunk = false
-		case strings.HasPrefix(line, "diff "):
-			inHunk = false
-		case strings.HasPrefix(line, "@@"):
-			inHunk = true
-		case !inHunk || len(edits) == 0:
-		case strings.HasPrefix(line, "-"):
+		if inHunk && line != "" && strings.ContainsRune("-+\\", rune(line[0])) {
 			e := &edits[len(edits)-1]
-			e.Removed = append(e.Removed, line[1:])
-		case strings.HasPrefix(line, "+"):
-			e := &edits[len(edits)-1]
-			e.Added = append(e.Added, line[1:])
+			switch line[0] {
+			case '-':
+				e.Removed = append(e.Removed, line[1:])
+			case '+':
+				e.Added = append(e.Added, line[1:])
+			}
+			continue
+		}
+		ids := strings.Fields(line)
+		inHunk = strings.HasPrefix(line, "@@") && len(edits) > 0
+		if len(ids) > 0 && allHashes(ids) {
+			edits = append(edits, Edit{Parented: Parented{Commit: ids[0], Parents: ids[1:]}})
 		}
 	}
 	return edits
+}
+
+// allHashes reports whether each of ids is an object's full id.
+func allHashes(ids []string) bool {
+	for _, id := range ids {
+		if !isHash(id) {
+			return false
+		}
+	}
+	return true
 }
 
 // blamed reads git blame --porcelain's answer: each line's header, its

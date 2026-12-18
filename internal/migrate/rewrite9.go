@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/settings"
 )
 
 // RewriteFormat is the format whose migration rewrote committed lines of the
@@ -22,11 +24,52 @@ func CrossesRewrite(from, to int) bool {
 	return project.Older(from, RewriteFormat) && !project.Older(to, RewriteFormat)
 }
 
+// FormatChange is what a commit did to the format the settings name: the
+// commit and its parents, the format it named before, From, 0 where it
+// named none, and the format it names after, To.
+type FormatChange struct {
+	git.Parented
+	From, To int
+}
+
+// Moved reports whether the commit moved the format from one to another,
+// rather than first naming one.
+func (c FormatChange) Moved() bool { return c.From != 0 && c.From != c.To }
+
+// FormatChanges are the commits of edits, each a commit's edit to the
+// settings, that set the format they name, in order: a merge, whose
+// changes git shows none of, is never among them.
+func FormatChanges(edits []git.Edit) []FormatChange {
+	var changes []FormatChange
+	for _, e := range edits {
+		to, sets := formatIn(e.Added)
+		if !sets {
+			continue
+		}
+		from, _ := formatIn(e.Removed)
+		changes = append(changes, FormatChange{Parented: e.Parented, From: from, To: to})
+	}
+	return changes
+}
+
+// formatIn is the format the first of lines, lines of the settings, to
+// name one names, and whether one does.
+func formatIn(lines []string) (int, bool) {
+	for _, l := range lines {
+		if format, ok := settings.FormatOf([]byte(l)); ok {
+			return format, true
+		}
+	}
+	return 0, false
+}
+
 // Rewrites reports whether now is old, a committed line of the log, as
-// format 9's migration may rewrite it: differing only by gaining commits,
-// those it held kept first, and by losing paths from its evidence, each
-// outside .ledger/, as code is, the rest kept in order; every other field,
-// compared decoded, the same.
+// format 9's migration may rewrite it: gaining a commit, or losing a path
+// from its evidence, or both, and differing by nothing else; the commits it
+// held kept first, each path it loses outside .ledger/, as code is, the
+// rest kept in order, and every other field, compared decoded, the same. A
+// line written afresh with nothing gained or lost, its fields reordered or
+// spaced otherwise, is no rewrite.
 func Rewrites(old, now string, ks record.Kinds) bool {
 	o, ok := parsedLine(old, ks)
 	if !ok || old == now {
@@ -115,7 +158,9 @@ func parsedLine(l string, ks record.Kinds) (rewritable, bool) {
 // rewrites reports whether n is o as format 9's migration may rewrite it,
 // as Rewrites says.
 func rewrites(o, n rewritable) bool {
-	return o.raw != n.raw && o.rest == n.rest &&
+	gains := len(n.entry.Commits) > len(o.entry.Commits)
+	loses := len(n.entry.Evidence) < len(o.entry.Evidence)
+	return (gains || loses) && o.rest == n.rest &&
 		len(n.entry.Commits) >= len(o.entry.Commits) && slices.Equal(n.entry.Commits[:len(o.entry.Commits)], o.entry.Commits) &&
 		losesCodeAlone(o.entry.Evidence, n.entry.Evidence)
 }

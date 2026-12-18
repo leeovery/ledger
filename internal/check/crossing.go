@@ -79,6 +79,20 @@ func (c Checker) sidesOf(ctx context.Context, repo git.Repo, v subjectView, s Su
 	return repo.MergeSides(ctx, action)
 }
 
+// madeOf are the commits whose history is the subject s's own, v its view:
+// a commit itself; or HEAD, the tip, and the commits a merge under way
+// joins, as crossing finds them.
+func (c Checker) madeOf(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]string, error) {
+	if s.isCommit() {
+		return []string{v.tip}, nil
+	}
+	sides, merge, err := c.sidesOf(ctx, repo, v, s)
+	if err != nil || !merge {
+		return []string{v.tip}, err
+	}
+	return sides.Commits(), nil
+}
+
 // UnrotatedSent is the first of the merge commits a push sends, as
 // git.MergesSent finds them, whose access judgeMerge refuses, each judged
 // by its own settings, with how to undo it on s's ref: so a merge made past

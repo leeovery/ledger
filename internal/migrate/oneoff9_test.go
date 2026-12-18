@@ -29,9 +29,9 @@ const (
 // project at8 makes, the newest commit first: movedTo8 moving the format
 // from 7 to 8; a commit turning encryption on; and the commit making the
 // settings, at format 7.
-const settingsEdits = movedTo8 + "\n\ndiff --git a/.ledger.toml b/.ledger.toml\n--- a/.ledger.toml\n+++ b/.ledger.toml\n" +
+const settingsEdits = movedTo8 + " 8888888888888888888888888888888888888888\n\ndiff --git a/.ledger.toml b/.ledger.toml\n--- a/.ledger.toml\n+++ b/.ledger.toml\n" +
 	"@@ -1 +1 @@\n-format = 7\n+format = 8\n" +
-	"8888888888888888888888888888888888888888\n\ndiff --git a/.ledger.toml b/.ledger.toml\n--- a/.ledger.toml\n+++ b/.ledger.toml\n" +
+	"8888888888888888888888888888888888888888 7777777777777777777777777777777777777777\n\ndiff --git a/.ledger.toml b/.ledger.toml\n--- a/.ledger.toml\n+++ b/.ledger.toml\n" +
 	"@@ -1,0 +2 @@ format = 7\n+encrypt = true\n" +
 	"7777777777777777777777777777777777777777\n\ndiff --git a/.ledger.toml b/.ledger.toml\nnew file mode 100644\n--- /dev/null\n+++ b/.ledger.toml\n" +
 	"@@ -0,0 +1 @@\n+format = 7\n"
@@ -74,7 +74,7 @@ func at8(t *testing.T, lines ...string) (project.Project, *stager) {
 		Tree(laterCode, map[string]string{"main.go": "package main\n"}).
 		Tree(headAt8, map[string]string{settings.File: "format = 8\n", logFile: log}).
 		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", headAt8+"\n").
-		Stdout("log -p -U0 --format=%H --no-color --no-ext-diff --no-textconv --no-renames --end-of-options "+headAt8+" -- :(top,literal).ledger.toml", settingsEdits).
+		Stdout("log --full-history -p -U0 --format=%H %P --no-color --no-ext-diff --no-textconv --no-renames --end-of-options "+headAt8+" -- :(top,literal).ledger.toml", settingsEdits).
 		Stdout("blame --porcelain --ignore-rev "+movedTo8+" "+headAt8+" -- "+logFile, blameOf(len(lines)))
 	return p, s
 }

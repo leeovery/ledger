@@ -13,6 +13,7 @@ const (
 	firstCommit  = "1111111111111111111111111111111111111111"
 	secondCommit = "2222222222222222222222222222222222222222"
 	thirdCommit  = "3333333333333333333333333333333333333333"
+	fourthCommit = "4444444444444444444444444444444444444444"
 )
 
 // porcelain is git blame --porcelain's answer for a file of three lines,
@@ -54,11 +55,11 @@ func TestLineCommitsReadsEachLinesCommitFromOneBlame(t *testing.T) {
 	}
 }
 
-// edits is git log -p -U0's answer for three commits changing a file, the
+// edits is git log -p -U0's answer for four commits changing a file, the
 // newest first: one changing a line, beside a line removed that reads like
-// a diff's header; one adding a line with no line end; and the one making
-// the file.
-const edits = firstCommit + "\n\n" +
+// a diff's header; a merge, which git shows no lines of; one adding a line
+// with no line end; and the one making the file.
+const edits = firstCommit + " " + secondCommit + "\n\n" +
 	"diff --git a/.ledger.toml b/.ledger.toml\n" +
 	"index 9eaaa64..1098a5d 100644\n" +
 	"--- a/.ledger.toml\n" +
@@ -67,7 +68,8 @@ const edits = firstCommit + "\n\n" +
 	"-format = 6\n" +
 	"--- old\n" +
 	"+format = 7\n" +
-	secondCommit + "\n\n" +
+	fourthCommit + " " + secondCommit + " " + thirdCommit + "\n\n" +
+	secondCommit + " " + thirdCommit + "\n\n" +
 	"diff --git a/.ledger.toml b/.ledger.toml\n" +
 	"index 25458e5..9eaaa64 100644\n" +
 	"--- a/.ledger.toml\n" +
@@ -86,17 +88,18 @@ const edits = firstCommit + "\n\n" +
 	"+-- old\n"
 
 func TestEditsReadsWhatEachCommitChangedFromOneLog(t *testing.T) {
-	fake := gittest.New().Stdout("log -p -U0 --format=%H --no-color --no-ext-diff --no-textconv --no-renames --end-of-options HEAD -- :(top,literal).ledger.toml", edits)
+	fake := gittest.New().Stdout("log --full-history -p -U0 --format=%H %P --no-color --no-ext-diff --no-textconv --no-renames --end-of-options HEAD MERGE_HEAD -- :(top,literal).ledger.toml", edits)
 
-	got, err := git.Repo{Runner: fake}.Edits(t.Context(), "HEAD", ".ledger.toml")
+	got, err := git.Repo{Runner: fake}.Edits(t.Context(), []string{"HEAD", "MERGE_HEAD"}, ".ledger.toml")
 
 	want := []git.Edit{
-		{Commit: firstCommit, Removed: []string{"format = 6", "-- old"}, Added: []string{"format = 7"}},
-		{Commit: secondCommit, Added: []string{"encrypt = true"}},
-		{Commit: thirdCommit, Added: []string{"format = 6", "-- old"}},
+		{Parented: git.Parented{Commit: firstCommit, Parents: []string{secondCommit}}, Removed: []string{"format = 6", "-- old"}, Added: []string{"format = 7"}},
+		{Parented: git.Parented{Commit: fourthCommit, Parents: []string{secondCommit, thirdCommit}}},
+		{Parented: git.Parented{Commit: secondCommit, Parents: []string{thirdCommit}}, Added: []string{"encrypt = true"}},
+		{Parented: git.Parented{Commit: thirdCommit, Parents: []string{}}, Added: []string{"format = 6", "-- old"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) || len(fake.Ran()) != 1 {
-		t.Errorf("Edits(HEAD, .ledger.toml) = %+v, %v, in %d runs; want %+v, in one", got, err, len(fake.Ran()), want)
+		t.Errorf("Edits(HEAD MERGE_HEAD, .ledger.toml) = %+v, %v, in %d runs; want %+v, in one", got, err, len(fake.Ran()), want)
 	}
 }
 

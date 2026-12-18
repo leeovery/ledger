@@ -156,8 +156,10 @@ func heldPaths(s settings.Settings) []string {
 // of the commits before p's format, as pastFormat finds them; and a commit
 // at an older format holds every line of its own, as one before p's
 // format. A subject with nothing committed before it keeps nothing. v is
-// the subject's view: its project p, its settings' format and its tip.
-func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) (lineage, error) {
+// the subject's view: its project p, its settings' format and its tip. made
+// gives the commits whose history is the subject's own, asked only where a
+// commit it keeps is before format 9 and it isn't, as rewrite9 says.
+func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject, made func() ([]string, error)) (lineage, error) {
 	p, tip := v.p, v.tip
 	if tip == "" {
 		return lineage{}, nil
@@ -188,8 +190,14 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) 
 	if err != nil {
 		return lineage{}, err
 	}
-	found := migrations9{repo: repo, read: read}
-	r9 := rewrite9{lines: sync.OnceValues(func() (map[string]string, error) { return found.rewritten(ctx, v, subject, bases) })}
+	found := migrations9{repo: repo, read: read, ks: p.Rules().Kinds}
+	r9 := rewrite9{lines: sync.OnceValues(func() (map[string]string, error) {
+		tips, err := made()
+		if err != nil {
+			return nil, err
+		}
+		return found.rewritten(ctx, tips, v.tree, v.format, !subject.isCommit())
+	})}
 	treeOf := func(commit string) (git.Tree, error) {
 		t, format, err := read(commit)
 		if err != nil {

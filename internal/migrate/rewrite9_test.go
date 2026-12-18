@@ -43,6 +43,8 @@ func TestRewritesAllowsCommitsGainedAndCodeLeavingEvidenceAlone(t *testing.T) {
 		{"a path in .ledger/ left evidence", finding("x", `"../main.go","../docs/a.md"`, `"`+signedAt+`"`), false},
 		{"evidence gained", finding("x", `"../main.go","../docs/a.md","specs/keys.md","../b.go"`, `"`+signedAt+`"`), false},
 		{"evidence reordered", finding("x", `"../docs/a.md","../main.go","specs/keys.md"`, ""), false},
+		{"its fields reordered alone", `{"id":"F1",` + strings.Replace(old, `"id":"F1",`, "", 1)[1:], false},
+		{"spaced otherwise alone", strings.Replace(old, `,"text"`, `, "text"`, 1), false},
 		{"not an entry", `{"type":"finding"`, false},
 	}
 	for _, tt := range tests {

@@ -292,7 +292,7 @@ func (o oneOff) suggestions(ctx context.Context) (func(int) string, error) {
 	if format, _ := project.FormatIn(t); format != RewriteFormat-1 || !t.Holds(record.LogPath) {
 		return none, nil
 	}
-	edits, err := o.repo.Edits(ctx, head, settings.File)
+	edits, err := o.repo.Edits(ctx, []string{head}, settings.File)
 	if err != nil {
 		return none, err
 	}
@@ -310,29 +310,15 @@ func (o oneOff) suggestions(ctx context.Context) (func(int) string, error) {
 }
 
 // formatMoves are the commits of edits, edits to the settings, that moved
-// the record's format on: each changed the format the settings name, rather
-// than first naming one.
+// the record's format from one to another.
 func formatMoves(edits []git.Edit) []string {
 	var moves []string
-	for _, e := range edits {
-		from, was := formatIn(e.Removed)
-		to, is := formatIn(e.Added)
-		if was && is && from != to {
-			moves = append(moves, e.Commit)
+	for _, c := range FormatChanges(edits) {
+		if c.Moved() {
+			moves = append(moves, c.Commit)
 		}
 	}
 	return moves
-}
-
-// formatIn is the format the first line of lines that names one names, and
-// whether one does.
-func formatIn(lines []string) (int, bool) {
-	for _, l := range lines {
-		if format, ok := settings.FormatOf([]byte(l)); ok {
-			return format, true
-		}
-	}
-	return 0, false
 }
 
 // edit is what the one-off makes of a line: the commits it gains, in

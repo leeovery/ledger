@@ -33,12 +33,12 @@ func TestLineCommitsBlamePastACommitThatRewroteEachLine(t *testing.T) {
 	commitAll(t, repo, "encrypt")
 	encrypted := commitOf(t, r, "HEAD")
 
-	edits, err := r.Edits(t.Context(), "HEAD", ".ledger.toml")
+	edits, err := r.Edits(t.Context(), []string{"HEAD"}, ".ledger.toml")
 
 	wantEdits := []git.Edit{
-		{Commit: encrypted, Added: []string{"encrypt = true"}},
-		{Commit: migrated, Removed: []string{"format = 6"}, Added: []string{"format = 7"}},
-		{Commit: one, Added: []string{"format = 6"}},
+		{Parented: git.Parented{Commit: encrypted, Parents: []string{migrated}}, Added: []string{"encrypt = true"}},
+		{Parented: git.Parented{Commit: migrated, Parents: []string{two}}, Removed: []string{"format = 6"}, Added: []string{"format = 7"}},
+		{Parented: git.Parented{Commit: one, Parents: []string{}}, Added: []string{"format = 6"}},
 	}
 	if err != nil || !reflect.DeepEqual(edits, wantEdits) {
 		t.Errorf("Edits(HEAD, .ledger.toml) = %+v, %v; want %+v", edits, err, wantEdits)

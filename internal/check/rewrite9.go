@@ -2,18 +2,20 @@ package check
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
+	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
 )
 
 // rewrite9 is the guard's one allowance (D55v7q): format 9's migration, a
-// one-off, rewrote committed lines in place, in the commit that moved the
-// record across format 9 and in no other. A commit from before format 9,
-// kept by a subject at format 9 or later, is read with each line that
+// one-off, rewrote committed lines in place, in the first commit that moved
+// the record across format 9, and in no other. A commit from before format
+// 9, kept by a subject at format 9 or later, is read with each line that
 // migration rewrote as the line that took its place, as the migration
 // commit holds it, so every rule of the lineage compares like with like.
 // The migration commit may only rewrite a line as migrate.Rewrites allows,
@@ -21,8 +23,8 @@ import (
 // subject then doesn't keep. Any later commit is held to the migration
 // commit's lines, as every commit is.
 type rewrite9 struct {
-	// lines gives each line the lineage's migration commits rewrote, mapped
-	// to the line that took its place; found once, on first asking.
+	// lines gives each line the migration rewrote, mapped to the line that
+	// took its place; found once, on first asking.
 	lines func() (map[string]string, error)
 }
 
@@ -45,92 +47,156 @@ func (r rewrite9) across(t git.Tree, before, after int) (git.Tree, error) {
 	return t.Changed(map[string][]byte{project.LogPath: migrate.Became(log.data, lines)}, nil), nil
 }
 
-// migrations9 finds, in repo, the commits that moved the record across
+// migrations9 finds, in repo, the commit that moved the record across
 // format 9, each tree read by read, with the record's format its settings
-// named before the migrations read it.
+// named before the migrations read it, and each log by ks.
 type migrations9 struct {
 	repo git.Repo
 	read func(commit string) (git.Tree, int, error)
+	ks   record.Kinds
 }
 
-// rewritten are the lines the migration commits of the lineage of v, the
-// subject s, rewrote, each mapped to the line that took its place, as
-// migrate.Rewritten finds them, the first found kept: the subject itself,
-// where it is the index or the working tree and HEAD, v's tip, is before
-// format 9; and each commit v's tip or any ref holds, beyond bases, whose
-// parent is before format 9 and which is not, as it changed the settings.
-func (m migrations9) rewritten(ctx context.Context, v subjectView, s Subject, bases []git.Branch) (map[string]string, error) {
-	out := make(map[string]string)
-	ks := v.p.Rules().Kinds
-	add := func(before, after fs.FS) error {
-		old, err := read(before, project.LogPath)
-		if err != nil {
-			return err
-		}
-		now, err := read(after, project.LogPath)
-		if err != nil {
-			return err
-		}
-		for line, became := range migrate.Rewritten(old.data, now.data, ks) {
-			if _, seen := out[line]; !seen {
-				out[line] = became
-			}
-		}
-		return nil
-	}
-	if !s.isCommit() {
-		head, format, err := m.read(v.tip)
-		if err != nil {
-			return nil, err
-		}
-		if migrate.CrossesRewrite(format, v.format) {
-			if err := add(head, v.tree); err != nil {
-				return nil, err
-			}
-		}
-	}
-	not := make([]string, len(bases))
-	for i, b := range bases {
-		not[i] = b.Commit
-	}
-	changes, err := m.repo.Changing(ctx, v.tip, not, settings.File)
+// rewritten are the lines the migration to format 9 rewrote, each mapped
+// to the line that took its place, as migrate.Rewritten finds them, in the
+// history of tips, the commits the subject is made of: the first commit
+// there to move the record across format 9, one with no commit at format 9
+// or later before it, as the commit that moved it back and on again isn't.
+// Where tips hold no commit at format 9 or later, the subject itself, its
+// tree after at the format to, may be the migration: the index or the
+// working tree on HEAD, the one tip, with no merge under way, as a merge
+// takes the migration from the branch it joins, and never makes it.
+func (m migrations9) rewritten(ctx context.Context, tips []string, after fs.FS, to int, index bool) (map[string]string, error) {
+	edits, err := m.repo.Edits(ctx, tips, settings.File)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range changes {
-		if err := m.across(ctx, c, add); err != nil {
+	out := make(map[string]string)
+	moves := crossings(edits)
+	if len(moves.atNine) == 0 {
+		if index && len(tips) == 1 {
+			return out, m.subjectMigrates(tips[0], after, to, out)
+		}
+		return out, nil
+	}
+	firsts, err := moves.firsts(ctx, m.repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range firsts {
+		before, _, err := m.read(c.Parents[0])
+		if err != nil {
+			return nil, err
+		}
+		now, _, err := m.read(c.Commit)
+		if err != nil {
+			return nil, err
+		}
+		if err := m.add(before, now, out); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// across hands add each of c's parents and c, read, where c moved the
-// record across format 9 from that parent.
-func (m migrations9) across(ctx context.Context, c git.Parented, add func(before, after fs.FS) error) error {
-	format, err := formatAt(ctx, m.repo, c.Commit)
-	if err != nil || project.Older(format, migrate.RewriteFormat) {
+// subjectMigrates adds to out the lines the subject rewrote, its tree after
+// at the format to, made on head, where it moves the record across format
+// 9 from head.
+func (m migrations9) subjectMigrates(head string, after fs.FS, to int, out map[string]string) error {
+	before, format, err := m.read(head)
+	if err != nil || !migrate.CrossesRewrite(format, to) {
 		return err
 	}
-	for _, parent := range c.Parents {
-		before, err := formatAt(ctx, m.repo, parent)
-		if err != nil {
-			return err
-		}
-		if !migrate.CrossesRewrite(before, format) {
-			continue
-		}
-		old, _, err := m.read(parent)
-		if err != nil {
-			return err
-		}
-		now, _, err := m.read(c.Commit)
-		if err != nil {
-			return err
-		}
-		if err := add(old, now); err != nil {
-			return err
+	return m.add(before, after, out)
+}
+
+// add adds to out each line of before's log that after's log rewrote, as
+// migrate.Rewritten finds them, mapped to what it became, the first found
+// kept.
+func (m migrations9) add(before, after fs.FS, out map[string]string) error {
+	old, err := read(before, project.LogPath)
+	if err != nil {
+		return err
+	}
+	now, err := read(after, project.LogPath)
+	if err != nil {
+		return err
+	}
+	for line, became := range migrate.Rewritten(old.data, now.data, m.ks) {
+		if _, seen := out[line]; !seen {
+			out[line] = became
 		}
 	}
 	return nil
+}
+
+// moves9 are the commits of a history that set the record at format 9 or
+// later, atNine, and of them, those that moved it there from an older
+// format, across.
+type moves9 struct {
+	atNine, across []git.Parented
+}
+
+// crossings are the moves9 of edits, each a commit's edit to the settings.
+func crossings(edits []git.Edit) moves9 {
+	var m moves9
+	for _, c := range migrate.FormatChanges(edits) {
+		if project.Older(c.To, migrate.RewriteFormat) {
+			continue
+		}
+		m.atNine = append(m.atNine, c.Parented)
+		if c.Moved() && migrate.CrossesRewrite(c.From, c.To) {
+			m.across = append(m.across, c.Parented)
+		}
+	}
+	return m
+}
+
+// firsts are the commits of m.across with no commit of m.atNine but
+// themselves before them, as repo tells it.
+func (m moves9) firsts(ctx context.Context, repo git.Repo) ([]git.Parented, error) {
+	var firsts []git.Parented
+	for _, c := range m.across {
+		first := true
+		for _, n := range m.atNine {
+			if n.Commit == c.Commit || !first {
+				continue
+			}
+			before, err := repo.IsAncestor(ctx, n.Commit, c.Commit)
+			if err != nil {
+				return nil, err
+			}
+			first = !before
+		}
+		if first {
+			firsts = append(firsts, c)
+		}
+	}
+	return firsts, nil
+}
+
+// movedBack is the problem with s, v its view, a commit whose settings name
+// a format older than one of its parents' does: a format only ever moves
+// on, as ledger migrate moves it, so a commit moving it back, as a revert
+// of a migration does, would let a later commit cross format 9 again. Only
+// a commit older than the format its Ledger writes can be one; none where
+// s is no such commit.
+func movedBack(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]Finding, error) {
+	if !s.isCommit() || !project.Older(v.format, v.p.Writes()) {
+		return nil, nil
+	}
+	parents, err := repo.Parents(ctx, v.tip)
+	if err != nil {
+		return nil, err
+	}
+	for _, parent := range parents {
+		format, err := formatAt(ctx, repo, parent)
+		if err != nil {
+			return nil, err
+		}
+		if v.format < format {
+			return []Finding{{File: settings.File, Text: fmt.Sprintf("moves the record's format back, from %d to %d: a format only ever moves on, as ledger migrate moves it; "+
+				"put format = %d back", format, v.format, format)}}, nil
+		}
+	}
+	return nil, nil
 }

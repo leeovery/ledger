@@ -3,6 +3,7 @@
 package check
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -114,16 +115,112 @@ func TestTheMigrationToFormat9MayChangeNothingElseOfACommittedLine(t *testing.T)
 	}
 }
 
+// A line written afresh with nothing gained or lost is no rewrite.
+func TestTheMigrationToFormat9MayNotRewriteALinesFormAlone(t *testing.T) {
+	tests := []struct {
+		name string
+		line func(f format9) string
+	}{
+		{"its fields reordered", func(f format9) string {
+			return `{"id":"F1",` + strings.Replace(f.readCode, `"id":"F1",`, "", 1)[1:]
+		}},
+		{"spaced otherwise", func(f format9) string { return strings.Replace(f.readCode, `,"text"`, `, "text"`, 1) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := atFormat8(t)
+			f.migrate(f.signOffMigrated + tt.line(f))
+
+			got := f.problems(Index())
+
+			if want := []Finding{{File: logPath, Line: 2, Text: headBroke}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("Check(index) = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// Once the migration is committed, the same rewrite of a line it left is
+// refused in every later commit, however the commit is checked: before or
+// after the default branch holds the migration, and pushed to it or not.
 func TestACommitAfterTheMigrationToFormat9MayNotRewriteALineAgain(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the default branch holding the migration, %t", shared), func(t *testing.T) {
+			f := atFormat8(t)
+			f.migrate(f.signOffMigrated + f.readCode)
+			f.commit()
+			if shared {
+				f.shareAsMain()
+			}
+			main := strings.TrimSpace(f.git("rev-parse", "origin/main"))
+
+			f.stage(logPath, f.signOffMigrated+f.readCodeMigrate)
+			if got, want := f.problems(Index()), []Finding{{File: logPath, Line: 2, Text: headBroke}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("Check(index) of a line rewritten after the migration = %+v, want %+v", got, want)
+			}
+			f.git("commit", "-qm", "later", "--no-verify")
+			want := []Finding{{File: logPath, Line: 2, Text: mainBroke}}
+			for _, s := range []Subject{Commit("HEAD"), Pushed("HEAD", Push{Remote: "origin", Ref: "refs/heads/main", Tip: main}), Since("HEAD", main)} {
+				if got := f.problems(s); !reflect.DeepEqual(got, want) {
+					t.Errorf("Check(%+v) of a commit rewriting a line after the migration = %+v, want %+v", s, got, want)
+				}
+			}
+		})
+	}
+}
+
+// A commit moving the format back to 8, and the next moving it on again,
+// make no second migration: that commit may rewrite no line, and the one
+// moving the format back is refused.
+func TestOnlyTheFirstCommitToMoveTheRecordAcrossFormat9MayRewriteALine(t *testing.T) {
 	f := atFormat8(t)
-	f.migrate(f.signOffMigrated + finding("F1", "evidence", `["../main.go","history/old.md"]`))
+	f.migrate(f.signOffMigrated + f.readCode)
 	f.commit()
-	f.shareAsMain()
+	f.write(".ledger.toml", "format = 8\n")
+	f.git("commit", "-qam", "back", "--no-verify")
+	f.write(".ledger.toml", "format = 9\n")
+	f.write(logPath, f.signOffMigrated+f.readCodeMigrate)
+	f.git("commit", "-qam", "on again", "--no-verify")
 
-	f.stage(logPath, f.signOffMigrated+f.readCodeMigrate)
+	if got, want := f.problems(Commit("HEAD")), []Finding{{File: logPath, Line: 2, Text: mainBroke}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(commit HEAD) moving the format on again = %+v, want %+v", got, want)
+	}
+	back := []Finding{
+		{File: ".ledger.toml", Text: "moves the record's format back, from 9 to 8: a format only ever moves on, as ledger migrate moves it; put format = 9 back"},
+		{File: logPath, Line: 1, Text: mainBroke},
+	}
+	if got := f.problems(Commit("HEAD~1")); !reflect.DeepEqual(got, back) {
+		t.Errorf("Check(commit HEAD~1) moving the format back, holding the migration's line at format 8 = %+v, want %+v", got, back)
+	}
+}
 
-	if got, want := f.problems(Index()), []Finding{{File: logPath, Line: 2, Text: headBroke}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Check(index) of a line rewritten after the migration = %+v, want %+v", got, want)
+// A migration on another branch, or a tag or a remote's, is none of this
+// branch's: it neither stands in for the migration here, nor lets a commit
+// after this branch's own migration rewrite a line as it did.
+func TestAMigrationOnAnotherBranchIsNoneOfThisOnes(t *testing.T) {
+	f := atFormat8(t)
+	f.git("checkout", "-q", "-b", "try")
+	f.migrate(f.signOffMigrated + f.readCodeMigrate)
+	f.commit()
+	f.git("checkout", "-q", "main")
+	f.migrate(f.signOffMigrated + f.readCode)
+
+	if got := f.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of the migration, another on try = %+v, want no problems", got)
+	}
+	f.git("commit", "-qm", "migrate", "--no-verify")
+	if got := f.problems(Commit("HEAD")); len(got) != 0 {
+		t.Errorf("Check(commit HEAD) of the migration, another on try = %+v, want no problems", got)
+	}
+	f.write(logPath, f.signOffMigrated+f.readCodeMigrate)
+	f.git("commit", "-qam", "later", "--no-verify")
+	want := []Finding{{File: logPath, Line: 2, Text: mainBroke}}
+	if got := f.problems(Commit("HEAD")); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(commit HEAD) rewriting a line as try's migration did = %+v, want %+v", got, want)
+	}
+	f.git("branch", "-D", "try")
+	if got := f.problems(Commit("HEAD")); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(commit HEAD) rewriting a line as try's migration did, try deleted = %+v, want %+v", got, want)
 	}
 }
 
@@ -150,10 +247,7 @@ func TestACommitAfterTheMigrationKeepsTheDefaultBranchAsTheMigrationRewroteIt(t 
 }
 
 // A branch made before the migration merges it in: the lines the migration
-// rewrote come in rewritten, and the branch's own stay as they are. Where
-// git's union rule kept a line both rewritten and not, as where the
-// branch's lines touch those the migration rewrote, the two entries share
-// an id, and the merge is refused until the old line is taken out.
+// rewrote come in rewritten, and the branch's own stay as they are.
 func TestABranchFromBeforeFormat9MergesTheMigrationIn(t *testing.T) {
 	f := atFormat8(t)
 	kept := dec("D3", "title", q("kept"))
@@ -177,5 +271,34 @@ func TestABranchFromBeforeFormat9MergesTheMigrationIn(t *testing.T) {
 	}
 	if got := f.problems(Index()); len(got) != 0 {
 		t.Errorf("Check(index) of the migration merged into a branch from before it = %+v, want no problems", got)
+	}
+}
+
+// The merge is no migration: a line of the branch's own keeps its evidence
+// as written, as the migration it merges never rewrote it.
+func TestAMergeOfTheMigrationMayNotRewriteTheBranchsOwnLines(t *testing.T) {
+	f := atFormat8(t)
+	kept := dec("D3", "title", q("kept"))
+	f.write(logPath, f.signOff+f.readCode+kept)
+	f.commit()
+	f.shareAsMain()
+	f.git("checkout", "-q", "-b", "feature")
+	own := finding("F2", "evidence", `["../b.go"]`)
+	f.write(logPath, f.signOff+f.readCode+kept+own)
+	f.commit()
+	f.git("checkout", "-q", "main")
+	f.migrate(f.signOffMigrated + f.readCodeMigrate + kept)
+	f.commit()
+	f.shareAsMain()
+	f.git("checkout", "-q", "feature")
+	f.git("merge", "-q", "--no-ff", "--no-commit", "main")
+
+	if got := f.problems(Index()); len(got) != 0 {
+		t.Fatalf("Check(index) of the merge as git made it = %+v, want no problems", got)
+	}
+	f.stage(logPath, f.signOffMigrated+f.readCodeMigrate+kept+finding("F2", "commits", `["`+f.spec+`"]`))
+	want := []Finding{{File: logPath, Line: 4, Text: "changes what HEAD holds: " + logKept + "; put HEAD's text back"}}
+	if got := f.problems(Index()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of the merge rewriting the branch's own line = %+v, want %+v", got, want)
 	}
 }
