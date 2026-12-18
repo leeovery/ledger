@@ -29,13 +29,13 @@ The output comes in nine parts:
 4. a `report:` line for each file of the record that git ignores, if any;
 5. if the check on GitHub is on, a line saying it rewrote `.github/workflows/ledger.yml` to install this Ledger;
 6. the files it staged, which you then commit;
-7. a line saying each branch made before this commit migrates itself before it merges;
+7. a line saying what each branch made before this commit does before it merges, and for format 9, that the rewrite is a one-off;
 8. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
 9. one line telling Claude to run `ledger agent` again, and reread the practice.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
 
-Run again, it prints `nothing to migrate: the record is format 8, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 9, the format this Ledger writes`.
 
 ## Usage
 
@@ -47,6 +47,15 @@ ledger migrate [--json]
 |---|---|
 | `--json` | Prints the formats, each migration applied, the reports and the workflow rewritten, as JSON |
 | `--help` | Prints the help |
+
+## The move to format 9
+
+The move to format 9 rewrites committed lines of the log in place, a one-off that Ledger never does again. It gives old sign-offs, scrappings, build notes and code evidence the `commits` field. It runs in two steps:
+
+1. The first run settles each sign-off and scrapping whose text gives its commit. It writes the rest to `.ledger/migrate-9.toml`, a worksheet git ignores, and stops at format 8.
+2. Claude fills in the worksheet and runs `ledger migrate` again. That run rewrites the lines, moves the record to format 9 and deletes the worksheet.
+
+Until the second run, every commit is refused. With `--json`, a run that waits prints a `one_off` object: the worksheet, each item `left`, and the `next` step. [Formats: the record keeps up with Ledger](../formats.md) shows both runs, the worksheet, and what branches made before format 9 do.
 
 ## The move to format 8
 

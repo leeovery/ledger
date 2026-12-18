@@ -157,3 +157,5 @@ Ledger checks every id a page cites before each commit.
 **Updated:** a decision that a later decision names in `updates`, adding to it. Both stay in force.
 
 **Withdrawn:** an entry taken back by a withdraw entry, because it was recorded too soon or said what wasn't said. It leaves force as if it had never been recorded, and nothing takes its place. What it replaced is in force again, and a question it answered opens again. The withdrawn entry stays in the log, and `ledger show` gives the withdrawal.
+
+**Worksheet:** `.ledger/migrate-9.toml`, which the first run of the move to format 9 writes. It asks what the migration needs judgement for, and Claude fills it in. Git ignores it, and the second run deletes it. [Formats: the record keeps up with Ledger](formats.md) shows one.

@@ -56,6 +56,94 @@ Format 9 keeps what the record points to accurate. It brings two things:
 
 A Ledger from before format 9 can't read either. At format 9, that Ledger asks you to upgrade, instead of calling the log broken. [Entries: every field `ledger add` takes](entries.md) shows both.
 
+## Moving to format 9 rewrites lines, once
+
+The move to format 9 rewrites committed lines of the log in place. Ledger never does that otherwise: the log is only ever added to. This rewrite is a one-off for format 9, agreed for this move alone, and never used again once the migration is done. Any later correction is a new entry.
+
+The rewrite gives old entries the `commits` field that format 9 brings. Some of that is mechanical, and some takes judgement, so the migration runs twice, with a worksheet between.
+
+### The first run settles what it can
+
+```console
+$ ledger migrate
+format 9 waits on its one-off rewrite of committed lines: wrote .ledger/migrate-9.toml, left uncommitted, asking 3 things of the log for you to judge
+left: .ledger/record.jsonl:4, note on D6cka2: a note on a decision no spec cites: commits, where the decision was built, or none = true where it names no build
+left: .ledger/record.jsonl:2, D6cka2: evidence ../billing.md: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
+left: .ledger/record.jsonl:3, F4nnm5: evidence ../main.go: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
+next: fill in each item .ledger/migrate-9.toml asks, reading the line it names, then run ledger migrate again; until then the record stays at format 8, commit nothing, and every other command says to run ledger migrate
+this rewrite of committed lines is a one-off for format 9, agreed by Lee, and never to be used again once the migration is done: any later correction is a new entry
+```
+
+The first run settles a sign-off or a scrapping whose text gives its commit, once git finds that the commit holds the spec:
+
+| If the text says | The decision gains |
+|---|---|
+| `at commit <hash>`, naming a spec in `specs` | That commit in `commits` |
+| `specs/<name>.md was last at <hash>` | That commit in `commits` |
+
+The text keeps its words. Everything else that needs a commit goes to the worksheet.
+
+### The worksheet Claude fills in
+
+The first run writes `.ledger/migrate-9.toml`. Claude fills it in, reading the line of the log each item names:
+
+```toml
+[[note]]
+line = 4
+entry = "note on D6cka2"
+fingerprint = "1802f3497bc929a5"
+commits = ["3f250ad"]
+none = false
+
+[[evidence]]
+line = 3
+entry = "F4nnm5"
+fingerprint = "d8a61949b672dc1f"
+path = "../main.go"
+kind = "code"
+commits = ["3f250ad"]
+```
+
+The worksheet asks three things:
+
+| Item | Asked of | Claude gives |
+|---|---|---|
+| `signoff` | A sign-off or scrapping the first run couldn't settle | `commits`, or `none = true` if it signs off no spec |
+| `note` | A note on a decision no spec cites | `commits` where it was built, or `none = true` |
+| `evidence` | Each evidence path outside `.ledger/` | `kind`: `artefact` stays, `code` gives `commits` |
+
+For code, the worksheet suggests the commit that first held the line of the entry. Claude keeps the suggestion, or gives the commit the text of the entry names. Code not committed yet is an artefact.
+
+Git ignores the worksheet: a rule in the repository's own exclude file, which no commit holds, keeps it out. Each item carries a fingerprint of its line. If a pull moves the line, the next run follows it there and keeps the answer.
+
+### Nothing commits until it's done
+
+Until the worksheet is filled in, the record stays at format 8. Every commit is refused, and every other command names `ledger migrate`. Each run of `ledger migrate` lists what is still left to fill in. If the log gained lines since the worksheet was written, the run adds them and keeps every answer given.
+
+### The second run rewrites the lines
+
+```console
+$ ledger migrate
+format 9: rewrote 3 committed lines in place, a one-off by Lee's agreement: 1 sign-off or scrapping gained the commit its text gives, 1 note gained the commits where its decision was built and 1 code path left evidence for commits, and deleted .ledger/migrate-9.toml
+migrated the record from format 8 to format 9
+```
+
+The second run reads the finished worksheet and rewrites each line in place. Notes and entries gain `commits`, and code paths leave `evidence`. It then moves `.ledger.toml` to format 9, deletes the worksheet, and stages the log and the settings for you to commit. The hooks allow the rewrite only in the commit that moves the record to format 9, and refuse it in any other.
+
+If a pull brings in the migration while your own worksheet is still there, `ledger check` reports it as left over, to delete.
+
+## Branches made before format 9
+
+If the migration rewrote lines, merge the migrated default branch into each branch made before it, before that branch merges back. Never run `ledger migrate` on such a branch: two branches that each rewrote lines can't merge.
+
+The merge can keep one entry twice, as it was and as rewritten. The check names the older line and says which to keep:
+
+```text
+.ledger/record.jsonl:3: is F4nnm5 as it was before format 9's one-off migration rewrote it, as line 6 holds it: a merge or a rebase across the migration kept both; move line 6 here, in place of this line, so the rewritten line stands where the older stood
+```
+
+If the migration rewrote no line, each branch runs `ledger migrate` itself before it merges, as for format 7 below.
+
 ## Format 8: services
 
 The move from format 7 to format 8 adds an empty `services` list to `.ledger/people.toml`, and changes nothing else. Format 8 brings services, such as a check on GitHub, which hold access without being people. A Ledger from before it reads `people.toml` strictly, so it can't read the line of a service. At format 8, that Ledger asks you to upgrade instead. [`ledger service`: give a service its own access](commands/service.md) shows how to add one.

@@ -39,6 +39,8 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 - A Claude's call needs " (Claude's call)" right after its id on every page that cites it.
 - A range such as "D1 to D4" is refused, because the check can't see the ids inside it. Name each id.
 - A push that rewrites the log, a session file or a frozen file on the default branch is refused, even with `--force`.
+- A merge of more than one branch at once, as `git merge a b` makes, is refused. Undo it with `git merge --abort`, then merge one branch at a time.
+- A pushed commit that moves the format back, such as from 9 to 8, is refused, with `put format = 9 back`. A format only ever moves on.
 - A file in `.ledger/access/` is refused if its name makes it no one's access file or request, such as one named for a key. So are a folder there, a file that doesn't read as the access file or request its name says, and a request holding a ring. Dotfiles, such as `.DS_Store`, are passed over.
 - An encrypted record with no access file in `.ledger/access/` is refused, because no key would open it. A request doesn't count, because it opens nothing.
 - In an encrypted record, a merge whose sides both changed the access files is refused until `ledger access rotate` runs in it. So is a merge of three or more branches that changes one. A push checks every merge it sends, and says how to undo one it refuses. See [`ledger access`: choose who can read the record](commands/access.md).
@@ -70,7 +72,8 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - git hooks that are off, naming why, such as a config entry missing or disabled, or the `ledger` they call gone;
 - Claude Code hooks missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section, each naming `ledger init` as the fix;
 - a `.claude/settings.json` that won't parse or can't be read, or a `CLAUDE.md` that can't be read, so Ledger can't tell what it holds;
-- a request beside its person's access file, which asks for nothing.
+- a request beside its person's access file, which asks for nothing;
+- a format 9 worksheet, `.ledger/migrate-9.toml`, left over once the record is at format 9, to delete.
 
 The evidence and commits a replaced entry names are history, so Ledger stops looking for them. None of the reports on evidence or commits blocks a commit, because a history rewrite or a moved file can make them true of any line.
 
