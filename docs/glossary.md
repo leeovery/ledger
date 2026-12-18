@@ -22,6 +22,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
+**Commits:** the field that names code, config included, by the commits it was built or read at, never by a path. A decision, finding, experiment, progress entry or note may hold it. `ledger add` stores each commit as its full hash. A sign-off gives the commit the spec was agreed at there, and a moved entry keeps each commit accurate after a history rewrite.
+
 **Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
 
 **Contact:** someone outside Ledger whose answer or word the record carries, such as counsel or a supplier. A contact has an id starting with c, such as c5ax4c, and a name, listed in `.ledger/people.toml`. A question names a contact to ask in `ask`, and an entry recording their word names them in `from`. `ledger contact add` adds one.
@@ -38,7 +40,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Finding:** an entry for a fact the design rests on, not a choice. It says how the fact is known: read, documented, measured, or seen in a spike. Finding ids start with F.
 
-**Frozen file:** a file you keep for its history, such as notes from before Ledger, named in `frozen` in `.ledger.toml`. Every file in `.ledger/specs/built/` is frozen too. Once a frozen file is committed, `ledger check` and the hooks refuse any change to it.
+**Frozen file:** a file you keep for its history, such as notes from before Ledger, named in `frozen` in `.ledger.toml`. Every file in `.ledger/specs/built/` is frozen too. Once a frozen file is committed, `ledger check` and the hooks refuse any change to it, or its deletion. A tidy moves replaced docs into a frozen history folder.
 
 **Format:** the version of the layout the record is written in, set by `format` in `.ledger.toml`. If a newer Ledger moves the format on, `ledger migrate` brings the record up to it.
 
@@ -69,6 +71,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **`now.md`:** the page of what's in flight, `.ledger/now.md`. The first line under its heading is the project's phase, such as shaping, design or build. Each line after it is a thread under way, build or talk, saying where it stands and what's next. A line goes once its thread is done, so `now.md` holds no history. Format 1 called it `plan.md`.
 
+**Moved entry:** an entry saying a file that entries cite as evidence has moved, or that a history rewrite replaced a commit they name. It gives the old path or commit and the new one, or the research report the file became. It makes no id, and no one agrees it. Ledger reads the evidence and commits recorded before it through the move.
+
 **Old id:** the id an entry had before an import brought it into the record, such as B22, kept as `was` in the entry's `origin`. `ledger show B22` and `ledger search B22` find the entry by its old id, unless B22 is an id the record has now.
 
 **Open:** a question not yet answered, or an experiment planned or running, and not withdrawn.
@@ -84,7 +88,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 Ledger checks every id a page cites before each commit.
 
-**Page limit:** the lines a page may run to before Ledger reports it: 40 for `now.md`, none for a live spec, and 300 for any other page. `page_limits` in `.ledger.toml` sets a page's own limit. A page past its limit is Claude's to tidy, and never refuses a commit.
+**Page limit:** the lines a page may run to before Ledger reports it. `now.md` has 40, and the other pages Ledger keeps, such as `product.md`, have 300. A live spec has none, and neither has a doc that `pages` registers. `page_limits` in `.ledger.toml` sets a page's own limit. A page past its limit is Claude's to shorten, and never refuses a commit.
 
 **Part:** a question that belongs to a larger one, naming it in `part_of`. `ledger show` lists a question's parts, and `ledger area` indents each part under its question.
 
@@ -108,7 +112,7 @@ Ledger checks every id a page cites before each commit.
 
 **Request:** a file in `.ledger/access/` asking for access to an encrypted record, named by the person's id and `.request`, such as `.ledger/access/p57dyh.request`. `ledger join` writes it, holding only the public key of your key. It gives no access, and nothing encrypts the ring for it. `ledger access add NAME` grants it, renaming it to your access file. A request beside your access file asks for nothing, so Ledger passes over it.
 
-**Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`.
+**Research report:** a Markdown file in `.ledger/research/`, numbered by its name: `01-survey.md` is R1. An entry draws on it by naming R1 in `sources`. `ledger list research` lists the reports, and `ledger show R1` shows what draws on one.
 
 **Ring:** every project key an encrypted record has had, newest last. New lines seal with the newest, and each older key still opens the lines sealed with it. The ring only grows, and each access file holds a copy while encryption is on.
 
@@ -126,9 +130,11 @@ Ledger checks every id a page cites before each commit.
 
 **Setup prompt:** the few lines in the README's quick start that you paste into Claude Code. They have Claude install Ledger if it's missing, then run `ledger setup` and follow the setup guide.
 
-**Sign-off:** a decision naming a spec in `specs`, with the commit the spec was agreed at in its text. The person at the keyboard signs off: the sign-off is their decision whenever they say go ahead, read or not. A spec with a sign-off in force is signed off.
+**Sign-off:** a decision naming a spec in `specs`, with the commit the spec was agreed at in `commits`. The person at the keyboard signs off: the sign-off is their decision whenever they say go ahead, read or not. A spec with a sign-off in force is signed off.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
+
+**Tidy:** one pass in which Claude places every file that holds what a project knows, by the job each file does today. You ask for it, and nothing moves until you agree the proposal. Claude follows `ledger agent tidy`. [Tidying: every doc in its place, in one pass](tidying.md) shows one.
 
 **The guard:** the Claude Code hook that runs `ledger hook guard` before each of Claude's edit tools. It refuses any edit of the log, so only `ledger add` writes it. It lets an edit through while the log is being mended by hand, such as during a merge, or while a clash stands.
 
@@ -142,9 +148,9 @@ Ledger checks every id a page cites before each commit.
 
 **The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit.
 
-**Topic:** guidance Claude reads only in a session that needs it, printed by `ledger agent people` or `ledger agent encryption`. The practice says when to read each one.
+**Topic:** guidance Claude reads only in a session that needs it, printed by `ledger agent people`, `ledger agent encryption` or `ledger agent tidy`. The practice says when to read each one.
 
-**Type:** what an entry is, named in its `type` field. There are twelve. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made.
+**Type:** what an entry is, named in its `type` field. There are thirteen. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made. A moved entry follows a file or a commit to where it is now.
 
 **Union:** the rule git merges the log, the session files and `.ledger/people.toml` by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so the files don't conflict when you merge or rebase on your machine.
 

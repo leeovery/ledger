@@ -1,6 +1,6 @@
 # `ledger list`: entries filtered by what you need
 
-`ledger list` prints entries of one kind, or of every kind, narrowed by the filters you give. Each filter you add narrows the list further.
+`ledger list` prints entries of one kind, or of every kind, narrowed by the filters you give. Each filter you add narrows the list further. `ledger list research` lists the research reports instead.
 
 ## Example
 
@@ -22,7 +22,7 @@ It prints one line for each entry, or `no entries match`. A withdrawn entry is n
 ledger list [KIND] [flags]
 ```
 
-`KIND` is `decision`, `question`, `finding` or `experiment`. Without it, `ledger list` prints every kind.
+`KIND` is `decision`, `question`, `finding` or `experiment`. Without it, `ledger list` prints every kind. A `KIND` of `research` or `R` lists the research reports instead. The filters don't apply to them.
 
 | Flag | What it does |
 |---|---|
@@ -32,7 +32,7 @@ ledger list [KIND] [flags]
 | `--ask NAME` | Keeps questions whose person asks that contact, by name or id |
 | `--status S` | Keeps experiments at that status: `planned`, `running`, `done` or `dropped` |
 | `--unagreed` | Keeps Claude's calls in force that no one has agreed |
-| `--json` | Prints the entries as JSON |
+| `--json` | Prints the entries, or the research reports, as JSON |
 | `--help` | Prints the help |
 
 ## What a line holds
@@ -45,6 +45,20 @@ Each line gives, in order:
 - where it stands: for example `in force`, `replaced by D5qmcp`, `open` or `answered by D7jdby`, or the status of an experiment;
 - for an open question, who answers it, and any contact they ask: for example `for Sam, ask counsel`;
 - the title, or the text if it has no title.
+
+## Research reports
+
+```sh
+# Every research report, by number
+ledger list research
+```
+
+```text
+R1 .ledger/research/01-payment-providers.md: Payment providers compared
+R2 .ledger/research/02-card-fees.md: Card fees
+```
+
+Each line gives the id and the path of a report, then the title, which is its first heading. With `--json`, it prints a `reports` list, each with `id`, `title` and `path`. `ledger show R1` shows what draws on one report, as [`ledger show`: one entry and what became of it](show.md) says.
 
 ## Exit codes
 

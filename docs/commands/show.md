@@ -1,6 +1,6 @@
 # `ledger show`: one entry and what became of it
 
-`ledger show` prints a decision, question, finding or experiment, then its history. Claude reads an entry this way before relying on it.
+`ledger show` prints a decision, question, finding or experiment, then its history. Claude reads an entry this way before relying on it. Given a research report, such as R1, it shows what draws on the report.
 
 ## Example
 
@@ -25,6 +25,33 @@ cited by specs: .ledger/specs/billing.md
 It prints the entry as recorded, then a blank line, then what has happened to it since. Here Q8a6mx names Q3arcf in `part_of`, so `parts` lists Q8a6mx, and the spec `.ledger/specs/billing.md` cites Q3arcf.
 
 People and contacts show by their current names. `with` names the person whose session Claude made it in. `said` gives the session file from the root of the repository, with the heading after `#`.
+
+## Moved files and commits
+
+A moved entry can move a file or a commit that an entry names. `ledger show` then prints where it is now, with the recorded one after `moved from`:
+
+```text
+evidence: docs/refunds.md (moved from notes/refunds.md); R1 (moved from notes/survey.md)
+```
+
+With `--json`, the entry keeps `evidence` and `commits` as recorded. A `moved` field maps each recorded value a move changed to where it is now, such as `{"../notes/refunds.md":"../docs/refunds.md"}`. With no move, `moved` is empty. [Entries: every field `ledger add` takes](../entries.md) shows the moved entry.
+
+## Research reports
+
+```sh
+# Show a research report, and what draws on it
+ledger show R1
+```
+
+```text
+R1 research report, .ledger/research/01-payment-providers.md
+title: Payment providers compared
+
+drawn on by:
+  D48gpz 2026-12-18, billing, in force: Refunds pro-rate by the day
+```
+
+The title is the first heading of the report. `drawn on by` lists each entry naming the report in `sources`, and `cited by specs` lists each spec citing it. With `--json`, it prints `id`, `title`, `path`, `drawn_on_by` and `specs`. Each entry in `drawn_on_by` is given as `ledger show` gives it. `ledger list research` lists every report.
 
 ## Old ids from an import
 
@@ -55,7 +82,7 @@ After the blank line comes:
 - what replaced or updated it, and what is in force now;
 - who agreed it, when made or after, and, for a decision Claude made, whether it still waits on agreement;
 - whom a question is for, and whom they ask, or each assign that changed it, the entry above keeping whom it was first for;
-- the notes, for a decision or a question;
+- the notes, for a decision or a question, each with any commits it names;
 - the answer, for a question;
 - each keep, and what it rests on now;
 - each move of the status and each note, for an experiment, with any evidence, sources and related ids on lines below;
@@ -68,14 +95,14 @@ A question that other questions name in `part_of` lists them after `parts:`, bes
 
 With `--json`, a decision someone agreed, or one Claude made, has an `agreement`. Its `agreed_when_made` lists who agreed it when made, by id, and `agrees` holds each agree entry after. A decision Claude made also has `with`, whose session made it, and `claudes_call`.
 
-If Claude finds a decision built but cited by no spec, Claude adds a note to the decision naming where it was built. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
+If Claude finds a decision built but cited by no spec, Claude adds a note to the decision. The note gives, in `commits`, the commits where the work landed. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. [Specs: build from a document you signed off](../specs.md) covers specs.
 
 ## Exit codes
 
 | Code | When |
 |---|---|
 | 0 | Shown |
-| 1 | No such entry, or a log or `.ledger.toml` it can't read |
+| 1 | No such entry or research report, or a log or `.ledger.toml` it can't read |
 | 2 | No id given, or a flag it can't read |
 
 ## Related

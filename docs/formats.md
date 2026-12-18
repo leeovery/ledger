@@ -7,7 +7,7 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 `ledger init` writes the format into `.ledger.toml`:
 
 ```toml
-format = 8
+format = 9
 ```
 
 Ledger reads `format` before any other setting, and compares it with the format it writes itself. The answer decides what Ledger will do:
@@ -18,7 +18,7 @@ Ledger reads `format` before any other setting, and compares it with the format 
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
 | Older than this Ledger writes | No | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-This Ledger writes format 8. A record set up by an earlier Ledger is at a format from 1 to 7 until you migrate it.
+This Ledger writes format 9. A record set up by an earlier Ledger is at a format from 1 to 8 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -46,6 +46,15 @@ git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 9: commits and moves
+
+Format 9 keeps what the record points to accurate. It brings two things:
+
+- the `commits` field, on a decision, finding, experiment, progress entry or note, which names code by its commits, never by a path;
+- the moved entry, which says where a file that entries cite went, or what a rewritten commit became.
+
+A Ledger from before format 9 can't read either. At format 9, that Ledger asks you to upgrade, instead of calling the log broken. [Entries: every field `ledger add` takes](entries.md) shows both.
 
 ## Format 8: services
 

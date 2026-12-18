@@ -3,7 +3,7 @@
 `.ledger.toml` sits at the root of your repository and holds five settings. Only `format` is required, and `ledger init` writes it. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them. The people, contacts and services live apart, in `.ledger/people.toml`.
 
 ```toml
-format = 8
+format = 9
 pages = ["CLAUDE.md", "docs/*.md"]
 frozen = [".ledger/history/"]
 page_limits = { ".ledger/product.md" = 340 }
@@ -18,7 +18,7 @@ With this file, `ledger check` holds `CLAUDE.md` and each Markdown file in `docs
 | `format` | The format the record is in, a whole number from 1. `ledger migrate` moves it on | Required |
 | `pages` | Further pages to check, each a path or a pattern | None |
 | `frozen` | Files, or folders of them, that never change once committed | None |
-| `page_limits` | The lines a page may run to before Ledger reports it, by page | `now.md` 40, a live spec none, any other page 300 |
+| `page_limits` | The lines a page may run to before Ledger reports it, by page | `now.md` 40, other pages Ledger keeps 300, the rest none |
 | `encrypt` | Whether git keeps the record encrypted, each line on its own, from format 5 | `false` |
 
 Paths in `.ledger.toml` start at the root of the repository. Paths inside the record start inside `.ledger/`, which [Entries: every field `ledger add` takes](entries.md) covers.
@@ -91,6 +91,8 @@ Every project has these pages, with no setting:
 - an entry may name files under `.ledger/`, such as `.ledger/architecture.md`;
 - a file two entries reach is checked once.
 
+The check holds a doc in `pages` only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them. A decision replaced later then names the lines of the doc to change.
+
 An entry that matches no file is reported at every check, because it would turn a check off without a word:
 
 ```text
@@ -116,19 +118,40 @@ A link never refuses a commit. Ledger reports a link that leads:
 
 ## Page limits
 
-Each page has a limit in lines, so no page grows too long for Claude to read whole. `page_limits` sets a page's own limit, by its path from the root of the repository:
+Each page Ledger keeps has a limit in lines, so none grows too long for Claude to read whole:
+
+| Page | Default limit |
+|---|---|
+| `.ledger/now.md` | 40 lines |
+| `product.md`, `glossary.md`, `roadmap.md` and each area page | 300 lines |
+| A live spec | None |
+| A doc that `pages` registers | None |
+
+A doc of your own has no limit, because its shape is yours. `page_limits` sets a limit for any page, by its path from the root of the repository:
 
 ```toml
 page_limits = { ".ledger/now.md" = 60 }
 ```
 
-A page past its limit is reported, never refused. The report is for Claude, who tidies the page or raises its limit, and never raises it with you. A limit on a file that isn't a page does nothing.
+A page past its limit is reported, never refused. The report is for Claude, who shortens the page or raises its limit, and never raises it with you. A limit on a file that isn't a page does nothing.
 
 Format 1 had one `page_limit` for every page. `ledger migrate` moves it into `page_limits`, as the limit of `product.md`. From format 2, `page_limit` is refused.
 
 ## Frozen files
 
-A frozen file is one you keep for its history, such as notes brought over from before Ledger. Once committed, `ledger check` refuses any change to it. An entry can name a heading in a frozen file in `said`, if the file is under `.ledger/`. [Entries: every field `ledger add` takes](entries.md) shows the form.
+A frozen file is one you keep for its history, such as notes brought over from before Ledger. Once committed, `ledger check` refuses any change to it, or its deletion. An entry can name a heading in a frozen file in `said`, if the file is under `.ledger/`. [Entries: every field `ledger add` takes](entries.md) shows the form.
+
+A tidy moves the docs a newer one replaced into a history folder, and lists it in `frozen`. [Tidying: every doc in its place, in one pass](tidying.md) shows how.
+
+### Changing a frozen file on purpose
+
+Sometimes a frozen file needs changing, such as a doc filed in history by mistake. Claude does it only with your go, in three steps:
+
+1. In one commit, change the file and drop its path from `frozen`, then push.
+2. Once the default branch holds that commit, here and on the remote, put the path back in a commit of its own.
+3. Say why in the session file of the day.
+
+The path waits for the default branch because the check also compares a frozen file with the copy on the default branch. Put back any sooner, and the commit is refused.
 
 ## Encrypting the record
 

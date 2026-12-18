@@ -68,7 +68,7 @@ Claude then sets Ledger up for you, and you don't need to learn any of it:
 
 - Claude asks your name, which the record shows beside what you decide.
 - Claude runs `ledger init`, which writes the record and the hooks. If `CLAUDE.md` or `.claude/settings.json` is there already, init adds to that file and never replaces it.
-- If the product is already under way, Claude writes `product.md`, naming its areas and the docs you already keep for each. Your docs stay where they are.
+- If the product is already under way, Claude writes `product.md`, naming its areas and the docs you already keep for each. Your docs stay where they are, unless you ask Claude to tidy them in one pass. [Tidying](docs/tidying.md)
 - Claude checks the record and the hooks, then commits what `ledger init` made.
 - Claude tells you what's set up and anything left for you to do, then carries on where you left off.
 

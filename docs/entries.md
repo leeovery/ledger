@@ -1,6 +1,6 @@
 # Entries: every field `ledger add` takes
 
-An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists the fields each of the twelve entry types takes, and what `ledger add` refuses. Claude writes entries as you talk, so you'll mostly read them, not write them.
+An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists the fields each of the thirteen entry types takes, and what `ledger add` refuses. Claude writes entries as you talk, so you'll mostly read them, not write them.
 
 ```sh
 # Sam changes their mind on billing
@@ -30,7 +30,7 @@ For a decision, question, finding or experiment, never give `id`. Never give `da
 
 | Field | Needed on | Holds |
 |---|---|---|
-| `type` | Every entry | One of the twelve types below |
+| `type` | Every entry | One of the thirteen types below |
 | `by` | Every entry | Who made it: a person, by name or id, or `Claude` |
 | `said` | Every entry but a retag | The heading where it settled, in a session file or a frozen file |
 | `with` | Never given | On each entry by Claude, the person whose session made it. `ledger add` gives it |
@@ -43,7 +43,7 @@ An entry missing a field it needs is refused, such as `missing area`.
 
 ## Four kinds of id
 
-Four types make an id. The other eight change an entry already made, and name it in `id` or `ids`.
+Four types make an id. Eight more change an entry already made, and name it in `id` or `ids`. The moved entry names no entry: it follows a file or a commit to where it is now.
 
 | Prefix | Kind | Made by | Changed by |
 |---|---|---|---|
@@ -74,7 +74,7 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `updates` | No | A list of decisions in force that this one adds to. Both stay in force |
 | `relies_on` | No | A list of ids it rests on, of any of the four kinds |
 | `agreed` | No | A list of the people who agreed a decision by Claude as it stood |
-| `sources`, `evidence`, `specs`, `related`, `cites` | No | See shared fields below |
+| `sources`, `evidence`, `commits`, `specs`, `related`, `cites` | No | See shared fields below |
 | `product_wide` | No | `true` to mark it product-wide. Ledger keeps and shows it, but never acts on it |
 | `origin` | No | Any JSON, from an import. Ledger keeps and shows it. A `was` string in it is the old id, and Ledger reads nothing else of it |
 
@@ -100,8 +100,9 @@ It also needs `type`, `by` and `said`. Never give `date`.
 |---|---|---|
 | `id` | Yes | The existing question or decision it adds to |
 | `text` | Yes | The note, such as a lean on an open question, or where a decision was built |
+| `commits` | No | The commits the note names, such as where a decision was built |
 
-A note on a decision usually says where it was built, if no spec cites it. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. A note on a finding or an experiment is refused.
+A note on a decision usually says where it was built, if no spec cites it. Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation. So the note gives, in `commits`, the commit or commits on the default branch where the work landed. A note on a finding or an experiment is refused.
 
 ### answer
 
@@ -146,7 +147,7 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `how`, `command`, `result` | No | How it was found, the command run, and what it printed |
 | `replaces` and `reason` | No | As on a decision, naming findings |
 | `relies_on`, `product_wide`, `origin` | No | As on a decision |
-| `sources`, `evidence`, `specs`, `related`, `cites` | No | See shared fields below |
+| `sources`, `evidence`, `commits`, `specs`, `related`, `cites` | No | See shared fields below |
 
 ### experiment
 
@@ -159,7 +160,7 @@ It also needs `type`, `by`, `said` and `area`. Never give `id` or `date`.
 | `prediction`, `rule` | To run | What you expect, and what you'll decide from the result |
 | `results` | When done | What it found |
 | `why` | When dropped | Why it stopped |
-| `relies_on`, `sources`, `evidence`, `specs`, `related` | No | As on a decision |
+| `relies_on`, `sources`, `evidence`, `commits`, `specs`, `related` | No | As on a decision |
 
 ### progress
 
@@ -171,7 +172,7 @@ It also needs `type`, `by` and `said`. Never give `date`.
 | `status` | No | `running`, `done` or `dropped` |
 | `results` | When done | What it found |
 | `why` | When dropped, or with no status | Why |
-| `sources`, `evidence`, `specs`, `related` | No | See shared fields below |
+| `sources`, `evidence`, `commits`, `specs`, `related` | No | See shared fields below |
 
 An experiment moves forward only:
 
@@ -192,6 +193,17 @@ It also needs `type` and `by`, and takes no `said`. Never give `date`.
 | `ids` | Yes | A list of ids, of one kind or several |
 | `area` | Yes | The area they move to |
 | `why` | Yes | Why they move |
+
+### moved
+
+It also needs `type`, `by` and `said`. Never give `date`.
+
+| Field | Needed | Holds |
+|---|---|---|
+| `path` or `commit` | One of the two | What moved: a path from `.ledger/`, or a commit by its hash |
+| `to` | Yes | Where it is now: a path, a research report such as `R1`, or a commit |
+
+A moved entry says where something entries name went, so each entry naming it reads the new place. It makes no id, and no one agrees it. `ledger add` prints `moved`. The section on moved files and commits, below, has an example of each.
 
 ### keep
 
@@ -246,13 +258,83 @@ A withdrawal is by whoever makes it, in their own name. Claude withdraws a perso
 |---|---|
 | `sources` | A list of research reports, such as `["R1"]` |
 | `related` | A list of ids of any kind, or research reports |
-| `evidence` | A list of files or folders Ledger doesn't place, such as code, each a path from `.ledger/` that must exist. A web address or a path starting `~` is kept, never checked. An absolute path, or one outside the repository, is refused |
+| `evidence` | A list of artefacts Ledger doesn't place, such as a doc, a history file, data or an image, each a path from `.ledger/` that must exist. A web address or a path starting `~` is kept, never checked. An absolute path, or one outside the repository, is refused |
+| `commits` | A list of commits, each by its hash, short or full. Code, config included, is named this way, never by a path in `evidence` |
 | `specs` | A list of specs by name, such as `["billing"]` for `specs/billing.md`, live or built |
 | `cites` | A list of further places, in the same form as `said` |
 
 `ledger add` refuses an `evidence` path that isn't there. Later, `ledger check` reports a missing path only for an entry in force. A replaced entry's evidence is history, so Ledger stops looking for its files.
 
 A spec named in `specs` is found in `specs/` or `specs/built/`. So a sign-off keeps pointing at its spec after the work is built.
+
+## Commits name code
+
+```sh
+# Claude read the invoicing code at c6e90c2
+ledger add <<'EOF'
+{"type": "finding", "by": "Claude",
+ "said": "billing",
+ "area": "billing",
+ "text": "Invoices go out on the first.",
+ "known": "read",
+ "commits": ["c6e90c2"]}
+EOF
+```
+
+`ledger add` stores each commit as its full hash, and refuses one the repository doesn't hold. `ledger show` prints the first 12 characters, as `commits: c6e90c247a43`.
+
+Evidence names an artefact by a path, and code by the commits that hold it. Code changes from one commit to the next, config included. A commit never changes. Ledger can't tell code from a doc, so the practice tells Claude which goes where. A commit the practice asks for goes in `commits`, never in the text:
+
+- a sign-off gives the commit the spec was agreed at;
+- a decision scrapping a spec gives the last commit that held it;
+- a note on a decision built that no spec cites gives the commits where the work landed;
+- a finding read from the code gives the commit it was read at.
+
+## Moved files and commits
+
+```sh
+# The refunds doc moved into docs/
+ledger add <<'EOF'
+{"type": "moved", "by": "Claude",
+ "said": "tidying",
+ "path": "../notes/refunds.md",
+ "to": "../docs/refunds.md"}
+EOF
+```
+
+`ledger add` prints `moved`. Each entry recorded before it that names `../notes/refunds.md` in `evidence` now reads `docs/refunds.md`. One line serves them all, so no entry is replaced. A move follows one of four things:
+
+| What moved | `path` or `commit` | `to` |
+|---|---|---|
+| A file | `"../notes/refunds.md"` | `"../docs/refunds.md"` |
+| A folder | `"../plans/"` | `"history/plans/"` |
+| A file that became a report | `"../notes/survey.md"` | `"R1"` |
+| A rewritten commit | Its old full hash | Its new hash |
+
+A folder ends in `/`, and moves every path under it, so its `to` is a folder too. A commit moves after a history rewrite, such as one that purged a file. Its old hash is given in full, because the repository no longer holds it.
+
+`ledger show` prints each path or commit where it is now, with the one recorded beside it:
+
+```text
+evidence: docs/refunds.md (moved from notes/refunds.md); R1 (moved from notes/survey.md); .ledger/history/plans/v1.md (moved from plans/v1.md)
+```
+
+With `--json`, the entry keeps each field as recorded, and `moved` maps each recorded value to where it is now:
+
+```text
+"moved":{"../notes/refunds.md":"../docs/refunds.md","../notes/survey.md":"R1","../plans/v1.md":"history/plans/v1.md"}
+```
+
+A move applies to what was recorded before it. An entry recorded after it names the new place itself. Reads follow a chain of moves to its end, in the order they were recorded, and a move back is a move like any other. Only `evidence` and `commits` follow a move: a path in the text of an entry stays as written.
+
+`ledger add` refuses a moved entry that:
+
+- moves nothing an entry names now, as `path ../nothing.md changes nothing: no entry's evidence stands at it now`;
+- goes to a path not there, a report the record lacks, or a commit the repository doesn't hold;
+- goes to a spec, a session file or the file of a research report, which an entry names by name or number;
+- gives both `path` and `commit`, or neither.
+
+`ledger add` also refuses new evidence at a path a move has left. The refusal says where the file went: `a move took it to ../docs/refunds.md: name that, where it is now`.
 
 ## Replacing an entry
 
@@ -284,7 +366,7 @@ The log stores a session section as its day, its person's id and its heading, an
 
 ## Paths start inside `.ledger/`
 
-Every path in an entry starts inside `.ledger/`: `evidence`, and a `said` or `cites` naming a frozen file. A frozen file is `history/notes.md`, not `.ledger/history/notes.md`. A file at the root of the repository is `../main.go`. Session files and specs have no path in an entry, because Ledger places them itself.
+Every path in an entry starts inside `.ledger/`. That holds for `evidence`, for the `path` and `to` of a moved entry, and for a `said` or `cites` naming a frozen file. A frozen file is `history/notes.md`, not `.ledger/history/notes.md`. A file at the root of the repository is `../main.go`. Session files and specs have no path in an entry, because Ledger places them itself.
 
 ## Related
 
