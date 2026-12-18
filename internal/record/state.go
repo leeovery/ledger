@@ -28,6 +28,7 @@ type State struct {
 	withdrawn  map[ID]int  // the withdraw entry that took each out, by index
 	reliedOnBy map[ID][]ID // the entries resting on each now, in the order made
 	parts      map[ID][]ID // the questions naming each in part_of, in the order made
+	moves      Moves
 }
 
 // answering is a question's answer, and whom the question was for when it
@@ -62,6 +63,9 @@ func newState(rules Rules) *State {
 
 // Rules are the rules the record was replayed by.
 func (s *State) Rules() Rules { return s.rules }
+
+// Moves are where the paths and commits entries name have moved to.
+func (s *State) Moves() Moves { return s.moves.clone() }
 
 // Lines are every entry, in the order made.
 func (s *State) Lines() []Line {

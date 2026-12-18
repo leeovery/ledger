@@ -11,7 +11,9 @@ import (
 
 // brings9 is what format 9 brings, as migrate says it.
 const brings9 = "the commits field, on a decision, a finding, an experiment, a progress entry and a note: code, config included, is named " +
-	"by its commits there, never by a path in evidence, each given by its hash, short or full, and stored in full"
+	"by its commits there, never by a path in evidence, each given by its hash, short or full, and stored in full; " +
+	"and the moved entry, which records that a path evidence names, a folder's or a file's, moved to another or became a research report, " +
+	"or that a commit was rewritten as another, so every read follows it there"
 
 func TestMigrationToFormat9MovesTheFormatOnAndChangesNothingElse(t *testing.T) {
 	p := newProject(t, 9)
@@ -21,7 +23,7 @@ func TestMigrationToFormat9MovesTheFormatOnAndChangesNothingElse(t *testing.T) {
 
 	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
-	want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: "nothing to rewrite: format 9 adds a field, which no entry holds yet", Brings: brings9}},
+	want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: "nothing to rewrite: format 9 adds a field and an entry, which no line holds yet", Brings: brings9}},
 		Changed: []string{settings.File}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() of a format 8 record = %+v, %v; want %+v", r, err, want)

@@ -31,8 +31,9 @@ type Adder struct {
 }
 
 // Add reads one entry from input, a JSON object without an id, a date or a
-// with. It reads each commit the entry names as its full hash, refusing one
-// the repository doesn't hold; and each person and contact it names, by
+// with. It reads each commit the entry names, and the commit a moved entry
+// moves one to, as its full hash, refusing one the repository doesn't hold,
+// saying where a move took it where one did; and each person and contact it names, by
 // name or id, as their id; gives one of Claude's entries the Keyboard's id
 // in with, and a question that names no one the Keyboard in for (D8vx7x,
 // D49yqu); fills in
@@ -43,16 +44,15 @@ type Adder struct {
 // and writes nothing, while the Keyboard isn't one of the people; if it
 // breaks a rule, names an id that doesn't exist, or names a heading, an
 // evidence path or a research report that isn't there, as Places and Missing
-// find them, or a name that matches no one of the people or contacts now,
-// or one of the people who has left, in by, for, agreed or with; or
-// if its line is one the log holds already, which ParseLog reads as that one
-// entry.
+// find them, saying where a move took evidence that isn't there, where one
+// did; if, a moved entry, it moves nothing an entry stands at now, or to a
+// path or report that isn't there; if it names a name that matches no one of the people or
+// contacts now, or one of the people who has left, in by, for, agreed or
+// with; or if its line is one the log holds already, which ParseLog reads
+// as that one entry.
 func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 	given, err := entryFromInput(input, a.Rules.Kinds)
 	if err != nil {
-		return Entry{}, Line{}.refuse(err)
-	}
-	if given, err = resolveCommits(ctx, given, a.Commits); err != nil {
 		return Entry{}, Line{}.refuse(err)
 	}
 	reports, err := a.Files.Reports()
@@ -71,16 +71,21 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("the record doesn't replay, so nothing can be added until it's mended: %w", err)
 		}
+		if e, err = resolveCommits(ctx, e, a.Commits, state.moves); err != nil {
+			return nil, Line{}.refuse(err)
+		}
 		if kind, ok := a.Rules.Kinds.MadeBy(e.Type); ok {
 			if e.ID, err = state.freshID(kind, a.NewID); err != nil {
 				return nil, Line{}.refuse(err)
 			}
 		}
 		l := Line{Entry: e}
+		moving := state.moving(ctx, l, a.Files, reports)
 		if err := state.Apply(l); err != nil {
 			return nil, err
 		}
-		if problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), Missing(ctx, l, a.Files, reports)); len(problems) > 0 {
+		problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), moving, state.moves.pointOn(Missing(ctx, l, a.Files, reports, state.moves)))
+		if len(problems) > 0 {
 			return nil, errors.Join(problems...)
 		}
 		line, err := encodeLine(e)

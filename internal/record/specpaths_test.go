@@ -95,9 +95,9 @@ func TestSpecNameOfIsTheNameOfASpecsPathLiveOrBuilt(t *testing.T) {
 func TestSpecsNamesASpecLiveOrBuilt(t *testing.T) {
 	w := builtWorld(t)
 	w.files.text["specs/billing.md"] = "# Billing\n"
-	l := Line{Num: 2, Entry: Entry{Said: said, Specs: []SpecName{"keys", "billing"}}}
+	l := NewLine(2, Entry{Said: said, Specs: []SpecName{"keys", "billing"}})
 
-	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...))
 
 	if len(got) != 0 {
 		t.Errorf("Places and Missing() naming a built spec and a live one = %q, want none", got)
@@ -119,9 +119,9 @@ func TestSpecsNamingNoSpecIsReported(t *testing.T) {
 			if tt.ignored != "" {
 				w.files.ignored = []string{tt.ignored}
 			}
-			l := Line{Num: 2, Entry: Entry{Said: said, Specs: []SpecName{"billing"}}}
+			l := NewLine(2, Entry{Said: said, Specs: []SpecName{"billing"}})
 
-			got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports))
+			got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports, Moves{}))
 
 			if want := []string{".ledger/record.jsonl:2: " + tt.want}; !slices.Equal(got, want) {
 				t.Errorf("Missing(specs billing) = %q,\nwant %q", got, want)
@@ -137,9 +137,9 @@ func TestSpecsGivenAPathOrAControlCharacterIsRefused(t *testing.T) {
 	for _, n := range tests {
 		t.Run(string(n), func(t *testing.T) {
 			w := builtWorld(t)
-			l := Line{Num: 2, Entry: Entry{Said: said, Specs: []SpecName{n}}}
+			l := NewLine(2, Entry{Said: said, Specs: []SpecName{n}})
 
-			got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+			got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...))
 
 			want := []string{fmt.Sprintf(".ledger/record.jsonl:2: specs names a spec by its name, as people for specs/people.md, not %q", n)}
 			if !slices.Equal(got, want) {
@@ -162,7 +162,7 @@ func TestEvidenceNamingASpecIsRefused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.evidence, func(t *testing.T) {
 			w := builtWorld(t)
-			l := Line{Num: 2, Entry: Entry{Said: said, Evidence: []string{tt.evidence}}}
+			l := NewLine(2, Entry{Said: said, Evidence: []string{tt.evidence}})
 
 			got := errorTexts(Places(l, w.files.Frozen))
 
@@ -177,18 +177,18 @@ func TestEvidenceNamingASpecIsRefused(t *testing.T) {
 func TestEvidenceInTheSpecsFolderThatIsNoSpecKeepsItsPath(t *testing.T) {
 	w := builtWorld(t)
 	w.files.text["specs/drafts/keys.md"] = "# Keys\n"
-	l := Line{Num: 2, Entry: Entry{Said: said, Evidence: []string{"specs/drafts/keys.md"}}}
+	l := NewLine(2, Entry{Said: said, Evidence: []string{"specs/drafts/keys.md"}})
 
-	if got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...)); len(got) != 0 {
+	if got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...)); len(got) != 0 {
 		t.Errorf("Places and Missing(evidence specs/drafts/keys.md) = %q, want none", got)
 	}
 }
 
 func TestACitesNamingASpecsHeadingFollowsItIntoTheBuiltSpecs(t *testing.T) {
 	w := builtWorld(t)
-	l := Line{Num: 2, Entry: Entry{Said: said, Cites: []Place{frozen("specs/keys.md#order")}}}
+	l := NewLine(2, Entry{Said: said, Cites: []Place{frozen("specs/keys.md#order")}})
 
-	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...))
 
 	if len(got) != 0 {
 		t.Errorf("Places and Missing() citing a spec since built = %q, want none", got)
@@ -197,9 +197,9 @@ func TestACitesNamingASpecsHeadingFollowsItIntoTheBuiltSpecs(t *testing.T) {
 
 func TestACitesNamingASpecInNeitherPlaceIsStillReported(t *testing.T) {
 	w := builtWorld(t)
-	l := Line{Num: 2, Entry: Entry{Said: said, Cites: []Place{frozen("specs/billing.md#order")}}}
+	l := NewLine(2, Entry{Said: said, Cites: []Place{frozen("specs/billing.md#order")}})
 
-	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+	got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...))
 
 	want := []string{".ledger/record.jsonl:2: cites specs/billing.md#order, but specs/billing.md does not exist"}
 	if !slices.Equal(got, want) {
@@ -213,9 +213,9 @@ func TestASaidNamingASpecsHeadingIsRefusedLiveOrBuilt(t *testing.T) {
 	w.files.text["specs/billing.md"] = "# Billing\n\n## Order\n"
 	for _, at := range tests {
 		t.Run(at, func(t *testing.T) {
-			l := Line{Num: 2, Entry: Entry{Said: frozen(at)}}
+			l := NewLine(2, Entry{Said: frozen(at)})
 
-			got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports)...))
+			got := errorTexts(append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...))
 
 			file := strings.TrimSuffix(at, "#order")
 			want := []string{fmt.Sprintf(".ledger/record.jsonl:2: said %s, but %s is not frozen in .ledger.toml", at, file)}

@@ -50,7 +50,7 @@ func ReadReports(tree fs.FS, readable func(f string, text []byte) ([]byte, error
 		if err != nil {
 			return nil, fmt.Errorf("read the research report %s: %w", f, err)
 		}
-		reports = append(reports, Report{ID: reportID(n), Title: title(string(text)), Path: f})
+		reports = append(reports, Report{ID: record.ReportID(n), Title: title(string(text)), Path: f})
 	}
 	return reports, nil
 }
@@ -62,11 +62,6 @@ func (rs Reports) Of(id record.ID) (Report, bool) {
 		return Report{}, false
 	}
 	return rs[i], true
-}
-
-// reportID is the id of report n.
-func reportID(n int) record.ID {
-	return record.ID(fmt.Sprintf("%s%d", record.ResearchPrefix, n))
 }
 
 // title is the words of text's first heading outside fenced code; "" where

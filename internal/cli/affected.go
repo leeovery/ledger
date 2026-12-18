@@ -22,7 +22,7 @@ func newAffectedCommand(deps Deps) *cobra.Command {
 			}
 			list := state.Affected()
 			if asJSON {
-				r, err := affectedResult(list)
+				r, err := affectedResult(list, state.Moves())
 				if err != nil {
 					return err
 				}

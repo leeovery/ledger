@@ -108,12 +108,14 @@ func reportID(asked string) (record.ID, bool) {
 }
 
 // shownReport is a research report as show shows it: the report, the
-// entries drawing on it, and the specs, live or built, citing it, by their
-// paths from the repository's root.
+// entries drawing on it, the specs, live or built, citing it, by their
+// paths from the repository's root, and the record's moves, which the
+// entries' evidence and commits are read through.
 type shownReport struct {
 	report  project.Report
 	drawing []record.History
 	specs   []string
+	moves   record.Moves
 }
 
 // lookUpReport finds the research report with id in p's working tree, what
@@ -132,7 +134,7 @@ func lookUpReport(ctx context.Context, p project.Project, state *record.State, i
 	if err != nil {
 		return shownReport{}, err
 	}
-	return shownReport{report: r, drawing: state.DrawingOn(id), specs: specs.Citing(id)}, nil
+	return shownReport{report: r, drawing: state.DrawingOn(id), specs: specs.Citing(id), moves: state.Moves()}, nil
 }
 
 // writeReport shows a research report as compact text, as show shows an
@@ -162,7 +164,7 @@ func writeReport(w io.Writer, shown shownReport, people record.People) error {
 
 // writeReportJSON writes a research report as a ShowReportResult.
 func writeReportJSON(w io.Writer, shown shownReport) error {
-	var enc historyEncoder
+	enc := historyEncoder{moves: shown.moves}
 	r := shown.report
 	result := ShowReportResult{ID: string(r.ID), Title: r.Title, Path: r.Path, DrawnOnBy: enc.all(shown.drawing), Specs: shown.specs}
 	if enc.err != nil {

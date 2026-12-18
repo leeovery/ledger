@@ -328,7 +328,7 @@ func TestTheFuzzSeedsAreARecordThatReplays(t *testing.T) {
 		t.Fatalf("Load(testdata/record.jsonl) error = %v, want a record that replays", err)
 	}
 	for _, l := range s.Lines() {
-		if problems := append(s.References(l), Missing(t.Context(), l, w.files, w.files.reports)...); len(problems) > 0 {
+		if problems := append(s.References(l), Missing(t.Context(), l, w.files, w.files.reports, s.Moves())...); len(problems) > 0 {
 			t.Errorf("testdata/record.jsonl: %v", problems)
 		}
 	}

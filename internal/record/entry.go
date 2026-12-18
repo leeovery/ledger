@@ -21,6 +21,13 @@ type Entry struct {
 	Said Place   // where it was said: a session file's section, or a frozen file's heading path
 	Area Area
 
+	// A moved entry's: the path, from .ledger/, or the commit, by its full
+	// hash, that moved, and where it moved to: a path, a research report's
+	// id or a commit (D4rrfd, D9aa3p). A path ending in / is a folder.
+	Path   string
+	Commit Commit
+	To     string
+
 	IDs []ID    // what an agree, assign or retag changes
 	For Person  // who answers a question
 	Ask Contact // whom a question's person asks, where a contact (D5pgvw)
@@ -57,6 +64,11 @@ type Entry struct {
 	// Origin is free-form provenance from an import, kept and shown. Only
 	// its was is read, by OldID; nothing else of it ever is.
 	Origin jsontext.Value
+
+	// line is the line of the log the entry is on, from 1, as ParseLog read
+	// it; 0 for an entry not yet written, which comes after every line. The
+	// moves after it are those its evidence and commits are read through.
+	line int
 }
 
 // OldID is the id an import kept for the entry in its origin's was, such as

@@ -36,7 +36,7 @@ func newAreaCommand(deps Deps) *cobra.Command {
 				return err
 			}
 			if asJSON {
-				r, err := areaResult(v, specs)
+				r, err := areaResult(v, specs, state.Moves())
 				if err != nil {
 					return err
 				}

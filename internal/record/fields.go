@@ -10,6 +10,7 @@ type fieldSet struct {
 	required []string
 	optional []string
 	oneOf    []string // exactly one of these is given
+	choice   string   // why exactly one of oneOf is given, as a refusal says it
 }
 
 // fieldsOf are an entry type's fields. Every entry has type, date and by,
@@ -42,6 +43,7 @@ func ownFields(t Type) fieldSet {
 	case TypeAnswer:
 		f := fields("id", "origin")
 		f.oneOf = strings.Fields("decision decisions dropped")
+		f.choice = "an answer names a decision, or a list of decisions, or says why the question was dropped: exactly one"
 		return f
 	case TypeAssign:
 		return fields("ids for", "ask")
@@ -60,6 +62,11 @@ func ownFields(t Type) fieldSet {
 		return fields("id relies_on", "")
 	case TypeWithdraw:
 		return fields("id why", "")
+	case TypeMoved:
+		f := fields("to", "")
+		f.oneOf = strings.Fields("path commit")
+		f.choice = "a moved entry moves a path or a commit: exactly one"
+		return f
 	}
 	return fieldSet{}
 }

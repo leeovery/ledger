@@ -112,16 +112,24 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 		j.problems = append(j.problems, found...)
 	}
 	state, err := record.Replay(lines, rules)
+	moves := record.MovesOf(lines)
 	// A log that doesn't replay can't say which entries are in force, so
 	// each one's evidence and commits are looked for.
-	missing, tested := record.Missing, record.CommitsTested
+	missing := func(l record.Line) []error { return record.Missing(ctx, l, files, reports, moves) }
+	tested := record.CommitsTested
 	if err == nil {
-		missing, tested = state.Missing, state.CommitsTested
+		missing, tested = func(l record.Line) []error { return state.Missing(ctx, l, files, reports) }, state.CommitsTested
 	}
+	var absent []error
 	for _, l := range lines {
-		j.missing = append(j.missing, logProblems(missing(ctx, l, files, reports)...)...)
+		absent = append(absent, missing(l)...)
 	}
-	commits, commitErr := commitReports(ctx, tested(lines), files)
+	absent, hintErr := renamed(ctx, absent, v)
+	if hintErr != nil {
+		return nil, record.Reports{}, logJudged{}, hintErr
+	}
+	j.missing = append(j.missing, logProblems(absent...)...)
+	commits, commitErr := commitReports(ctx, tested(lines), moves, files)
 	if commitErr != nil {
 		return nil, record.Reports{}, logJudged{}, commitErr
 	}
@@ -143,11 +151,12 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 }
 
 // commitReports are what the check reports of the commits the entries on
-// lines name, lines a check tests, as Unheld finds them: in a shallow clone,
-// which lacks commits older than it fetched, one report that they can't be
-// tested there in place of any, and where git fails to answer, one report
-// naming its error; and nothing, asking git nothing, where lines are none.
-func commitReports(ctx context.Context, lines []record.Line, files project.Files) ([]Finding, error) {
+// lines name, lines a check tests, each where moves says it is now, as
+// Unheld finds them: in a shallow clone, which lacks commits older than it
+// fetched, one report that they can't be tested there in place of any, and
+// where git fails to answer, one report naming its error; and nothing,
+// asking git nothing, where lines are none.
+func commitReports(ctx context.Context, lines []record.Line, moves record.Moves, files project.Files) ([]Finding, error) {
 	if len(lines) == 0 {
 		return nil, nil
 	}
@@ -158,7 +167,7 @@ func commitReports(ctx context.Context, lines []record.Line, files project.Files
 	case shallow:
 		return []Finding{{File: project.LogPath, Text: shallowClone}}, nil
 	}
-	unheld, err := record.Unheld(ctx, lines, files)
+	unheld, err := record.Unheld(ctx, lines, moves, files)
 	if err != nil && ctx.Err() == nil {
 		// git can fail to answer, as a partial clone offline does, fetching
 		// a spec to test it: commits never block, so as in a shallow clone,

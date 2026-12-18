@@ -103,7 +103,7 @@ func TestCommitsAreOnADecisionAFindingAnExperimentAProgressAndANoteAlone(t *test
 }
 
 func TestPlacesRefusesACommitTheLineHoldsShort(t *testing.T) {
-	l := Line{Num: 4, Entry: Entry{Commits: []Commit{spec, "5f824a1", "HEAD"}}}
+	l := NewLine(4, Entry{Commits: []Commit{spec, "5f824a1", "HEAD"}})
 
 	got := errorTexts(Places(l, func(string) bool { return false }))
 
@@ -118,7 +118,7 @@ func TestPlacesRefusesACommitTheLineHoldsShort(t *testing.T) {
 
 func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
 	w := commitsWorld(t)
-	l := Line{Num: 2, Entry: Entry{Type: TypeFinding, Commits: []Commit{code, gone}}}
+	l := NewLine(2, Entry{Type: TypeFinding, Commits: []Commit{code, gone}})
 
 	got := unheldTexts(t, []Line{l}, w.files)
 
@@ -131,7 +131,7 @@ func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
 // unheldTexts are the problems Unheld finds with the commits of lines.
 func unheldTexts(t *testing.T, lines []Line, repo Commits) []string {
 	t.Helper()
-	found, err := Unheld(t.Context(), lines, repo)
+	found, err := Unheld(t.Context(), lines, Moves{}, repo)
 	if err != nil {
 		t.Fatalf("Unheld() error = %v", err)
 	}
@@ -143,7 +143,7 @@ func unheldTexts(t *testing.T, lines []Line, repo Commits) []string {
 func TestUnheldAsksTheRepositoryOnceForEveryLine(t *testing.T) {
 	w := commitsWorld(t)
 	signOff := Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}
-	lines := []Line{{Num: 1, Entry: signOff}, {Num: 2, Entry: signOff}, {Num: 3, Entry: Entry{Type: TypeNote, Commits: []Commit{code, "HEAD", spec}}}}
+	lines := []Line{NewLine(1, signOff), NewLine(2, signOff), NewLine(3, Entry{Type: TypeNote, Commits: []Commit{code, "HEAD", spec}})}
 
 	found := unheldTexts(t, lines, w.files)
 
@@ -172,7 +172,7 @@ func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := commitsWorld(t)
 
-			got := unheldTexts(t, []Line{{Num: 2, Entry: tt.entry}}, w.files)
+			got := unheldTexts(t, []Line{NewLine(2, tt.entry)}, w.files)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("Unheld() = %q, want %q", got, tt.want)
@@ -186,8 +186,8 @@ func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
 // is asked nothing of.
 func TestOnlyCommitsAndSpecsInTheirFormAreTested(t *testing.T) {
 	w := commitsWorld(t)
-	malformed := Line{Num: 1, Entry: Entry{Type: TypeFinding, Commits: []Commit{"5f824a1", "HEAD"}}}
-	signOff := Line{Num: 2, Entry: Entry{Type: TypeDecision, Specs: []SpecName{"keys\nmore", "keys"}, Commits: []Commit{spec}}}
+	malformed := NewLine(1, Entry{Type: TypeFinding, Commits: []Commit{"5f824a1", "HEAD"}})
+	signOff := NewLine(2, Entry{Type: TypeDecision, Specs: []SpecName{"keys\nmore", "keys"}, Commits: []Commit{spec}})
 
 	tested := CommitsTested([]Line{malformed, signOff})
 	found := unheldTexts(t, tested, w.files)

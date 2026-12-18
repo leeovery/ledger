@@ -13,6 +13,14 @@ type Line struct {
 	Entry Entry
 }
 
+// NewLine is e on line num of the log, from 1, or 0 for a new entry not yet
+// written: the one way a line is made, so the entry knows its line too,
+// which says which moves its evidence and commits are read through.
+func NewLine(num int, e Entry) Line {
+	e.line = num
+	return Line{Num: num, Entry: e}
+}
+
 // Where names the line in a message: .ledger/record.jsonl:12, or "new entry".
 func (l Line) Where() string {
 	if l.Num == 0 {
@@ -52,13 +60,11 @@ func ParseLog(text []byte, ks Kinds) ([]Line, error) {
 			continue
 		}
 		seen[raw] = true
-		l := Line{Num: i + 1}
 		e, err := entryFromLine([]byte(raw), ks)
 		if err != nil {
-			return nil, l.refuse(err)
+			return nil, Line{Num: i + 1}.refuse(err)
 		}
-		l.Entry = e
-		lines = append(lines, l)
+		lines = append(lines, NewLine(i+1, e))
 	}
 	return lines, nil
 }

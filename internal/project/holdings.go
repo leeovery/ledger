@@ -237,6 +237,23 @@ func (h Holdings) Absent(ctx context.Context, path string) (record.Absence, erro
 	return h.unseen(ctx, path)
 }
 
+// Renamed is where git saw each of paths, each from the repository's root,
+// renamed to: in what the working tree or the index changes, where it is
+// the subject, then in the history tip, the commit the subject builds on,
+// ends. A path git saw no rename of, or whose rename's file it saw deleted
+// since, is left out.
+func (h Holdings) Renamed(ctx context.Context, tip string, paths []string) (map[string]string, error) {
+	read := git.UncommittedNone
+	switch h.subject {
+	case working:
+		read = git.UncommittedWorking
+	case index:
+		read = git.UncommittedStaged
+	case commit:
+	}
+	return h.repo().Renamed(ctx, tip, read, paths)
+}
+
 func (h Holdings) holds(ctx context.Context, path string) (bool, error) {
 	tree := h.tree
 	if tree == nil {
