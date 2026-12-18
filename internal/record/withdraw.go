@@ -17,20 +17,20 @@ func (s *State) ensureWithdraw(e Entry) error {
 	return s.ensureWithdrawer(e)
 }
 
-// ensureWithdrawer holds a withdraw by Claude to a call of Claude's own: a
-// person may withdraw any entry, by their own name (D8ueut), and Claude
-// withdraws a person's decision, or one a person agreed, only on their word,
-// as that person's withdrawal.
+// ensureWithdrawer holds a withdraw by Claude to an entry of Claude's own
+// that no one agreed: a person may withdraw any entry, by their own name
+// (D8ueut), and Claude withdraws a person's entry, of any kind, or one a
+// person agreed, only on their word, as that person's withdrawal.
 func (s *State) ensureWithdrawer(e Entry) error {
 	withdrawn, _ := s.entry(e.ID)
-	if e.By != Claude || withdrawn.Type != TypeDecision || s.claudesCall(withdrawn) {
+	if e.By != Claude || (withdrawn.By == Claude && !s.agreed(withdrawn)) {
 		return nil
 	}
-	return fmt.Errorf("a withdrawal by Claude names only a call of Claude's own, and %s is %s: someone other than Claude withdraws it",
+	return fmt.Errorf("a withdrawal by Claude names only an entry of Claude's own, and %s is %s: someone other than Claude withdraws it",
 		e.ID, s.whose(withdrawn))
 }
 
-// whose words whose decision e is: by whom, or who agreed it, where it is
+// whose words whose entry e is: by whom, or who agreed it, where it is
 // Claude's and agreed.
 func (s *State) whose(e Entry) string {
 	if e.By == Claude && s.agreed(e) {
