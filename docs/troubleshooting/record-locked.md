@@ -78,7 +78,7 @@ If you already have access, or have asked, with a key on another machine, copy t
 If the record is at an older format too, this machine can't migrate it, and no one joins an older record. The summary ends with:
 
 ```text
-.ledger.toml: the record is format 6, older than this Ledger, which writes format 8, and locked on this machine, which can't migrate it
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 9, and locked on this machine, which can't migrate it
 fix: its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
 ```
 

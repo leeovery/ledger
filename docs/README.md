@@ -18,6 +18,7 @@ Each doc covers one job. Start with setting up and the record, then read the fea
 - [Specs: build from a document you signed off](specs.md): when Claude writes a spec, how you sign it off, and where it goes once built.
 - [Several people: one record, each with sessions of their own](people.md): how a teammate joins, who is at the keyboard, and contacts outside Ledger.
 - [Encryption: a private record in a public repository](encryption.md): how to keep the record encrypted in git, and give a teammate access.
+- [Tidying: every doc in its place, in one pass](tidying.md): how Claude sorts a project's existing docs, and what you agree before anything moves.
 
 ## Reference
 
