@@ -516,7 +516,7 @@ func TestPracticeSaysWhatPagesDoesAndWhatADocIsHeldTo(t *testing.T) {
 	for _, want := range []string{
 		`pages, in .ledger.toml, registers the project's own docs as pages, as pages = ["docs/*.md"].`,
 		"The check holds such a doc only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them",
-		"Each of Ledger's own pages has a size limit in lines. A doc that pages registers has none unless page_limits sets one.",
+		"Each of Ledger's own pages but a spec has a size limit in lines. A doc that pages registers has none unless page_limits sets one.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
@@ -556,7 +556,9 @@ func TestPracticeNamesArtefactsByPathAndCodeByCommits(t *testing.T) {
 
 // D8wh8a: setting up a product already under way ends by offering a tidy.
 func TestSetupOffersATidyForAProductAlreadyUnderWay(t *testing.T) {
-	want := "Tell them too that they can ask you, at any time, to tidy those docs in one pass instead."
+	want := "If the product is already under way, tell them its existing docs stay where they are until work first reaches their area, " +
+		"where a doc the code was built from moves into the record's built specs and the rest stay, " +
+		"and that they can ask you, at any time, to tidy those docs in one pass instead."
 	_, closing, _ := strings.Cut(agent.Setup, "\n9. ")
 	if !strings.Contains(closing, want) {
 		t.Errorf("Setup's closing step never says %q", want)
@@ -629,16 +631,18 @@ func TestTidyChecksEachDocAgainstTheCodeBeforeAnythingMoves(t *testing.T) {
 	}
 }
 
-// D4zefb: someone the docs name becomes a contact only where an entry draws
-// on them, and never one of the people.
+// D4zefb, D5pgvw: someone outside the project the docs name becomes a
+// contact only where an entry draws on them, and their choice is recorded
+// by the person at the keyboard, from them.
 func TestTidyMakesAContactOnlyOfWhomAnEntryDrawsOn(t *testing.T) {
 	got := agent.Tidy("Sam")
 
 	for _, want := range []string{
-		"anyone the docs name whose word an entry records, or whom a question asks, becomes a contact",
-		"and never one of the people",
+		"anyone the docs name who isn't one of the people, whose word an entry records or whom a question asks, becomes a contact, as `ledger agent people` says",
 		"a mention no entry draws on stays in the doc.",
-		"choices a person settled in the docs become that person's decisions",
+		"choices one of the people settled in the docs become that person's decisions; " +
+			`a choice someone outside the project settled is by Sam, "from" that contact; ` +
+			"anything else the docs or the code do is your own call, waiting on Sam's agreement.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Tidy() never says %q", want)
@@ -658,10 +662,57 @@ func TestTidyMovesNeverCopiesAndChangesAFrozenFileOnlyOnPurpose(t *testing.T) {
 		"Delete only raw material that can be made again, and exact copies of files git holds.",
 		`listed in frozen, as frozen = [".ledger/history/"]`,
 		"the check and the git hooks refuse a change to one, or its deletion.",
-		"first get Sam's go. Drop its path from frozen in the commit that changes the file, put the path back in the next commit, and say why in today's session file.",
+		"first get Sam's go. Drop its path from frozen in a commit that changes the file, and push it. " +
+			"Once the default branch, here and on the remote, holds that commit, put the path back in a commit of its own.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+}
+
+// D4zefb, D2jw85: what the check against the code finds stale is
+// corrected, or becomes a question, before anything is placed.
+func TestTidyCorrectsAStaleSectionOrAsksAboutIt(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	want := "Then a stale section is corrected to what the code does, or, where the code is the one behind, becomes a question."
+	_, checked, _ := strings.Cut(got, "\n2. ")
+	checked, _, _ = strings.Cut(checked, "\n3. ")
+	if !strings.Contains(checked, want) {
+		t.Errorf("Tidy()'s check against the code never says %q", want)
+	}
+}
+
+// D3rrs4, D77f9p: a doc that stays loses its replaced sections to git, and
+// only a whole file goes to history.
+func TestTidyCutsAReplacedSectionOfADocThatStays(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	want := "A replaced section of a doc that stays is cut, never moved to history: git keeps it. Only a whole file moves to history."
+	if !strings.Contains(got, want) {
+		t.Errorf("Tidy() never says %q", want)
+	}
+}
+
+// D9xyxn, D3xkyg: a move never names a spec, so a file an entry cites goes
+// to history, never to specs/built/; and it is never deleted.
+func TestTidyNeverMovesACitedFileToASpecOrDeletesIt(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"A move never goes to a spec, a session file or a report's file",
+		"So a file an entry cites as evidence goes to history, never to specs/built/.",
+		"If an entry cites it as evidence, it goes to the history folder instead, since a move never names a spec.",
+		"Never delete a file an entry cites as evidence.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+	for _, line := range examples(got) {
+		if to := decode(t, line).To; strings.HasPrefix(to, "specs/") {
+			t.Errorf("Tidy()'s example %s moves a file to a spec", line)
 		}
 	}
 }

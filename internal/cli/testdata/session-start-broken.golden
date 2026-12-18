@@ -65,7 +65,7 @@ Each page has one job.
 - A page cites only what's in force or open, never an answered question or a replaced entry. A lean of yours goes to Lee as a question, never into product.md.
 
 ## Page sizes
-- Each of Ledger's own pages has a size limit in lines. A doc that pages registers has none unless page_limits sets one. The summary above and `ledger check` name each page past its limit.
+- Each of Ledger's own pages but a spec has a size limit in lines. A doc that pages registers has none unless page_limits sets one. The summary above and `ledger check` name each page past its limit.
 - A page past its limit is yours to tidy: move an area out of product.md into product/<area>.md, move detail into a spec, or delete finished threads from now.md.
 - If the page is right as it is, raise its limit a little above its size in .ledger.toml, as page_limits = { ".ledger/product.md" = 340 }, and give the reason in today's session file.
 - Never bring a page's size up with Lee. The pages are yours to keep; Lee is here to talk about the product.
@@ -97,7 +97,7 @@ Pipe one JSON object to `ledger add`. It gives the id and the date, and refuses 
 - When an experiment finishes, record what it measured as a finding, where one is worth stating, with the experiment in its relies_on. Record the decision its rule gives only where it decides one, relying on the finding. A page cites the finding or the decision, never a finished experiment.
 - An entry that makes an id has "area", a free label. Ids are D decisions, Q questions, F findings, E experiments; R<n> is the research report numbered n in research/, which an entry draws on by naming it in "sources".
 - "evidence" names an artefact Ledger doesn't place, such as a doc, a history file, data or an image, by its path from .ledger/: a file at the repository's root is "../notes.md". "specs" names specs, live or built, by name, as "billing" for specs/billing.md.
-- Code, config included, is never evidence. "commits" names it, by the commits it was built or read at: where a decision was built, or the commit a finding read the code at. `ledger add` stores each as its full hash. A hash goes in "commits", never in an entry's text.
+- Code, config included, is never evidence. "commits" names it, by the commits it was built or read at: where a decision was built, or the commit a finding read the code at. `ledger add` stores each as its full hash. A hash goes in a field, never in an entry's text.
 - A moved entry says where a file an entry cites went, as "path" and "to", or a commit after a history rewrite, as "commit" and "to". Entries recorded before it read the new one; an entry recorded after it names the new one itself.
 - A change of mind is a new entry: "replaces" with a "reason" (new-fact, another-decision, changed-mind or was-wrong) takes the old one out of force; a decision's "updates" leaves it in force.
 - An entry recorded too soon, or saying what wasn't said, is withdrawn: a withdraw entry takes it out of force or open, with nothing in its place, and a question it answered opens again. "Who speaks" says who withdraws it.
