@@ -5,8 +5,8 @@ import (
 	"slices"
 )
 
-// ensureWithdraw holds a withdraw to its rules, in order: it names an entry
-// in force or open, and is by someone who may take that entry out.
+// ensureWithdraw holds a withdraw to its rules: it names an entry in force
+// or open. Who may take that entry out is judged by Speaks.
 func (s *State) ensureWithdraw(e Entry) error {
 	if err := s.ensureChanges(e.Type, "withdrawing", e.ID); err != nil {
 		return err
@@ -14,36 +14,24 @@ func (s *State) ensureWithdraw(e Entry) error {
 	if !s.Live(e.ID) {
 		return fmt.Errorf("withdrawing %s, which %s: a withdraw names an entry in force or open", e.ID, s.gone(e.ID))
 	}
-	return s.ensureWithdrawer(e)
+	return nil
 }
 
-// ensureWithdrawer holds a withdraw by Claude to an entry of Claude's own
-// that no one agreed: a person may withdraw any entry, by their own name
-// (D8ueut), and Claude withdraws a person's entry, of any kind, or one a
-// person agreed, only on their word, as that person's withdrawal.
-func (s *State) ensureWithdrawer(e Entry) error {
-	withdrawn, _ := s.entry(e.ID)
-	if e.By != Claude || s.claudesOwn(withdrawn) {
-		return nil
-	}
-	return fmt.Errorf("a withdrawal by Claude names only an entry of Claude's own that no one agreed, and %s is %s: someone other than Claude withdraws it",
-		e.ID, s.whose(withdrawn))
-}
-
-// whose words whose entry e is: by whom, or who agreed it, where it is
-// Claude's and agreed.
-func (s *State) whose(e Entry) string {
-	if e.By == Claude && s.agreed(e) {
-		return "agreed by " + AndList(s.names(s.agreers(e)))
+// whose words whose entry e was before the entry at index at: by whom, or
+// who agreed it, where it is Claude's and agreed.
+func (s *State) whose(e Entry, at int) string {
+	if e.By == Claude && s.agreedBefore(e, at) {
+		return "agreed by " + AndList(s.names(s.agreers(e, at)))
 	}
 	return s.rules.People.Name(string(e.By)) + "'s"
 }
 
-// agreers are those who agreed decision e, each once, in order: those its
-// own agreed names, then those of each agree entry naming it.
-func (s *State) agreers(e Entry) []Person {
+// agreers are those who agreed decision e before the entry at index at,
+// each once, in order: those its own agreed names, then those of each
+// agree entry naming it.
+func (s *State) agreers(e Entry, at int) []Person {
 	out := slices.Clone(e.Agreed)
-	for _, agree := range s.entries(s.agreements[e.ID]) {
+	for _, agree := range s.entries(s.agreementsBefore(e.ID, at)) {
 		if !slices.Contains(out, agree.By) {
 			out = append(out, agree.By)
 		}

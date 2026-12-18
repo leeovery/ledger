@@ -378,3 +378,16 @@ func TestAKeepGroundsAnEntryMadeWithoutReliesOn(t *testing.T) {
 		t.Errorf("Affected() = %v, want D1 relying on F1, replaced by F2", AffectedIDs(got))
 	}
 }
+
+// Claude's keep of its own call is judged as the record stood when Claude
+// made it, so a person agreeing the call after leaves the keep standing.
+func TestClaudesKeepOfItsCallStandsOnceAPersonAgreesTheCall(t *testing.T) {
+	w := newWorld(t)
+	w.must(dec("by", "Claude"), finding(), keep("D1", "F1").with("by", "Claude"), change("agree", "ids", ids("D1")))
+	s := w.state()
+	kept := s.Lines()[2]
+
+	if got := s.Speaks(kept); len(got) != 0 {
+		t.Errorf("Speaks(Claude's keep of D1, agreed after it) = %v, want none", got)
+	}
+}

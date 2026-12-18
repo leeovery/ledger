@@ -3,17 +3,14 @@ package record
 import "fmt"
 
 // ensureKeep holds a keep to its rules, in order: it keeps an entry in force
-// or open, by someone who may make that entry, and rests it on entries in
-// force or open, never on itself.
+// or open, and rests it on entries in force or open, never on itself. Who
+// may keep that entry is judged by Speaks.
 func (s *State) ensureKeep(e Entry) error {
 	if err := s.ensureChanges(e.Type, "keeping", e.ID); err != nil {
 		return err
 	}
 	if !s.Live(e.ID) {
 		return fmt.Errorf("keeping %s, which %s: a keep names an entry in force or open", e.ID, s.gone(e.ID))
-	}
-	if err := s.ensureKeeper(e); err != nil {
-		return err
 	}
 	for _, r := range e.ReliesOn {
 		if err := s.ensureGround(e.ID, r); err != nil {
@@ -36,18 +33,6 @@ func (s *State) ensureGround(id, r ID) error {
 		return fmt.Errorf("relies on %s, which %s: a keep rests on entries in force or open", r, s.gone(r))
 	}
 	return nil
-}
-
-// ensureKeeper holds a keep by Claude to an entry of Claude's own that no
-// one agreed: a person may keep any entry, and Claude keeps a person's
-// entry, of any kind, or one a person agreed, only on their word, as that
-// person's keep.
-func (s *State) ensureKeeper(e Entry) error {
-	kept, _ := s.entry(e.ID)
-	if e.By != Claude || s.claudesOwn(kept) {
-		return nil
-	}
-	return fmt.Errorf("a keep by Claude names only an entry of Claude's own that no one agreed, and %s is %s: someone other than Claude keeps it", e.ID, s.whose(kept))
 }
 
 // gone words why id, an entry the record made, is no longer in force or

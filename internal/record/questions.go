@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"slices"
 )
 
 // ensureAnswer holds an answer to a question that exists, isn't withdrawn
@@ -33,20 +34,71 @@ const claudeAgreesNothing = "Claude agrees nothing, as a person agrees Claude's 
 // Speaks are the problems with who speaks in the entry on line l, judged on
 // the record replayed: Claude answers only a question for Claude, as the
 // person a question is for answers it, and agrees nothing, as a person
-// agrees Claude's calls (D2gns6). Only a new entry is held to them: one
-// already in the record, from before format 7, keeps what it says.
+// agrees Claude's calls (D2gns6); it keeps or withdraws only an entry of its
+// own that no one agreed, as a person keeps or withdraws any (D8ueut). Only
+// a new entry is held to them: one already in the record, from before the
+// rule, keeps what it says.
 func (s *State) Speaks(l Line) []error {
-	e := l.Entry
-	if e.By != Claude {
+	rule, ok := claudesRules[l.Entry.Type]
+	if l.Entry.By != Claude || !ok {
 		return nil
 	}
-	if e.Type == TypeAgree {
-		return []error{l.refuse(fmt.Errorf("an agree by Claude: %s", claudeAgreesNothing))}
-	}
-	if a, ok := s.answers[e.ID]; ok && e.Type == TypeAnswer && s.lines[a.line].Num == l.Num && a.forWho != Claude {
-		whose := s.rules.People.Name(string(a.forWho))
-		return []error{l.refuse(fmt.Errorf("an answer by Claude to %s, which is for %s: Claude answers only a question for Claude, so %s answers it, or assigns it to Claude",
-			e.ID, whose, whose))}
+	if err := rule(s, l); err != nil {
+		return []error{l.refuse(err)}
 	}
 	return nil
+}
+
+// claudesRules hold what Claude says to who may say it, by the type of
+// Claude's entry: an entry of any other type Claude says freely.
+var claudesRules = map[Type]func(*State, Line) error{
+	TypeAgree:    func(*State, Line) error { return fmt.Errorf("an agree by Claude: %s", claudeAgreesNothing) },
+	TypeAnswer:   (*State).claudesAnswer,
+	TypeKeep:     (*State).claudesChange,
+	TypeWithdraw: (*State).claudesChange,
+}
+
+// claudesAnswer refuses Claude's answer on line l to a question for
+// someone else.
+func (s *State) claudesAnswer(l Line) error {
+	e := l.Entry
+	a, ok := s.answers[e.ID]
+	if !ok || s.lines[a.line].Num != l.Num || a.forWho == Claude {
+		return nil
+	}
+	whose := s.rules.People.Name(string(a.forWho))
+	return fmt.Errorf("an answer by Claude to %s, which is for %s: Claude answers only a question for Claude, so %s answers it, or assigns it to Claude",
+		e.ID, whose, whose)
+}
+
+// claudesChanges word Claude's keep and withdrawal in a refusal.
+var claudesChanges = map[Type]struct{ change, verb string }{
+	TypeKeep:     {"a keep", "keeps"},
+	TypeWithdraw: {"a withdrawal", "withdraws"},
+}
+
+// claudesChange refuses Claude's keep or withdrawal on line l of an entry
+// that wasn't Claude's own, unagreed, when l was made: Claude keeps or
+// withdraws a person's entry, or one a person agreed, only on their word,
+// as that person's.
+func (s *State) claudesChange(l Line) error {
+	at := s.index(l)
+	changed, _ := s.entry(l.Entry.ID)
+	if s.claudesOwn(changed, at) {
+		return nil
+	}
+	words := claudesChanges[l.Entry.Type]
+	return fmt.Errorf("%s by Claude names only an entry of Claude's own that no one agreed, and %s is %s: someone other than Claude %s it",
+		words.change, l.Entry.ID, s.whose(changed, at), words.verb)
+}
+
+// index is where line l stands in the record replayed: a new entry, which
+// has no line number yet, is the last.
+func (s *State) index(l Line) int {
+	for i, made := range slices.Backward(s.lines) {
+		if made.Num == l.Num {
+			return i
+		}
+	}
+	return len(s.lines)
 }
