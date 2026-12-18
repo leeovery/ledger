@@ -23,6 +23,14 @@ const (
 // by its path from the repository's root. A project need not have one.
 const RoadmapPage = Dir + "/roadmap.md"
 
+// PlanPage is format 1's page of what is in flight, by its path from the
+// repository's root, which format 2 renamed NowPage.
+const PlanPage = Dir + "/plan.md"
+
+// AreaPagesDir holds the areas' own pages, product/<area>.md, from the
+// repository's root. A project need not have any.
+const AreaPagesDir = Dir + "/product"
+
 // LogFile is the log's name in Dir.
 const LogFile = "record.jsonl"
 
