@@ -118,6 +118,8 @@ Ledger checks every id a page cites before each commit.
 
 **`roadmap.md`:** the page of what you might build, `.ledger/roadmap.md`, which a project has only once it needs one. Next lists decided pieces of work in the order they're to be built. Later lists what's possible: open questions, and decisions not yet scheduled. Each line cites a decision or question, and leaves for `now.md` once work on it starts, or goes once it's dropped from Later. Nothing is on both pages.
 
+**Scrapping:** a decision that replaces a sign-off when the work is dropped. It gives in `commits` the last commit that held the live spec, so the spec can be brought back.
+
 **Sealed line:** a line of an encrypted record as git stores it. It starts `L1:` and the id of its project key, and the encrypted text follows. On a machine with the key, Ledger's filter opens it, so the file on disk reads plain.
 
 **Service:** something that isn't a person, such as a check on GitHub, given access to an encrypted record with a key of its own. A service has an id starting with s, such as s52nvw, and a name. Both are listed under `services` in `.ledger/people.toml`. It holds an access file named by that id, but never joins, and no entry names it. `ledger service add` adds one, and `ledger service remove` takes away the access file and marks the line removed.

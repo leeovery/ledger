@@ -43,7 +43,7 @@ A check that passes prints nothing and exits 0. A refusal exits 1, with one line
 - A pushed commit that moves the format back, such as from 9 to 8, is refused, with `put format = 9 back`. A format only ever moves on.
 - A file in `.ledger/access/` is refused if its name makes it no one's access file or request, such as one named for a key. So are a folder there, a file that doesn't read as the access file or request its name says, and a request holding a ring. Dotfiles, such as `.DS_Store`, are passed over.
 - An encrypted record with no access file in `.ledger/access/` is refused, because no key would open it. A request doesn't count, because it opens nothing.
-- In an encrypted record, a merge whose sides both changed the access files is refused until `ledger access rotate` runs in it. So is a merge of three or more branches that changes one. A push checks every merge it sends, and says how to undo one it refuses. See [`ledger access`: choose who can read the record](commands/access.md).
+- In an encrypted record, a merge whose sides both changed the access files is refused until `ledger access rotate` runs in it. A push checks every merge it sends, and says how to undo one it refuses. See [`ledger access`: choose who can read the record](commands/access.md).
 - In an encrypted record, a file that git stored with a plain line is refused. This catches a machine without Ledger's filter committing plain text. A push checks every commit it sends, because history keeps a plain line that a later commit seals. The refusal names the commit and how to rewrite it, as [A plain line is refused at commit or push](troubleshooting/plain-line-refused.md) shows.
 
 A merge commit passes if it keeps the lines of both sides. Any other file on the default branch can still be force-pushed. So can your own design branch after a rebase.
@@ -62,7 +62,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a research report that a page cites but that isn't there;
 - an `evidence` path that an entry in force names but that is no longer there, read through any moved entries;
 - a commit in `commits` that the repository doesn't hold, read through any moved entries;
-- a sign-off or a scrapping whose commit holds none of the specs it signs off or scraps, live or built. The commits of any other decision are tested only for being held;
+- a sign-off or a scrapping whose commit holds none of the specs it signs off or scraps, live or built;
 - in a shallow clone, once, that the commits can't be tested there;
 - once, that git couldn't test the commits, for example in a partial clone with no network;
 - a page longer than its limit;
@@ -75,7 +75,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a request beside its person's access file, which asks for nothing;
 - a format 9 worksheet, `.ledger/migrate-9.toml`, left over once the record is at format 9, to delete.
 
-The evidence and commits a replaced entry names are history, so Ledger stops looking for them. None of the reports on evidence or commits blocks a commit, because a history rewrite or a moved file can make them true of any line.
+The evidence and commits a replaced entry names are history, so Ledger stops looking for them. None of the reports on evidence or commits blocks a commit. A history rewrite or a moved file can make them true of any line. The commits of a decision other than a sign-off or a scrapping are tested only for being held.
 
 If an evidence file is missing and git saw it renamed, the report names the new path and the moved entry to add:
 

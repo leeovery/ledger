@@ -159,7 +159,7 @@ Claude does it only once you agree, in three steps:
 
 The path waits for the default branch because the check also compares a frozen file with the copy on the default branch. If the path goes back any sooner, the commit is refused.
 
-A built spec never changes, because no setting freezes it: later decisions replace its decisions.
+These steps don't reach a built spec: Ledger freezes it whatever `frozen` says, so it never changes, and later decisions replace its decisions.
 
 ## Encrypting the record
 
