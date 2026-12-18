@@ -17,11 +17,24 @@ import (
 )
 
 // headAt8 is the commit HEAD names in a project at8 makes, holding its log
-// at format 8; laterCode is a commit holding code.
+// at format 8; laterCode is a commit holding code; movedTo8 is the commit
+// that moved the record from format 7 to 8.
 const (
 	headAt8   = "3333333333333333333333333333333333333333"
 	laterCode = "4444444444444444444444444444444444444444"
+	movedTo8  = "9999999999999999999999999999999999999999"
 )
+
+// settingsEdits is git log -p's answer for the settings HEAD holds in a
+// project at8 makes, the newest commit first: movedTo8 moving the format
+// from 7 to 8; a commit turning encryption on; and the commit making the
+// settings, at format 7.
+const settingsEdits = movedTo8 + "\n\ndiff --git a/.ledger.toml b/.ledger.toml\n--- a/.ledger.toml\n+++ b/.ledger.toml\n" +
+	"@@ -1 +1 @@\n-format = 7\n+format = 8\n" +
+	"8888888888888888888888888888888888888888\n\ndiff --git a/.ledger.toml b/.ledger.toml\n--- a/.ledger.toml\n+++ b/.ledger.toml\n" +
+	"@@ -1,0 +2 @@ format = 7\n+encrypt = true\n" +
+	"7777777777777777777777777777777777777777\n\ndiff --git a/.ledger.toml b/.ledger.toml\nnew file mode 100644\n--- /dev/null\n+++ b/.ledger.toml\n" +
+	"@@ -0,0 +1 @@\n+format = 7\n"
 
 // decided is a decision on a line of the log: id, its text text, then the
 // fields more gives, as JSON.
@@ -45,8 +58,9 @@ func asked(id string) string {
 // at8 is a project whose record is format 8, its log lines, for a Ledger
 // that writes format 9, and git as Migrate runs it: signedAt holds the spec
 // keys live, builtIn holds it built, laterCode holds code, and HEAD names
-// headAt8, holding the log at format 8, each line first held by the commit
-// whose id is its number, repeated.
+// headAt8, holding the settings settingsEdits made and the log at format
+// 8, each line first held by the commit whose id is its number, repeated,
+// as git blame reads it past movedTo8 alone.
 func at8(t *testing.T, lines ...string) (project.Project, *stager) {
 	t.Helper()
 	p := newProject(t, 9)
@@ -60,7 +74,8 @@ func at8(t *testing.T, lines ...string) (project.Project, *stager) {
 		Tree(laterCode, map[string]string{"main.go": "package main\n"}).
 		Tree(headAt8, map[string]string{settings.File: "format = 8\n", logFile: log}).
 		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", headAt8+"\n").
-		Stdout("blame --porcelain "+headAt8+" -- "+logFile, blameOf(len(lines)))
+		Stdout("log -p -U0 --format=%H --no-color --no-ext-diff --no-textconv --no-renames --end-of-options "+headAt8+" -- :(top,literal).ledger.toml", settingsEdits).
+		Stdout("blame --porcelain --ignore-rev "+movedTo8+" "+headAt8+" -- "+logFile, blameOf(len(lines)))
 	return p, s
 }
 
@@ -203,6 +218,26 @@ commits = ["` + lineCommit(8) + `"]
 	}
 	if len(s.staged) != 0 {
 		t.Errorf("the migration staged %q, want nothing, the worksheet left uncommitted", s.staged)
+	}
+}
+
+// A line git blame gives to a commit that moved the format on, even blamed
+// past it, is one that commit added, or one git couldn't match to an
+// earlier line: it has no suggestion, rather than the migration's commit.
+func TestFormat9SuggestsNoCommitForALineBlamedOnAMigration(t *testing.T) {
+	lines := make([]string, 0, 9)
+	for i := 1; i <= 8; i++ {
+		lines = append(lines, asked(fmt.Sprintf("Q%d", i)))
+	}
+	p, s := at8(t, append(lines, finding("Read.", `"../main.go"`, ""))...)
+
+	if _, err := migrate9(t, p, s); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+
+	sheet := read(t, p.Root, migrate.Worksheet9)
+	if _, item, _ := strings.Cut(sheet, "[[evidence]]\n"); item != "line = 9\nentry = \"F1\"\npath = \"../main.go\"\nkind = \"\"\ncommits = []\n" {
+		t.Errorf("the worksheet's item for line 9, which git blame gives to %s, reads %q; want no commit suggested", movedTo8, item)
 	}
 }
 

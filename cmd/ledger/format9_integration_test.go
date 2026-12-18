@@ -133,6 +133,32 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	}
 }
 
+// A line an earlier migration rewrote is suggested at the commit that held
+// it before, as git blame looks past each commit that moved the format on.
+func TestFormat9SuggestsTheCommitThatHeldALineBeforeAMigrationRewroteIt(t *testing.T) {
+	t.Parallel()
+	f := newFlow(t)
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 7\n")
+	write(t, filepath.Join(f.root, "main.go"), "package main\n")
+	f.git("add", "-A")
+	f.git("commit", "-q", "--no-verify", "-m", "code")
+	read := line8("finding", `"id":"F1","area":"a","text":"The key is read at start.","known":"read","evidence":["../main.go"]`)
+	write(t, filepath.Join(f.root, logFile), strings.Replace(read, `"known":"read",`, "", 1))
+	f.git("add", "-A")
+	f.git("commit", "-q", "--no-verify", "-m", "the record at format 7")
+	held := f.commitID("HEAD")
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 8\n")
+	write(t, filepath.Join(f.root, logFile), read)
+	f.git("add", "-A")
+	f.git("commit", "-q", "--no-verify", "-m", "migrate to format 8")
+
+	f.mustLedger("migrate")
+
+	if sheet := f.read(worksheet); !strings.Contains(sheet, "path = \"../main.go\"\nkind = \"\"\ncommits = [\""+held+"\"]\n") {
+		t.Errorf("the worksheet reads %q, want the evidence's commits suggested as %s, which held the line before format 8's migration rewrote it", sheet, held)
+	}
+}
+
 func TestACommitAfterTheMigrationToFormat9CantRewriteALineAgain(t *testing.T) {
 	t.Parallel()
 	f := atFormat8(t)

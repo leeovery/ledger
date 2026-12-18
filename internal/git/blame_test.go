@@ -1,6 +1,7 @@
 package git_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 const (
 	firstCommit  = "1111111111111111111111111111111111111111"
 	secondCommit = "2222222222222222222222222222222222222222"
+	thirdCommit  = "3333333333333333333333333333333333333333"
 )
 
 // porcelain is git blame --porcelain's answer for a file of three lines,
@@ -31,12 +33,70 @@ const porcelain = firstCommit + " 1 1 1\n" +
 	"\t{\"type\":\"note\"}\n"
 
 func TestLineCommitsReadsEachLinesCommitFromOneBlame(t *testing.T) {
-	fake := gittest.New().Stdout("blame --porcelain HEAD -- .ledger/record.jsonl", porcelain)
+	tests := []struct {
+		name string
+		past []string
+		args string
+	}{
+		{"blaming every commit", nil, "blame --porcelain HEAD -- .ledger/record.jsonl"},
+		{"blaming past some", []string{secondCommit, thirdCommit}, "blame --porcelain --ignore-rev " + secondCommit + " --ignore-rev " + thirdCommit + " HEAD -- .ledger/record.jsonl"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := gittest.New().Stdout(tt.args, porcelain)
 
-	got, err := git.Repo{Runner: fake}.LineCommits(t.Context(), "HEAD", ".ledger/record.jsonl")
+			got, err := git.Repo{Runner: fake}.LineCommits(t.Context(), "HEAD", ".ledger/record.jsonl", tt.past)
 
-	if want := []string{firstCommit, secondCommit, firstCommit}; err != nil || !slices.Equal(got, want) || len(fake.Ran()) != 1 {
-		t.Errorf("LineCommits(HEAD) = %q, %v, in %d runs; want %q, in one", got, err, len(fake.Ran()), want)
+			if want := []string{firstCommit, secondCommit, firstCommit}; err != nil || !slices.Equal(got, want) || len(fake.Ran()) != 1 {
+				t.Errorf("LineCommits(HEAD, past %q) = %q, %v, in %d runs; want %q, in one", tt.past, got, err, len(fake.Ran()), want)
+			}
+		})
+	}
+}
+
+// edits is git log -p -U0's answer for three commits changing a file, the
+// newest first: one changing a line, beside a line removed that reads like
+// a diff's header; one adding a line with no line end; and the one making
+// the file.
+const edits = firstCommit + "\n\n" +
+	"diff --git a/.ledger.toml b/.ledger.toml\n" +
+	"index 9eaaa64..1098a5d 100644\n" +
+	"--- a/.ledger.toml\n" +
+	"+++ b/.ledger.toml\n" +
+	"@@ -1,2 +1 @@\n" +
+	"-format = 6\n" +
+	"--- old\n" +
+	"+format = 7\n" +
+	secondCommit + "\n\n" +
+	"diff --git a/.ledger.toml b/.ledger.toml\n" +
+	"index 25458e5..9eaaa64 100644\n" +
+	"--- a/.ledger.toml\n" +
+	"+++ b/.ledger.toml\n" +
+	"@@ -2,0 +3 @@ format = 6\n" +
+	"+encrypt = true\n" +
+	"\\ No newline at end of file\n" +
+	thirdCommit + "\n\n" +
+	"diff --git a/.ledger.toml b/.ledger.toml\n" +
+	"new file mode 100644\n" +
+	"index 0000000..25458e5\n" +
+	"--- /dev/null\n" +
+	"+++ b/.ledger.toml\n" +
+	"@@ -0,0 +1,2 @@\n" +
+	"+format = 6\n" +
+	"+-- old\n"
+
+func TestEditsReadsWhatEachCommitChangedFromOneLog(t *testing.T) {
+	fake := gittest.New().Stdout("log -p -U0 --format=%H --no-color --no-ext-diff --no-textconv --no-renames --end-of-options HEAD -- :(top,literal).ledger.toml", edits)
+
+	got, err := git.Repo{Runner: fake}.Edits(t.Context(), "HEAD", ".ledger.toml")
+
+	want := []git.Edit{
+		{Commit: firstCommit, Removed: []string{"format = 6", "-- old"}, Added: []string{"format = 7"}},
+		{Commit: secondCommit, Added: []string{"encrypt = true"}},
+		{Commit: thirdCommit, Added: []string{"format = 6", "-- old"}},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) || len(fake.Ran()) != 1 {
+		t.Errorf("Edits(HEAD, .ledger.toml) = %+v, %v, in %d runs; want %+v, in one", got, err, len(fake.Ran()), want)
 	}
 }
 

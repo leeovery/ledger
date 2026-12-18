@@ -274,7 +274,11 @@ func (o oneOff) entryName(e record.Entry) string {
 // suggestions gives the commit that first held each line of the log, by
 // its number, as git blame reads HEAD, once: where HEAD holds the log at
 // format 8, which the one-off reads, line for line; "" for every line
-// otherwise, and for a line HEAD lacks.
+// otherwise, and for a line HEAD lacks. Blame looks past each commit that
+// moved the record's format on, since a migration may have rewritten a line
+// it never first held; a line blame still gives to one of them, one it
+// added or one git can't match to an earlier line, has no suggestion,
+// rather than a wrong one.
 func (o oneOff) suggestions(ctx context.Context) (func(int) string, error) {
 	none := func(int) string { return "" }
 	head, ok, err := o.repo.Commit(ctx, "HEAD")
@@ -288,16 +292,47 @@ func (o oneOff) suggestions(ctx context.Context) (func(int) string, error) {
 	if format, _ := project.FormatIn(t); format != RewriteFormat-1 || !t.Holds(record.LogPath) {
 		return none, nil
 	}
-	commits, err := o.repo.LineCommits(ctx, head, record.LogPath)
+	edits, err := o.repo.Edits(ctx, head, settings.File)
+	if err != nil {
+		return none, err
+	}
+	moves := formatMoves(edits)
+	commits, err := o.repo.LineCommits(ctx, head, record.LogPath, moves)
 	if err != nil {
 		return none, err
 	}
 	return func(line int) string {
-		if line < 1 || line > len(commits) {
+		if line < 1 || line > len(commits) || slices.Contains(moves, commits[line-1]) {
 			return ""
 		}
 		return commits[line-1]
 	}, nil
+}
+
+// formatMoves are the commits of edits, edits to the settings, that moved
+// the record's format on: each changed the format the settings name, rather
+// than first naming one.
+func formatMoves(edits []git.Edit) []string {
+	var moves []string
+	for _, e := range edits {
+		from, was := formatIn(e.Removed)
+		to, is := formatIn(e.Added)
+		if was && is && from != to {
+			moves = append(moves, e.Commit)
+		}
+	}
+	return moves
+}
+
+// formatIn is the format the first line of lines that names one names, and
+// whether one does.
+func formatIn(lines []string) (int, bool) {
+	for _, l := range lines {
+		if format, ok := settings.FormatOf([]byte(l)); ok {
+			return format, true
+		}
+	}
+	return 0, false
 }
 
 // edit is what the one-off makes of a line: the commits it gains, in
