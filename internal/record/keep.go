@@ -38,17 +38,16 @@ func (s *State) ensureGround(id, r ID) error {
 	return nil
 }
 
-// ensureKeeper holds a keep to the rule on who may replace or update a
-// decision, where only Claude's own call is barred: so Claude keeps a
-// decision only while it is Claude's call, and anyone else keeps any
-// entry. Anyone keeps a question, finding or experiment, as anyone may make
-// one.
+// ensureKeeper holds a keep by Claude to an entry of Claude's own that no
+// one agreed: a person may keep any entry, and Claude keeps a person's
+// entry, of any kind, or one a person agreed, only on their word, as that
+// person's keep.
 func (s *State) ensureKeeper(e Entry) error {
 	kept, _ := s.entry(e.ID)
-	if e.By != Claude || kept.Type != TypeDecision || s.claudesCall(kept) {
+	if e.By != Claude || s.claudesOwn(kept) {
 		return nil
 	}
-	return fmt.Errorf("a keep by Claude names only a call of Claude's own, and %s is %s: someone other than Claude keeps it", e.ID, s.whose(kept))
+	return fmt.Errorf("a keep by Claude names only an entry of Claude's own that no one agreed, and %s is %s: someone other than Claude keeps it", e.ID, s.whose(kept))
 }
 
 // gone words why id, an entry the record made, is no longer in force or

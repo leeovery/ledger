@@ -181,7 +181,14 @@ func (s *State) ClaudesCall(id ID) bool {
 // Claude's no one has agreed. It waits on the person whose session made it,
 // in its with (D2gns6), though anyone may agree it.
 func (s *State) claudesCall(e Entry) bool {
-	return e.Type == TypeDecision && e.By == Claude && !s.agreed(e)
+	return e.Type == TypeDecision && s.claudesOwn(e)
+}
+
+// claudesOwn is the one rule for whether e, of any kind, is Claude's own:
+// made by Claude, and agreed by no one. Only such an entry may Claude keep
+// or withdraw on its own (D8ueut).
+func (s *State) claudesOwn(e Entry) bool {
+	return e.By == Claude && !s.agreed(e)
 }
 
 // For is who answers question id now.

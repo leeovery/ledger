@@ -23,10 +23,10 @@ func (s *State) ensureWithdraw(e Entry) error {
 // person agreed, only on their word, as that person's withdrawal.
 func (s *State) ensureWithdrawer(e Entry) error {
 	withdrawn, _ := s.entry(e.ID)
-	if e.By != Claude || (withdrawn.By == Claude && !s.agreed(withdrawn)) {
+	if e.By != Claude || s.claudesOwn(withdrawn) {
 		return nil
 	}
-	return fmt.Errorf("a withdrawal by Claude names only an entry of Claude's own, and %s is %s: someone other than Claude withdraws it",
+	return fmt.Errorf("a withdrawal by Claude names only an entry of Claude's own that no one agreed, and %s is %s: someone other than Claude withdraws it",
 		e.ID, s.whose(withdrawn))
 }
 
