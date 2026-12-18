@@ -13,7 +13,6 @@ import (
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/markdown"
-	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 	"github.com/leeovery/ledger/internal/settings"
@@ -99,34 +98,6 @@ type lineage struct {
 	// clash asks which line they hold.
 	tips    []string
 	readTip func(commit string) (fs.FS, error)
-	// migrated, where set, reports whether the default branch has run
-	// format 9's migration, at a tip; asked only where two branches each
-	// ran it.
-	migrated func() (bool, error)
-}
-
-// defaultMigrated reports whether the default branch has run format 9's
-// migration, as l.migrated says; false where l reads no commit.
-func (l lineage) defaultMigrated() (bool, error) {
-	if l.migrated == nil {
-		return false, nil
-	}
-	return l.migrated()
-}
-
-// atNine reports whether, in repo, any of commits holds the record at
-// format 9 or later.
-func atNine(ctx context.Context, repo git.Repo, commits []string) (bool, error) {
-	for _, c := range commits {
-		format, err := formatAt(ctx, repo, c)
-		if err != nil {
-			return false, err
-		}
-		if !project.Older(format, migrate.RewriteFormat) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // defaultLines are the lines of the log the default branch holds at its
@@ -219,7 +190,7 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject, 
 	if err != nil {
 		return lineage{}, err
 	}
-	found := migrations9{repo: repo, d: d, read: read, ks: p.Rules().Kinds}
+	found := migrations9{repo: repo, read: read, ks: p.Rules().Kinds}
 	r9 := rewrite9{lines: sync.OnceValues(func() (map[string]string, error) {
 		tips, err := made()
 		if err != nil {
@@ -236,7 +207,6 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject, 
 	}
 	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) },
 		before: subject.isCommit() && project.Older(v.format, p.Writes())}
-	l.migrated = sync.OnceValues(func() (bool, error) { return atNine(ctx, repo, l.tips) })
 	past := pastFormat{repo: repo, treeOf: treeOf, writes: p.Writes()}
 	l.earlier = sync.OnceValues(func() (map[string]bool, error) { return past.lines(ctx, tip, bases) })
 	if subject.isCommit() {
@@ -262,7 +232,6 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject, 
 	if l.mend, err = mendOf(l.refs, p.Rules().Kinds, l.sc); err != nil {
 		return lineage{}, err
 	}
-	l.mend.apart = l.mend.rewrittenApart(v.format, p.Rules().Kinds)
 	return l, nil
 }
 
@@ -500,22 +469,18 @@ func onDefault(ctx context.Context, repo git.Repo, d git.DefaultBranch, bases []
 // mend is what a mend of a clash may change of the log (D121): the ids two
 // different lines make clash, and each line making or mentioning one that
 // no ref of the default branch's holds is free to be renamed, changing the
-// clashing ids it names alone. With no clash, nothing is free. So too, at
-// format 9 or later, a line no ref of the default branch's holds may go
-// where the log keeps its entry rewritten otherwise, as two branches that
-// each ran format 9's one-off migration leave it, as lets says.
+// clashing ids it names alone. With no clash, nothing is free.
 type mend struct {
-	clashing  map[record.ID]bool
-	free      map[string]line     // by its text
-	held      map[string]bool     // every line a ref holds
-	onDefault map[string]bool     // every line a ref of the default branch's holds
-	apart     map[string][]string // each held line not onDefault, to the held lines rewritten apart from it
+	clashing map[record.ID]bool
+	free     map[string]line // by its text
+	held     map[string]bool // every line a ref holds
 }
 
 // mendOf is the mend of the logs refs hold, as sc reads the ids each line
 // names. A log that doesn't parse makes nothing.
 func mendOf(refs []ref, ks record.Kinds, sc record.Scanner) (mend, error) {
-	m := mend{clashing: make(map[record.ID]bool), free: make(map[string]line), held: make(map[string]bool), onDefault: make(map[string]bool)}
+	m := mend{clashing: make(map[record.ID]bool), free: make(map[string]line), held: make(map[string]bool)}
+	byDefault := make(map[string]bool)
 	makers := make(map[record.ID]string)
 	for _, rf := range refs {
 		log, err := read(rf.tree, project.LogPath)
@@ -524,7 +489,7 @@ func mendOf(refs []ref, ks record.Kinds, sc record.Scanner) (mend, error) {
 		}
 		for _, l := range record.LineTexts(log.data) {
 			m.held[l] = true
-			m.onDefault[l] = m.onDefault[l] || rf.onDefault
+			byDefault[l] = byDefault[l] || rf.onDefault
 		}
 		made, err := record.Makers(log.data, ks)
 		if err != nil {
@@ -544,38 +509,11 @@ func mendOf(refs []ref, ks record.Kinds, sc record.Scanner) (mend, error) {
 	}
 	for l := range m.held {
 		mentions := sc.Mentions(l)
-		if !m.onDefault[l] && slices.ContainsFunc(mentions, func(mn record.Mention) bool { return m.clashing[mn.ID] }) {
+		if !byDefault[l] && slices.ContainsFunc(mentions, func(mn record.Mention) bool { return m.clashing[mn.ID] }) {
 			m.free[l] = line{bare: l, mentions: mentions}
 		}
 	}
 	return m, nil
-}
-
-// rewrittenApart are the lines refs hold that no ref of the default
-// branch's holds, each to the lines refs hold with its entry rewritten
-// otherwise, as migrate.RewrittenApart reads two lines; none where the
-// subject's format is before 9, which no migration has rewritten.
-func (m mend) rewrittenApart(format int, ks record.Kinds) map[string][]string {
-	if project.Older(format, migrate.RewriteFormat) {
-		return nil
-	}
-	var own, all []string
-	for l := range m.held {
-		all = append(all, l)
-		if !m.onDefault[l] {
-			own = append(own, l)
-		}
-	}
-	return migrate.ApartFrom(own, all, ks)
-}
-
-// lets reports whether the mend lets o, a line a ref holds, go from now:
-// no ref of the default branch's holds it, and now keeps, in place of it,
-// its entry rewritten otherwise, as a ref holds it.
-func (m mend) lets(o line, now []line) bool {
-	others := m.apart[o.bare]
-	return len(others) > 0 && !slices.ContainsFunc(now, func(c line) bool { return c.bare == o.bare }) &&
-		slices.ContainsFunc(now, func(c line) bool { return slices.Contains(others, c.bare) })
 }
 
 // frees reports whether the mend frees the line l.
@@ -677,10 +615,10 @@ func (r rule) after() string {
 // HEAD with no merge under way; anywhere, each line of rf's kept in order,
 // where rf is a side of a merge or the default branch's text, as git's
 // union rule merges them (D121). A line of the log that l's mend frees may
-// be renamed, to mend a clash, one it lets go may go, and a session file's
-// later copy of a section may go. A frozen file never changes: a built
-// spec, whose decisions later ones replace, and a file frozen lists, which
-// changes on purpose only as ledger agent says.
+// be renamed, to mend a clash, and a session file's later copy of a section
+// may go. A frozen file never changes: a built spec, whose decisions later
+// ones replace, and a file frozen lists, which changes on purpose only as
+// ledger agent says.
 func ruleFor(f string, s settings.Settings, rf ref, l lineage) rule {
 	switch {
 	case project.IsBuiltSpec(f):
@@ -830,20 +768,17 @@ func byLines(k keep, read func([]byte) []line, m mend) func(now, old []byte) (bo
 
 // addedAtEnd reports whether now is old, added to only at its end: after its
 // last line, so where old's last line has no line break, now is old or adds
-// one first. A line of old that m frees may be renamed in place, and one m
-// lets go may go.
+// one first. A line of old that m frees may be renamed in place.
 func addedAtEnd(now, old []line, m mend) (bool, int) {
-	i := 0
-	for j, o := range old {
+	for i, o := range old {
 		switch {
-		case i < len(now) && (now[i].raw == o.raw || m.renames(o, now[i])):
-		case i < len(now) && j == len(old)-1 && !strings.HasSuffix(o.raw, "\n") && now[i].raw == o.raw+"\n":
-		case m.lets(o, now):
-			continue
+		case i >= len(now):
+			return false, i
+		case now[i].raw == o.raw, m.renames(o, now[i]):
+		case i == len(old)-1 && !strings.HasSuffix(o.raw, "\n") && now[i].raw == o.raw+"\n":
 		default:
 			return false, i
 		}
-		i++
 	}
 	return true, 0
 }
@@ -853,8 +788,8 @@ func addedAtEnd(now, old []line, m mend) (bool, int) {
 // line once, at its first copy, as git's union rule may leave a line twice
 // (D121), so of two of old's lines naming one id, the first copy of each
 // comes in old's order: a copy may follow its line, but never come before
-// one it follows. A line of old that m frees may be renamed, but not go;
-// one m lets go may go; and old's own later copy of a line needn't stay.
+// one it follows. A line of old that m frees may be renamed, but not go,
+// and old's own later copy of a line needn't stay.
 func firstsKept(now, old []line, m mend) (bool, int) {
 	first := make(map[string]int)
 	for i, l := range now {
@@ -871,9 +806,6 @@ func firstsKept(now, old []line, m mend) (bool, int) {
 		}
 		seen[o.bare] = true
 		at := slices.IndexFunc(now[found:], func(c line) bool { return c.bare == o.bare || m.renames(o, c) })
-		if at < 0 && m.lets(o, now) {
-			continue
-		}
 		if at < 0 {
 			return false, m.changed(now, found)
 		}

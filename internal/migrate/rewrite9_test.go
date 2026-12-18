@@ -2,7 +2,6 @@ package migrate_test
 
 import (
 	"maps"
-	"slices"
 	"strings"
 	"testing"
 
@@ -77,8 +76,6 @@ func TestRewritesKeepsTheCommitsALineHeld(t *testing.T) {
 	}
 }
 
-// A line dropped, or changed beyond what the migration may, maps to
-// nothing, so a check reading the commit before keeps it as it was.
 // Two branches that each ran the migration leave one entry rewritten two
 // ways: every other field the same, the commits or the evidence apart.
 func TestRewrittenApartIsOneEntryRewrittenTwoWays(t *testing.T) {
@@ -105,20 +102,8 @@ func TestRewrittenApartIsOneEntryRewrittenTwoWays(t *testing.T) {
 	}
 }
 
-func TestApartFromMapsEachLineToTheLinesHoldingItsEntryRewrittenOtherwise(t *testing.T) {
-	ours := finding("x", "", `"`+signedAt+`"`)
-	theirs := finding("x", "", `"`+builtIn+`"`)
-	unrelated := finding("y", "", `"`+builtIn+`"`)
-	old := finding("x", `"../main.go"`, "")
-
-	got := migrate.ApartFrom([]string{ours, unrelated}, []string{ours, theirs, unrelated, old}, record.DefaultKinds())
-
-	want := map[string][]string{ours: {theirs}}
-	if !maps.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("ApartFrom = %v, want %v", got, want)
-	}
-}
-
+// A line dropped, or changed beyond what the migration may, maps to
+// nothing, so a check reading the commit before keeps it as it was.
 func TestRewrittenMapsEachLineTheMigrationRewroteToWhatItBecame(t *testing.T) {
 	kept := decided("D1", "kept", "")
 	code := finding("x", `"../main.go"`, "")

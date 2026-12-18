@@ -352,54 +352,6 @@ func TestKeepsLetsAMendChangeOnlyTheLinesOfTheEntryTheDefaultBranchDoesntHold(t 
 	}
 }
 
-// mendingAt is l, mended as lineageOf mends a subject at format.
-func mendingAt(t *testing.T, l lineage, format int) lineage {
-	t.Helper()
-	l = mending(t, l)
-	l.mend.apart = l.mend.rewrittenApart(format, record.DefaultKinds())
-	return l
-}
-
-// Two branches that each ran format 9's migration rewrote a note two ways:
-// the branch's line may go where the log keeps the default branch's in its
-// place, and no other.
-func TestKeepsLetsABranchsLineGoWhereTheLogKeepsItsEntryRewrittenOtherwise(t *testing.T) {
-	shared := dec("D2")
-	note := func(commit string) string {
-		return change("note", "id", q("D2"), "text", q("Built."), "commits", `["`+strings.Repeat(commit, 40)+`"]`)
-	}
-	mains, branchs := note("1"), note("2")
-	merging := holding(mergingHeadRef(files(logPath, shared+branchs)), heldByDefault(mergeRef(files(logPath, shared+mains))))
-	merged := holding(head(files(logPath, shared+branchs+mains)), onMain(files(logPath, shared+mains)))
-	tests := []struct {
-		name   string
-		l      lineage
-		format int
-		now    string
-		want   []Finding
-	}{
-		{"merging main in, the branch's line gone", merging, 9, shared + mains, nil},
-		{"merging main in, main's line gone", merging, 9, shared + branchs,
-			[]Finding{{File: logPath, Line: 2, Text: "changes what the branch being merged holds: " + lines + "; put the merged branch's text back"}}},
-		{"merging main in, both gone", merging, 9, shared,
-			[]Finding{{File: logPath, Line: 1, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
-		{"main merged in, the branch's line gone after", merged, 9, shared + mains, nil},
-		{"main merged in, the branch's line moved after main's", merged, 9, shared + mains + branchs,
-			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: the log is only ever added to, at its end; put HEAD's text back"}}},
-		{"merging main in, before format 9", merging, 8, shared + mains,
-			[]Finding{{File: logPath, Line: 2, Text: "changes what HEAD holds: " + lines + "; put HEAD's text back"}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := keeps(files(logPath, tt.now), mendingAt(t, tt.l, tt.format), settings.Settings{})
-
-			if err != nil || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("keeps() = %+v, %v;\nwant %+v", got, err, tt.want)
-			}
-		})
-	}
-}
-
 func TestFreeLinesAreTheLinesOfTheEntryTheDefaultBranchDoesntHold(t *testing.T) {
 	shared := dec("D1")
 	mains, branchs := dec("D7k2mx", "title", q("main's")), dec("D7k2mx", "title", q("the branch's"))

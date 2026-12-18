@@ -90,44 +90,7 @@ func RewrittenApart(a, b string, ks record.Kinds) bool {
 		return false
 	}
 	y, ok := parsedLine(b, ks)
-	return ok && apart(x, y)
-}
-
-// ApartFrom are the lines of some each mapped to the lines of others that
-// hold its entry rewritten otherwise, as RewrittenApart reads two lines; a
-// line of some with none is left out.
-func ApartFrom(some, others []string, ks record.Kinds) map[string][]string {
-	byRest := make(map[string][]rewritable)
-	var ids []string
-	for _, l := range some {
-		if r, ok := parsedLine(l, ks); ok {
-			byRest[r.rest] = append(byRest[r.rest], r)
-			ids = append(ids, `"`+string(r.entry.ID)+`"`)
-		}
-	}
-	out := make(map[string][]string)
-	for _, l := range others {
-		// A line of the entry names its id: a cheaper test than reading it.
-		if !slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(l, id) }) {
-			continue
-		}
-		o, ok := parsedLine(l, ks)
-		if !ok {
-			continue
-		}
-		for _, r := range byRest[o.rest] {
-			if apart(r, o) {
-				out[r.raw] = append(out[r.raw], l)
-			}
-		}
-	}
-	return out
-}
-
-// apart reports whether x and y are one entry rewritten two ways, as
-// RewrittenApart says.
-func apart(x, y rewritable) bool {
-	return x.raw != y.raw && x.rest == y.rest && !rewrites(x, y) && !rewrites(y, x) &&
+	return ok && a != b && x.rest == y.rest && !rewrites(x, y) && !rewrites(y, x) &&
 		(!slices.Equal(x.entry.Commits, y.entry.Commits) || !slices.Equal(x.entry.Evidence, y.entry.Evidence))
 }
 

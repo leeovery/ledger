@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/migrate"
@@ -50,13 +51,11 @@ func (r rewrite9) across(t git.Tree, before, after int) (git.Tree, error) {
 	return t.Changed(map[string][]byte{project.LogPath: migrate.Became(log.data, lines)}, nil), nil
 }
 
-// migrations9 finds, in repo, whose default branch is d, the commit that
-// moved the record across format 9, each tree read by read, with the
-// record's format its settings named before the migrations read it, and
-// each log by ks.
+// migrations9 finds, in repo, the commit that moved the record across
+// format 9, each tree read by read, with the record's format its settings
+// named before the migrations read it, and each log by ks.
 type migrations9 struct {
 	repo git.Repo
-	d    git.DefaultBranch
 	read func(commit string) (git.Tree, int, error)
 	ks   record.Kinds
 }
@@ -65,8 +64,7 @@ type migrations9 struct {
 // to the line that took its place, as migrate.Rewritten finds them, in the
 // history of tips, the commits the subject is made of: the first commit
 // there to move the record across format 9, one with no commit at format 9
-// or later before it, as the commit that moved it back and on again isn't;
-// where two branches each ran it, the default branch's first.
+// or later before it, as the commit that moved it back and on again isn't.
 // Where tips hold no commit at format 9 or later, the subject s itself, v
 // its view, may be the migration: the index or the working tree on HEAD,
 // the one tip, with no merge under way, as a merge takes the migration from
@@ -88,9 +86,6 @@ func (m migrations9) rewritten(ctx context.Context, tips []string, v subjectView
 	if err != nil {
 		return nil, err
 	}
-	if firsts, err = m.defaultsFirst(ctx, firsts); err != nil {
-		return nil, err
-	}
 	for _, c := range firsts {
 		before, _, err := m.read(c.Parents[0])
 		if err != nil {
@@ -105,32 +100,6 @@ func (m migrations9) rewritten(ctx context.Context, tips []string, v subjectView
 		}
 	}
 	return out, nil
-}
-
-// defaultsFirst is firsts with those the default branch holds before the
-// rest, so that where two branches each ran the migration, a commit from
-// before it is read with the default branch's rewrites.
-func (m migrations9) defaultsFirst(ctx context.Context, firsts []git.Parented) ([]git.Parented, error) {
-	if len(firsts) < 2 {
-		return firsts, nil
-	}
-	var held, rest []git.Parented
-	for _, c := range firsts {
-		bases, err := m.repo.DefaultBases(ctx, m.d, c.Commit)
-		if err != nil {
-			return nil, err
-		}
-		on, err := onDefault(ctx, m.repo, m.d, bases, c.Commit)
-		if err != nil {
-			return nil, err
-		}
-		if on {
-			held = append(held, c)
-		} else {
-			rest = append(rest, c)
-		}
-	}
-	return append(held, rest...), nil
 }
 
 // subjectMigrates adds to out the lines the subject rewrote, its tree after
@@ -245,9 +214,11 @@ func movedBack(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]
 // rewrote, as git's union rule does. Each is found on the older line, as
 // twice.rewritten says. So too where it keeps an entry rewritten two ways,
 // as migrate.RewrittenApart reads the two, by two branches that each ran
-// the migration, as twice.migrated says by l. Only a record at format 9 or
-// later is read so, and only the lines of one entry, by its type and id,
-// are compared; a log that doesn't read is judgeLog's to report.
+// the migration, which isn't supported, as twice.migrated says, unless the
+// default branch, in l, holds both, as it does once merged, which no mend
+// can change. Only a record at format 9 or later is read so, and only the
+// lines of one entry, by its type and id, are compared; a log that doesn't
+// read is judgeLog's to report.
 func keptTwice(v subjectView, l lineage) ([]Finding, error) {
 	if project.Older(v.format, migrate.RewriteFormat) {
 		return nil, nil
@@ -261,7 +232,7 @@ func keptTwice(v subjectView, l lineage) ([]Finding, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // judgeLog reports a log that doesn't read
 	}
-	t := twice{texts: record.LineTexts(log.data), ks: ks, commit: v.at, onDefault: l.mend.onDefault}
+	t := twice{texts: record.LineTexts(log.data), ks: ks, commit: v.at, undo: undoMerge(v.at, l)}
 	var found []Finding
 	var apart [][2]record.Line
 	for _, pair := range samePairs(lines) {
@@ -274,12 +245,13 @@ func keptTwice(v subjectView, l lineage) ([]Finding, error) {
 	if len(apart) == 0 {
 		return found, nil
 	}
-	if t.defaultMigrated, err = l.defaultMigrated(); err != nil {
+	held, err := l.defaultLines()
+	if err != nil {
 		return nil, err
 	}
 	for _, pair := range apart {
-		if f, ok := t.migrated(pair[0], pair[1]); ok {
-			found = append(found, f)
+		if !held[t.texts[pair[0].Num-1]] || !held[t.texts[pair[1].Num-1]] {
+			found = append(found, t.migrated(pair[0], pair[1]))
 		}
 	}
 	return found, nil
@@ -304,16 +276,29 @@ func samePairs(lines []record.Line) [][2]record.Line {
 	return pairs
 }
 
+// undoMerge is how to undo the merge that joined two branches that each ran
+// format 9's migration, the subject being commit, where it is one, in the
+// lineage l: with git merge --abort while it is under way, as its hook
+// sees it too, as undoCommit says where it is the commit, and before it's
+// pushed otherwise.
+func undoMerge(commit string, l lineage) string {
+	switch {
+	case commit != "":
+		return undoCommit(commit)
+	case slices.ContainsFunc(l.refs, func(rf ref) bool { return rf.role == atMergeHead }):
+		return "undo the merge with git merge --abort"
+	}
+	return "undo the merge that joined them before it's pushed"
+}
+
 // twice reads two lines of a log that hold one entry, texts its lines, by
-// ks, in commit, where the subject is one. Of two branches that each ran
-// format 9's migration, onDefault gives the lines a ref of the default
-// branch's holds, and defaultMigrated whether the default branch ran it.
+// ks, in commit, where the subject is one; undo is how to undo the merge
+// that joined two branches that each ran format 9's migration.
 type twice struct {
-	texts           []string
-	ks              record.Kinds
-	commit          string
-	onDefault       map[string]bool
-	defaultMigrated bool
+	texts  []string
+	ks     record.Kinds
+	commit string
+	undo   string
 }
 
 // rewritten is the problem with first and later where they are one entry
@@ -341,27 +326,13 @@ func (t twice) rewritten(first, later record.Line) (Finding, bool) {
 
 // migrated is the problem with first and later, one entry rewritten two
 // ways by two branches that each ran format 9's one-off migration, which
-// isn't supported. It says to keep the line a ref of the default branch's
-// holds and delete the other, found on it: the default branch's own line
-// where it ran the migration, and otherwise the line its history is read
-// with, as rewrite9 reads it. It is false where the default branch holds
-// both, as it does once merged, which no mend can change.
-func (t twice) migrated(first, later record.Line) (Finding, bool) {
-	firstHeld, laterHeld := t.onDefault[t.texts[first.Num-1]], t.onDefault[t.texts[later.Num-1]]
-	if firstHeld && laterHeld {
-		return Finding{}, false
-	}
-	other, kept := later, first
-	if laterHeld {
-		other, kept = first, later
-	}
-	mend := fmt.Sprintf("delete this line, keeping line %d", kept.Num)
-	if t.defaultMigrated {
-		mend += ", the default branch's"
-	}
-	return Finding{File: project.LogPath, Line: other.Num, Text: fmt.Sprintf(
-		"is %s rewritten otherwise than line %d rewrote it: two branches each ran format 9's one-off migration, which isn't supported; %s",
-		named(other.Entry, t.ks), kept.Num, t.undone(mend))}, true
+// isn't supported. It is found on the later line, and says to undo the
+// merge that joined them and start the branch again from the default
+// branch.
+func (t twice) migrated(first, later record.Line) Finding {
+	return Finding{File: project.LogPath, Line: later.Num, Text: fmt.Sprintf(
+		"is %s rewritten otherwise than line %d rewrote it: two branches each ran format 9's one-off migration, which isn't supported; %s, then start the branch again from the default branch",
+		named(later.Entry, t.ks), first.Num, t.undo)}
 }
 
 // undone is mend, in commit where the subject is one, once it is undone,
