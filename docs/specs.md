@@ -63,7 +63,7 @@ cited by specs: .ledger/specs/billing.md
 
 - Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
-- The sign-off is a decision naming the spec in `specs`, with the commit the spec was agreed at in `commits`. `ledger check` reports a commit that holds none of its specs. The person at the keyboard signs off, and it is their decision whenever they say go ahead, read or not.
+- The sign-off is a decision titled `Sign off specs/billing.md`, naming the spec in `specs`, with the commit the spec was agreed at in `commits`. `ledger check` reports a sign-off whose commit holds none of the specs it signs off. The person at the keyboard signs off, and it is their decision whenever they say go ahead, read or not.
 - At each session start, the summary lists every live spec. Each shows the decision signing it off and the open questions it cites.
 - `ledger show` and `ledger area` name every spec citing an entry, so a decision no spec cites stands out. If Claude finds such a decision built, Claude adds a note giving the commits where the work landed.
 - Once the work is built, Claude moves the spec into `.ledger/specs/built/` with `git mv`. A built spec is frozen, and the sign-off still finds it there.

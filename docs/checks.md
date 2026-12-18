@@ -62,7 +62,7 @@ report: .ledger/now.md: 45 lines, past its limit of 40
 - a research report that a page cites but that isn't there;
 - an `evidence` path that an entry in force names but that is no longer there, read through any moved entries;
 - a commit in `commits` that the repository doesn't hold, read through any moved entries;
-- a decision naming specs, such as a sign-off, whose commits hold none of them, live or built;
+- a sign-off or a scrapping whose commit holds none of the specs it signs off or scraps, live or built. The commits of any other decision are tested only for being held;
 - in a shallow clone, once, that the commits can't be tested there;
 - once, that git couldn't test the commits, for example in a partial clone with no network;
 - a page longer than its limit;
@@ -80,7 +80,7 @@ The evidence and commits a replaced entry names are history, so Ledger stops loo
 If an evidence file is missing and git saw it renamed, the report names the new path and the moved entry to add:
 
 ```text
-report: .ledger/record.jsonl:1: evidence ../notes/billing-design.md is not in the working tree; git saw it renamed to billing.md: if it moved there, record the move, its said the heading of today's session file where the move is talked of: ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../notes/billing-design.md","to":"../billing.md"}
+report: .ledger/record.jsonl:1: evidence ../billing.md is not in the working tree; git saw it renamed to ../docs/billing.md: if it moved there, record the move, with said as the heading of today's session file where the move is talked of: ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../billing.md","to":"../docs/billing.md"}
 ```
 
 A rename git detects is only a hint. Claude confirms it before adding the move, and only the moved entry counts. [Entries: every field `ledger add` takes](entries.md) shows the moved entry.
@@ -88,10 +88,10 @@ A rename git detects is only a hint. Claude confirms it before adding the move, 
 A commit the repository doesn't hold reads like this:
 
 ```text
-report: .ledger/record.jsonl:6: commits f609667ce83d1031fba924b72f04930d9ee62da1 names a commit this repository doesn't hold
+report: .ledger/record.jsonl:6: commits f609667ce83d1031fba924b72f04930d9ee62da1 names a commit this repository doesn't hold: if a history rewrite replaced it, record the move to the commit that took its place, with said as the heading of today's session file where the rewrite is talked of: ledger add {"type":"moved","by":"Claude","said":"<heading>","commit":"f609667ce83d1031fba924b72f04930d9ee62da1","to":"<new commit>"}
 ```
 
-If the commit was rewritten, a moved entry maps it to the new one. In a shallow clone, `git fetch --unshallow` fetches the rest of the history, so the commits can be tested.
+If a history rewrite replaced the commit, the moved entry the report offers maps it to the new one. In a shallow clone, `git fetch --unshallow` fetches the rest of the history, so the commits can be tested.
 
 ## Page sizes are Claude's
 

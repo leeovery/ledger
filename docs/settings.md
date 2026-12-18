@@ -145,7 +145,13 @@ A tidy moves the docs a newer one replaced into a history folder, and lists the 
 
 ### Changing a frozen file on purpose
 
-Sometimes a frozen file needs changing, such as a doc filed in history by mistake. Claude does it only once you agree, in three steps:
+Sometimes a frozen file needs changing, such as a doc filed in history by mistake. A commit that changes one is refused, and the refusal points to the way through:
+
+```text
+.ledger/history/plans/v1.md:2: changes what HEAD holds: a frozen file never changes once committed; put HEAD's text back; to change it on purpose, with the person's go, see ledger agent
+```
+
+Claude does it only once you agree, in three steps:
 
 1. In one commit, change the file and drop its path from `frozen`, then push.
 2. Once the default branch holds that commit, here and on the remote, put the path back in a commit of its own.
@@ -153,7 +159,7 @@ Sometimes a frozen file needs changing, such as a doc filed in history by mistak
 
 The path waits for the default branch because the check also compares a frozen file with the copy on the default branch. If the path goes back any sooner, the commit is refused.
 
-To change a frozen file on purpose, drop its path from `frozen` in the commit that changes the file, and push it. Once the default branch holds that commit, here and on the remote, put the path back in a commit of its own. A built spec never changes: later decisions replace its decisions.
+A built spec never changes, because no setting freezes it: later decisions replace its decisions.
 
 ## Encrypting the record
 

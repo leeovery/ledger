@@ -332,6 +332,7 @@ A move applies to what was recorded before it. An entry recorded after it names 
 - moves nothing an entry names now, as `path ../nothing.md changes nothing: no entry's evidence stands at it now`;
 - goes to a path not there, a report the record lacks, or a commit the repository doesn't hold;
 - goes to a spec, a session file or the file of a research report, which an entry names by name or number;
+- moves a path or a commit to itself;
 - gives both `path` and `commit`, or neither.
 
 `ledger add` refuses new evidence that isn't on disk. If a move took the file away, the refusal says where it went: `a move took it to ../docs/refunds.md: name that, where it is now`. A path a move left can be cited again once a new file is there.

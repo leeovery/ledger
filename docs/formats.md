@@ -67,11 +67,11 @@ The rewrite gives old entries the `commits` field that format 9 brings. Some of 
 ```console
 $ ledger migrate
 format 9 waits on its one-off rewrite of committed lines: wrote .ledger/migrate-9.toml, left uncommitted, asking 3 things of the log for you to judge
-left: .ledger/record.jsonl:4, note on D6cka2: a note on a decision no spec cites: commits, where the decision was built, or none = true where it names no build
-left: .ledger/record.jsonl:2, D6cka2: evidence ../billing.md: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
-left: .ledger/record.jsonl:3, F4nnm5: evidence ../main.go: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
+left: .ledger/record.jsonl:4, note on D8j3q3: a note on a decision no spec cites: commits, where the decision was built, or none = true where it names no build
+left: .ledger/record.jsonl:2, D8j3q3: evidence ../billing.md: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
+left: .ledger/record.jsonl:3, F4f67f: evidence ../main.go: kind, artefact or code, and for code, its commits: the one the entry's text names, else the one suggested; code not committed yet is an artefact
 next: fill in each item .ledger/migrate-9.toml asks, reading the line it names, then run ledger migrate again; until then the record stays at format 8, commit nothing, and every other command says to run ledger migrate
-this rewrite of committed lines is a one-off for format 9, agreed by Lee, and never to be used again once the migration is done: any later correction is a new entry
+this rewrite of committed lines is a one-off made for format 9 alone, never to be used again once the migration is done: any later correction is a new entry
 ```
 
 The first run settles a sign-off or a scrapping whose text gives its commit, once git finds that the commit holds the spec:
@@ -90,18 +90,18 @@ The first run writes `.ledger/migrate-9.toml`. Claude fills it in, reading the l
 ```toml
 [[note]]
 line = 4
-entry = "note on D6cka2"
-fingerprint = "1802f3497bc929a5"
-commits = ["3f250ad"]
+entry = "note on D8j3q3"
+fingerprint = "1da76dfff3b9443d"
+commits = ["e1f40b2"]
 none = false
 
 [[evidence]]
 line = 3
-entry = "F4nnm5"
-fingerprint = "d8a61949b672dc1f"
+entry = "F4f67f"
+fingerprint = "a691fe5105c6a672"
 path = "../main.go"
 kind = "code"
-commits = ["3f250ad"]
+commits = ["f8c4d03"]
 ```
 
 The worksheet asks three things:
@@ -109,26 +109,32 @@ The worksheet asks three things:
 | Item | Asked of | Claude gives |
 |---|---|---|
 | `signoff` | A sign-off or scrapping the first run couldn't settle | `commits`, or `none = true` if it signs off no spec |
-| `note` | A note on a decision no spec cites | `commits` where it was built, or `none = true` |
+| `note` | A note on a decision no spec cites | `commits` where it landed on the default branch, or `none = true` |
 | `evidence` | Each evidence path outside `.ledger/` | `kind`: `artefact` stays, `code` gives `commits` |
 
-For code, the worksheet suggests the commit that first held the line of the entry. Claude keeps the suggestion, or gives the commit the text of the entry names. Code not committed yet is an artefact.
+For code, the worksheet suggests the commit that first held the line of the entry. Claude keeps the suggestion, or gives the commit the text of the entry names. Code not committed yet is an artefact. For work built on a branch, Claude gives the commit where the branch merged into the default branch. A deleted branch takes its own commits with it.
 
-Git ignores the worksheet: a rule in the repository's own exclude file, which no commit holds, keeps it out. Each item carries a fingerprint of its line. If a pull moves the line, the next run follows it there and keeps the answer.
+Git ignores the worksheet: a rule in the repository's own exclude file, which no commit holds, keeps it out until the migration finishes. Each item carries a fingerprint of its line. If a pull moves the line, the next run follows it there and keeps the answer.
 
 ### Nothing commits until it's done
 
-Until the worksheet is filled in, the record stays at format 8. Every commit is refused, and every other command names `ledger migrate`. Each run of `ledger migrate` lists what is still left to fill in. If the log gained lines since the worksheet was written, the run adds them and keeps every answer given.
+Until the worksheet is filled in, the record stays at format 8. Every commit is refused, and every other command names `ledger migrate`. Each run of `ledger migrate` lists what is still left to fill in. An answer it can't take stays in the worksheet, left, with the reason:
+
+```text
+left: .ledger/record.jsonl:4, note on D8j3q3: names commit 5555555, which this repository doesn't hold: give one by its hash, long enough to name only it
+```
+
+If the log gained lines since the worksheet was written, the run adds them and keeps every answer given.
 
 ### The second run rewrites the lines
 
 ```console
 $ ledger migrate
-format 9: rewrote 3 committed lines in place, a one-off by Lee's agreement: 1 sign-off or scrapping gained the commit its text gives, 1 note gained the commits where its decision was built and 1 code path left evidence for commits, and deleted .ledger/migrate-9.toml
+format 9: rewrote 3 committed lines in place, a one-off made for format 9 alone: 1 sign-off or scrapping gained the commit its text gives, 1 note gained the commits where its decision was built and 1 code path left evidence for commits, and deleted .ledger/migrate-9.toml
 migrated the record from format 8 to format 9
 ```
 
-The second run reads the finished worksheet and rewrites each line in place. Notes and entries gain `commits`, and code paths leave `evidence`. It then moves `.ledger.toml` to format 9, deletes the worksheet, and stages the log and the settings for you to commit. The hooks allow the rewrite only in the commit that moves the record to format 9, and refuse it in any other.
+The second run reads the finished worksheet and rewrites each line in place. Notes and entries gain `commits`, and code paths leave `evidence`. It then moves `.ledger.toml` to format 9, deletes the worksheet and its exclude rule, and stages the log and the settings for you to commit. The hooks allow the rewrite only in the commit that moves the record to format 9, and refuse it in any other.
 
 If a pull brings in the migration while your own worksheet is still there, `ledger check` reports it as left over, to delete.
 
@@ -139,7 +145,8 @@ If the migration rewrote lines, merge the migrated default branch into each bran
 The merge can keep one entry twice, as it was and as rewritten. The check names the older line and says which to keep:
 
 ```text
-.ledger/record.jsonl:3: is F4nnm5 as it was before format 9's one-off migration rewrote it, as line 6 holds it: a merge or a rebase across the migration kept both; move line 6 here, in place of this line, so the rewritten line stands where the older stood
+.ledger/record.jsonl:3: is F4f67f as it was before format 9's one-off migration rewrote it, as line 6 holds it: a merge or a rebase across the migration kept both; move line 6 here, in place of this line, so the rewritten line stands where the older stood
+.ledger/record.jsonl:4: is the note on D8j3q3 as it was before format 9's one-off migration rewrote it, as line 7 holds it: a merge or a rebase across the migration kept both; move line 7 here, in place of this line, so the rewritten line stands where the older stood
 ```
 
 If the migration rewrote no line, each branch runs `ledger migrate` itself before it merges, as for format 7 below.

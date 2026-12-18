@@ -130,7 +130,7 @@ Ledger checks every id a page cites before each commit.
 
 **Setup prompt:** the few lines in the README's quick start that you paste into Claude Code. They have Claude install Ledger if it's missing, then run `ledger setup` and follow the setup guide.
 
-**Sign-off:** a decision naming a spec in `specs`, with the commit the spec was agreed at in `commits`. The person at the keyboard signs off: the sign-off is their decision whenever they say go ahead, read or not. A spec with a sign-off in force is signed off.
+**Sign-off:** a decision titled `Sign off specs/<name>.md`, naming the spec in `specs`, with the commit the spec was agreed at in `commits`. The person at the keyboard signs off: the sign-off is their decision whenever they say go ahead, read or not. A spec with a sign-off in force is signed off.
 
 **Spec:** a Markdown file in `.ledger/specs/` that a piece of work is built from, citing the decisions it draws on. Claude writes one only when the decisions alone aren't enough to build from. Ledger stops at the signed-off spec.
 

@@ -65,6 +65,7 @@ The practice follows. It covers:
 - reading `ledger agent tidy` when you ask Claude to tidy or organise the project's existing docs;
 - when to write a spec;
 - how to keep each file and page, and what `pages` holds a doc to;
+- how to change a frozen file on purpose, with your go;
 - keeping an encrypted record as usual, recording nothing while it is locked, and reading `ledger agent encryption` first to turn encryption on or change who holds access;
 - what to do when a page runs past its limit;
 - whose decision it is;
