@@ -527,6 +527,20 @@ func TestAgentLeavesThePagesPastTheirLimitOutWithNone(t *testing.T) {
 	}
 }
 
+func TestAgentNamesNoDocPagesRegistersPastTheDefaultLimit(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger.toml"), settingsWith("pages = [\"docs/*.md\"]\n"))
+	write(t, filepath.Join(l.root, "docs", "build.md"), strings.Repeat("- A change.\n", 1000))
+	write(t, filepath.Join(l.root, ".ledger", "product.md"), strings.Repeat("- A point.\n", 301))
+
+	code, stdout, stderr := l.run(t.Context(), "", "agent")
+
+	want := "pages past their limit: .ledger/product.md (301 lines, limit 300)\n"
+	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+		t.Errorf("ledger agent = %d, stderr %q, with a doc pages registers past 300 lines:\n%s\nwant it to hold %q", code, stderr, stdout, want)
+	}
+}
+
 func TestAgentNamesThePageOfWhatIsInFlightAtTheRecordsFormat(t *testing.T) {
 	tests := []struct {
 		format int

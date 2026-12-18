@@ -103,7 +103,7 @@ func TestReadsRefuse(t *testing.T) {
 		{"a list of an area no entry is in", []string{"list", "--area", "ipads"}, 1,
 			"ledger: no entry is in area \"ipads\": the areas are hardware, ipad and keys\n"},
 		{"a kind there isn't", []string{"list", "task"}, 2,
-			"ledger: \"task\" is no kind of entry: decision, question, finding or experiment\n"},
+			"ledger: \"task\" is no kind of entry, nor research: decision, question, finding, experiment or research\n"},
 		{"someone the record doesn't know", []string{"list", "--for", "Bob"}, 2,
 			"ledger: --for names Bob, who isn't one of the people, nor Claude\n" +
 				"fix: a person joins with ledger join --name NAME, on their own machine; someone outside Ledger is a contact, added with ledger contact add NAME, and named in ask or from\n"},

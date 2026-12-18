@@ -4,6 +4,7 @@ package record
 
 import (
 	"errors"
+	"path"
 	"strings"
 )
 
@@ -22,6 +23,21 @@ const (
 // RoadmapPage is the page of what a project might build, next and later,
 // by its path from the repository's root. A project need not have one.
 const RoadmapPage = Dir + "/roadmap.md"
+
+// PlanPage is format 1's page of what is in flight, by its path from the
+// repository's root, which format 2 renamed NowPage.
+const PlanPage = Dir + "/plan.md"
+
+// AreaPagesDir holds the areas' own pages, product/<area>.md, from the
+// repository's root. A project need not have any.
+const AreaPagesDir = Dir + "/product"
+
+// IsAreaPage reports whether p, a path from the repository's root, is an
+// area's own page: a .md file directly in AreaPagesDir.
+func IsAreaPage(p string) bool {
+	p = path.Clean(p)
+	return path.Dir(p) == AreaPagesDir && path.Ext(p) == ".md"
+}
 
 // LogFile is the log's name in Dir.
 const LogFile = "record.jsonl"
