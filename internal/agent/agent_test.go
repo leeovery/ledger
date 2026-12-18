@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,6 +63,7 @@ func TestPracticeSendsClaudeToEachTopicWhenItIsNeeded(t *testing.T) {
 		"When the summary says to onboard first, read `ledger agent people` and onboard them as it says. Record nothing until they've joined.",
 		"Read it too when the summary says someone is waiting for access, or when the talk needs a contact the record lacks or someone leaves the project.",
 		"Turning encryption on, or changing who holds access, starts with `ledger agent encryption`.",
+		"When Sam asks to tidy or organise the project's existing docs, read `ledger agent tidy` and follow it.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
@@ -227,6 +229,7 @@ func TestTopicsSpeakToThePersonAtTheKeyboardAndLeaveNoPlaceholder(t *testing.T) 
 	}{
 		{"people", agent.People},
 		{"encryption", agent.Encryption},
+		{"tidy", agent.Tidy},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,7 +326,7 @@ func TestPracticeNamesSourcesEvidenceAndSpecs(t *testing.T) {
 
 	for _, want := range []string{
 		`draws on by naming it in "sources"`,
-		`"evidence" names files Ledger doesn't place, such as code, each a path from .ledger/`,
+		`"evidence" names an artefact Ledger doesn't place, such as a doc, a history file, data or an image, by its path from .ledger/`,
 		`"specs" names specs, live or built, by name`,
 	} {
 		if !strings.Contains(got, want) {
@@ -403,13 +406,19 @@ func TestPracticeKeepsPageSizesFromThePersonAtTheKeyboard(t *testing.T) {
 }
 
 // Work built from its decisions alone never reads ledger agent spec, so the
-// note on a decision built with no spec is taught at the top level.
-func TestPracticeTeachesANoteOnADecisionBuiltWithNoSpec(t *testing.T) {
+// note on a decision built with no spec is taught at the top level, giving
+// the commits the work landed in, never its code files (D6mcdx).
+func TestPracticeTeachesANoteOnADecisionBuiltWithNoSpecGivingItsCommits(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
-	want := "A decision you find built but cited by no spec gets a note naming where it was built"
+	want := "A decision you find built but cited by no spec gets a note naming where it was built: " +
+		`the commit or commits on the default branch where the work landed, in "commits".`
 	if !strings.Contains(got, want) {
 		t.Errorf("Practice() never says %q", want)
+	}
+	note := exampleOf(t, got, `{"type":"note","by":"Claude","said":"billing","id":"D7k2mx"`)
+	if len(note.Commits) == 0 || strings.Contains(note.Text, "/") {
+		t.Errorf("Practice()'s note on a decision built = %+v, want its commits, and no path in its text", note)
 	}
 }
 
@@ -425,17 +434,330 @@ func TestSpecHasThePersonAtTheKeyboardSignOffAndLeavesNoPlaceholder(t *testing.T
 	}
 }
 
-func TestSpecHasTheScrappingDecisionNameTheSpecsLastCommit(t *testing.T) {
+// D9aa3p, D4cez8: a sign-off gives the commit its spec was agreed at, and
+// a scrapping the last commit that held it, in commits, never in its text.
+func TestSpecGivesTheSignOffsAndTheScrappingsCommitInCommits(t *testing.T) {
 	got := agent.Spec("Sam")
 
 	for _, want := range []string{
+		`and whose "commits" gives the commit the spec was agreed at. Its text gives no hash.`,
 		"git log -1 --format=%h -- .ledger/specs/<name>.md",
-		`"specs/<name>.md was last at <commit>"`,
+		`That decision's "commits" gives that commit, so git show <commit>:.ledger/specs/<name>.md brings the spec back.`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Spec() never says %q", want)
 		}
 	}
+	for _, opening := range []string{
+		`{"type":"decision","by":"Sam","said":"billing","area":"billing","title":"Sign off specs/billing.md"`,
+		`{"type":"decision","by":"Sam","said":"billing","area":"billing","title":"No billing"`,
+	} {
+		if e := exampleOf(t, got, opening); len(e.Commits) != 1 {
+			t.Errorf("Spec()'s example %s gives commits %v, want one", opening, e.Commits)
+		}
+	}
+}
+
+// Ledger reads a commit only in commits, or a moved entry, so an example
+// keeps every hash there, in full, as ledger add stores it, and none in its
+// text (D9aa3p).
+func TestExamplesGiveCommitsInFullAndNoneInTheirText(t *testing.T) {
+	texts := map[string]string{
+		"the practice": agent.Practice("Sam", record.DefaultKinds()),
+		"spec":         agent.Spec("Sam"),
+		"people":       agent.People("Sam"),
+		"tidy":         agent.Tidy("Sam"),
+	}
+	hash := regexp.MustCompile(`\b[0-9a-f]{7,}\b`)
+	for name, text := range texts {
+		t.Run(name, func(t *testing.T) {
+			for _, line := range examples(text) {
+				for _, h := range hash.FindAllString(line, -1) {
+					if len(h) != 40 {
+						t.Errorf("%s's example %s gives the hash %s, want a full one", name, line, h)
+					}
+				}
+				e := decode(t, line)
+				if hash.MatchString(e.Text) || hash.MatchString(e.Title) {
+					t.Errorf("%s's example %s gives a hash in its text", name, line)
+				}
+			}
+		})
+	}
+}
+
+// D2jw85: catching the record up when a gap is noticed is ordinary.
+func TestPracticeSaysCatchingTheRecordUpIsOrdinary(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "Catching up is part of keeping the record, never a fault to explain."
+	_, when, _ := strings.Cut(got, "## When to record")
+	when, _, _ = strings.Cut(when, "\n## ")
+	if !strings.Contains(when, want) {
+		t.Errorf("Practice() never says under When to record %q", want)
+	}
+}
+
+// D7tg9u: the check compares a session file's headings at every level.
+func TestPracticeSaysAHeadingIsNeverUsedTwiceAtAnyLevel(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	want := "never use a heading twice in a file, at any level, a sub-heading included."
+	if !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
+// D7zv4n, D2bud3, D2yhaz: pages registers a project's own docs, held only
+// to what they cite, and free of size limits unless page_limits sets one.
+func TestPracticeSaysWhatPagesDoesAndWhatADocIsHeldTo(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		`pages, in .ledger.toml, registers the project's own docs as pages, as pages = ["docs/*.md"].`,
+		"The check holds such a doc only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them",
+		"Each of Ledger's own pages has a size limit in lines. A doc that pages registers has none unless page_limits sets one.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+}
+
+// D8c446: evidence names an artefact by its path, and code only by its
+// commits; a moved entry keeps both accurate (D4rrfd, D9xyxn).
+func TestPracticeNamesArtefactsByPathAndCodeByCommits(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	for _, want := range []string{
+		`Code, config included, is never evidence. "commits" names it, by the commits it was built or read at`,
+		"Entries recorded before it read the new one; an entry recorded after it names the new one itself.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Practice() never says %q", want)
+		}
+	}
+	for line := range strings.Lines(got) {
+		kind, fields, ok := strings.Cut(line, ": ")
+		if ok && slices.Contains([]string{"decision", "note", "finding", "experiment", "progress"}, kind) && !strings.Contains(fields, "commits") {
+			t.Errorf("Practice() lists the fields of %s without commits: %q", kind, line)
+		}
+	}
+	if finding := exampleOf(t, got, `{"type":"finding"`); len(finding.Commits) == 0 {
+		t.Errorf("Practice()'s finding = %+v, want the commit it read the code at", finding)
+	}
+	if moved := exampleOf(t, got, `{"type":"moved"`); moved.Path == "" || moved.To == "" {
+		t.Errorf("Practice()'s moved entry = %+v, want a path and where it went", moved)
+	}
+	if strings.Contains(got, ".go") {
+		t.Errorf("Practice() names a code file:\n%s", got)
+	}
+}
+
+// D8wh8a: setting up a product already under way ends by offering a tidy.
+func TestSetupOffersATidyForAProductAlreadyUnderWay(t *testing.T) {
+	want := "Tell them too that they can ask you, at any time, to tidy those docs in one pass instead."
+	_, closing, _ := strings.Cut(agent.Setup, "\n9. ")
+	if !strings.Contains(closing, want) {
+		t.Errorf("Setup's closing step never says %q", want)
+	}
+}
+
+// D8wh8a: the tidy is read when the person asks for one, never while
+// installing.
+func TestTidyIsReadWhenThePersonAsksAndNeverWhileInstalling(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"This is for when Sam asks you to tidy or organise the project's existing docs",
+		"It is never a step of installing.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+	if strings.Contains(agent.Setup, "ledger agent tidy") {
+		t.Errorf("Setup runs the tidy:\n%s", agent.Setup)
+	}
+}
+
+// D3rrs4, D539nk: each file is placed by the job it does today.
+func TestTidyPlacesEachFileByTheJobItDoesToday(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"Ask of each file: what job does this file do today?",
+		"It says what exists: the docs",
+		"It weighs analysis or options: a research report",
+		"It plans work in progress: that work's spec",
+		"It gives the order of work: roadmap.md's Next, and now.md",
+		"It holds open points: open questions",
+		"It is what finished work was built from: specs/built/.",
+		"A newer doc has replaced it: the history folder.",
+		"It still does a job, such as a script the work needs: it stays, or moves where that job is done, never to history.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+}
+
+// D4zefb: each doc is checked against the code before anything is placed,
+// and nothing moves before the person's go; then the moves, the record,
+// the pages and the references, in that order.
+func TestTidyChecksEachDocAgainstTheCodeBeforeAnythingMoves(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	steps := []string{
+		"1. List everything that holds the project's knowledge: files git doesn't track first",
+		"2. Send a fresh agent to read each doc, section by section, against the code on the default branch",
+		"3. Put a proposal to Sam",
+		"Nothing moves until Sam's go.",
+		"4. Move everything in one pass",
+		"5. Record",
+		"6. The pages follow",
+		"7. Repoint references to the old paths",
+		"Ask Sam at the proposal, and again before anything is deleted.",
+	}
+	at := 0
+	for _, step := range steps {
+		i := strings.Index(got[at:], step)
+		if i < 0 {
+			t.Fatalf("Tidy() never says %q after %q:\n%s", step, got[:at], got)
+		}
+		at += i + len(step)
+	}
+}
+
+// D4zefb: someone the docs name becomes a contact only where an entry draws
+// on them, and never one of the people.
+func TestTidyMakesAContactOnlyOfWhomAnEntryDrawsOn(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"anyone the docs name whose word an entry records, or whom a question asks, becomes a contact",
+		"and never one of the people",
+		"a mention no entry draws on stays in the doc.",
+		"choices a person settled in the docs become that person's decisions",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+}
+
+// D3rrs4, D77f9p, D6ujxa: replaced docs move to a frozen history folder,
+// never copied; only what can be made again, and exact copies, are deleted;
+// and a frozen file changes on purpose only with the person's go.
+func TestTidyMovesNeverCopiesAndChangesAFrozenFileOnlyOnPurpose(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"Move a file, never copy it",
+		"Never save a copy of a tracked file before editing it: git keeps the old version.",
+		"Delete only raw material that can be made again, and exact copies of files git holds.",
+		`listed in frozen, as frozen = [".ledger/history/"]`,
+		"the check and the git hooks refuse a change to one, or its deletion.",
+		"first get Sam's go. Drop its path from frozen in the commit that changes the file, put the path back in the next commit, and say why in today's session file.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+}
+
+// D539nk: a spec stays one file, and a build's own plans stay outside
+// .ledger/.
+func TestTidyKeepsASpecOneFileAndABuildsPlansOutsideTheRecord(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	for _, want := range []string{
+		"one file, the work's index",
+		"Choices a person agreed in the work's documents become that person's decisions",
+		"The build's own plans, such as phase plans, change lists and runbooks, stay outside .ledger/",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Tidy() never says %q", want)
+		}
+	}
+}
+
+// D4rrfd, D9aa3p, D9xyxn: a moved entry of each kind, a file, a folder, a
+// report and a commit, applying to what was recorded before it.
+func TestTidyGivesAMovedEntryOfEachKindAndWhatItAppliesTo(t *testing.T) {
+	got := agent.Tidy("Sam")
+
+	var moves []example
+	for _, line := range examples(got) {
+		moves = append(moves, decode(t, line))
+	}
+	kinds := map[string]bool{}
+	for _, m := range moves {
+		switch {
+		case m.Type != "moved":
+			t.Errorf("Tidy() gives a %s example, want only moved entries", m.Type)
+		case m.Commit != "":
+			kinds["commit"] = true
+		case strings.HasSuffix(m.Path, "/"):
+			kinds["folder"] = true
+		case record.IsReport(m.To):
+			kinds["report"] = true
+		default:
+			kinds["file"] = true
+		}
+	}
+	if len(kinds) != 4 {
+		t.Errorf("Tidy() moves %v, want a file, a folder, a report and a commit", kinds)
+	}
+	want := "A move applies to what was recorded before it."
+	if !strings.Contains(got, want) {
+		t.Errorf("Tidy() never says %q", want)
+	}
+}
+
+// examples are the entries text gives as examples, a line each.
+func examples(text string) []string {
+	var out []string
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(line, `{"type":`) {
+			out = append(out, strings.TrimSuffix(line, "\n"))
+		}
+	}
+	return out
+}
+
+// example is what these tests read of an example entry. Whether ledger add
+// takes it is the cli package's tests' to say.
+type example struct {
+	Type    string   `json:"type"`
+	Title   string   `json:"title"`
+	Text    string   `json:"text"`
+	Path    string   `json:"path"`
+	Commit  string   `json:"commit"`
+	To      string   `json:"to"`
+	Commits []string `json:"commits"`
+}
+
+// decode is the example line, read.
+func decode(t *testing.T, line string) example {
+	t.Helper()
+	var e example
+	if err := json.Unmarshal([]byte(line), &e); err != nil {
+		t.Fatalf("example %s doesn't decode: %v", line, err)
+	}
+	return e
+}
+
+// exampleOf is the example in text opening with opening, decoded.
+func exampleOf(t *testing.T, text, opening string) example {
+	t.Helper()
+	for _, line := range examples(text) {
+		if strings.HasPrefix(line, opening) {
+			return decode(t, line)
+		}
+	}
+	t.Fatalf("no example opens with %s", opening)
+	return example{}
 }
 
 func TestBriefListsEachSessionFileToRead(t *testing.T) {
