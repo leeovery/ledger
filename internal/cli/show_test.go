@@ -90,7 +90,7 @@ func TestShowSaysWhatItCannotShow(t *testing.T) {
 		want string
 	}{
 		{"an entry that doesn't exist", "D9", 1, "ledger: D9: no such entry\n"},
-		{"a research report", "R6", 2, "ledger: R6 is a research report, in research/, not an entry\n"},
+		{"a research report no file has", "R9", 1, "ledger: R9: no such research report: no file in .ledger/research/ has a name starting 09-\n"},
 		{"an id of no kind", "X5", 2, "ledger: X5 is no entry's id: an entry's id starts D, Q, F or E\n"},
 		{"what isn't an id", "Decision1", 2, "ledger: \"Decision1\" is not an id, such as D7k2mx or D12\n"},
 	}

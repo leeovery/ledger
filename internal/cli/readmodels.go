@@ -55,6 +55,32 @@ type ListResult struct {
 	Entries []ShowResult `json:"entries"`
 }
 
+// ResearchResult is what ledger list research --json shows: each research
+// report, in number order.
+type ResearchResult struct {
+	Reports []ResearchReport `json:"reports"`
+}
+
+// ResearchReport is a research report: its id, its title, from its first
+// heading, "" where it has none, and its path from the repository's root.
+type ResearchReport struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Path  string `json:"path"`
+}
+
+// ShowReportResult is what ledger show --json shows for a research report:
+// the report, the entries naming it in their sources, each as show --json
+// shows an entry, and the specs, live or built, citing it, by their paths
+// from the repository's root.
+type ShowReportResult struct {
+	ID        string       `json:"id"`
+	Title     string       `json:"title"`
+	Path      string       `json:"path"`
+	DrawnOnBy []ShowResult `json:"drawn_on_by"`
+	Specs     []string     `json:"specs"`
+}
+
 // SearchResult is what ledger search --json shows.
 type SearchResult struct {
 	Entries []ShowResult `json:"entries"`

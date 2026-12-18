@@ -130,8 +130,7 @@ func SharedReports(files []string) []SharedReport {
 	var shared []SharedReport
 	for _, n := range slices.Sorted(maps.Keys(byNumber)) {
 		if len(byNumber[n]) > 1 {
-			id := record.ID(fmt.Sprintf("%s%d", record.ResearchPrefix, n))
-			shared = append(shared, SharedReport{ID: id, Files: slices.Sorted(slices.Values(byNumber[n]))})
+			shared = append(shared, SharedReport{ID: reportID(n), Files: slices.Sorted(slices.Values(byNumber[n]))})
 		}
 	}
 	return shared

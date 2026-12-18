@@ -355,6 +355,33 @@ func TestALimitInPageLimitsLiftsTheRoadmaps(t *testing.T) {
 	}
 }
 
+func TestADocPagesRegistersHasNoLimitWhileLedgersOwnPagesKeepTheirs(t *testing.T) {
+	p := newProject(t, settingsWith("pages = [\"docs/*.md\", \".ledger/*.md\"]\n"))
+	tree := ledgerTree(nil,
+		"docs/build.md", strings.Repeat("- A change.\n", 1000),
+		product, strings.Repeat("- A point.\n", 301),
+	)
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	want := []Finding{{File: product, Text: "301 lines, past its limit of 300"}}
+	if err != nil || !reflect.DeepEqual(j.reports, want) {
+		t.Errorf("judge() reports %+v, %v; want %+v", j.reports, err, want)
+	}
+}
+
+func TestADocPagesRegistersIsHeldToTheLimitPageLimitsSets(t *testing.T) {
+	p := newProject(t, settingsWith("pages = [\"docs/*.md\"]\npage_limits = { \"docs/build.md\" = 500 }\n"))
+	tree := ledgerTree(nil, "docs/build.md", strings.Repeat("- A change.\n", 501))
+
+	j, err := judge(t.Context(), inCommit(p, tree))
+
+	want := []Finding{{File: "docs/build.md", Text: "501 lines, past its limit of 500"}}
+	if err != nil || !reflect.DeepEqual(j.reports, want) {
+		t.Errorf("judge() reports %+v, %v; want %+v", j.reports, err, want)
+	}
+}
+
 func TestALimitOnAFileThatIsNoPageDoesNothing(t *testing.T) {
 	p := newProject(t, settingsWith("page_limits = { \"docs/notes.md\" = 1 }\n"))
 	tree := ledgerTree(nil, "docs/notes.md", "1\n2\n3\n")

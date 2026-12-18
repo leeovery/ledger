@@ -6,7 +6,7 @@ import (
 )
 
 func TestPageLimit(t *testing.T) {
-	s := Settings{PageLimits: map[string]int{".ledger/glossary.md": 120, ".ledger/specs/billing.md": 900}}
+	s := Settings{PageLimits: map[string]int{".ledger/glossary.md": 120, ".ledger/specs/billing.md": 900, "docs/build.md": 2000}}
 	tests := []struct {
 		page        string
 		wantLines   int
@@ -14,9 +14,11 @@ func TestPageLimit(t *testing.T) {
 	}{
 		{".ledger/product.md", 300, true},
 		{".ledger/product/ipad.md", 300, true},
-		{"CLAUDE.md", 300, true},
+		{"CLAUDE.md", 0, false},
+		{"docs/build.md", 2000, true},
 		{".ledger/now.md", 40, true},
 		{".ledger/roadmap.md", 300, true},
+		{".ledger/plan.md", 300, true},
 		{".ledger/specs/pages-and-specs.md", 0, false},
 		{".ledger/glossary.md", 120, true},
 		{"./.ledger/glossary.md", 120, true},

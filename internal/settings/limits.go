@@ -13,8 +13,9 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// The default limits, in lines, of a page page_limits names no limit for:
-// now.md's, and every other page's but a spec's, which has none.
+// The default limits, in lines, of one of Ledger's own pages page_limits
+// names no limit for: now.md's, and that of the product, the glossary, the
+// roadmap, each area's own page and format 1's plan.md.
 const (
 	defaultNowLimit  = 40
 	defaultPageLimit = 300
@@ -26,8 +27,10 @@ const pageLimitsFormat = 2
 
 // PageLimit is how many lines the page at p, a path from the repository's
 // root, may run to before it is reported, and whether it has a limit at
-// all: its entry in PageLimits, else 40 for .ledger/now.md, none for a spec
-// in .ledger/specs/, and 300 for any other page.
+// all: its entry in PageLimits, else 40 for .ledger/now.md, 300 for the
+// product, the glossary, the roadmap, each area's own page and format 1's
+// plan.md, and none for any other: a live spec, or a doc of the project's
+// own the settings' pages register (D2yhaz).
 func (s Settings) PageLimit(p string) (lines int, limited bool) {
 	p = path.Clean(p)
 	if limit, ok := s.PageLimits[p]; ok {
@@ -36,10 +39,20 @@ func (s Settings) PageLimit(p string) (lines int, limited bool) {
 	switch {
 	case p == record.NowPage:
 		return defaultNowLimit, true
-	case record.IsLiveSpec(p):
-		return 0, false
+	case limitedByDefault(p):
+		return defaultPageLimit, true
 	}
-	return defaultPageLimit, true
+	return 0, false
+}
+
+// limitedByDefault reports whether p, a path from the repository's root,
+// cleaned, is one of Ledger's own pages with the default limit of 300 lines.
+func limitedByDefault(p string) bool {
+	switch p {
+	case record.ProductPage, record.GlossaryPage, record.RoadmapPage, record.PlanPage:
+		return true
+	}
+	return record.IsAreaPage(p)
 }
 
 // pageLimitsTOML is page_limits as it is written and read: a limit in
