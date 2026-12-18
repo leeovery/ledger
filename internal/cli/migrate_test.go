@@ -687,3 +687,68 @@ func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePractice(t *testing
 		})
 	}
 }
+
+// codeEvidence is a finding on line 1 of the log naming code as evidence,
+// as a record before format 9 may.
+const codeEvidence = `{"type":"finding","id":"F1","date":"2026-12-01","by":"` + lee + `","said":` + saidLine +
+	`,"area":"ipad","text":"Read.","known":"read","evidence":["../main.go"]}` + "\n"
+
+// waitsOnItsWorksheet is a project whose record is format 8, holding a
+// finding naming code as evidence, which format 9's migration asks of.
+func waitsOnItsWorksheet(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 8\n")
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), codeEvidence)
+	return l
+}
+
+func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
+	tests := []struct {
+		golden string
+		args   []string
+	}{
+		{"migrate-waits", []string{"migrate"}},
+		{"migrate-waits.json", []string{"migrate", "--json"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.golden, func(t *testing.T) {
+			l := waitsOnItsWorksheet(t)
+
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %q = %d, stderr %q; want 0 and nothing", tt.args, code, stderr)
+			}
+			checkGolden(t, tt.golden, stdout)
+			if got := read(t, l.root, ".ledger.toml"); got != "format = 8\n" {
+				t.Errorf(".ledger.toml reads %q, want the record left at format 8", got)
+			}
+		})
+	}
+}
+
+func TestMigrateAcrossFormat9SaysItsRewriteIsAOneOff(t *testing.T) {
+	tests := []struct {
+		golden string
+		args   []string
+	}{
+		{"migrate-across-9", []string{"migrate"}},
+		{"migrate-across-9.json", []string{"migrate", "--json"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.golden, func(t *testing.T) {
+			l := waitsOnItsWorksheet(t)
+			write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"),
+				"[[evidence]]\nline = 1\nentry = \"F1\"\npath = \"../main.go\"\nkind = \"artefact\"\ncommits = []\n")
+			l.stages([]string{".ledger.toml"})
+
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("ledger %q = %d, stderr %q; want 0 and nothing", tt.args, code, stderr)
+			}
+			checkGolden(t, tt.golden, stdout)
+		})
+	}
+}

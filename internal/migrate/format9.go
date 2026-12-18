@@ -5,7 +5,10 @@ package migrate
 // on a decision, a finding, an experiment, a progress entry and a note;
 // and the moved entry, which follows a path or a commit an entry names to
 // where it is now (D4rrfd, D9aa3p). It changes nothing but the format, so
-// that a Ledger that knows neither says to upgrade rather than refuse them.
+// that a Ledger that knows neither says to upgrade rather than refuse them:
+// reading an older commit through the migrations reads it so. Moving the
+// working tree across it, Migrator also makes the format's one-off rewrite
+// of committed lines, which needs git and a worksheet (D55v7q).
 func toFormat9() Migration {
 	return Migration{
 		To: 9,
@@ -18,5 +21,5 @@ func toFormat9() Migration {
 }
 
 func applyFormat9(Texts) (Change, error) {
-	return Change{Did: "nothing to rewrite: format 9 adds a field and an entry, which no line holds yet"}, nil
+	return Change{Did: "moved the format on alone: only ledger migrate rewrites committed lines, once"}, nil
 }

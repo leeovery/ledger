@@ -164,19 +164,21 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) 
 	}
 	repo, s := rd.repo, p.Settings
 	paths, want := heldPaths(s), func(f string) bool { return held(f, s) }
-	treeOf := func(commit string) (git.Tree, error) {
+	read := func(commit string) (git.Tree, int, error) {
 		t, err := repo.CommitTree(ctx, commit, paths, want)
 		if err != nil {
-			return git.Tree{}, err
+			return git.Tree{}, 0, err
 		}
-		if format, _ := project.FormatIn(t); project.Older(format, p.Writes()) {
+		format, _ := project.FormatIn(t)
+		if project.Older(format, p.Writes()) {
 			// The migrations read files held leaves out, as the session
 			// files of the layout before format 7.
 			if t, err = repo.ReadAll(ctx, t); err != nil {
-				return git.Tree{}, err
+				return git.Tree{}, 0, err
 			}
 		}
-		return rd.current(ctx, p, commit, t)
+		t, err = rd.current(ctx, p, commit, t)
+		return t, format, err
 	}
 	d, err := repo.DefaultBranch(ctx)
 	if err != nil {
@@ -185,6 +187,15 @@ func lineageOf(ctx context.Context, rd *reader, v subjectView, subject Subject) 
 	bases, err := repo.DefaultBases(ctx, d, tip)
 	if err != nil {
 		return lineage{}, err
+	}
+	found := migrations9{repo: repo, read: read}
+	r9 := rewrite9{lines: sync.OnceValues(func() (map[string]string, error) { return found.rewritten(ctx, v, subject, bases) })}
+	treeOf := func(commit string) (git.Tree, error) {
+		t, format, err := read(commit)
+		if err != nil {
+			return git.Tree{}, err
+		}
+		return r9.across(t, format, v.format)
 	}
 	l := lineage{tips: defaultTips(d), readTip: func(commit string) (fs.FS, error) { return treeOf(commit) },
 		before: subject.isCommit() && project.Older(v.format, p.Writes())}
