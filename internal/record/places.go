@@ -156,10 +156,11 @@ func insideLedger(p string) bool {
 // Places are the problems with how the entry on line l names the files
 // Ledger places: its said and each cites in a place's form, a frozen
 // file's place in a file frozen names, a cites naming a spec frozen where
-// it lies once built; each of its specs by a spec's name; and no evidence
-// naming a spec, which specs names (D2raru). They are the line's own text
-// and the settings, so they hold wherever the line is; whether what it
-// names is there is Missing's.
+// it lies once built; each of its specs by a spec's name; no evidence
+// naming a spec, which specs names (D2raru); and each of its commits by its
+// full hash. They are the line's own text and the settings, so they hold
+// wherever the line is; whether what it names is there is Missing's, and
+// Unheld's.
 func Places(l Line, frozen func(path string) bool) []error {
 	var found []error
 	for field, p := range l.Entry.places() {
@@ -179,6 +180,11 @@ func Places(l Line, frozen func(path string) bool) []error {
 	for _, ev := range l.Entry.Evidence {
 		if n, ok := SpecNameOf(ev); ok {
 			found = append(found, l.refuse(fmt.Errorf("evidence %s names a spec, which Ledger places: name it in specs, as %s", ev, n)))
+		}
+	}
+	for _, c := range l.Entry.Commits {
+		if err := c.formError(); err != nil {
+			found = append(found, l.refuse(err))
 		}
 	}
 	return found

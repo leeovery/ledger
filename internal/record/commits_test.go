@@ -1,0 +1,167 @@
+package record
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The commits the world's repository holds, in commitsWorld: spec holds the
+// spec keys, live, and built the built spec keys; code holds neither.
+const (
+	spec  Commit = "5f824a1c0ffee0d4e5a6b7c8d9e0f1a2b3c4d5e6"
+	built Commit = "8f9887fbadc0de0d4e5a6b7c8d9e0f1a2b3c4d5e"
+	code  Commit = "db8cbf3feedface4e5a6b7c8d9e0f1a2b3c4d5e6"
+	// gone is a full hash the repository doesn't hold.
+	gone Commit = "1bfe740deadbeef4e5a6b7c8d9e0f1a2b3c4d5e6"
+)
+
+// commitsWorld is a world whose repository holds spec, built and code.
+func commitsWorld(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t)
+	w.files.commits = map[Commit][]string{
+		spec:  {".ledger/specs/keys.md"},
+		built: {".ledger/specs/built/keys.md"},
+		code:  {"cmd/fumi/keys.go"},
+	}
+	w.files.text["specs/keys.md"] = "# Keys\n"
+	return w
+}
+
+func TestAddStoresEachCommitByItsFullHash(t *testing.T) {
+	w := commitsWorld(t)
+
+	e, err := w.add(dec("commits", ids(string(spec[:7]), string(code))))
+
+	want := `"commits":["` + string(spec) + `","` + string(code) + `"]`
+	if err != nil || !slices.Equal(e.Commits, []Commit{spec, code}) || !strings.Contains(string(w.log.text), want) {
+		t.Errorf("add(a short commit and a full one) = %v, %v, writing %q; want both stored in full, as %s", e.Commits, err, w.log.text, want)
+	}
+}
+
+func TestAddRefusesACommitTheRepositoryDoesntHoldNamingIt(t *testing.T) {
+	w := commitsWorld(t)
+
+	_, err := w.add(finding("commits", ids(string(spec), "c0ffee1")))
+
+	want := "new entry: commits c0ffee1 names no commit this repository holds: give one by its hash, long enough to name only it"
+	if err == nil || err.Error() != want {
+		t.Errorf("add(a commit the repository lacks) error = %v, want %q", err, want)
+	}
+	if len(w.log.text) != 0 {
+		t.Errorf("a refused add wrote %q", w.log.text)
+	}
+}
+
+func TestCommitsAreOnADecisionAFindingAnExperimentAProgressAndANoteAlone(t *testing.T) {
+	w := commitsWorld(t)
+	w.must(dec(), designed())
+	commits := ids(string(code))
+	for _, o := range []obj{
+		dec("commits", commits), finding("commits", commits), designed("commits", commits),
+		change("progress", "id", "E1", "status", "running", "commits", commits), change("note", "id", "D1", "text", "built", "commits", commits),
+	} {
+		if _, err := w.add(o); err != nil {
+			t.Errorf("add(%s) error = %v, want the commits taken", o["type"], err)
+		}
+	}
+	for _, o := range []obj{
+		question("commits", commits), change("agree", "ids", ids("D1"), "commits", commits),
+		change("answer", "id", "Q1", "dropped", "d", "commits", commits), retag("ids", ids("D1"), "commits", commits),
+	} {
+		if _, err := w.add(o); err == nil || !strings.Contains(err.Error(), "unknown field commits") {
+			t.Errorf("add(%s with commits) error = %v, want commits refused as a field it doesn't hold", o["type"], err)
+		}
+	}
+}
+
+func TestPlacesRefusesACommitTheLineHoldsShort(t *testing.T) {
+	l := Line{Num: 4, Entry: Entry{Commits: []Commit{spec, "5f824a1", "HEAD"}}}
+
+	got := errorTexts(Places(l, func(string) bool { return false }))
+
+	want := []string{
+		`.ledger/record.jsonl:4: commits must each be a commit's full hash, as ledger add writes it, not "5f824a1"`,
+		`.ledger/record.jsonl:4: commits must each be a commit's full hash, as ledger add writes it, not "HEAD"`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Places() = %q, want %q", got, want)
+	}
+}
+
+func TestUnheldNamesACommitTheRepositoryDoesntHold(t *testing.T) {
+	w := commitsWorld(t)
+	l := Line{Num: 2, Entry: Entry{Type: TypeFinding, Commits: []Commit{code, gone}}}
+
+	got := errorTexts(Unheld(t.Context(), l, w.files))
+
+	want := []string{".ledger/record.jsonl:2: commits " + string(gone) + " names a commit this repository doesn't hold"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Unheld() = %q, want %q", got, want)
+	}
+}
+
+func TestADecisionsCommitHoldsOneOfItsSpecsLiveOrBuilt(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry Entry
+		want  []string
+	}{
+		{"a commit holding the spec live", Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec}}, nil},
+		{"a commit holding it built", Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{built}}, nil},
+		{"one of two specs held", Entry{Type: TypeDecision, Specs: []SpecName{"billing", "keys"}, Commits: []Commit{spec}}, nil},
+		{"a commit holding neither", Entry{Type: TypeDecision, Specs: []SpecName{"keys"}, Commits: []Commit{spec, code}}, []string{
+			".ledger/record.jsonl:2: commits " + string(code) + " holds none of the decision's specs: it holds no specs/keys.md or specs/built/keys.md",
+		}},
+		{"a decision naming no specs", Entry{Type: TypeDecision, Commits: []Commit{code}}, nil},
+		{"a finding naming specs", Entry{Type: TypeFinding, Specs: []SpecName{"keys"}, Commits: []Commit{code}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := commitsWorld(t)
+
+			got := errorTexts(Unheld(t.Context(), Line{Num: 2, Entry: tt.entry}, w.files))
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Unheld() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The state's Unheld holds an entry in force, and a note on one, to its
+// commits, and one out of force to none, as D71 does evidence.
+func TestTheCommitsOfAnEntryOutOfForceAreHistory(t *testing.T) {
+	w := commitsWorld(t)
+	w.files.commits[gone] = nil
+	w.must(
+		dec("commits", ids(string(gone))),
+		change("note", "id", "D1", "text", "built", "commits", ids(string(gone))),
+		dec("commits", ids(string(gone))),
+		change("note", "id", "D2", "text", "built", "commits", ids(string(gone))),
+		dec("replaces", ids("D2"), "reason", "changed-mind"),
+	)
+	delete(w.files.commits, gone)
+	s := w.state()
+
+	var got []string
+	for _, l := range s.lines {
+		got = append(got, errorTexts(s.Unheld(t.Context(), l, w.files))...)
+	}
+
+	unheld := " names a commit this repository doesn't hold"
+	want := []string{
+		".ledger/record.jsonl:1: commits " + string(gone) + unheld,
+		".ledger/record.jsonl:2: commits " + string(gone) + unheld,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Unheld() of each line = %q, want %q: D1 and its note, in force, alone", got, want)
+	}
+}
+
+func TestACommitIsShownByItsFirstTwelveCharacters(t *testing.T) {
+	if got := spec.Short(); got != "5f824a1c0ffe" {
+		t.Errorf("Short() = %q, want %q", got, "5f824a1c0ffe")
+	}
+}

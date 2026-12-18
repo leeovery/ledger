@@ -73,10 +73,10 @@ func TestMigrateInARealRepositoryMovesAFormat1RecordToTheFormatThisLedgerWrites(
 
 	code, stdout, stderr := m.ledger("", "migrate")
 
-	if want := "migrated the record from format 1 to format 8\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+	if want := "migrated the record from format 1 to format 9\n"; code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Fatalf("ledger migrate = %d, stdout %q, stderr %q; want 0, holding %q, and nothing", code, stdout, stderr, want)
 	}
-	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 8\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
+	if got, want := read(t, filepath.Join(root, ".ledger.toml")), "format = 9\npage_limits = { \".ledger/product.md\" = 3000 }\n"; got != want {
 		t.Errorf(".ledger.toml reads %q, want %q", got, want)
 	}
 	if got, want := read(t, filepath.Join(root, filepath.FromSlash(peopleFile))), "people = [\n  { id = \"p938es\", name = \"Lee\" },\n\n]\n\ncontacts = [\n]\n\nservices = [\n]\n"; got != want {
@@ -105,7 +105,7 @@ func TestAnOlderRecordInARealRepositoryHealsAtItsNextCommand(t *testing.T) {
 
 	code, stdout, stderr := m.ledger("", "list", "--json")
 
-	refused := `{"error":{"kind":"failed","message":".ledger.toml: the record is format 2, older than this Ledger, which writes format 8, so it neither reads nor writes it until it's migrated",` +
+	refused := `{"error":{"kind":"failed","message":".ledger.toml: the record is format 2, older than this Ledger, which writes format 9, so it neither reads nor writes it until it's migrated",` +
 		`"fix":"run ledger migrate now, do the steps it prints, and commit, then run this command again"}}` + "\n"
 	if code != 1 || stdout != refused || stderr != "" {
 		t.Errorf("ledger list --json = %d, stdout %q, stderr %q; want 1, %q and nothing", code, stdout, stderr, refused)

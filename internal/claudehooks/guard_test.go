@@ -172,8 +172,8 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 		name     string
 		settings string
 	}{
-		{"its settings all ones this Ledger knows", "format = 9\n"},
-		{"a setting only a newer Ledger knows", "format = 9\nlenses = [\"x\"]\n"},
+		{"its settings all ones this Ledger knows", "format = 10\n"},
+		{"a setting only a newer Ledger knows", "format = 10\nlenses = [\"x\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,10 +181,10 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 			write(t, filepath.Join(g.root, ".ledger.toml"), tt.settings)
 			write(t, filepath.Join(g.root, ".ledger", "record.jsonl"), `{"type":"lens","id":"L1"}`+"\n")
 
-			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 9, newer than this Ledger, " +
+			want := "the record is written only by ledger add, never by editing .ledger/record.jsonl, and it is format 10, newer than this Ledger, " +
 				"which can't add to it: upgrade Ledger, then use ledger add"
 			if err := g.refusal(t); err == nil || err.Error() != want {
-				t.Errorf("Refusal(an edit of a format 9 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
+				t.Errorf("Refusal(an edit of a format 10 log, %s) = %v, want %q: a newer record is taken as sound", tt.name, err, want)
 			}
 		})
 	}
@@ -192,11 +192,11 @@ func TestGuardBlocksAnEditOfALogOfANewerFormat(t *testing.T) {
 
 func TestGuardLetsANewerFormatsLogBeMendedDuringARebase(t *testing.T) {
 	g := newGuarded(t)
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 9\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 10\n")
 	write(t, filepath.Join(g.root, ".git", "rebase-merge", "head-name"), "refs/heads/feature\n")
 
 	if g.blocks(t) {
-		t.Errorf("Refusal(an edit of a format 9 log mid-rebase) = true, want it let through")
+		t.Errorf("Refusal(an edit of a format 10 log mid-rebase) = true, want it let through")
 	}
 }
 
@@ -245,7 +245,7 @@ func (m machine) OpenFile(_ context.Context, path string, stored []byte) ([]byte
 // does, of an edit of a log in an encrypted record.
 func (g guarded) refusalOn(t *testing.T, m machine) error {
 	t.Helper()
-	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 8\nencrypt = true\n")
+	write(t, filepath.Join(g.root, ".ledger.toml"), "format = 9\nencrypt = true\n")
 	guard := claudehooks.Guard{Git: g.git, Format: record.Format, Keys: func(project.Project) project.Opener { return m }}
 	return guard.Refusal(t.Context(), g.input)
 }

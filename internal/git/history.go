@@ -317,6 +317,13 @@ func (r Repo) Holds(ctx context.Context, rev, path string) (bool, error) {
 	return ok, err
 }
 
+// Shallow reports whether the repository is a shallow clone, whose history
+// stops short, so lacks commits older than it fetched.
+func (r Repo) Shallow(ctx context.Context) (bool, error) {
+	out, err := r.git(ctx, "rev-parse", "--is-shallow-repository")
+	return strings.TrimSpace(string(out)) == "true", err
+}
+
 // BranchHolding is a branch, local or remote, by its short name, whose tip
 // holds a file at path, from the root, and whether any does: the default
 // branch where one of its refs does, else the first by name, local

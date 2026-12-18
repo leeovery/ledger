@@ -41,6 +41,8 @@ func writeHistory(w io.Writer, h record.History, specs []string, people record.P
 			out.say("specs: %s", strings.Join(out.at.specs(e.Specs), "; "))
 		case f.Name == "evidence":
 			out.say("evidence: %s", strings.Join(out.at.evidence(e.Evidence), "; "))
+		case f.Name == "commits":
+			out.say("commits: %s", strings.Join(shorts(e.Commits), "; "))
 		case namesPeople(f.Name):
 			out.say("%s: %s", f.Name, out.names(f))
 		default:
@@ -82,10 +84,24 @@ func writeCitingSpecs(out *lines, indent string, specs []string) {
 	}
 }
 
+// writeNotes writes each note, and under it the commits it names, where it
+// names any.
 func writeNotes(out *lines, notes []record.Entry) {
 	for _, n := range notes {
 		out.event("note", n, n.Text)
+		if len(n.Commits) > 0 {
+			out.say("  commits: %s", strings.Join(shorts(n.Commits), "; "))
+		}
 	}
+}
+
+// shorts are commits, each by its first 12 characters, as show prints one.
+func shorts(commits []record.Commit) []string {
+	out := make([]string, len(commits))
+	for i, c := range commits {
+		out[i] = c.Short()
+	}
+	return out
 }
 
 func writeKeeps(out *lines, keeps []record.Entry) {
@@ -191,13 +207,17 @@ func writeTrial(out *lines, t *record.Trial) {
 }
 
 // writeProgressLists writes the lists a progress entry adds, each under its
-// line as show words a list field: its evidence and its specs, by their
-// paths from the repository's root, its sources and what it is related to.
+// line as show words a list field: its evidence, by its paths from the
+// repository's root, its commits, its specs, by their paths, its sources and
+// what it is related to.
 func writeProgressLists(out *lines, p record.Entry) {
 	lists := []struct {
 		name  string
 		items []string
-	}{{"evidence", out.at.evidence(p.Evidence)}, {"specs", out.at.specs(p.Specs)}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)}}
+	}{
+		{"evidence", out.at.evidence(p.Evidence)}, {"commits", shorts(p.Commits)},
+		{"specs", out.at.specs(p.Specs)}, {"sources", ids(p.Sources)}, {"related", ids(p.Related)},
+	}
 	for _, l := range lists {
 		if len(l.items) > 0 {
 			out.say("  %s: %s", l.name, strings.Join(l.items, "; "))
