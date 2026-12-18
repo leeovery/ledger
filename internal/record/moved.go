@@ -41,33 +41,39 @@ func movedForm(e Entry) []error {
 }
 
 // placedForm is the problem with to, a path a move names, if there is one:
-// it is a file Ledger places, or a folder of them, which the record names
-// by a name or a number, never by a path (D8c446).
+// it is a file Ledger places, a spec, a research report or a session file,
+// which the record names by a name or a number, never by a path (D8c446).
+// Any other file, or a folder, is the project's own, wherever it lies.
 func placedForm(to string) error {
-	root, _ := EvidencePath(to)
-	p, inLedger := strings.CutPrefix(root, Dir+"/")
-	n, isReport := ReportNumber(path.Base(p))
-	spec, isSpec := SpecNameOf(to)
-	switch {
-	case !inLedger:
+	if isFolder(to) {
 		return nil
-	case isSpec:
+	}
+	if spec, ok := SpecNameOf(to); ok {
 		return fmt.Errorf("to %s is a spec, which Ledger places: name it in an entry's specs, as %s, never by a path", to, spec)
-	case path.Dir(p) == ResearchDir && isReport:
-		return fmt.Errorf("to %s is the file of research report %s, which Ledger places: name the report, as %s", to, ReportID(n), ReportID(n))
-	case within(p, ResearchDir):
-		return fmt.Errorf("to %s is in %s/, where Ledger places research reports: name a report by its id, as R8", to, ResearchDir)
-	case within(p, SessionsDir):
-		return fmt.Errorf("to %s is in %s/, where Ledger places session files, which a move never names", to, SessionsDir)
-	case within(p, SpecsDir):
-		return fmt.Errorf("to %s is in %s/, where Ledger places specs, which an entry names in its specs", to, SpecsDir)
+	}
+	if id, ok := reportFile(to); ok {
+		return fmt.Errorf("to %s is the file of research report %s, which Ledger places: name the report, as %s", to, id, id)
+	}
+	root, _ := EvidencePath(to)
+	if _, ok := ParseSession(strings.TrimPrefix(root, Dir+"/")); ok {
+		return fmt.Errorf("to %s is a session file, which Ledger places, and a move never names", to)
 	}
 	return nil
 }
 
-// within reports whether p, a path from .ledger/, is dir or lies under it.
-func within(p, dir string) bool {
-	return p == dir || strings.HasPrefix(p, dir+"/")
+// reportFile is the research report whose file p, a path from .ledger/,
+// is: a file in research/ named for its number.
+func reportFile(p string) (ID, bool) {
+	root, _ := EvidencePath(p)
+	rest, inLedger := strings.CutPrefix(root, Dir+"/")
+	if !inLedger || isFolder(p) || path.Dir(rest) != ResearchDir {
+		return "", false
+	}
+	n, ok := ReportNumber(path.Base(rest))
+	if !ok {
+		return "", false
+	}
+	return ReportID(n), true
 }
 
 // pathForm is the problem with p, a moved entry's path or to, given in
@@ -170,17 +176,24 @@ func (s *State) namesCommit(c Commit) bool {
 	})
 }
 
-// wentTo is found, the problems with a new entry's evidence, each saying
+// pointOn is found, the problems with a new entry's evidence, each saying
 // where a move took evidence the working tree lacks, where one did: a path
-// a move left is cited again only once a file is there again.
-func (m Moves) wentTo(found []error) []error {
+// a move left is cited again only once a file is there again. Where it
+// became a research report, it says to name that in sources, as evidence
+// names a path.
+func (m Moves) pointOn(found []error) []error {
 	out := slices.Clone(found)
 	for i, err := range out {
 		absent, ok := errors.AsType[*AbsentEvidenceError](err)
 		if !ok {
 			continue
 		}
-		if to := m.path(absent.Evidence.Recorded, beforeEvery); to != absent.Evidence.Recorded {
+		to, moved := m.wentTo(absent.Evidence.Recorded)
+		switch {
+		case !moved:
+		case IsReport(to):
+			out[i] = Line{}.refuse(fmt.Errorf("%w; a move made it research report %s: name %s in sources, not as evidence", absent, to, to))
+		default:
 			out[i] = Line{}.refuse(fmt.Errorf("%w; a move took it to %s: name that, where it is now", absent, to))
 		}
 	}

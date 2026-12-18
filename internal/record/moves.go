@@ -133,15 +133,38 @@ func (m Moves) Changed(entries ...Entry) map[string]string {
 }
 
 // path is where p, evidence recorded on line, is now: taken by each move
-// after line in turn that matches it as it stands by then. One that has
-// become a research report moves no further.
+// after line in turn that matches it as it stands by then.
 func (m Moves) path(p string, line int) string {
+	return follow(p, m.paths, func(mv pathMove) bool { return follows(mv.line, line) })
+}
+
+// wentTo is where the last move that left p, a path from .ledger/, took
+// it, following each move after that one; false where no move left p. A
+// path cited again after a move left it, then left again, is followed from
+// the later move.
+func (m Moves) wentTo(p string) (string, bool) {
+	last := -1
+	for i, mv := range m.paths {
+		if _, ok := mv.apply(p); ok {
+			last = i
+		}
+	}
+	if last < 0 {
+		return "", false
+	}
+	return follow(p, m.paths[last:], func(pathMove) bool { return true }), true
+}
+
+// follow is where moves take p, each in turn that applies, as applies
+// says, and matches p as it stands by then. One that has become a research
+// report moves no further.
+func follow(p string, moves []pathMove, applies func(pathMove) bool) string {
 	now := p
-	for _, mv := range m.paths {
+	for _, mv := range moves {
 		if now != p && IsReport(now) {
 			break
 		}
-		if !follows(mv.line, line) {
+		if !applies(mv) {
 			continue
 		}
 		if to, ok := mv.apply(now); ok {

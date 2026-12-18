@@ -187,7 +187,7 @@ func TestASaidOrCitesIsRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := placesWorld(t)
 
-			l := Line{Num: 4, Entry: Entry{Said: tt.said}}
+			l := NewLine(4, Entry{Said: tt.said})
 
 			problems := append(Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})...)
 
@@ -239,7 +239,7 @@ func TestMissingNamesEvidenceAndReportsThatAreNotThere(t *testing.T) {
 		Related: []ID{"D1", "R12"},
 	}
 
-	got := errorTexts(Missing(t.Context(), Line{Num: 3, Entry: e}, w.files, w.files.reports, Moves{}))
+	got := errorTexts(Missing(t.Context(), NewLine(3, e), w.files, w.files.reports, Moves{}))
 
 	const at = ".ledger/record.jsonl:3: "
 	want := []string{
@@ -261,7 +261,7 @@ func TestMissingEvidenceNamesThePathFromLedgerToWhatTheRootHolds(t *testing.T) {
 	w := placesWorld(t)
 	w.files.beyond = []string{"notes/b2.txt"}
 	w.files.text["product/keys.md"] = "# Keys\n"
-	l := Line{Num: 3, Entry: Entry{Evidence: []string{"notes/b2.txt", ".ledger/product/keys.md", "notes/b3.txt"}}}
+	l := NewLine(3, Entry{Evidence: []string{"notes/b2.txt", ".ledger/product/keys.md", "notes/b3.txt"}})
 
 	got := errorTexts(Missing(t.Context(), l, w.files, w.files.reports, Moves{}))
 
@@ -292,10 +292,10 @@ func TestMissingSaysWhereAReportTheSubjectLacksIs(t *testing.T) {
 
 func TestAPlacesFormAndFileArePlaces(t *testing.T) {
 	w := placesWorld(t)
-	l := Line{Num: 2, Entry: Entry{
+	l := NewLine(2, Entry{
 		Said:  section("2026-12-01", lee, "The iPad key"),
 		Cites: []Place{section("2026-12-01", lee, "nowhere"), {Section: Section{Heading: "nowhere"}}, frozen("product.md#product")},
-	}}
+	})
 
 	places, missing := Places(l, w.files.Frozen), Missing(t.Context(), l, w.files, w.files.reports, Moves{})
 

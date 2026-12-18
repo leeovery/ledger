@@ -37,13 +37,14 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
 			"unless the record is locked on this machine, which can't migrate it. " +
 			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
-			"Two topics hold what a session rarely needs: ledger agent people, on joining, access, contacts, leaving and names, and ledger agent encryption, on turning encryption on and who holds access.",
+			"Three topics hold what a session rarely needs: ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
+			"and ledger agent tidy, on organising a project's existing docs in one pass.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
 		},
 	}
-	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads), newPeopleTopicCommand(reads), newEncryptionTopicCommand(reads))
+	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads), newPeopleTopicCommand(reads), newEncryptionTopicCommand(reads), newTidyTopicCommand(reads))
 	return cmd
 }
 
@@ -627,6 +628,15 @@ func newEncryptionTopicCommand(deps Deps) *cobra.Command {
 			"what encryption does, and the keys; turning it on; granting, removing and rotating access; a record locked on "+
 			"this machine, and what its fix lines mean; LEDGER_KEY for a cloud session; the filter in the git config; and what "+
 			"never goes in the repository or on a command line.")
+}
+
+func newTidyTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "tidy", agent.Tidy,
+		"Print how Claude organises a project's existing docs in one pass",
+		"Print what Claude reads when the person at the keyboard asks to tidy or organise the project's existing docs: "+
+			"the question of each file, and where each answer goes; the steps, from listing everything to repointing references, "+
+			"with each doc checked against the code before anything moves; moving, never copying; the history folder, and "+
+			"changing a frozen file on purpose; work in progress, its spec one file; and moved entries.")
 }
 
 // newTopicCommand is ledger agent use, printing text spoken to the person

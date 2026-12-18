@@ -4,7 +4,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"path"
-	"strings"
 )
 
 // AbsentEvidenceError is evidence the subject lacks, with nothing at its
@@ -35,15 +34,14 @@ func (e *AbsentEvidenceError) Renamed(root string) error {
 }
 
 // movedTo is what a moved entry names root, a path from the repository's
-// root, by: research report R<n> for its file, and the path from .ledger/
-// for a file Ledger doesn't place; none for one it does.
+// root, by: a research report's id for its file, and the path from
+// .ledger/ for a file Ledger doesn't place; none for a spec or a session
+// file, which it does.
 func movedTo(root string) (string, bool) {
-	if rest, inLedger := strings.CutPrefix(root, Dir+"/"); inLedger && path.Dir(rest) == ResearchDir {
-		if n, ok := ReportNumber(path.Base(rest)); ok {
-			return string(ReportID(n)), true
-		}
-	}
 	to := fromLedger(root)
+	if id, ok := reportFile(to); ok {
+		return string(id), true
+	}
 	return to, placedForm(to) == nil
 }
 
