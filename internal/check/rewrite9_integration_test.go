@@ -336,12 +336,12 @@ func TestAMergeKeepingALineAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *tes
 	}{
 		{
 			"the migration merged into the branch", "feature", "main",
-			Finding{File: logPath, Line: 1, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 4 holds it: a merge kept both; " +
+			Finding{File: logPath, Line: 1, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 4 holds it: a merge or a rebase across the migration kept both; " +
 				"move line 4 here, in place of this line, so the rewritten line stands where the older stood"},
 		},
 		{
 			"the branch merged into the migration", "main", "feature",
-			Finding{File: logPath, Line: 3, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 1 holds it: a merge kept both; " +
+			Finding{File: logPath, Line: 3, Text: "is D1 as it was before format 9's one-off migration rewrote it, as line 1 holds it: a merge or a rebase across the migration kept both; " +
 				"delete this line, keeping line 1"},
 		},
 	}
@@ -370,5 +370,60 @@ func TestAMergeKeepingALineAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *tes
 				t.Errorf("Check(index) of the merge mended as it says = %+v, want no problems", got)
 			}
 		})
+	}
+}
+
+// A merge of more than one branch at once, as git's octopus merge makes,
+// keeps only the first branch's lines in the lineage, so a line only the
+// next held could change unseen: it is refused, whatever it holds.
+func TestAMergeOfMoreThanOneBranchAtOnceIsRefused(t *testing.T) {
+	r := newRepo(t, plainSettings)
+	base := dec("D1", "title", q("base"))
+	r.write(logPath, base)
+	r.commit()
+	r.shareAsMain()
+	r.git("checkout", "-q", "-b", "two")
+	r.write(".ledger/two.md", "two\n")
+	r.commit()
+	r.git("checkout", "-q", "-b", "three", "main")
+	r.write(logPath, base+dec("D3", "title", q("three's own")))
+	r.commit()
+	r.git("checkout", "-q", "main")
+	r.write(".ledger/one.md", "one\n")
+	r.commit()
+	octopus := []Finding{{Text: "this merge joins 3 commits, and Ledger's check follows a merge's two sides, never more, so a line only another side holds " +
+		"could change unseen; undo it with git merge --abort, then merge one branch at a time"}}
+
+	r.git("merge", "-q", "--no-ff", "--no-commit", "two", "three")
+
+	for _, s := range []Subject{Index(), WorkingTree()} {
+		if got := r.problems(s); !reflect.DeepEqual(got, octopus) {
+			t.Errorf("Check(%+v) of a merge of two branches at once = %+v, want %+v", s, got, octopus)
+		}
+	}
+	r.git("merge", "--abort")
+	r.git("merge", "-q", "--no-ff", "--no-commit", "three")
+	if got := r.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of a merge of one branch = %+v, want no problems", got)
+	}
+}
+
+// A merge never makes the migration: a merge under way whose sides are both
+// before format 9 may rewrite no line, though the index moves to format 9.
+func TestAMigrationMadeInAMergeIsRefused(t *testing.T) {
+	f := atFormat8(t)
+	f.git("checkout", "-q", "-b", "side")
+	f.write(".ledger/side.md", "side\n")
+	f.commit()
+	f.git("checkout", "-q", "main")
+	f.write(".ledger/main.md", "main\n")
+	f.commit()
+	f.git("merge", "-q", "--no-ff", "--no-commit", "side")
+	f.migrate(f.signOffMigrated + f.readCodeMigrate)
+
+	got := f.problems(Index())
+
+	if want := "changes what HEAD holds: " + logKept + "; put HEAD's text back"; len(got) == 0 || got[0].Text != want {
+		t.Errorf("Check(index) of a migration made mid-merge = %+v, want the rewrite refused: %q", got, want)
 	}
 }

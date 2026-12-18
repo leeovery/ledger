@@ -136,7 +136,7 @@ func judgeLog(ctx context.Context, v subjectView, files project.Files) (*record.
 	}
 	j.missing = append(j.missing, commits...)
 	if err != nil {
-		found, err := unreplayed(err, log.data, v.lineage, v.p.Rules().Kinds)
+		found, err := unreplayed(err, log.data, v)
 		j.problems = append(j.problems, found)
 		return nil, record.Reports{}, j, err
 	}
@@ -200,25 +200,26 @@ func (v subjectView) ifAdded(l record.Line, text string, refused []error) ([]Fin
 	return logProblems(refused...), nil
 }
 
-// unreplayed is why the log, text, doesn't replay, on its line, with how to
-// mend two entries with one id where that's why. Where the two are one
-// entry, as it was and as format 9's one-off migration rewrote it, as
-// migrate.Rewrites reads them by ks, a merge of the migration kept both, and
-// the older goes, as rewrittenTwice says. Of two other such entries, it
-// names the one to change: the later, unless the default branch, as l
-// reads it, holds the later and not the first. Where it holds both, a
-// clash that reached it past the hooks, the mend skips them too.
-func unreplayed(err error, text []byte, l lineage, ks record.Kinds) (Finding, error) {
+// unreplayed is why the log, text, the subject v's, doesn't replay, on its
+// line, with how to mend two entries with one id where that's why. Where
+// the two are one entry, as it was and as format 9's one-off migration
+// rewrote it, as migrate.Rewrites reads them by v's kinds, a merge or a
+// rebase across the migration kept both, and the older goes, as
+// rewrittenTwice says. Of two other such entries, it names the one to
+// change: the later, unless the default branch, as v's lineage reads it,
+// holds the later and not the first. Where it holds both, a clash that
+// reached it past the hooks, the mend skips them too.
+func unreplayed(err error, text []byte, v subjectView) (Finding, error) {
 	found := logProblems(err)[0]
 	dup, ok := errors.AsType[*record.DuplicateIDError](err)
 	if !ok {
 		return found, nil
 	}
 	lines := record.LineTexts(text)
-	if twice, ok := rewrittenTwice(dup, found.Line, lines, ks); ok {
+	if twice, ok := rewrittenTwice(dup, found.Line, lines, v.p.Rules().Kinds, v.at); ok {
 		return twice, nil
 	}
-	held, err := l.defaultLines()
+	held, err := v.lineage.defaultLines()
 	if err != nil {
 		return Finding{}, err
 	}
@@ -237,11 +238,13 @@ func unreplayed(err error, text []byte, l lineage, ks record.Kinds) (Finding, er
 // rewrittenTwice is the problem with dup, the id of line at and of an
 // earlier one, of lines, where the two are one entry as it was and as format
 // 9's one-off migration rewrote it: a merge of the migration into a branch
-// made before it, or of such a branch, where the branch's lines touch those
+// made before it, or of such a branch, or a rebase of the migration onto
+// one, as a pull with rebase makes, where the branch's lines touch those
 // the migration rewrote, as git's union rule keeps both. It is found on the
-// older line, and says to keep the rewritten one where the older stood; false
-// where the two are not one entry so.
-func rewrittenTwice(dup *record.DuplicateIDError, at int, lines []string, ks record.Kinds) (Finding, bool) {
+// older line, and says to keep the rewritten one where the older stood, in
+// commit, where the subject is one, once it is undone, as undoCommit says;
+// false where the two are not one entry so.
+func rewrittenTwice(dup *record.DuplicateIDError, at int, lines []string, ks record.Kinds, commit string) (Finding, bool) {
 	first, later := dup.First, at
 	older, rewritten := first, later
 	switch {
@@ -255,8 +258,18 @@ func rewrittenTwice(dup *record.DuplicateIDError, at int, lines []string, ks rec
 	if older < rewritten {
 		mend = fmt.Sprintf("move line %d here, in place of this line, so the rewritten line stands where the older stood", rewritten)
 	}
+	if commit != "" {
+		mend = undoCommit(commit) + ", then " + mend + ", and commit again"
+	}
 	return Finding{File: project.LogPath, Line: older, Text: fmt.Sprintf(
-		"is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge kept both; %s", dup.ID, rewritten, mend)}, true
+		"is %s as it was before format 9's one-off migration rewrote it, as line %d holds it: a merge or a rebase across the migration kept both; %s", dup.ID, rewritten, mend)}, true
+}
+
+// undoCommit is how to undo commit, made, so its log can be mended and
+// committed again: a later commit that mends it would change lines a
+// commit holds, which the log never does.
+func undoCommit(commit string) string {
+	return "a later commit can't mend it, so undo it and any after it before they're pushed, keeping their changes, with git reset --soft '" + commit + "^'"
 }
 
 // logProblems are the record's refusals as findings, each on its line of

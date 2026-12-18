@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"maps"
 	"path/filepath"
@@ -181,6 +183,32 @@ func TestMigrateSaysWhenThereIsNothingToMigrate(t *testing.T) {
 			}
 			if after := snapshot(t, l.root); !maps.Equal(after, before) {
 				t.Errorf("ledger %q with nothing to migrate changed the files", tt.args)
+			}
+		})
+	}
+}
+
+// A worksheet of format 9's migration left at format 9, as a teammate's is
+// once a pull brings the migration in, is named to delete, and left alone.
+func TestMigrateAtFormat9SaysItsWorksheetIsLeftOver(t *testing.T) {
+	const report = ".ledger/migrate-9.toml: is left over from format 9's one-off migration, which is done: delete it"
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"as text", []string{"migrate"}, "nothing to migrate: the record is format 9, the format this Ledger writes\nreport: " + report + "\n"},
+		{"as JSON", []string{"migrate", "--json"}, `{"from":9,"to":9,"applied":[],"reports":["` + report + `"]}` + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), "# written while the record waited\n")
+
+			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
+
+			if code != 0 || stdout != tt.want || stderr != "" {
+				t.Errorf("ledger %q = %d, stdout %q, stderr %q; want 0, %q and nothing", tt.args, code, stdout, stderr, tt.want)
 			}
 		})
 	}
@@ -704,6 +732,13 @@ func waitsOnItsWorksheet(t *testing.T) *ledger {
 	return l
 }
 
+// movedSheet is a worksheet written before a pull moved codeEvidence's
+// line from line 2 to line 1, its item not yet filled in.
+func movedSheet() string {
+	print := sha256.Sum256([]byte(strings.TrimSuffix(codeEvidence, "\n")))
+	return "[[evidence]]\nline = 2\nentry = \"F1\"\nfingerprint = \"" + hex.EncodeToString(print[:8]) + "\"\npath = \"../main.go\"\nkind = \"\"\ncommits = []\n"
+}
+
 // readAt is the commit the code codeEvidence names was read at.
 const readAt = "4444444444444444444444444444444444444444"
 
@@ -716,6 +751,8 @@ func TestMigrateNamesWhatFormat9sWorksheetLeavesToFillIn(t *testing.T) {
 		{"migrate-waits", "", []string{"migrate"}},
 		{"migrate-waits.json", "", []string{"migrate", "--json"}},
 		{"migrate-waits-added", "# written before the log gained its line\n", []string{"migrate"}},
+		{"migrate-waits-moved", movedSheet(), []string{"migrate"}},
+		{"migrate-waits-moved.json", movedSheet(), []string{"migrate", "--json"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
@@ -752,7 +789,9 @@ func TestMigrateAcrossFormat9SaysItsRewriteIsAOneOff(t *testing.T) {
 		t.Run(tt.golden, func(t *testing.T) {
 			l := waitsOnItsWorksheet(t)
 			l.git.Tree(readAt, map[string]string{"main.go": "package main\n"})
-			write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), "[[evidence]]\nline = 1\nentry = \"F1\"\npath = \"../main.go\"\n"+tt.answer+"\n")
+			print := sha256.Sum256([]byte(strings.TrimSuffix(codeEvidence, "\n")))
+			write(t, filepath.Join(l.root, ".ledger", "migrate-9.toml"), "[[evidence]]\nline = 1\nentry = \"F1\"\nfingerprint = \""+hex.EncodeToString(print[:8])+
+				"\"\npath = \"../main.go\"\n"+tt.answer+"\n")
 			written := []string{".ledger.toml"}
 			if strings.HasPrefix(tt.answer, `kind = "code"`) {
 				written = []string{".ledger/record.jsonl", ".ledger.toml"}

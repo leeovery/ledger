@@ -164,7 +164,9 @@ type Checker struct {
 // commit at an older format holding all its own. Where the subject's log
 // holds a line from before format 7, held or not, that is the one problem
 // it finds, saying where the lines came from and how to undo them, as
-// beforeFormat7 says. Otherwise it finds every problem there is: a commit
+// beforeFormat7 says. Of the index or the working tree, a merge of more
+// than one branch at once is the one problem it finds, as octopus says.
+// Otherwise it finds every problem there is: a commit
 // moving the record's format back, what .ledger/access holds against it,
 // and a merge whose sides both
 // changed its access files with no rotate run in it, as crossing says, and
@@ -232,6 +234,13 @@ func (c Checker) Check(ctx context.Context, p project.Project, s Subject) (Resul
 		if problem != nil {
 			return Result{Problems: []Finding{problem.finding()}, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 		}
+	}
+	octopus, many, err := c.octopus(ctx, repo, v, s)
+	if err != nil {
+		return Result{}, err
+	}
+	if many {
+		return Result{Problems: octopus, Format: v.format, Encrypted: v.p.Settings.Encrypt, Lock: rd.lock}, nil
 	}
 	held, err := lineageOf(ctx, rd, v, s, func() ([]string, error) { return c.madeOf(ctx, repo, v, s) })
 	if err != nil {
@@ -391,6 +400,7 @@ type subjectView struct {
 	p        project.Project
 	format   int // the record's format, as the subject's settings name it, before the migrations read it
 	tip      string
+	at       string       // the commit the subject is: "" for the index and the working tree
 	what     string       // the subject, as a finding names it
 	plain    []Finding    // the files git stored with a line left plain, in a record the subject keeps encrypted
 	held     map[int]bool // the lines of the log a ref holds, as heldLines gives them; every other is the subject's own
@@ -459,7 +469,7 @@ func view(ctx context.Context, rd *reader, p project.Project, s Subject) (subjec
 	if s.index {
 		holdings = sp.IndexHoldings(repo.Runner, tree)
 	}
-	return subjectView{tree: tree, holdings: holdings, p: sp, format: format, tip: src.tip, what: src.what, plain: plain}, true, nil
+	return subjectView{tree: tree, holdings: holdings, p: sp, format: format, tip: src.tip, at: src.at, what: src.what, plain: plain}, true, nil
 }
 
 // workingTree is the working tree as a check of it reads it: .ledger/, and

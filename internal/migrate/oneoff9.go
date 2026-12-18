@@ -3,7 +3,6 @@ package migrate
 import (
 	"context"
 	"fmt"
-	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -27,7 +26,7 @@ type oneOff struct {
 // how many lines it rewrote, and whether it read a worksheet, to delete,
 // once nothing is left to fill in; else the items left, and the worksheet
 // to write, where it writes one, with how many items it adds to one
-// written before.
+// written before, and how many of its items it moves to another line.
 type rewrite struct {
 	log     []byte
 	did     string
@@ -36,6 +35,7 @@ type rewrite struct {
 	left    []Item
 	sheet   []byte
 	added   int
+	moved   int
 }
 
 // plan is the one-off over log, the log as format 8 leaves it, given sheet,
@@ -43,13 +43,14 @@ type rewrite struct {
 // judgement, or sheet answering all of it, the log is rewritten. Else the
 // items left are named; and where the log asks an item sheet lacks, as
 // where there is no worksheet, or the log has gained lines since it was
-// written, the worksheet is written with every answer sheet gives kept,
-// each evidence item new to it suggesting the commit that first held its
-// line, where HEAD holds the log at format 8, as read here. Its error is a
-// log that doesn't read, git failing, or a worksheet that doesn't read,
-// answers an item on a line that no longer holds its entry, or gives a
-// commit the repository doesn't hold, or a sign-off's that holds none of
-// its specs.
+// written, or one of its items stands on another line now, the worksheet
+// is written with every answer sheet gives kept, each matched to its line
+// by the line's fingerprint, and each evidence item new to it suggesting
+// the commit that first held its line, where HEAD holds the log at format
+// 8, as read here. Its error is a log that doesn't read, git failing, or a
+// worksheet that doesn't read, answers an item whose line the log no longer
+// holds, or gives a commit the repository doesn't hold, or a sign-off's
+// that holds none of its specs.
 func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	lines, err := record.ParseLog(log, o.ks)
 	if err != nil {
@@ -59,13 +60,15 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	if err != nil {
 		return rewrite{}, err
 	}
+	prints := fingerprints(lines, log)
 	items := o.items(lines, settled)
-	answers := map[Item]answer{}
+	answers, moved := map[Item]answer{}, 0
 	if sheet != nil {
-		if answers, err = readWorksheet(sheet); err != nil {
+		given, err := readWorksheet(sheet)
+		if err != nil {
 			return rewrite{}, err
 		}
-		if err := o.stale(lines, items, answers); err != nil {
+		if answers, moved, err = carried(given, items, prints); err != nil {
 			return rewrite{}, err
 		}
 	}
@@ -73,11 +76,13 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	if err != nil {
 		return rewrite{}, err
 	}
-	if fresh := missing(items, answers); len(fresh) > 0 {
-		r, err := o.sheetWith(ctx, items, answers, left)
+	fresh := missing(items, answers)
+	if len(fresh) > 0 || len(left) > 0 && moved > 0 {
+		r := rewrite{left: left}
 		if sheet != nil {
-			r.added = len(fresh)
+			r.added, r.moved = len(fresh), moved
 		}
+		r.sheet, err = o.sheetWith(ctx, lines, prints, items, answers)
 		return r, err
 	}
 	if len(left) > 0 {
@@ -95,15 +100,25 @@ func (o oneOff) plan(ctx context.Context, log, sheet []byte) (rewrite, error) {
 	return rewrite{log: rewritten, did: n.did(), lines: n.lines, sheeted: n.sheeted}, nil
 }
 
-// sheetWith is the worksheet asking items, with answers kept, left being
-// the items it leaves to fill in.
-func (o oneOff) sheetWith(ctx context.Context, items []Item, answers map[Item]answer, left []Item) (rewrite, error) {
-	suggest, err := o.suggestions(ctx)
-	if err != nil {
-		return rewrite{}, err
+// fingerprints are the fingerprints of the text of each of lines, those of
+// log, by the line's number: each its own, as lines holds no text twice.
+func fingerprints(lines []record.Line, log []byte) map[int]string {
+	texts := record.LineTexts(log)
+	prints := make(map[int]string, len(lines))
+	for _, l := range lines {
+		prints[l.Num] = fingerprint(texts[l.Num-1])
 	}
-	sheet, err := encodeWorksheet(items, answers, suggest)
-	return rewrite{left: left, sheet: sheet}, err
+	return prints
+}
+
+// sheetWith is the worksheet asking items, of lines, each by its line's
+// fingerprint as prints gives it, with answers kept.
+func (o oneOff) sheetWith(ctx context.Context, lines []record.Line, prints map[int]string, items []Item, answers map[Item]answer) ([]byte, error) {
+	suggest, err := o.suggestions(ctx, lines)
+	if err != nil {
+		return nil, err
+	}
+	return encodeWorksheet(items, prints, answers, suggest)
 }
 
 // missing are the items of items answers holds none for, in order.
@@ -115,26 +130,6 @@ func missing(items []Item, answers map[Item]answer) []Item {
 		}
 	}
 	return out
-}
-
-// stale is why answers, the worksheet's, no longer fit lines, the log,
-// where they don't: an item the log no longer asks whose line no longer
-// holds its entry, or for evidence, its path. The log only grows, so a
-// line keeps its entry; one that doesn't was rewritten since. An item the
-// log no longer asks, whose line still holds it, as a note on a decision a
-// spec now cites, is passed over.
-func (o oneOff) stale(lines []record.Line, items []Item, answers map[Item]answer) error {
-	byNum := byLineNum(lines)
-	for _, i := range slices.SortedFunc(maps.Keys(answers), byLine) {
-		if slices.Contains(items, i) {
-			continue
-		}
-		e, ok := byNum[i.Line]
-		if !ok || o.entryName(e) != i.Entry || i.Ask == AskEvidence && !slices.Contains(e.Evidence, i.Path) {
-			return worksheetStale(fmt.Sprintf("%s:%d doesn't hold %s", record.LogPath, i.Line, i.Entry))
-		}
-	}
-	return nil
 }
 
 // unfilled are the items of items answers leaves unfilled, in order.
@@ -191,19 +186,27 @@ func byLineNum(lines []record.Line) map[int]record.Entry {
 	return out
 }
 
-// signsOff reads a title or a text that says a spec was signed off or
-// scrapped, as the practice writes a sign-off, "Sign off
-// specs/<name>.md", and a scrapping, "specs/<name>.md is scrapped".
-var signsOff = regexp.MustCompile(`(?i)\b(sign(s|ed|ing)?[ -]off|scrap(s|ped|ping)?)\b`)
-
 // signOffLike reports whether e is a decision that signs a spec off or
-// scraps one: it names specs, and its title or text says it signed one off
-// or scrapped it; or its text gives where a spec was last.
+// scraps one: its title or text says so of one of the specs it names, as
+// signsOff reads it; or its text gives where a spec was last.
 func signOffLike(e record.Entry) bool {
 	if e.Type != record.TypeDecision {
 		return false
 	}
-	return len(e.Specs) > 0 && (signsOff.MatchString(e.Title) || signsOff.MatchString(e.Text)) || len(lastSpecs(e)) > 0
+	return slices.ContainsFunc(e.Specs, func(n record.SpecName) bool {
+		says := signsOff(n)
+		return says.MatchString(e.Title) || says.MatchString(e.Text)
+	}) || len(lastSpecs(e)) > 0
+}
+
+// signsOff reads a title or a text that says the spec n was signed off or
+// scrapped, as the practice writes a sign-off, "Sign off specs/<name>.md"
+// and "signed off specs/<name>.md", and a scrapping, "specs/<name>.md is
+// scrapped": the spec named by its path, so a word alone, as "a sign-off
+// gives its commit", is none.
+func signsOff(n record.SpecName) *regexp.Regexp {
+	at := regexp.QuoteMeta(n.Live())
+	return regexp.MustCompile(`(?is)\bsign(s|ed)?[ -]off ` + at + `\b|` + at + `\b.*\bscrap(s|ped)\b`)
 }
 
 // specsOf are the specs e, a decision, signs off or scraps: those it
@@ -355,15 +358,17 @@ func (o oneOff) entryName(e record.Entry) string {
 	return fmt.Sprintf("%s on %s", e.Type, e.ID)
 }
 
-// suggestions gives the commit that first held each line of the log, by
-// its number, as git blame reads HEAD, once: where HEAD holds the log at
-// format 8, which the one-off reads, line for line; "" for every line
-// otherwise, and for a line HEAD lacks. Blame looks past each commit that
-// moved the record's format on, since a migration may have rewritten a line
-// it never first held; a line blame still gives to one of them, one it
-// added or one git can't match to an earlier line, has no suggestion,
-// rather than a wrong one.
-func (o oneOff) suggestions(ctx context.Context) (func(int) string, error) {
+// suggestions gives the commit that first held each line of lines, the
+// log, by its number, as git blame reads HEAD, once: where HEAD holds the
+// log at format 8, which the one-off reads, line for line; "" for every
+// line otherwise, and for a line HEAD lacks. Blame looks past each commit
+// that moved the record's format on, since a migration may have rewritten
+// a line it never first held. A line blame still gives to one of them, one
+// it added or one git can't match to an earlier line, has no suggestion,
+// rather than a wrong one; nor has a line blame gives to a commit made
+// before the day of the entry on it, as git matched a line a move added to
+// an older one like it.
+func (o oneOff) suggestions(ctx context.Context, lines []record.Line) (func(int) string, error) {
 	none := func(int) string { return "" }
 	head, ok, err := o.repo.Commit(ctx, "HEAD")
 	if err != nil || !ok {
@@ -385,11 +390,19 @@ func (o oneOff) suggestions(ctx context.Context) (func(int) string, error) {
 	if err != nil {
 		return none, err
 	}
+	days, err := o.repo.CommitDays(ctx, slices.Compact(slices.Sorted(slices.Values(commits))))
+	if err != nil {
+		return none, err
+	}
+	entries := byLineNum(lines)
 	return func(line int) string {
 		if line < 1 || line > len(commits) || slices.Contains(moves, commits[line-1]) {
 			return ""
 		}
-		return commits[line-1]
+		if c := commits[line-1]; record.Date(days[c]) >= entries[line].Date {
+			return c
+		}
+		return ""
 	}, nil
 }
 

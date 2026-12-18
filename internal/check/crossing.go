@@ -79,6 +79,37 @@ func (c Checker) sidesOf(ctx context.Context, repo git.Repo, v subjectView, s Su
 	return repo.MergeSides(ctx, action)
 }
 
+// octopus is the problem with s, the index or the working tree, v its view,
+// where it is a merge of more than one branch at once, as git's octopus
+// merge makes, and whether it is one: the lineage keeps one merged
+// branch's lines, so a line only another held could change or go unseen,
+// and Ledger supports none. Where one of them changed the access files, it
+// is the problem crossing finds, which says so too. None where s is no
+// such merge, or a commit, which pre-push judges by the default branch
+// alone. MERGE_HEAD is asked of git first, as the lineage asks it, so a
+// check with no merge under way asks git nothing more.
+func (c Checker) octopus(ctx context.Context, repo git.Repo, v subjectView, s Subject) ([]Finding, bool, error) {
+	if s.isCommit() || v.tip == "" {
+		return nil, false, nil
+	}
+	if !s.merge {
+		_, merging, err := repo.Commit(ctx, "MERGE_HEAD")
+		if err != nil || !merging {
+			return nil, false, err
+		}
+	}
+	sides, merge, err := c.sidesOf(ctx, repo, v, s)
+	if err != nil || !merge || len(sides.Others) == 0 {
+		return nil, false, err
+	}
+	crossed, err := c.crossing(ctx, repo, v, s)
+	if err != nil || len(crossed) > 0 {
+		return crossed, true, err
+	}
+	return []Finding{{Text: fmt.Sprintf("this merge joins %d commits, and Ledger's check follows a merge's two sides, never more, so a line only another side holds "+
+		"could change unseen; undo it with git merge --abort, then merge one branch at a time", len(sides.Commits()))}}, true, nil
+}
+
 // madeOf are the commits whose history is the subject s's own, v its view:
 // a commit itself; or HEAD, the tip, and the commits a merge under way
 // joins, as crossing finds them.

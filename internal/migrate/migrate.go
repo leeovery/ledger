@@ -52,18 +52,24 @@ type Report struct {
 	// OneOff is where format 9's one-off rewrite of committed lines stands,
 	// where the record's move reached it; nil where it didn't.
 	OneOff *OneOff
+	// Leftover is whether, the record at format 9 or later already, format
+	// 9's worksheet is left over, as a teammate's is once a pull brings the
+	// migration in: to delete, as LeftoverWorksheet says.
+	Leftover bool
 }
 
 // OneOff is where format 9's one-off rewrite of the log's committed lines
 // stands (D55v7q): the items its worksheet leaves to fill in, each a line of
-// the log, whether this run wrote the worksheet, and of the items left,
-// how many it added to one written before, every answer there kept; or
-// none, once it has rewritten the lines, as many as Rewrote, and the record
-// moved on to format 9. Until then, the record stays at format 8.
+// the log, whether this run wrote the worksheet, and of its items, how
+// many it added to one written before, and how many it moved to the line
+// they stand on now, every answer there kept; or none, once it has
+// rewritten the lines, as many as Rewrote, and the record moved on to
+// format 9. Until then, the record stays at format 8.
 type OneOff struct {
 	Left    []Item
 	Wrote   bool
 	Added   int
+	Moved   int
 	Rewrote int
 }
 
@@ -133,7 +139,8 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []str
 		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
 	if len(steps) == 0 {
-		return Report{From: from, To: from}, nil, nil
+		leftover, err := leftoverAt(p.Root, from)
+		return Report{From: from, To: from, Leftover: leftover}, nil, err
 	}
 	before, parts, err := readParts(m.working(ctx, p), steps, text)
 	if err != nil {
@@ -188,7 +195,7 @@ func (m Migrator) moveAcross(ctx context.Context, mv move, parts map[Part][]stri
 		}
 		return mv, nil
 	}
-	mv.oneOff = &OneOff{Left: rw.left, Wrote: rw.sheet != nil, Added: rw.added}
+	mv.oneOff = &OneOff{Left: rw.left, Wrote: rw.sheet != nil, Added: rw.added, Moved: rw.moved}
 	if rw.sheet != nil {
 		mv.sheet = &atomicfile.File{Path: sheetAt, Data: rw.sheet, Perm: atomicfile.PermOf(sheetAt)}
 	}

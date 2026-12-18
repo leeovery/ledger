@@ -1,6 +1,8 @@
 package migrate_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,11 +21,14 @@ import (
 
 // headAt8 is the commit HEAD names in a project at8 makes, holding its log
 // at format 8; laterCode is a commit holding code; movedTo8 is the commit
-// that moved the record from format 7 to 8.
+// that moved the record from format 7 to 8; and before is the one commit
+// written before the day of every entry at8's tests make, 30 Nov, as
+// lineCommit(6) names it.
 const (
 	headAt8   = "3333333333333333333333333333333333333333"
 	laterCode = "4444444444444444444444444444444444444444"
 	movedTo8  = "9999999999999999999999999999999999999999"
+	before    = "6666666666666666666666666666666666666666"
 )
 
 // settingsEdits is git log -p's answer for the settings HEAD holds in a
@@ -78,8 +83,23 @@ func at8(t *testing.T, lines ...string) (project.Project, *stager) {
 		Stdout("rev-parse --verify --quiet --end-of-options HEAD^{commit}", headAt8+"\n").
 		Stdout("log --full-history -p -U0 --format=%H %P --no-color --no-ext-diff --no-textconv --no-renames --end-of-options "+headAt8+" -- :(top,literal).ledger.toml", settingsEdits).
 		Stdout("blame --porcelain --ignore-rev "+movedTo8+" "+headAt8+" -- "+logFile, blameOf(len(lines))).
-		Stdout("rev-parse --path-format=absolute --git-path info/exclude", excludeFile(p)+"\n")
+		Stdout("rev-parse --path-format=absolute --git-path info/exclude", excludeFile(p)+"\n").
+		Stdout("log --no-walk=unsorted --stdin --format=%H %as", commitDays())
 	return p, s
+}
+
+// commitDays is git log's answer for the day each commit lineCommit names
+// was written: 5 Dec, after every entry at8's tests make, but before's.
+func commitDays() string {
+	var out strings.Builder
+	for n := range 10 {
+		day := "2026-12-05"
+		if lineCommit(n) == before {
+			day = "2026-11-30"
+		}
+		fmt.Fprintf(&out, "%s %s\n", lineCommit(n), day)
+	}
+	return out.String()
 }
 
 // excludeFile is the repository's own exclude file of a project at8 makes.
@@ -172,7 +192,11 @@ func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T)
 	}{
 		{"a decision resting on a spec", decided("D1", "Keys are read at start.", `,"specs":["keys"]`), false},
 		{"a sign-off by its title", strings.Replace(decided("D1", "Lee read it, and agreed.", `,"specs":["keys"]`), `"title":"t"`, `"title":"Sign off specs/keys.md"`, 1), true},
+		{"a sign-off by its text", decided("D1", "Lee signed off specs/keys.md on the board.", `,"specs":["keys"]`), true},
 		{"a scrapping", decided("D1", "No keys: specs/keys.md is scrapped.", `,"specs":["keys"]`), true},
+		{"a sign-off as a word alone", decided("D1", "A sign-off gives its commit.", `,"specs":["keys"]`), false},
+		{"a scrap as a word alone", decided("D1", "The window scraps any word.", `,"specs":["keys"]`), false},
+		{"a sign-off of a spec it doesn't name", decided("D1", "Lee signed off specs/other.md.", `,"specs":["keys"]`), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,7 +217,7 @@ func TestFormat9AsksOnlyOfADecisionThatSaysItSignsOffOrScrapsASpec(t *testing.T)
 }
 
 func TestFormat9WritesItsWorksheetOfWhatNeedsJudgement(t *testing.T) {
-	p, s := at8(t,
+	logged := []string{
 		decided("D1", "Lee signed off specs/keys.md on the board.", `,"specs":["keys"]`),
 		decided("D2", "Built with no spec.", ""),
 		noted("D2", "Built 2 Dec in 4444444.", ""),
@@ -202,7 +226,8 @@ func TestFormat9WritesItsWorksheetOfWhatNeedsJudgement(t *testing.T) {
 		asked("Q1"),
 		noted("Q1", "Asked again.", ""),
 		finding("Read.", `"../main.go","../docs/a.md","specs/keys.md","https://example.com/a"`, ""),
-	)
+	}
+	p, s := at8(t, logged...)
 	write(t, p.Root, ".ledger/specs/keys.md", "# Keys\n\nAs D3 says.\n")
 
 	r, err := migrate9(t, p, s)
@@ -226,18 +251,21 @@ func TestFormat9WritesItsWorksheetOfWhatNeedsJudgement(t *testing.T) {
 	want := `signoff]]
 line = 1
 entry = "D1"
+fingerprint = "` + printOf(logged[0]) + `"
 commits = []
 none = false
 
 [[note]]
 line = 3
 entry = "note on D2"
+fingerprint = "` + printOf(logged[2]) + `"
 commits = []
 none = false
 
 [[evidence]]
 line = 8
 entry = "F1"
+fingerprint = "` + printOf(logged[7]) + `"
 path = "../main.go"
 kind = ""
 commits = ["` + lineCommit(8) + `"]
@@ -245,6 +273,7 @@ commits = ["` + lineCommit(8) + `"]
 [[evidence]]
 line = 8
 entry = "F1"
+fingerprint = "` + printOf(logged[7]) + `"
 path = "../docs/a.md"
 kind = ""
 commits = ["` + lineCommit(8) + `"]
@@ -275,48 +304,83 @@ func TestFormat9SuggestsNoCommitForALineBlamedOnAMigration(t *testing.T) {
 	}
 
 	sheet := read(t, p.Root, migrate.Worksheet9)
-	if _, item, _ := strings.Cut(sheet, "[[evidence]]\n"); item != "line = 9\nentry = \"F1\"\npath = \"../main.go\"\nkind = \"\"\ncommits = []\n" {
+	if _, item, _ := strings.Cut(sheet, "[[evidence]]\n"); !strings.HasPrefix(item, "line = 9\n") || !strings.HasSuffix(item, "path = \"../main.go\"\nkind = \"\"\ncommits = []\n") {
 		t.Errorf("the worksheet's item for line 9, which git blame gives to %s, reads %q; want no commit suggested", movedTo8, item)
 	}
 }
 
-// filled is the worksheet for a record of a sign-off on line 1, a note on
-// line 2, and evidence on line 3, code and an artefact, each answered.
+// A line blame gives to a commit written before the entry on it was made,
+// as git matched a line a move added to an older one like it, has no
+// suggestion: the commit can't have recorded it.
+func TestFormat9SuggestsNoCommitWrittenBeforeTheEntryOnTheLine(t *testing.T) {
+	lines := make([]string, 0, 6)
+	for i := 1; i <= 5; i++ {
+		lines = append(lines, asked(fmt.Sprintf("Q%d", i)))
+	}
+	p, s := at8(t, append(lines, finding("Read.", `"../main.go"`, ""))...)
+
+	if _, err := migrate9(t, p, s); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+
+	sheet := read(t, p.Root, migrate.Worksheet9)
+	if _, item, _ := strings.Cut(sheet, "[[evidence]]\n"); !strings.Contains(item, "line = 6\n") || !strings.Contains(item, "commits = []\n") {
+		t.Errorf("the worksheet's item for line 6, which git blame gives to %s, written 30 Nov, before its entry, reads %q; want no commit suggested", before, item)
+	}
+}
+
+// filled is the worksheet for judgedLines: a sign-off on line 1, a note on
+// line 2, and evidence on line 3, code and an artefact, each answered, and
+// each tied to its line by the line's fingerprint.
 func filled(signOff, note, code string) string {
 	return `[[signoff]]
 line = 1
 entry = "D1"
+fingerprint = "` + printOf(judgedLines[0]) + `"
 ` + signOff + `
 
 [[note]]
 line = 2
 entry = "note on D1"
+fingerprint = "` + printOf(judgedLines[1]) + `"
 ` + note + `
 
 [[evidence]]
 line = 3
 entry = "F1"
+fingerprint = "` + printOf(judgedLines[2]) + `"
 path = "../main.go"
 ` + code + `
 
 [[evidence]]
 line = 3
 entry = "F1"
+fingerprint = "` + printOf(judgedLines[2]) + `"
 path = "../docs/a.md"
 kind = "artefact"
 commits = ["` + lineCommit(3) + `"]
 `
 }
 
-// judged is a record whose every kind of line needs judgement, as filled
+// printOf is the fingerprint the worksheet ties an item to its line by:
+// the first 8 bytes of the SHA-256 of the line's text, in hex.
+func printOf(line string) string {
+	sum := sha256.Sum256([]byte(line))
+	return hex.EncodeToString(sum[:8])
+}
+
+// judgedLines is a log whose every kind of line needs judgement, as filled
 // answers it.
+var judgedLines = []string{
+	decided("D1", "Lee signed off specs/keys.md on the board.", `,"specs":["keys"]`),
+	noted("D1", "Built in 4444444.", ""),
+	finding("Read.", `"../main.go","../docs/a.md"`, ""),
+}
+
+// judged is a record whose log is judgedLines.
 func judged(t *testing.T) (project.Project, *stager) {
 	t.Helper()
-	return at8(t,
-		decided("D1", "Lee signed off specs/keys.md on the board.", `,"specs":["keys"]`),
-		noted("D1", "Built in 4444444.", ""),
-		finding("Read.", `"../main.go","../docs/a.md"`, ""),
-	)
+	return at8(t, judgedLines...)
 }
 
 func TestFormat9RewritesTheLinesItsFinishedWorksheetAnswers(t *testing.T) {
@@ -380,13 +444,8 @@ func TestFormat9WaitsOnAWorksheetNotYetFinished(t *testing.T) {
 // item the log no longer asks, whose line holds it still, as a note on a
 // decision a spec now cites, is passed over.
 func TestFormat9CarriesAWorksheetsAnswersOverToTheLinesTheLogGains(t *testing.T) {
-	p, s := at8(t,
-		decided("D1", "Lee signed off specs/keys.md on the board.", `,"specs":["keys"]`),
-		noted("D1", "Built in 4444444.", ""),
-		finding("Read.", `"../main.go","../docs/a.md"`, ""),
-		decided("D2", "Built with no spec.", ""),
-		noted("D2", "Built again.", ""),
-	)
+	more := []string{decided("D2", "Built with no spec.", ""), noted("D2", "Built again.", "")}
+	p, s := at8(t, append(slices.Clone(judgedLines), more...)...)
 	write(t, p.Root, migrate.Worksheet9, filled(`commits = ["`+signedAt+`"]`, "none = true", `kind = "code"
 commits = ["`+laterCode+`"]`))
 	write(t, p.Root, ".ledger/specs/other.md", "# Other\n\nAs D1 says.\n")
@@ -401,18 +460,21 @@ commits = ["`+laterCode+`"]`))
 	want := `signoff]]
 line = 1
 entry = "D1"
+fingerprint = "` + printOf(judgedLines[0]) + `"
 commits = ["` + signedAt + `"]
 none = false
 
 [[note]]
 line = 5
 entry = "note on D2"
+fingerprint = "` + printOf(more[1]) + `"
 commits = []
 none = false
 
 [[evidence]]
 line = 3
 entry = "F1"
+fingerprint = "` + printOf(judgedLines[2]) + `"
 path = "../main.go"
 kind = "code"
 commits = ["` + laterCode + `"]
@@ -420,6 +482,7 @@ commits = ["` + laterCode + `"]
 [[evidence]]
 line = 3
 entry = "F1"
+fingerprint = "` + printOf(judgedLines[2]) + `"
 path = "../docs/a.md"
 kind = "artefact"
 commits = ["` + lineCommit(3) + `"]
@@ -427,6 +490,50 @@ commits = ["` + lineCommit(3) + `"]
 	if items != want {
 		t.Errorf("the worksheet's items read\n%s\nwant\n%s", items, want)
 	}
+}
+
+// A pull with rebase slots a teammate's line in before one of this
+// branch's own not yet pushed: each answer follows its line, by the line's
+// text, to where it stands now, never onto the line now on its number.
+func TestFormat9CarriesEachAnswerToWhereItsLineStandsAfterAPullWithRebase(t *testing.T) {
+	answers := filled(`commits = ["`+signedAt+`"]`, `commits = ["`+laterCode+`"]`, `kind = "code"
+commits = ["`+laterCode+`"]`)
+	t.Run("a teammate's line the worksheet asks of too", func(t *testing.T) {
+		theirs := noted("D1", "Built elsewhere.", "")
+		p, s := at8(t, judgedLines[0], theirs, judgedLines[1], judgedLines[2])
+		write(t, p.Root, migrate.Worksheet9, answers)
+
+		r, err := migrate9(t, p, s)
+
+		left := []migrate.Item{{Ask: migrate.AskNote, Line: 2, Entry: "note on D1"}}
+		if want := (migrate.Report{From: 8, To: 8, OneOff: &migrate.OneOff{Left: left, Wrote: true, Added: 1, Moved: 3}}); err != nil || !reflect.DeepEqual(r, want) {
+			t.Fatalf("Migrate() = %+v, %v; want %+v", r, err, want)
+		}
+		sheet := read(t, p.Root, migrate.Worksheet9)
+		mine := "line = 3\nentry = \"note on D1\"\nfingerprint = \"" + printOf(judgedLines[1]) + "\"\ncommits = [\"" + laterCode + "\"]\n"
+		yours := "line = 2\nentry = \"note on D1\"\nfingerprint = \"" + printOf(theirs) + "\"\ncommits = []\nnone = false\n"
+		if !strings.Contains(sheet, mine) || !strings.Contains(sheet, yours) {
+			t.Errorf("the worksheet reads\n%s\nwant the note's answer on line 3, where its line now stands, and the teammate's note on line 2 unanswered", sheet)
+		}
+	})
+	t.Run("a teammate's line the worksheet asks nothing of", func(t *testing.T) {
+		theirs := decided("D9", "Cited by the spec.", "")
+		p, s := at8(t, judgedLines[0], theirs, judgedLines[1], judgedLines[2])
+		write(t, p.Root, ".ledger/specs/keys.md", "# Keys\n\nAs D9 says.\n")
+		write(t, p.Root, migrate.Worksheet9, answers)
+
+		r, err := migrate9(t, p, s)
+
+		if err != nil || r.To != 9 || !reflect.DeepEqual(r.OneOff, &migrate.OneOff{Rewrote: 3}) {
+			t.Fatalf("Migrate() = %+v, %v; want the record at format 9, its 3 answered lines rewritten", r, err)
+		}
+		want := judgedLines[0][:len(judgedLines[0])-len(`,"specs":["keys"]}`)] + `,"commits":["` + signedAt + `"],"specs":["keys"]}` + "\n" + theirs + "\n" +
+			noted("D1", "Built in 4444444.", `,"commits":["`+laterCode+`"]`) + "\n" +
+			finding("Read.", `"../docs/a.md"`, `"`+laterCode+`"`) + "\n"
+		if got := read(t, p.Root, logFile); got != want {
+			t.Errorf("the log reads\n%s\nwant\n%s", got, want)
+		}
+	})
 }
 
 func TestFormat9RefusesAWorksheetThatCantBeRead(t *testing.T) {
@@ -457,9 +564,9 @@ func TestFormat9RefusesAWorksheetThatCantBeRead(t *testing.T) {
 			".ledger/migrate-9.toml: unknown signoff.sure",
 		},
 		{
-			"an item on a line that doesn't hold its entry",
-			strings.Replace(filled("none = true", "none = true", `kind = "artefact"`), "line = 2", "line = 7", 1),
-			".ledger/migrate-9.toml doesn't match the record: .ledger/record.jsonl:7 doesn't hold note on D1; " +
+			"an item whose line the log no longer holds",
+			strings.Replace(filled("none = true", "none = true", `kind = "artefact"`), printOf(judgedLines[1]), "0000000000000000", 1),
+			".ledger/migrate-9.toml doesn't match the record: it answers .ledger/record.jsonl:2, note on D1, a line the log no longer holds; " +
 				"delete it and run ledger migrate again, which writes it afresh",
 		},
 		{

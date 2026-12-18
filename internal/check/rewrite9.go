@@ -224,5 +224,5 @@ func leftoverWorksheet(v subjectView, s Subject) ([]Finding, error) {
 	if !held {
 		return nil, nil
 	}
-	return []Finding{{File: migrate.Worksheet9, Text: "is left over from format 9's one-off migration, which is done: delete it"}}, nil
+	return []Finding{{File: migrate.Worksheet9, Text: migrate.LeftoverWorksheet}}, nil
 }

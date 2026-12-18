@@ -39,6 +39,26 @@ func (r Repo) LineCommits(ctx context.Context, rev, path string, past []string) 
 	return blamed(string(out)), nil
 }
 
+// CommitDays are the days each of commits, each a commit's full id, was
+// written, its author's date, as YYYY-MM-DD in its author's time, which a
+// rebase keeps, by the id, read from git log in one run.
+func (r Repo) CommitDays(ctx context.Context, commits []string) (map[string]string, error) {
+	days := make(map[string]string, len(commits))
+	if len(commits) == 0 {
+		return days, nil
+	}
+	out, err := r.gitWith(ctx, []byte(strings.Join(commits, "\n")+"\n"), "log", "--no-walk=unsorted", "--stdin", "--format=%H %as")
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(out)) {
+		if id, day, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			days[id] = day
+		}
+	}
+	return days, nil
+}
+
 // Edit is what a commit changed in a file: the commit and its parents, and
 // the lines it removed and those it added, in order, each without its line
 // end.

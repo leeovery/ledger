@@ -118,3 +118,16 @@ func TestCommitsGivesEachFullIDInOneRun(t *testing.T) {
 		t.Errorf("Commits piped %q to git, want each named as a commit", stdin)
 	}
 }
+
+func TestCommitDaysGivesTheDayEachCommitWasWrittenInOneRun(t *testing.T) {
+	fake := gittest.New().Stdout("log --no-walk=unsorted --stdin --format=%H %as", firstCommit+" 2026-11-30\n"+secondCommit+" 2026-12-05\n")
+
+	got, err := git.Repo{Runner: fake}.CommitDays(t.Context(), []string{firstCommit, secondCommit})
+
+	if want := map[string]string{firstCommit: "2026-11-30", secondCommit: "2026-12-05"}; err != nil || !reflect.DeepEqual(got, want) || len(fake.Ran()) != 1 {
+		t.Errorf("CommitDays() = %v, %v, in %d runs; want %v, in one", got, err, len(fake.Ran()), want)
+	}
+	if stdin := string(fake.Ran()[0].Stdin); stdin != firstCommit+"\n"+secondCommit+"\n" {
+		t.Errorf("CommitDays piped %q to git, want each commit on a line", stdin)
+	}
+}

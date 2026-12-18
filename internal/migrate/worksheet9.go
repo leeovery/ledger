@@ -2,12 +2,16 @@ package migrate
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
+	"io/fs"
+	"os"
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
 )
 
@@ -16,6 +20,23 @@ import (
 // Claude to fill in, left uncommitted, and deleted once the migration is
 // done.
 const Worksheet9 = record.Dir + "/migrate-9.toml"
+
+// LeftoverWorksheet is what is said of the worksheet where it is left over
+// once the record is at format 9 or later.
+const LeftoverWorksheet = "is left over from format 9's one-off migration, which is done: delete it"
+
+// leftoverAt reports whether the project at root, whose record is at the
+// format, holds the worksheet though the record is at format 9 or later.
+func leftoverAt(root string, format int) (bool, error) {
+	if project.Older(format, RewriteFormat) {
+		return false, nil
+	}
+	_, err := os.Stat(at(root, Worksheet9))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
 
 // Ask is what an item of the worksheet asks. It's written in the worksheet,
 // so each value is its table's name there.
@@ -120,19 +141,45 @@ type sheetTOML struct {
 }
 
 type answerTOML struct {
-	Line    int      `toml:"line"`
-	Entry   string   `toml:"entry"`
-	Commits []string `toml:"commits"`
-	None    bool     `toml:"none"`
+	Line        int      `toml:"line"`
+	Entry       string   `toml:"entry"`
+	Fingerprint string   `toml:"fingerprint"`
+	Commits     []string `toml:"commits"`
+	None        bool     `toml:"none"`
 }
 
 type evidenceTOML struct {
-	Line    int      `toml:"line"`
-	Entry   string   `toml:"entry"`
-	Path    string   `toml:"path"`
-	Kind    string   `toml:"kind"`
-	Commits []string `toml:"commits"`
+	Line        int      `toml:"line"`
+	Entry       string   `toml:"entry"`
+	Fingerprint string   `toml:"fingerprint"`
+	Path        string   `toml:"path"`
+	Kind        string   `toml:"kind"`
+	Commits     []string `toml:"commits"`
 }
+
+// fingerprint is what ties an item to its line's text, text, wherever the
+// line comes to stand: a hash of it, short enough to read.
+func fingerprint(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:8])
+}
+
+// given is an item as the worksheet gives it: the item, as it was written,
+// the fingerprint of its line's text, and its answer.
+type given struct {
+	item  Item
+	print string
+	a     answer
+}
+
+// key is what an item is known by, wherever its line stands: what it
+// asks, its line's fingerprint, and for evidence, its path.
+type key struct {
+	ask         Ask
+	print, path string
+}
+
+func (g given) key() key { return key{ask: g.item.Ask, print: g.print, path: g.item.Path} }
 
 // worksheetHeader opens the worksheet: what it is, what to fill in, and that
 // it is a one-off.
@@ -144,7 +191,9 @@ const worksheetHeader = `# The worksheet of Ledger's migration to format 9: a on
 # correction is a new entry.
 #
 # Each item names its line of .ledger/record.jsonl, and the entry on it: read
-# the line, then fill the item in. Give each commit by its hash.
+# the line, then fill the item in. Give each commit by its hash. Leave each
+# fingerprint as it is: it ties the item to its line's text, so an answer
+# follows the line where a pull moves it.
 #
 # - signoff: a decision naming a spec whose title or text says it signed
 #   the spec off or scrapped it, as "Sign off specs/<name>.md" or
@@ -160,20 +209,23 @@ const worksheetHeader = `# The worksheet of Ledger's migration to format 9: a on
 #   stays in evidence; or kind = "code", config included, which leaves
 #   evidence for commits. For code, give the commit the code was read at
 #   where the entry's own text names it; else keep the suggestion, the
-#   commit that recorded the entry's line. Code not committed yet stays a
-#   path: give it kind = "artefact", as nothing is committed while the
-#   migration waits.
+#   commit that recorded the entry's line. Where none is suggested, find
+#   the commit that first held the line, as git log -S finds it given a
+#   phrase of the line, or give the one the entry's text names. Code not
+#   committed yet stays a path: give it kind = "artefact", as nothing is
+#   committed while the migration waits.
 #
 # Then run ledger migrate again. Leave this file uncommitted: the migration
 # deletes it.
 
 `
 
-// encodeWorksheet is the worksheet asking items, in order, each as answers
-// answers it, where it does; else unfilled, an evidence item's commits
-// suggested by suggest, which gives the commit that first held a line, by
-// its number, or "".
-func encodeWorksheet(items []Item, answers map[Item]answer, suggest func(line int) string) ([]byte, error) {
+// encodeWorksheet is the worksheet asking items, in order, each with the
+// fingerprint of its line, as prints gives it by the line's number, and
+// as answers answers it, where it does; else unfilled, an evidence item's
+// commits suggested by suggest, which gives the commit that first held a
+// line, by its number, or "".
+func encodeWorksheet(items []Item, prints map[int]string, answers map[Item]answer, suggest func(line int) string) ([]byte, error) {
 	var sheet sheetTOML
 	for _, i := range items {
 		a, ok := answers[i]
@@ -183,13 +235,14 @@ func encodeWorksheet(items []Item, answers map[Item]answer, suggest func(line in
 			}
 		}
 		commits := append([]string{}, a.commits...)
+		print := prints[i.Line]
 		switch i.Ask {
 		case AskSignOff:
-			sheet.SignOff = append(sheet.SignOff, answerTOML{Line: i.Line, Entry: i.Entry, Commits: commits, None: a.none})
+			sheet.SignOff = append(sheet.SignOff, answerTOML{Line: i.Line, Entry: i.Entry, Fingerprint: print, Commits: commits, None: a.none})
 		case AskNote:
-			sheet.Note = append(sheet.Note, answerTOML{Line: i.Line, Entry: i.Entry, Commits: commits, None: a.none})
+			sheet.Note = append(sheet.Note, answerTOML{Line: i.Line, Entry: i.Entry, Fingerprint: print, Commits: commits, None: a.none})
 		case AskEvidence:
-			sheet.Evidence = append(sheet.Evidence, evidenceTOML{Line: i.Line, Entry: i.Entry, Path: i.Path, Kind: string(a.kind), Commits: commits})
+			sheet.Evidence = append(sheet.Evidence, evidenceTOML{Line: i.Line, Entry: i.Entry, Fingerprint: print, Path: i.Path, Kind: string(a.kind), Commits: commits})
 		}
 	}
 	var out bytes.Buffer
@@ -202,9 +255,9 @@ func encodeWorksheet(items []Item, answers map[Item]answer, suggest func(line in
 	return out.Bytes(), nil
 }
 
-// readWorksheet is what the worksheet, text, says of each item it holds.
-// It refuses a key it doesn't know.
-func readWorksheet(text []byte) (map[Item]answer, error) {
+// readWorksheet is what the worksheet, text, says of each item it holds,
+// in its order. It refuses a key it doesn't know, and an item given twice.
+func readWorksheet(text []byte) ([]given, error) {
 	var sheet sheetTOML
 	md, err := toml.Decode(string(text), &sheet)
 	if err != nil {
@@ -217,37 +270,63 @@ func readWorksheet(text []byte) (map[Item]answer, error) {
 		}
 		return nil, fmt.Errorf("%s: unknown %s", Worksheet9, record.AndList(keys))
 	}
-	answers := make(map[Item]answer)
-	add := func(i Item, a answer) error {
-		if _, twice := answers[i]; twice {
-			return fmt.Errorf("%s: %s is given twice", Worksheet9, i.Where())
-		}
-		answers[i] = a
-		return nil
-	}
+	var all []given
+	seen := make(map[key]bool)
 	var errs []error
+	add := func(g given) {
+		if seen[g.key()] {
+			errs = append(errs, fmt.Errorf("%s: %s is given twice", Worksheet9, g.item.Where()))
+		}
+		seen[g.key()] = true
+		all = append(all, g)
+	}
 	for _, s := range sheet.SignOff {
-		errs = append(errs, add(Item{Ask: AskSignOff, Line: s.Line, Entry: s.Entry}, answer{commits: s.Commits, none: s.None}))
+		add(given{item: Item{Ask: AskSignOff, Line: s.Line, Entry: s.Entry}, print: s.Fingerprint, a: answer{commits: s.Commits, none: s.None}})
 	}
 	for _, n := range sheet.Note {
-		errs = append(errs, add(Item{Ask: AskNote, Line: n.Line, Entry: n.Entry}, answer{commits: n.Commits, none: n.None}))
+		add(given{item: Item{Ask: AskNote, Line: n.Line, Entry: n.Entry}, print: n.Fingerprint, a: answer{commits: n.Commits, none: n.None}})
 	}
 	for _, e := range sheet.Evidence {
-		errs = append(errs, add(Item{Ask: AskEvidence, Line: e.Line, Entry: e.Entry, Path: e.Path}, answer{commits: e.Commits, kind: Kind(e.Kind)}))
+		add(given{item: Item{Ask: AskEvidence, Line: e.Line, Entry: e.Entry, Path: e.Path}, print: e.Fingerprint, a: answer{commits: e.Commits, kind: Kind(e.Kind)}})
 	}
-	return answers, errors.Join(errs...)
+	return all, errors.Join(errs...)
+}
+
+// carried are the answers sheet, the worksheet's items, gives items, those
+// the log asks now, each matched by its line's fingerprint, prints giving
+// each line's by its number, whatever line it stands on now, as a pull
+// with rebase moves a line on; and how many it matched to a line or an
+// entry otherwise than as written. Its error is an answered item whose line
+// the log no longer holds. One the log holds but no longer asks, as a note
+// on a decision a spec now cites, is passed over.
+func carried(sheet []given, items []Item, prints map[int]string) (map[Item]answer, int, error) {
+	asked := make(map[key]Item, len(items))
+	for _, i := range items {
+		asked[key{ask: i.Ask, print: prints[i.Line], path: i.Path}] = i
+	}
+	held := make(map[string]bool, len(prints))
+	for _, p := range prints {
+		held[p] = true
+	}
+	answers := make(map[Item]answer)
+	moved := 0
+	for _, g := range sheet {
+		i, ok := asked[g.key()]
+		switch {
+		case ok:
+			answers[i] = g.a
+			if i.Line != g.item.Line || i.Entry != g.item.Entry {
+				moved++
+			}
+		case !held[g.print]:
+			return nil, 0, worksheetStale("it answers " + g.item.Where() + ", a line the log no longer holds")
+		}
+	}
+	return answers, moved, nil
 }
 
 // worksheetStale is the error of a worksheet that no longer fits the
 // record, why saying where.
 func worksheetStale(why string) error {
 	return fmt.Errorf("%s doesn't match the record: %s; delete it and run ledger migrate again, which writes it afresh", Worksheet9, why)
-}
-
-// byLine orders items by their line, then what they ask, then their path.
-func byLine(a, b Item) int {
-	if a.Line != b.Line {
-		return a.Line - b.Line
-	}
-	return strings.Compare(string(a.Ask)+a.Path, string(b.Ask)+b.Path)
 }

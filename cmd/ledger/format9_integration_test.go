@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -77,7 +78,7 @@ func before8(t *testing.T) toFormat9 {
 func (f toFormat9) fill() {
 	f.t.Helper()
 	sheet := f.read(worksheet)
-	sheet = strings.Replace(sheet, "entry = \"note on D2\"\ncommits = []", "entry = \"note on D2\"\ncommits = [\""+f.code[:7]+"\"]", 1)
+	sheet = regexp.MustCompile(`(entry = "note on D2"\nfingerprint = "[0-9a-f]+"\n)commits = \[\]`).ReplaceAllString(sheet, `${1}commits = ["`+f.code[:7]+`"]`)
 	sheet = strings.Replace(sheet, "path = \"../main.go\"\nkind = \"\"", "path = \"../main.go\"\nkind = \"code\"", 1)
 	sheet = strings.Replace(sheet, "path = \"../docs/keys.md\"\nkind = \"\"", "path = \"../docs/keys.md\"\nkind = \"artefact\"", 1)
 	write(f.t, filepath.Join(f.root, worksheet), sheet)
@@ -237,5 +238,89 @@ func TestAnEncryptedFormat8RecordMigratesToFormat9ResealingWhatItRewrites(t *tes
 	}
 	if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil || out != "" {
 		t.Errorf("git push of the encrypted migration = %v, %q; want the pre-push check to pass", err, out)
+	}
+}
+
+// The push race: you migrate and commit, a teammate still at format 8
+// pushes a line first, so your push is refused, and you pull. Either pull
+// keeps the line your migration rewrote twice, as it was and as rewritten,
+// as git's union rule keeps both: the hooks refuse it, saying how to mend
+// it, and the log mended as they say passes them and pushes.
+func TestAPullAcrossTheMigrationKeepingALineTwiceSaysHowToMendIt(t *testing.T) {
+	tests := []struct {
+		name, pull string
+		// refused pulls, then runs the hook that refuses what the pull made.
+		refused func(f toFormat9) (string, error)
+		want    func(migration string) string
+		// mended mends the log, lines, as the hook says, and commits it.
+		mended func(f toFormat9, migration string, lines []string)
+	}{
+		{
+			name: "by a merge", pull: "--no-rebase",
+			refused: func(f toFormat9) (string, error) {
+				return f.gitMay("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+			},
+			want: func(string) string {
+				return ".ledger/record.jsonl:2: is D1 as it was before format 9's one-off migration rewrote it, as line 1 holds it: " +
+					"a merge or a rebase across the migration kept both; delete this line, keeping line 1\n"
+			},
+			mended: func(f toFormat9, _ string, lines []string) {
+				write(f.t, filepath.Join(f.root, logFile), lines[0]+lines[2])
+				f.git("add", logFile)
+				f.git("commit", "-q", "--no-edit")
+			},
+		},
+		{
+			name: "by a rebase", pull: "--rebase",
+			refused: func(f toFormat9) (string, error) {
+				f.git("pull", "-q", "--rebase", "origin", "main")
+				return f.gitMay("push", "-q", "origin", "main")
+			},
+			want: func(migration string) string {
+				return ".ledger/record.jsonl:1: is D1 as it was before format 9's one-off migration rewrote it, as line 3 holds it: " +
+					"a merge or a rebase across the migration kept both; a later commit can't mend it, so undo it and any after it before they're pushed, " +
+					"keeping their changes, with git reset --soft '" + migration + "^', then move line 3 here, in place of this line, " +
+					"so the rewritten line stands where the older stood, and commit again\n"
+			},
+			mended: func(f toFormat9, migration string, lines []string) {
+				f.git("reset", "-q", "--soft", migration+"^")
+				write(f.t, filepath.Join(f.root, logFile), lines[2]+lines[1])
+				f.git("add", logFile)
+				f.git("commit", "-q", "-m", "migrate to format 9")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := before8(t)
+			f.commitLog(f.signOff)
+			mate := filepath.Join(t.TempDir(), "mate")
+			f.gitAt(f.root, "clone", "-q", "-b", "main", f.remote, mate)
+			f.setUp(mate)
+			theirs := line8("decision", `"id":"D2","area":"a","title":"Keys at start","text":"Keys are read at start."`)
+			write(t, filepath.Join(mate, logFile), f.signOff+theirs)
+			f.gitAt(mate, "commit", "-q", "--no-verify", "-am", "a decision at format 8")
+			f.gitAt(mate, "push", "-q", "--no-verify", "origin", "main")
+			f.mustLedger("migrate")
+			f.git("commit", "-q", "-m", "migrate to format 9")
+			if _, err := f.gitMay("push", "-q", "origin", "main"); err == nil {
+				t.Fatal("git push of the migration behind the teammate's line passed, want it refused as behind")
+			}
+
+			out, err := tt.refused(f)
+
+			migration := f.commitID("HEAD")
+			if want := tt.want(migration); err == nil || !strings.Contains(out, want) {
+				t.Fatalf("git pull %s, then the hooks = %v, %q; want them to refuse it, saying %q", tt.pull, err, out, want)
+			}
+			tt.mended(f, migration, strings.SplitAfter(f.read(logFile), "\n"))
+			if out, err := f.gitMay("push", "-q", "origin", "main"); err != nil {
+				t.Errorf("git push of the log mended as the hooks say = %v, %q; want it through", err, out)
+			}
+			if log := f.pushedLog(); strings.Count(log, `"id":"D1"`) != 1 || !strings.Contains(log, `"commits":["`+f.spec+`"]`) || !strings.Contains(log, `"id":"D2"`) {
+				t.Errorf("the log pushed reads\n%s\nwant D1 once, as rewritten, and the teammate's D2", log)
+			}
+		})
 	}
 }

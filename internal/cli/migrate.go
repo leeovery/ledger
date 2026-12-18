@@ -104,6 +104,9 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join
 	out := &lines{w: w}
 	if r.From == r.To && !r.Waits() {
 		out.say("nothing to migrate: the record is format %d, the format this Ledger writes", r.To)
+		if r.Leftover {
+			out.say("report: %s", leftoverReport)
+		}
 		return out.err
 	}
 	if r.From != r.To {
@@ -164,6 +167,9 @@ func writeMoved(out *lines, r migrate.Report, ignored []ignores.Ignored, workflo
 	}
 }
 
+// leftoverReport is what migrate reports of format 9's worksheet left over.
+const leftoverReport = migrate.Worksheet9 + ": " + migrate.LeftoverWorksheet
+
 // oneOffNotice is what migrate says of format 9's rewrite of committed
 // lines, wherever a move reaches it (D55v7q).
 const oneOffNotice = "this rewrite of committed lines is a one-off for format 9, agreed by Lee, and never to be used again once the migration is done: " +
@@ -173,9 +179,16 @@ const oneOffNotice = "this rewrite of committed lines is a one-off for format 9,
 // worksheet: the items left, and what to do.
 func writeWorksheetLeft(out *lines, o migrate.OneOff) {
 	switch {
-	case o.Added > 0:
-		out.say("format 9 waits on %s: added %s the log now asks, keeping each answer given, which leaves %s to fill in",
-			migrate.Worksheet9, things(o.Added), things(len(o.Left)))
+	case o.Added > 0 || o.Moved > 0:
+		var did []string
+		if o.Added > 0 {
+			did = append(did, "added "+things(o.Added)+" the log now asks")
+		}
+		if o.Moved > 0 {
+			did = append(did, "renumbered "+things(o.Moved)+" to follow the log's lines")
+		}
+		out.say("format 9 waits on %s: %s, keeping each answer given, which leaves %s to fill in",
+			migrate.Worksheet9, record.AndList(did), things(len(o.Left)))
 	case o.Wrote:
 		out.say("format 9 waits on its one-off rewrite of committed lines: wrote %s, left uncommitted, asking %s of the log for you to judge",
 			migrate.Worksheet9, things(len(o.Left)))
@@ -240,9 +253,10 @@ func joinsWith(me keyboard) string {
 
 // MigrateResult is what ledger migrate --json shows: the record's format
 // before and after, each migration applied, in order, a report of each
-// thing of the record git ignores, left out where there is none, and the
-// workflow of the check on GitHub, where it was rewritten to install this
-// Ledger. Where the formats are the same, nothing was applied.
+// thing of the record git ignores, and of format 9's worksheet left over,
+// left out where there is none, and the workflow of the check on GitHub,
+// where it was rewritten to install this Ledger. Where the formats are the
+// same, nothing was applied.
 type MigrateResult struct {
 	From     int              `json:"from"`
 	To       int              `json:"to"`
@@ -254,14 +268,16 @@ type MigrateResult struct {
 
 // OneOffMigrate is where format 9's one-off rewrite of committed lines
 // stands, where the move reached it: the worksheet it waits on, whether
-// this run wrote it, how many items it added to one written before, each
-// item it leaves, and what to do next, left out once the lines are
-// rewritten; then how many lines it rewrote; and that the rewrite is a
-// one-off, left out where it rewrote none.
+// this run wrote it, how many items it added to one written before and
+// moved to the lines they stand on now, each item it leaves, and what to
+// do next, left out once the lines are rewritten; then how many lines it
+// rewrote; and that the rewrite is a one-off, left out where it rewrote
+// none.
 type OneOffMigrate struct {
 	Worksheet string     `json:"worksheet,omitzero"`
 	Wrote     bool       `json:"wrote,omitzero"`
 	Added     int        `json:"added,omitzero"`
+	Moved     int        `json:"moved,omitzero"`
 	Left      []LeftItem `json:"left,omitzero"`
 	Next      string     `json:"next,omitzero"`
 	Rewrote   int        `json:"rewrote,omitzero"`
@@ -297,6 +313,9 @@ func migrateResult(r migrate.Report, ignored []ignores.Ignored, workflow string)
 	for _, ig := range ignored {
 		reports = append(reports, ig.Report())
 	}
+	if r.Leftover {
+		reports = append(reports, leftoverReport)
+	}
 	return MigrateResult{From: r.From, To: r.To, Applied: applied, Reports: reports, Workflow: workflow, OneOff: oneOffResult(r.OneOff)}
 }
 
@@ -306,7 +325,7 @@ func oneOffResult(o *migrate.OneOff) *OneOffMigrate {
 	if o == nil {
 		return nil
 	}
-	out := &OneOffMigrate{Wrote: o.Wrote, Added: o.Added, Rewrote: o.Rewrote}
+	out := &OneOffMigrate{Wrote: o.Wrote, Added: o.Added, Moved: o.Moved, Rewrote: o.Rewrote}
 	if o.Waits() {
 		out.Worksheet, out.Next = migrate.Worksheet9, worksheetNext
 	}
