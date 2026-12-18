@@ -10,7 +10,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/leeovery/ledger/internal/markdown"
@@ -134,7 +133,7 @@ func reportFiles(tree fs.FS) (map[int]string, error) {
 	}
 	files := make(map[int]string)
 	for _, e := range entries {
-		n, ok := reportNumber(e.Name())
+		n, ok := record.ReportNumber(e.Name())
 		if _, taken := files[n]; ok && !taken && !e.IsDir() {
 			files[n] = e.Name()
 		}
@@ -157,27 +156,17 @@ func SharedReports(files []string) []SharedReport {
 	byNumber := make(map[int][]string)
 	for _, f := range files {
 		name, in := strings.CutPrefix(f, researchDir+"/")
-		if n, ok := reportNumber(name); in && ok && !strings.Contains(name, "/") {
+		if n, ok := record.ReportNumber(name); in && ok && !strings.Contains(name, "/") {
 			byNumber[n] = append(byNumber[n], f)
 		}
 	}
 	var shared []SharedReport
 	for _, n := range slices.Sorted(maps.Keys(byNumber)) {
 		if len(byNumber[n]) > 1 {
-			shared = append(shared, SharedReport{ID: reportID(n), Files: slices.Sorted(slices.Values(byNumber[n]))})
+			shared = append(shared, SharedReport{ID: record.ReportID(n), Files: slices.Sorted(slices.Values(byNumber[n]))})
 		}
 	}
 	return shared
-}
-
-// reportNumber reads a report's number from the start of its file name.
-func reportNumber(name string) (int, bool) {
-	digits, _, ok := strings.Cut(name, "-")
-	if !ok || len(digits) < 2 || strings.Trim(digits, "0123456789") != "" {
-		return 0, false
-	}
-	n, err := strconv.Atoi(digits)
-	return n, err == nil && n > 0
 }
 
 // folder is the files under a folder on disk, as an fs.FS that opens nothing
