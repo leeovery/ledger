@@ -18,7 +18,8 @@ func newShowCommand(deps Deps) *cobra.Command {
 		Long: "Show a decision, question, finding or experiment, and what has happened to it since: " +
 			"what replaced or updated it, its agreement, its notes and answer, its keeps, its progress, its withdrawal, what relies on it, " +
 			"and the specs, live or built, that cite it. " +
-			"An id no entry has now finds each entry an import kept it for as its old id.",
+			"An id no entry has now finds each entry an import kept it for as its old id. " +
+			"A research report's id, as R4, shows the report: its title and path, the entries drawing on it in their sources, and the specs citing it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -28,6 +29,15 @@ func newShowCommand(deps Deps) *cobra.Command {
 			state, err := p.Loader().Load(cmd.Context())
 			if err != nil {
 				return err
+			}
+			report, isReport, err := reportAsked(cmd.Context(), p, state, args[0])
+			switch {
+			case err != nil:
+				return err
+			case isReport && asJSON:
+				return writeReportJSON(deps.Out, report)
+			case isReport:
+				return writeReport(deps.Out, report, state.Rules().People)
 			}
 			found, err := lookUp(state, args[0])
 			if err != nil {
