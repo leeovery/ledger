@@ -79,7 +79,7 @@ func TestAddRefusesAMove(t *testing.T) {
 		{"to a research report's file", moved("path", "../notes.md", "to", "research/06-willow.md"),
 			"to research/06-willow.md is the file of research report R6, which Ledger places: name the report, as R6"},
 		{"to a session file", moved("path", "../notes.md", "to", "sessions/2026/12/01-p4tq8n.md"),
-			"to sessions/2026/12/01-p4tq8n.md is in sessions/, where Ledger places session files, which a move never names"},
+			"to sessions/2026/12/01-p4tq8n.md is a session file, which Ledger places, and a move never names"},
 		{"of a path no entry's evidence stands at", moved("path", "../guide/intro.md", "to", "../notes.md"),
 			"path ../guide/intro.md changes nothing: no entry's evidence stands at it now"},
 		{"of a folder only the start of whose name evidence shares", moved("path", "../doc/", "to", "../guide/"),
@@ -113,6 +113,31 @@ func TestAddRefusesAMove(t *testing.T) {
 	}
 }
 
+// Only the files Ledger places are refused as a move's to: a project's
+// own file or folder beside them is taken (D9xyxn).
+func TestAddTakesAMoveToAProjectsOwnFileBesideThoseLedgerPlaces(t *testing.T) {
+	tests := []struct {
+		name     string
+		path, to string
+	}{
+		{"an image in research/", "../notes.md", "research/images/chart.png"},
+		{"a diagram in specs/", "../notes.md", "specs/diagrams/flow.png"},
+		{"a folder in research/", "../docs/", "research/raw/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := movesWorld(t)
+			for _, f := range []string{"research/images/chart.png", "specs/diagrams/flow.png", "research/raw/access.md"} {
+				w.files.text[f] = "x\n"
+			}
+
+			if _, err := w.add(moved("path", tt.path, "to", tt.to)); err != nil {
+				t.Errorf("add(a move to %s) error = %v, want it taken", tt.to, err)
+			}
+		})
+	}
+}
+
 // A path a move left may hold a file again: evidence citing it is that
 // file, and the move, before it, leaves it.
 func TestAddTakesEvidenceAtAPathAMoveLeftOnceAFileIsThere(t *testing.T) {
@@ -138,6 +163,39 @@ func TestAddSaysWhereAMoveTookEvidenceThatIsNotThere(t *testing.T) {
 	want := "new entry: evidence ../notes.md is not in the working tree; a move took it to ../guide/intro.md: name that, where it is now"
 	if err == nil || err.Error() != want {
 		t.Errorf("add(evidence a move left, gone) error = %v,\nwant %q", err, want)
+	}
+}
+
+func TestAddSaysToNameAResearchReportAMoveMadeOfEvidenceInSources(t *testing.T) {
+	w := movesWorld(t)
+	w.must(moved("path", "../notes.md", "to", "R6"))
+	w.files.beyond = []string{"docs/access.md"}
+
+	_, err := w.add(finding("evidence", ids("../notes.md")))
+
+	want := "new entry: evidence ../notes.md is not in the working tree; a move made it research report R6: name R6 in sources, not as evidence"
+	if err == nil || err.Error() != want {
+		t.Errorf("add(evidence a move made a report) error = %v,\nwant %q", err, want)
+	}
+}
+
+// A path cited again after a move left it, then left again, went where the
+// later move took it.
+func TestAddSaysWhereTheLastMoveTookAPathMovedTwice(t *testing.T) {
+	w := movesWorld(t)
+	w.files.beyond = append(w.files.beyond, "access.md")
+	w.must(
+		moved("path", "../notes.md", "to", "../guide/intro.md"),
+		finding("evidence", ids("../notes.md")),
+		moved("path", "../notes.md", "to", "../access.md"),
+	)
+	w.files.beyond = []string{"docs/access.md", "guide/intro.md", "access.md"}
+
+	_, err := w.add(finding("evidence", ids("../notes.md")))
+
+	want := "new entry: evidence ../notes.md is not in the working tree; a move took it to ../access.md: name that, where it is now"
+	if err == nil || err.Error() != want {
+		t.Errorf("add(evidence at a path moved twice) error = %v,\nwant %q", err, want)
 	}
 }
 
@@ -297,6 +355,9 @@ func TestARenamedHintNamesTheMovedEntryToAdd(t *testing.T) {
 		{"a file renamed into a research report", "../survey.md", ".ledger/research/08-survey.md",
 			`evidence ../survey.md is not in the working tree; git saw it renamed to .ledger/research/08-survey.md: if it moved there, record the move, ` + said +
 				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../survey.md","to":"R8"}`},
+		{"an image renamed into research/, the project's own", "../chart.png", ".ledger/research/images/chart.png",
+			`evidence ../chart.png is not in the working tree; git saw it renamed to .ledger/research/images/chart.png: if it moved there, record the move, ` + said +
+				`ledger add {"type":"moved","by":"Claude","said":"<heading>","path":"../chart.png","to":"research/images/chart.png"}`},
 		{"a file renamed into a spec, which no move names", "../keys.md", ".ledger/specs/keys.md",
 			`evidence ../keys.md is not in the working tree`},
 		{"a file renamed into a session file, which no move names", "../talk.md", ".ledger/sessions/2026/12/01-p4tq8n.md",

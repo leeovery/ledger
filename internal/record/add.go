@@ -84,7 +84,7 @@ func (a Adder) Add(ctx context.Context, input []byte) (Entry, error) {
 		if err := state.Apply(l); err != nil {
 			return nil, err
 		}
-		problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), moving, state.moves.wentTo(Missing(ctx, l, a.Files, reports, state.moves)))
+		problems := slices.Concat(state.References(l), state.Speaks(l), Places(l, a.Files.Frozen), moving, state.moves.pointOn(Missing(ctx, l, a.Files, reports, state.moves)))
 		if len(problems) > 0 {
 			return nil, errors.Join(problems...)
 		}

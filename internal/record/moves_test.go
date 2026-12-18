@@ -25,8 +25,7 @@ func citing(evidence string, commits ...Commit) Entry {
 func logOf(entries ...Entry) []Line {
 	lines := make([]Line, len(entries))
 	for i, e := range entries {
-		e.line = i + 1
-		lines[i] = Line{Num: i + 1, Entry: e}
+		lines[i] = NewLine(i+1, e)
 	}
 	return lines
 }
