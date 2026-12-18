@@ -13,10 +13,10 @@ func newListCommand(deps Deps) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "list [KIND]",
-		Short: "List entries, filtered by kind, area, standing, who answers, whom they ask, status or agreement; or the research reports",
+		Short: "List entries, filtered by kind, area, standing, who answers, whom they ask, status or agreement",
 		Long: "List the entries of a kind (decision, question, finding or experiment), or of every kind, but those withdrawn. " +
 			"Filters combine: each one given narrows the list. " +
-			"With research as KIND, list each research report instead: its id, its path and its title, from its first heading. The filters don't apply to reports.",
+			"With research, or R, as KIND, list each research report instead: its id, its path and its title, from its first heading. The filters don't apply to reports.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := deps.Open(cmd.Context())
@@ -102,7 +102,7 @@ func (f listFlags) given() []string {
 func listFilter(rules record.Rules, flags listFlags, args []string) (record.Filter, error) {
 	f := record.Filter{Area: record.Area(flags.area), Live: flags.live, Unagreed: flags.unagreed}
 	if len(args) == 1 {
-		kind, err := rules.Kinds.Parse(args[0])
+		kind, err := listKind(rules.Kinds, args[0])
 		if err != nil {
 			return record.Filter{}, err
 		}

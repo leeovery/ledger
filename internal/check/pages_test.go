@@ -326,7 +326,7 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 	p := newProject(t, settingsWith("pages = [\".ledger/now.md\", \".ledger/specs/*.md\"]\n"))
 	tree := ledgerTree(nil,
 		product, strings.Repeat("- A point.\n", 301),
-		".ledger/glossary.md", strings.Repeat("- A word.\n", 300),
+		".ledger/glossary.md", strings.Repeat("- A word.\n", 301),
 		".ledger/now.md", strings.Repeat("- A thread.\n", 41),
 		".ledger/roadmap.md", strings.Repeat("- An item.\n", 301),
 		".ledger/specs/billing.md", strings.Repeat("- A step.\n", 1000),
@@ -337,6 +337,7 @@ func TestEachPageIsHeldToItsOwnDefaultLimit(t *testing.T) {
 	want := []Finding{
 		{File: product, Text: "301 lines, past its limit of 300"},
 		{File: ".ledger/now.md", Text: "41 lines, past its limit of 40"},
+		{File: ".ledger/glossary.md", Text: "301 lines, past its limit of 300"},
 		{File: ".ledger/roadmap.md", Text: "301 lines, past its limit of 300"},
 	}
 	if err != nil || !reflect.DeepEqual(j.reports, want) {

@@ -19,9 +19,24 @@ const researchKind = "research"
 var errNoReport = errors.New("no such research report")
 
 // listsResearch reports whether list's arguments ask for the research
-// reports, in any case.
+// reports, in any case: by research, or by their ids' prefix, as list takes
+// a kind of entry by its prefix.
 func listsResearch(args []string) bool {
-	return len(args) == 1 && strings.EqualFold(args[0], researchKind)
+	return len(args) == 1 && (strings.EqualFold(args[0], researchKind) || strings.EqualFold(args[0], string(record.ResearchPrefix)))
+}
+
+// listKind is the kind of entry word names, as list's KIND, refusing a word
+// that names none, and naming research among what list takes.
+func listKind(kinds record.Kinds, word string) (record.Kind, error) {
+	kind, err := kinds.Parse(word)
+	if err == nil {
+		return kind, nil
+	}
+	var words []string
+	for _, k := range kinds.All() {
+		words = append(words, k.Name)
+	}
+	return record.Kind{}, fmt.Errorf("%q is no kind of entry, nor research: %s", word, record.OrList(append(words, researchKind)))
 }
 
 // ensureNoEntryFilters refuses each of list's filters given with research:
@@ -70,8 +85,24 @@ func reportLine(r project.Report) string {
 	return line
 }
 
-// askedReport is the research report's id asked names, if it names one.
-func askedReport(asked string) (record.ID, bool) {
+// reportAsked is the research report asked names, and whether show shows
+// it: where asked is a report's id and a file has that number, or no
+// entry's old id is asked either, as a current id wins over an old one
+// (D85). Otherwise show looks asked up as an entry's id or old id.
+func reportAsked(ctx context.Context, p project.Project, state *record.State, asked string) (shownReport, bool, error) {
+	id, ok := reportID(asked)
+	if !ok {
+		return shownReport{}, false, nil
+	}
+	shown, err := lookUpReport(ctx, p, state, id)
+	if errors.Is(err, errNoReport) && len(state.WithOldID(asked)) > 0 {
+		return shownReport{}, false, nil
+	}
+	return shown, true, err
+}
+
+// reportID is the research report's id asked is, if it is one.
+func reportID(asked string) (record.ID, bool) {
 	id, err := record.ParseID(asked)
 	return id, err == nil && id.Prefix() == record.ResearchPrefix
 }
@@ -95,7 +126,7 @@ func lookUpReport(ctx context.Context, p project.Project, state *record.State, i
 	}
 	r, ok := reports.Of(id)
 	if !ok {
-		return shownReport{}, fmt.Errorf("%s: %w: no file in %s/research/ has a name starting %02d-", id, errNoReport, project.Dir, id.Number())
+		return shownReport{}, fmt.Errorf("%s: %w: no file in %s/research/ is numbered %d", id, errNoReport, project.Dir, id.Number())
 	}
 	specs, err := p.Specs(ctx)
 	if err != nil {

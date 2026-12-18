@@ -30,15 +30,14 @@ func newShowCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if id, ok := askedReport(args[0]); ok {
-				shown, err := lookUpReport(cmd.Context(), p, state, id)
-				if err != nil {
-					return err
-				}
-				if asJSON {
-					return writeReportJSON(deps.Out, shown)
-				}
-				return writeReport(deps.Out, shown, state.Rules().People)
+			report, isReport, err := reportAsked(cmd.Context(), p, state, args[0])
+			switch {
+			case err != nil:
+				return err
+			case isReport && asJSON:
+				return writeReportJSON(deps.Out, report)
+			case isReport:
+				return writeReport(deps.Out, report, state.Rules().People)
 			}
 			found, err := lookUp(state, args[0])
 			if err != nil {

@@ -35,6 +35,12 @@ func TestPageLimit(t *testing.T) {
 	}
 }
 
+func TestPageLimitOfTheGlossaryWithNoLimitSetIsTheDefault(t *testing.T) {
+	if lines, limited := (Settings{}).PageLimit(".ledger/glossary.md"); lines != 300 || !limited {
+		t.Errorf("PageLimit(.ledger/glossary.md) with no page_limits = %d, %t; want 300, true", lines, limited)
+	}
+}
+
 func TestMovePageLimitMovesItIntoPageLimitsKeepingEveryOtherByte(t *testing.T) {
 	tests := []struct {
 		name string

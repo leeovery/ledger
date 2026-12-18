@@ -30,6 +30,7 @@ func TestResearchReads(t *testing.T) {
 	}{
 		{golden: "list-research", args: []string{"list", "research"}},
 		{golden: "list-research.json", args: []string{"list", "Research", "--json"}},
+		{golden: "list-research", args: []string{"list", "r"}},
 		{golden: "show-R6", args: []string{"show", "R6"}},
 		{golden: "show-R6.json", args: []string{"show", "R6", "--json"}},
 		{golden: "show-R1", args: []string{"show", "R1"}},
@@ -85,7 +86,7 @@ func TestResearchReadsRefuse(t *testing.T) {
 		{"filters of entries", []string{"list", "research", "--unagreed", "--for", "Lee", "--status", "done"}, 2,
 			"ledger: --for, --status and --unagreed filter entries, not research reports\n"},
 		{"a report no file has", []string{"show", "R9"}, 1,
-			"ledger: R9: no such research report: no file in .ledger/research/ has a name starting 09-\n"},
+			"ledger: R9: no such research report: no file in .ledger/research/ is numbered 9\n"},
 		{"a report's id with a leading zero", []string{"show", "R06"}, 2,
 			"ledger: \"R06\" is not an id, such as D7k2mx or D12\n"},
 	}
@@ -100,5 +101,42 @@ func TestResearchReadsRefuse(t *testing.T) {
 					strings.Join(tt.args, " "), code, stdout, stderr, tt.code, tt.want)
 			}
 		})
+	}
+}
+
+func TestShowReportListsTheWithdrawnEntriesDrawingOnIt(t *testing.T) {
+	l := newLedger(t)
+	l.add(
+		dec("title", q("Hold the globe key"), "sources", `["R6"]`),
+		entry("withdraw", "by", q("Lee"), "said", said, "id", q("D1"), "why", q("Recorded too soon.")),
+	)
+
+	code, stdout, stderr := l.run(t.Context(), "", "show", "R6")
+
+	want := "drawn on by:\n  D1 2026-12-11, ipad, withdrawn: Hold the globe key\n"
+	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+		t.Errorf("ledger show R6 = %d, stderr %q, drawn on by D1, withdrawn:\n%s\nwant it to hold %q", code, stderr, stdout, want)
+	}
+}
+
+func TestShowOfAReportsIDFallsBackToAnOldIDWhereNoReportHasIt(t *testing.T) {
+	l := newLedger(t)
+	l.add(dec("title", q("One key"), "origin", `{"was":"R4","from":"fumi"}`))
+
+	code, stdout, stderr := l.run(t.Context(), "", "show", "R4")
+
+	if want := "R4 is the old id of D1\nD1 decision, "; code != 0 || stderr != "" || !strings.HasPrefix(stdout, want) {
+		t.Errorf("ledger show R4, with no report R4 and D1 once R4 = %d, stderr %q:\n%s\nwant it to start %q", code, stderr, stdout, want)
+	}
+}
+
+func TestShowOfAReportsIDPrefersTheReportToAnOldID(t *testing.T) {
+	l := newLedger(t)
+	l.add(dec("title", q("One key"), "origin", `{"was":"R6","from":"fumi"}`))
+
+	code, stdout, stderr := l.run(t.Context(), "", "show", "R6")
+
+	if want := "R6 research report, "; code != 0 || stderr != "" || !strings.HasPrefix(stdout, want) || strings.Contains(stdout, "old id") {
+		t.Errorf("ledger show R6, with report R6 and D1 once R6 = %d, stderr %q:\n%s\nwant the report alone, starting %q", code, stderr, stdout, want)
 	}
 }
