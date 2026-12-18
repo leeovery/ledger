@@ -23,8 +23,9 @@ func TestMigrationToFormat9MovesTheFormatOnAndChangesNothingElse(t *testing.T) {
 
 	r, err := migrate.Migrator{Git: newStager(), Migrations: migrate.Migrations()}.Migrate(t.Context(), p)
 
-	want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: "nothing to rewrite: format 9 adds a field and an entry, which no line holds yet", Brings: brings9}},
-		Changed: []string{settings.File}}
+	did := "rewrote no committed line: nothing in the log needed it"
+	want := migrate.Report{From: 8, To: 9, Applied: []migrate.Applied{{To: 9, Did: did, Brings: brings9}},
+		Changed: []string{settings.File}, OneOff: &migrate.OneOff{}}
 	if err != nil || !reflect.DeepEqual(r, want) {
 		t.Fatalf("Migrate() of a format 8 record = %+v, %v; want %+v", r, err, want)
 	}

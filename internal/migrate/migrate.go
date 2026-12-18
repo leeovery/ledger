@@ -49,7 +49,41 @@ type Report struct {
 	// is migrated, and its files are left to stage by hand. Nil where git
 	// staged them, or nothing was written.
 	Unstaged error
+	// OneOff is where format 9's one-off rewrite of committed lines stands,
+	// where the record's move reached it; nil where it didn't.
+	OneOff *OneOff
+	// Leftover is whether, the record at format 9 or later already, format
+	// 9's worksheet is left over, as a teammate's is once a pull brings the
+	// migration in: to delete, as LeftoverWorksheet says.
+	Leftover bool
 }
+
+// OneOff is where format 9's one-off rewrite of the log's committed lines
+// stands (D55v7q): the items its worksheet leaves to fill in, each a line of
+// the log, whether this run wrote the worksheet, and of its items, how
+// many it added to one written before, and how many it moved to the line
+// they stand on now, every answer there kept; or none, once it has
+// rewritten the lines, as many as Rewrote, and the record moved on to
+// format 9. Until then, the record stays at format 8.
+type OneOff struct {
+	Left    []Item
+	Wrote   bool
+	Added   int
+	Moved   int
+	Rewrote int
+}
+
+// Waits reports whether the one-off waits on its worksheet, so the record
+// stays at format 8.
+func (o OneOff) Waits() bool { return len(o.Left) > 0 }
+
+// Rewrites reports whether the one-off rewrote committed lines, as a move
+// that reached it and found none to rewrite didn't: false for none.
+func (o *OneOff) Rewrites() bool { return o != nil && o.Rewrote > 0 }
+
+// Waits reports whether the move waits on format 9's worksheet, so the
+// record stays at format 8, or moved to it alone.
+func (r Report) Waits() bool { return r.OneOff != nil && r.OneOff.Waits() }
 
 // Migrate applies each migration from the record's format up to the one
 // this Ledger writes, p's Writes, in order, in memory; replays the log they
@@ -60,7 +94,14 @@ type Report struct {
 // under it. Once written, it stages every file it wrote or removed, a move
 // as both, and commits nothing (D123); where git can't stage them, the
 // record is still migrated, and Unstaged says why. A record of this
-// Ledger's format is left as it is; a newer one is refused.
+// Ledger's format is left as it is; a newer one is refused. A move across
+// format 9 also makes that format's one-off rewrite of committed lines, with
+// git and the worksheet Worksheet9 (D55v7q): until nothing is left to fill
+// in, it moves the record to format 8 and no further, writing the worksheet
+// where there is none, or adding what the log asks that it lacks, which it
+// keeps out of git by the repository's own exclude file; once nothing is,
+// it rewrites the lines and deletes the worksheet, staging its removal
+// where git holds it, as OneOff says.
 func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error) {
 	var r Report
 	var removed []string
@@ -69,14 +110,24 @@ func (m Migrator) Migrate(ctx context.Context, p project.Project) (Report, error
 		r, removed, err = m.migrate(ctx, p)
 		return err
 	})
-	if err != nil || r.From == r.To {
+	if err != nil {
 		return r, err
+	}
+	if r.Waits() {
+		if err := p.Git(m.Git).Exclude(ctx, Worksheet9); err != nil {
+			return r, fmt.Errorf("keep %s out of git: %w", Worksheet9, err)
+		}
+	}
+	if r.From == r.To {
+		return r, nil
 	}
 	r.Unstaged = m.stage(ctx, p, r.Changed, removed)
 	return r, nil
 }
 
-// migrate is Migrate under the log's lock, with the files it removed.
+// migrate is Migrate under the log's lock, with the files it removed. A
+// move across format 9 waits on that format's one-off rewrite of committed
+// lines, as moveAcross says.
 func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []string, error) {
 	text, s, err := p.CurrentSettings()
 	if err != nil {
@@ -88,32 +139,142 @@ func (m Migrator) migrate(ctx context.Context, p project.Project) (Report, []str
 		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
 	if len(steps) == 0 {
-		return Report{From: from, To: from}, nil, nil
+		leftover, err := leftoverAt(p.Root, from)
+		return Report{From: from, To: from, Leftover: leftover}, nil, err
 	}
 	before, parts, err := readParts(m.working(ctx, p), steps, text)
 	if err != nil {
 		return Report{}, nil, err
 	}
-	after, applied, err := moveOn(before, parts, steps, from, to)
+	mv := move{p: p, before: before, from: from, to: to}
+	if mv.after, mv.applied, err = moveOn(before, parts, steps, from, to); err != nil {
+		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
+	}
+	if CrossesRewrite(from, to) {
+		if mv, err = m.moveAcross(ctx, mv, parts, steps); err != nil {
+			return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
+		}
+	}
+	return m.write(ctx, mv)
+}
+
+// move is a migration of the record in p planned in memory: the texts of
+// the files it read, before, and as it leaves them, after; the formats from
+// and to; each migration applied; where it crosses format 9, where that
+// format's one-off stands; and the worksheet's change, a file to write or
+// remove, where it changes it.
+type move struct {
+	p       project.Project
+	before  Texts
+	after   migrated
+	from    int
+	to      int
+	applied []Applied
+	oneOff  *OneOff
+	sheet   *atomicfile.File
+}
+
+// moveAcross is mv, a move across format 9, once that format's one-off
+// rewrite of committed lines is planned (D55v7q): where nothing is left to
+// fill in, the log rewritten and the worksheet, where there is one, gone;
+// otherwise, the record moved only to format 8, the items left named, and
+// the worksheet written, where there was none. parts and steps are those
+// mv was planned by.
+func (m Migrator) moveAcross(ctx context.Context, mv move, parts map[Part][]string, steps []Migration) (move, error) {
+	rw, err := m.rewrite(ctx, mv.p, mv.after.texts[record.LogPath])
+	if err != nil {
+		return move{}, err
+	}
+	sheetAt := at(mv.p.Root, Worksheet9)
+	if len(rw.left) == 0 {
+		mv.after.texts[record.LogPath] = rw.log
+		mv.applied = withDid(mv.applied, RewriteFormat, rw.did)
+		mv.oneOff = &OneOff{Rewrote: rw.lines}
+		if rw.sheeted {
+			mv.sheet = &atomicfile.File{Path: sheetAt, Remove: true}
+		}
+		return mv, nil
+	}
+	mv.oneOff = &OneOff{Left: rw.left, Wrote: rw.sheet != nil, Added: rw.added, Moved: rw.moved}
+	if rw.sheet != nil {
+		mv.sheet = &atomicfile.File{Path: sheetAt, Data: rw.sheet, Perm: atomicfile.PermOf(sheetAt)}
+	}
+	mv.to = max(mv.from, RewriteFormat-1)
+	toEight := slices.DeleteFunc(slices.Clone(steps), func(s Migration) bool { return s.To > mv.to })
+	if mv.after, mv.applied, err = moveOn(mv.before, parts, toEight, mv.from, mv.to); err != nil {
+		return move{}, err
+	}
+	return mv, nil
+}
+
+// rewrite plans format 9's one-off over log, the log as format 8 leaves it,
+// in the project p, with the worksheet it finds there, if any.
+func (m Migrator) rewrite(ctx context.Context, p project.Project, log []byte) (rewrite, error) {
+	specs, err := p.Specs(ctx)
+	if err != nil {
+		return rewrite{}, err
+	}
+	sheet, err := os.ReadFile(at(p.Root, Worksheet9))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return rewrite{}, err
+	}
+	o := oneOff{repo: p.Git(m.Git), ks: p.Rules().Kinds, cited: func(id record.ID) bool { return len(specs.Citing(id)) > 0 }}
+	return o.plan(ctx, log, sheet)
+}
+
+// withDid is applied with what the migration to format to did said as did.
+func withDid(applied []Applied, to int, did string) []Applied {
+	out := slices.Clone(applied)
+	for i := range out {
+		if out[i].To == to {
+			out[i].Did = did
+		}
+	}
+	return out
+}
+
+// write writes mv: where it moves the record on, its log must load, and
+// every file it changed is written together, the worksheet's change last;
+// where it doesn't, the worksheet's change alone. It gives what it did,
+// and the files it removed to stage the removal of, the worksheet among
+// them where it removed it, as one staged by hand is left out of the
+// commit.
+func (m Migrator) write(ctx context.Context, mv move) (Report, []string, error) {
+	r := Report{From: mv.from, To: mv.to, OneOff: mv.oneOff}
+	if mv.from == mv.to {
+		if mv.sheet == nil {
+			return r, nil, nil
+		}
+		if err := writeAll([]atomicfile.File{*mv.sheet}); err != nil {
+			return Report{}, nil, fmt.Errorf("write %s: %w", Worksheet9, err)
+		}
+		return r, nil, nil
+	}
+	p := mv.p
+	if err := replays(p, mv.after.texts, mv.from, mv.to); err != nil {
+		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
+	}
+	untracked, err := m.untrackedMoves(ctx, p, mv.after.movedFrom)
 	if err != nil {
 		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
 	}
-	if err := replays(p, after.texts, from, to); err != nil {
-		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
+	files := changed(p.Root, mv.before, mv.after)
+	if mv.sheet != nil {
+		files = append(files, *mv.sheet)
 	}
-	untracked, err := m.untrackedMoves(ctx, p, after.movedFrom)
-	if err != nil {
-		return Report{}, nil, fmt.Errorf("%w; nothing was written", err)
-	}
-	if err := writeAll(changed(p.Root, before, after)); err != nil {
+	if err := writeAll(files); err != nil {
 		return Report{}, nil, fmt.Errorf("write the migrated record: %w", err)
 	}
-	writes, removes := changedPaths(before, after)
+	writes, removes := changedPaths(mv.before, mv.after)
 	tracked := func(files []string) []string {
 		return slices.DeleteFunc(files, func(f string) bool { return slices.Contains(untracked, f) })
 	}
 	writes, removes = tracked(writes), tracked(removes)
-	return Report{From: from, To: to, Applied: applied, Changed: slices.Concat(writes, removes, []string{settings.File})}, removes, nil
+	r.Applied, r.Changed = mv.applied, slices.Concat(writes, removes, []string{settings.File})
+	if mv.sheet != nil && mv.sheet.Remove {
+		removes = append(removes, Worksheet9)
+	}
+	return r, removes, nil
 }
 
 // untrackedMoves are the files the migrations moved, movedFrom giving the
