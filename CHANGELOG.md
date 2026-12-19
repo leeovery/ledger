@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-19
+
+Format 9 lets entries name code by the commits it was built or read at, and moves the record there with a one-off migration.
+
+💥 Breaking
+- The record moves to format 9, and the migration rewrites committed log lines once — run `ledger migrate`, have Claude fill in `.ledger/migrate-9.toml`, run it again and commit; until then every commit is refused and the record stays at format 8.
+- Branches made before format 7 can't come across format 9 — start them again from the default branch.
+- Code paths in `evidence` are now named in `commits` instead; the migration moves them for you.
+- A merge of more than one branch at once, as `git merge a b` makes, is refused — merge one branch at a time.
+- A commit that moves the format back, such as from 9 to 8, is refused — put `format = 9` back.
+- Two branches that each ran the format 9 migration can't merge — undo the merge and start the branch again from the default branch.
+
+✨ Added
+- `ledger agent tidy` — Claude sorts a project's existing docs in one pass, and nothing moves until you agree the proposal.
+- A `commits` field on decisions, findings, experiments, progress entries and notes — `ledger add` stores each as a full hash and refuses one the repository doesn't hold, and `ledger show` prints the first 12 characters.
+- A moved entry records that a file, folder or commit an entry cites has moved — `ledger show` prints where each is now with "moved from" beside it, and `--json` adds a `moved` map.
+- `ledger check` reports commits the repository doesn't hold, and a sign-off or scrapping whose commit holds none of its specs — it never blocks a commit.
+- `ledger check` offers the moved entry to add where git saw an evidence file renamed.
+- `ledger list research` lists research reports by id, path and title, and `ledger show R4` shows the entries and specs drawing on one.
+- `ledger check` and `ledger migrate` report a format 9 worksheet left over once the record is at format 9.
+- When a merge or rebase across the migration keeps a line twice, the check says which to keep and how to mend it.
+
+🔧 Changed
+- A doc registered in `pages` has no size limit unless `page_limits` sets one — Ledger's own pages keep theirs.
+- A refused change to a frozen file says how to change it on purpose, and a built spec's refusal says it never changes.
+- The practice and setup guide now cover catching the record up, evidence by path and code by commits, and offer a tidy after setup.
+
+🐛 Fixed
+- Claude can no longer keep or withdraw a person's question, finding or experiment — it keeps or withdraws only an entry of its own that no one agreed.
+
 ## [0.9.0] - 2026-12-17
 
 Run the same check on GitHub that runs on your machine, on every pull request.
