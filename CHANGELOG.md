@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-20
+
+Session-start hook now fits within Claude Code's output cap, so Claude sees what goes where in full at every session start.
+
+✨ Added
+- "What goes where" opens the practice — the talk goes in today's session file, and decisions are recorded as the talk converges.
+
+🔧 Changed
+- The session-start hook prints the summary and only the practice's opening, then sends Claude to run `ledger agent` for the rest — `ledger agent` still prints the summary and the whole practice.
+- The session-start hook output is capped at 8,000 bytes — a long summary lists fewer questions and ids, says how many it left out, and past that is cut at a line.
+- The practice no longer tells Claude to record whenever something settles — decisions lock in as the talk converges, and ideas set aside for later become open questions.
+
 ## [0.10.0] - 2026-12-19
 
 Format 9 lets entries name code by the commits it was built or read at, and moves the record there with a one-off migration.
