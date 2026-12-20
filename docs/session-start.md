@@ -34,7 +34,7 @@ The opening of the practice follows, under `# How to keep the record`, then a li
 - The session-start hook fires when you start a new session, after a `/clear`, and after a compaction.
 - A session resumed with `--resume` or `--continue` gets no summary.
 - Claude sees what waits on Sam, and reads the whole practice, before the first reply.
-- In the session that sets Ledger up, `ledger setup` has Claude run `ledger agent` itself, so Claude learns the practice there and then.
+- In the session that sets Ledger up, `ledger setup` has Claude run `ledger agent` itself.
 - In a folder not set up for Ledger, the session-start hook prints nothing.
 
 ## What the summary says
@@ -52,18 +52,18 @@ The opening of the practice follows, under `# How to keep the record`, then a li
 | `live specs` | The count, then every spec in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
 
-In the summary above, `affected: E8493a` means E8493a relies on F8pyr6, which F6qmwc has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If the config entry for a git hook is missing, the summary says so, with the fix:
+In the summary above, `affected: E8493a` means E8493a relies on F8pyr6, which F6qmwc has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If a git hook is missing, the summary says so, with the fix:
 
 ```text
 git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push isn't in git's config; run ledger init
 ```
 
-The summary says the same of the Claude Code setup: a hook missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section. Each line names `ledger init` as the fix, and Claude runs it without asking you. In a project you copied the record into, run `ledger init` to add the hook.
+The summary says the same of the Claude Code setup: a hook missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section. Each line names `ledger init` as the fix, which Claude runs without asking. In a project you copied the record into, run `ledger init` to add the hook.
 
 ## Good to know
 
-- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out.
-- The practice lives in the binary, so upgrading Ledger updates it in every project.
+- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. Past that, the hook cuts the summary at a line, and `ledger agent` prints the rest.
+- The practice lives in the binary, so an upgrade reaches every project.
 - `ledger agent` runs to about 150 lines, most of them the practice. Each open question for Sam adds a line, up to ten, and each live spec adds one.
 - Claude shortens a page past its limit, and never raises it with you.
 - If Ledger can't read the record, the error takes the place of the summary, and the rest still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).

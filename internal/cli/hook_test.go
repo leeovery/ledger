@@ -105,6 +105,24 @@ func TestHookSessionStartPrintsAgentsSummaryThenOnlyThePracticesOpening(t *testi
 	}
 }
 
+// The format note, the opening and the pointer are never cut, so the
+// summary gets only what they leave of the budget. The older record locked
+// here gives the longest format note.
+func TestWhatTheHookNeverCutsTakesUnderHalfItsBudget(t *testing.T) {
+	l := olderLockedHere(t)
+
+	_, stdout, _ := l.run(t.Context(), "", "hook", "session-start")
+
+	at := strings.Index(stdout, "\n.ledger.toml: the record is format ")
+	if at < 0 || !strings.HasSuffix(stdout, startOf("Lee")) {
+		t.Fatalf("ledger hook session-start of an older record locked here:\n%s\nwant the format note, then the opening and the pointer", stdout)
+	}
+	if uncut := len(stdout) - at - 1; uncut >= hookBudget/2 {
+		t.Errorf("ledger hook session-start never cuts %d bytes, the format note, the opening and the pointer; want under %d, half its budget, "+
+			"so the summary keeps room: shorten the practice's opening", uncut, hookBudget/2)
+	}
+}
+
 func TestHookSessionStartLeavesOutThePracticePastItsOpening(t *testing.T) {
 	l := newLedger(t)
 	history(l)
@@ -208,7 +226,7 @@ func TestHookSessionStartOnARecordThatWontReadSaysSoThenGivesThePractice(t *test
 }
 
 func TestABrokenRecordMidRebasePointsToBranches(t *testing.T) {
-	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice below, says\n"
+	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice, says\n"
 	tests := []struct {
 		name string
 		log  string

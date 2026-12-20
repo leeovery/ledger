@@ -99,12 +99,13 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 const pointer = "This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show."
 
 // rest is the practice after its opening, written for Claude, who reads
-// it whole in what ledger agent prints. Its examples are entries ledger add accepts, in order, on a record holding
-// D7k2mx and Q3vb8n of the person at the keyboard, Claude's call D4hq9r,
-// open question Q9fz2c, finding F5tw7p, experiment E8mj3d designed but not
-// run, the contact counsel, and Dana, one of the people, whose session file
-// for today has the heading billing; in a repository holding the commits
-// they name, docs/billing.md and .ledger/history/billing.md.
+// it whole in what ledger agent prints. Its examples are entries ledger
+// add accepts, in order, on a record holding D7k2mx and Q3vb8n of the
+// person at the keyboard, Claude's call D4hq9r, open question Q9fz2c,
+// finding F5tw7p, experiment E8mj3d designed but not run, the contact
+// counsel, and Dana, one of the people, whose session file for today has
+// the heading billing; in a repository holding the commits they name,
+// docs/billing.md and .ledger/history/billing.md.
 const rest = `## When the record needs migrating
 - Whenever the summary above or any ledger command names ` + "`ledger migrate`" + `, run it at once, before anything else. Do the next steps it prints, and commit.
 - Then run ` + "`ledger agent`" + ` again and reread the practice, which you read before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.

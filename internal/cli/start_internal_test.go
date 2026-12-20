@@ -17,7 +17,7 @@ func TestFirstIDsSaysHowManyItLeftOutAtEachLength(t *testing.T) {
 	}{
 		{"all of them", 3, "D2, D3, D4"},
 		{"two", 2, "3, the first 2: D2, D3; ledger affected lists them all"},
-		{"one", 1, "3, the first: D2; ledger affected lists them all"},
+		{"one", 1, "3, the first one: D2; ledger affected lists them all"},
 		{"none", 0, "3; ledger affected lists them all"},
 	}
 	for _, tt := range tests {
@@ -41,7 +41,7 @@ func TestFirstQuestionsListedSaysHowManyItLeftOutAtEachLength(t *testing.T) {
 		want  string
 	}{
 		{"all of them", 2, "open questions for Sarah Collins: 2, all below\n- Q1: Which key?\n- Q2: And on a keyboard without one?\n"},
-		{"one", 1, "open questions for Sarah Collins: 2, the first below\n- Q1: Which key?\n"},
+		{"one", 1, "open questions for Sarah Collins: 2, the first one below\n- Q1: Which key?\n"},
 		{"none", 0, "open questions for Sarah Collins: 2; ledger list question --open --for 'Sarah Collins' lists them all\n"},
 	}
 	for _, tt := range tests {

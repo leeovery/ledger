@@ -119,10 +119,10 @@ func firstIDs(list []record.ID, first int, command string) string {
 }
 
 // firstOf words how many of a list of total are shown, first of them, at
-// least one: "19, the first 10", or "19, the first" where it is one.
+// least one: "19, the first 10", or "19, the first one".
 func firstOf(total, first int) string {
 	if first == 1 {
-		return fmt.Sprintf("%d, the first", total)
+		return fmt.Sprintf("%d, the first one", total)
 	}
 	return fmt.Sprintf("%d, the first %d", total, first)
 }

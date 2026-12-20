@@ -16,7 +16,7 @@ ledger: the index: .ledger.toml: the record is format 10, newer than this Ledger
 fix: upgrade Ledger
 ```
 
-`ledger agent` and the session-start hook still run, and exit 0. They print the same words in place of where the record stands, then the practice. The guard still refuses an edit of the log.
+`ledger agent` and the session-start hook still run, and exit 0. Both print the same words in place of where the record stands. Then `ledger agent` prints the whole practice, and the hook prints only its opening and a line sending Claude to `ledger agent`. The guard still refuses an edit of the log.
 
 ## Cause: someone migrated with a newer Ledger
 

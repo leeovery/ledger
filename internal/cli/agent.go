@@ -99,16 +99,16 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	case errors.Is(err, project.ErrSettingsElsewhere):
 		return settingsElsewhere(ctx, deps, err)
 	case isNewer:
-		return unsummed(writeInstead, newer), nil
+		return unsummedBriefing(writeInstead, newer), nil
 	case err != nil:
-		return unreadable(err), nil
+		return unreadableBriefing(err), nil
 	}
 	lock, err := lockIfOlder(ctx, deps, p)
 	if err != nil {
-		return unreadable(err), nil
+		return unreadableBriefing(err), nil
 	}
 	if err := p.Readable(lock); err != nil {
-		return unsummed(writeOlder, err), nil
+		return unsummedBriefing(writeOlder, err), nil
 	}
 	repo := p.Git(deps.Git)
 	hooks, err := githooks.Read(ctx, repo)
@@ -121,10 +121,10 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	}
 	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: true, me: me, kinds: p.Rules().Kinds}
 	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
-		b.summary = whole(func(out *lines) { writeUnreadable(out, err) })
+		b.summary = summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) })
 	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
 		rebasing := rebasingIn(ctx, repo)
-		b.summary = whole(func(out *lines) {
+		b.summary = summaryWithNoLists(func(out *lines) {
 			writeUnreadable(out, err)
 			if rebasing {
 				writeRebasing(out)
@@ -141,29 +141,29 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	return b, nil
 }
 
-// unreadable is the briefing where the settings, or the lock on the
+// unreadableBriefing is the briefing where the settings, or the lock on the
 // record, can't be read: why, alone, as there are no people to word the
 // practice for.
-func unreadable(err error) briefing {
-	return briefing{summary: whole(func(out *lines) { writeUnreadable(out, err) }), format: nothing}
+func unreadableBriefing(err error) briefing {
+	return briefing{summary: summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) }), format: noFormatNote}
 }
 
-// unsummed is the briefing where the record is at a format this Ledger
+// unsummedBriefing is the briefing where the record is at a format this Ledger
 // doesn't read: why, as say words err, in place of the summary, then the
 // practice, spoken to no one the record knows.
-func unsummed(say func(out *lines, err error), err error) briefing {
-	return briefing{summary: whole(func(out *lines) { say(out, err) }), format: nothing, practice: true, kinds: record.DefaultKinds()}
+func unsummedBriefing(say func(out *lines, err error), err error) briefing {
+	return briefing{summary: summaryWithNoLists(func(out *lines) { say(out, err) }), format: noFormatNote, practice: true, kinds: record.DefaultKinds()}
 }
 
-// whole is a summary holding no list, written the same whatever the first
+// summaryWithNoLists is a summary holding no list, written the same whatever the first
 // of each list it is given.
-func whole(write func(out *lines)) func(out *lines, first int) {
+func summaryWithNoLists(write func(out *lines)) func(out *lines, first int) {
 	return func(out *lines, _ int) { write(out) }
 }
 
-// nothing writes nothing: the record's format where there is nothing to
-// say of it.
-func nothing(*lines) {}
+// noFormatNote is the format note of a briefing with nothing to say of
+// the record's format.
+func noFormatNote(*lines) {}
 
 // keyboard is the machine's person: their id in git's config, "" for none,
 // and whether they're one of the people; or, where git's config holds a
@@ -251,12 +251,12 @@ func settingsElsewhere(ctx context.Context, deps Deps, elsewhere error) (briefin
 		return briefing{}, err
 	}
 	rebasing := rebasingIn(ctx, p.Git(deps.Git))
-	return briefing{summary: whole(func(out *lines) {
+	return briefing{summary: summaryWithNoLists(func(out *lines) {
 		writeInstead(out, elsewhere)
 		if rebasing {
 			out.say("a rebase is under way: finish it, or abort it with git rebase --abort, then follow the fix above")
 		}
-	}), format: nothing}, nil
+	}), format: noFormatNote}, nil
 }
 
 // writeInstead says, where the summary would be, why the record can't be
@@ -299,7 +299,7 @@ func rebasingIn(ctx context.Context, repo git.Repo) bool {
 // writeRebasing says a rebase is under way, and to finish it before
 // mending the log, as the practice's Branches part tells.
 func writeRebasing(out *lines) {
-	out.say("a rebase is under way: finish it, then mend the log as Branches, in the practice below, says")
+	out.say("a rebase is under way: finish it, then mend the log as Branches, in the practice, says")
 }
 
 // standingView is what the summary shows: where the record is locked on

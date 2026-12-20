@@ -17,7 +17,8 @@ $ git commit -m "Fix the invoice total"
 
 A few things still run:
 
-- `ledger agent` and the session-start hook, which print that refusal in place of where the record stands, then the practice;
+- `ledger agent`, which prints that refusal in place of where the record stands, then the whole practice;
+- the session-start hook, which prints the refusal, then the opening of the practice and a line sending Claude to `ledger agent`;
 - `ledger migrate`, `ledger init`, `ledger setup` and `ledger key`, as before;
 - the filter, so git still reads and stores an encrypted record.
 
