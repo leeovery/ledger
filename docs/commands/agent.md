@@ -1,6 +1,6 @@
 # `ledger agent`: what Claude reads at each session start
 
-`ledger agent` prints where the record stands, then how to keep it. The session-start hook prints the same text, so Claude reads it without being asked. The hook fires at each new session, after a `/clear` and after a compaction, but not on a resumed session.
+`ledger agent` prints where the record stands, then how to keep it. The session-start hook prints the summary and the opening of the practice, then tells Claude to run `ledger agent` and read the rest. The hook fires at each new session, after a `/clear` and after a compaction, but not on a resumed session.
 
 ## Example
 
@@ -56,6 +56,7 @@ The summary says:
 
 The practice follows. It covers:
 
+- what goes where: the talk in today's session file, and decisions in the record as the talk converges;
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
 - when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;

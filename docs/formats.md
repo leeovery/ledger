@@ -24,7 +24,7 @@ This Ledger writes format 9. A record set up by an earlier Ledger is at a format
 
 If a teammate migrates the record with a newer Ledger, your Ledger stops:
 
-- `ledger agent` and the session-start hook print the reason in place of the summary, then the practice, and exit 0;
+- `ledger agent` and the session-start hook print the reason in place of the summary, then the practice or its opening, and exit 0;
 - the guard still refuses an edit of the log;
 - every commit and push stops, whatever it holds;
 - every other command but `ledger setup` and `ledger init` refuses, reads and `ledger check` included.

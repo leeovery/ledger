@@ -693,7 +693,7 @@ func TestTheSummaryOfAnOlderRecordSaysOnlyToMigrate(t *testing.T) {
 	}
 }
 
-func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePractice(t *testing.T) {
+func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePracticesOpening(t *testing.T) {
 	tests := []struct {
 		name     string
 		settings string
@@ -708,9 +708,10 @@ func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePractice(t *testing
 
 			code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
-			want := "# Where the record stands\n.ledger.toml: the record is format 10, newer than this Ledger, which knows format 9 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n\n# How to keep the record\n"
-			if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "Don't ask the person at the keyboard first") || stderr != "" {
-				t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0, opening %q, the practice worded for the person at the keyboard", code, stdout, stderr, want)
+			want := "# Where the record stands\n.ledger.toml: the record is format 10, newer than this Ledger, which knows format 9 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n" +
+				startOf("")
+			if code != 0 || stdout != want || stderr != "" {
+				t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0 and %q, the opening worded for no one the record knows", code, stdout, stderr, want)
 			}
 		})
 	}

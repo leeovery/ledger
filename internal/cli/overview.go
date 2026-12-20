@@ -54,7 +54,7 @@ func writeOverview(w io.Writer, o record.Overview, people record.People, joining
 		out.say("%s: %s", a.Area, summaryCounts(a.Parts))
 	}
 	out.say("")
-	writeWaiting(out, o.Waiting, questionIDs, joining)
+	writeWaiting(out, o.Waiting, questionIDs, joining, firstListed)
 	return out.err
 }
 
@@ -78,40 +78,53 @@ func summaryCounts(parts []record.SummaryPart) string {
 	return strings.Join(counts, ", ")
 }
 
-// firstWaiting is how many of Claude's calls, and of the affected entries,
-// the summary and the overview list by id, so neither line runs to hundreds.
-const firstWaiting = 10
+// firstListed is how many of each long list the summary and the overview
+// show: the open questions for the person at the keyboard, Claude's calls
+// and the affected entries, so the summary stays under about a page and no
+// line runs to hundreds.
+const firstListed = 10
 
 // writeWaiting shows what waits on the person at the keyboard, by their bare
 // name, even where they have left, which the summary says: their open
 // questions, as questions words them, then the calls their sessions made and
-// what is affected, by id. Where the machine's person isn't one of the
-// people, it says nothing waits on anyone, and then joining, how they join,
-// where it is given; "" where that is said already.
-func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Waiting), joining string) {
+// what is affected, by id, the first of each by first. Where the machine's
+// person isn't one of the people, it says nothing waits on anyone, and then
+// joining, how they join, where it is given; "" where that is said already.
+func writeWaiting(out *lines, w record.Waiting, questions func(*lines, record.Waiting), joining string, first int) {
 	if w.On == "" {
 		noOne := "waiting on: no one, as this machine's person isn't one of the people"
 		if joining != "" {
 			noOne += "; " + joining
 		}
 		out.say("%s", noOne)
-		out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), "ledger affected"))
+		out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), first, "ledger affected"))
 		return
 	}
 	out.say("waiting on %s:", out.people.Label(string(w.On)))
 	questions(out, w)
-	out.say("Claude's calls from their sessions, not agreed: %s", firstIDs(record.IDsOf(w.Calls), "ledger list --unagreed"))
-	out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), "ledger affected"))
+	out.say("Claude's calls from their sessions, not agreed: %s", firstIDs(record.IDsOf(w.Calls), first, "ledger list --unagreed"))
+	out.say("affected: %s", firstIDs(record.AffectedIDs(w.Affected), first, "ledger affected"))
 }
 
-// firstIDs words ids as a list, or none; past firstWaiting of them, as their
-// count, the first of them, and the command that lists them all.
-func firstIDs(list []record.ID, command string) string {
-	if len(list) <= firstWaiting {
+// firstIDs words ids as a list, or none; past first of them, as their
+// count, the first of them, if any, and the command that lists them all.
+func firstIDs(list []record.ID, first int, command string) string {
+	switch {
+	case len(list) <= first:
 		return idList(list)
+	case first == 0:
+		return fmt.Sprintf("%d; %s lists them all", len(list), command)
 	}
-	return fmt.Sprintf("%d, the first %d: %s; %s lists them all",
-		len(list), firstWaiting, strings.Join(ids(list[:firstWaiting]), ", "), command)
+	return fmt.Sprintf("%s: %s; %s lists them all", firstOf(len(list), first), strings.Join(ids(list[:first]), ", "), command)
+}
+
+// firstOf words how many of a list of total are shown, first of them, at
+// least one: "19, the first 10", or "19, the first" where it is one.
+func firstOf(total, first int) string {
+	if first == 1 {
+		return fmt.Sprintf("%d, the first", total)
+	}
+	return fmt.Sprintf("%d, the first %d", total, first)
 }
 
 // questionIDs words the open questions for the person at the keyboard by

@@ -36,6 +36,20 @@ func speaker(person string) []string {
 // reasons, knowns, statuses and the marker of Claude's call, come from the
 // record's own tables.
 func Practice(person string, kinds record.Kinds) string {
+	return replacer(person, kinds).Replace(opening + "\n" + rest)
+}
+
+// Opening is the practice's opening, spoken as Practice speaks it, then a
+// line sending Claude to ledger agent for the whole of it: what the
+// session-start hook prints, as Claude Code shows Claude only the start of
+// a hook's output past its cap.
+func Opening(person string, kinds record.Kinds) string {
+	return replacer(person, kinds).Replace(opening + "\n" + pointer + "\n")
+}
+
+// replacer fills the practice's placeholders for person and kinds, as
+// Practice says.
+func replacer(person string, kinds record.Kinds) *strings.Replacer {
 	var ids []string
 	for _, k := range kinds.All() {
 		ids = append(ids, fmt.Sprintf("%s %ss", k.Prefix, k.Name))
@@ -54,7 +68,7 @@ func Practice(person string, kinds record.Kinds) string {
 		"{running}", string(record.StatusRunning),
 		"{done}", string(record.StatusDone),
 		"{dropped}", string(record.StatusDropped),
-	)...).Replace(practice)
+	)...)
 }
 
 // words are a vocabulary's members as they are written.
@@ -66,18 +80,32 @@ func words[W ~string](members []W) []string {
 	return out
 }
 
-// practice is written for Claude, who reads it at every session's start.
-// Its examples are entries ledger add accepts, in order, on a record holding
+// opening is the start of the practice: what goes where, which every
+// session start shows Claude whole. It names no one and gives no example,
+// so it shapes the talk as little as it can (D7p9df).
+const opening = `# How to keep the record
+
+The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/, the session files; people.toml, the people and contacts; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {keyboard}The project has no owner: its people are equals.
+
+## What goes where
+- Today's session file keeps the talk, written as it goes, at convenient points rather than every turn: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
+- Having the tools to record decisions is no reason to record one as you go. Decisions lock in as the talk converges. Read its frame, not only its words: while something is still being shaped, what's said about it is part of the shaping, however firmly it's put. That holds for your own calls as much as anyone's.
+- Some things settle early, and are decisions from then. A change of mind later doesn't make recording them wrong: it's a new entry.
+- A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
+- In the chat, talk about the product, and say what was recorded in a line, never a list.
+`
+
+// pointer follows the opening where the session-start hook prints it.
+const pointer = "This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show."
+
+// rest is the practice after its opening, written for Claude, who reads
+// it whole in what ledger agent prints. Its examples are entries ledger add accepts, in order, on a record holding
 // D7k2mx and Q3vb8n of the person at the keyboard, Claude's call D4hq9r,
 // open question Q9fz2c, finding F5tw7p, experiment E8mj3d designed but not
 // run, the contact counsel, and Dana, one of the people, whose session file
 // for today has the heading billing; in a repository holding the commits
 // they name, docs/billing.md and .ledger/history/billing.md.
-const practice = `# How to keep the record
-
-The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/, the session files; people.toml, the people and contacts; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {keyboard}The project has no owner: its people are equals.
-
-## When the record needs migrating
+const rest = `## When the record needs migrating
 - Whenever the summary above or any ledger command names ` + "`ledger migrate`" + `, run it at once, before anything else. Do the next steps it prints, and commit.
 - Then run ` + "`ledger agent`" + ` again and reread the practice, which you read before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.
 - Don't ask {person} first: a migration is mechanical, and git can undo it.
@@ -95,7 +123,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Anyone may replace, update, keep or withdraw anyone's entry, by their own name, but never a person's, or one a person agreed, on your own: bring it to {person}, saying whose it was, as "Dana made this decision", without asking "are you sure?". A keep or withdrawal is by {person}, and a replacement or update by whoever's decision it is, as "Whose decision it is" says. Your own unagreed calls you keep or withdraw yourself.
 
 ## When to record
-- Talk freely, and record when something settles, not every turn: when {person} agrees it, not while it's being thought through. Leanings and open doubts go in today's session file. Before a compaction, flush whatever has settled.
+- Before a compaction, flush whatever has settled.
 - Pull before you record, so you build on what others pushed.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 - Commit each change to the record as soon as it's made, naming its files and never staging everything, then push: another session may be working in the same checkout, and anything left uncommitted can be swept into its commit.
@@ -129,7 +157,7 @@ Each page has one job.
 - now.md's first line under its heading is the project's phase, such as shaping, design or build.
 - roadmap.md holds what the project might build, once it has such things, in two sections. Next is the decided work queued, piece by piece in the order it is to be built. Later is what's possible: open questions, and decisions not yet scheduled.
 - Each line in roadmap.md cites its decision or question. When work on an item starts, the item leaves roadmap.md for now.md. An item dropped from Later leaves roadmap.md too. Nothing is on both pages.
-- An idea not yet a thread is an open question, never a line in now.md.
+- An idea set aside for later is an open question, never a line in now.md.
 - The order of one piece of work's own steps belongs in its spec. No page lists what's done or holds history: the record, the session files and specs/built/ keep it.
 - glossary.md keeps one meaning a word.
 - pages, in .ledger.toml, registers the project's own docs as pages, as pages = ["docs/*.md"]. The check holds such a doc only to the ids it cites, never to whether it is current. So a doc resting on decisions cites them, and a decision replaced later names the doc's lines to change.

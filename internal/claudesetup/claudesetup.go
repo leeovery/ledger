@@ -33,7 +33,7 @@ const Section = Heading + `
 
 The design record is kept with Ledger, in ` + "`" + project.Dir + "/`" + `.
 
-- ` + "`ledger agent`" + ` prints how to keep it; the session-start hook prints the same at each start and after each compaction.
+- ` + "`ledger agent`" + ` prints how to keep it. The session-start hook prints where the record stands at each start and after each compaction, and sends Claude to ` + "`ledger agent`" + ` for the rest.
 - Only ` + "`ledger add`" + ` writes the record. Never edit ` + "`" + project.LogPath + "`" + `.
 `
 

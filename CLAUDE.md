@@ -6,7 +6,7 @@ It replaces the copies of the design record in f8x, Ferry, Tempus, Nod and Fumi 
 
 Ledger is built and released (0.1.0, 12 Dec). It records its own design in `.ledger/`, with itself, since the same day.
 
-This file is re-read after every compaction, and the session-start hook prints `ledger agent`, which teaches how to keep the record. So the map of where things are lives here, and the practice doesn't.
+This file is re-read after every compaction, and the session-start hook prints where the record stands and sends Claude to `ledger agent`, which teaches how to keep the record. So the map of where things are lives here, and the practice doesn't.
 
 ## Where things are
 
@@ -101,5 +101,5 @@ None of this is fixed. When something is hard to find or doesn't fit, change the
 
 The design record is kept with Ledger, in `.ledger/`.
 
-- `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.
+- `ledger agent` prints how to keep it. The session-start hook prints where the record stands at each start and after each compaction, and sends Claude to `ledger agent` for the rest.
 - Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.

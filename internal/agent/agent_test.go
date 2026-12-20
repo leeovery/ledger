@@ -888,19 +888,65 @@ func TestBriefWithNoSessionFileSaysThereIsNothingToRead(t *testing.T) {
 	}
 }
 
-func TestPracticeRecordsOnAgreementOnly(t *testing.T) {
+// whatGoesWhere is the practice's first section, as D7p9df words it.
+const whatGoesWhere = `## What goes where
+- Today's session file keeps the talk, written as it goes, at convenient points rather than every turn: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
+- Having the tools to record decisions is no reason to record one as you go. Decisions lock in as the talk converges. Read its frame, not only its words: while something is still being shaped, what's said about it is part of the shaping, however firmly it's put. That holds for your own calls as much as anyone's.
+- Some things settle early, and are decisions from then. A change of mind later doesn't make recording them wrong: it's a new entry.
+- A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
+- In the chat, talk about the product, and say what was recorded in a line, never a list.
+`
+
+// pointer is the line after the practice's opening that sends Claude to
+// ledger agent for the rest (D7h2ug).
+const pointer = "This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show.\n"
+
+func TestPracticeOpensWithWhatGoesWhereRightAfterItsOpeningParagraph(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	opening := "# How to keep the record\n\nThe design record lives in .ledger/: "
+	_, after, ok := strings.Cut(got, "The project has no owner: its people are equals.\n\n")
+	if !strings.HasPrefix(got, opening) || !ok || !strings.HasPrefix(after, whatGoesWhere+"\n## When the record needs migrating\n") {
+		t.Errorf("Practice(Sam) =\n%s\nwant its opening paragraph, then %q as its first section", got, whatGoesWhere)
+	}
+}
+
+func TestWhatGoesWhereNamesNoOneAndGivesNoExample(t *testing.T) {
+	got := agent.Practice("Sam", record.DefaultKinds())
+
+	section := got[strings.Index(got, "## What goes where"):strings.Index(got, "## When the record needs migrating")]
+	if strings.Contains(section, "Sam") || strings.Contains(section, "such as") || strings.Contains(section, "for example") {
+		t.Errorf("Practice(Sam)'s What goes where names someone or gives an example:\n%s", section)
+	}
+}
+
+func TestPracticeFlushesBeforeACompactionAndKeepsAnIdeaForLaterAsAQuestion(t *testing.T) {
 	got := agent.Practice("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
-		"when Sam agrees it, not while it's being thought through. Leanings and open doubts go in today's session file.",
+		"## When to record\n- Before a compaction, flush whatever has settled.\n- Pull before you record",
+		"\n- An idea set aside for later is an open question, never a line in now.md.\n",
 		"It says only what Sam said or agreed to.",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Practice() never says %q", want)
+			t.Errorf("Practice(Sam) never says %q", want)
 		}
 	}
-	if strings.Contains(got, "still a position") || strings.Contains(got, "A hedge") {
-		t.Errorf("Practice() still lets a hedge or an \"I think\" count as a position:\n%s", got)
+	for _, gone := range []string{"Talk freely", "when Sam agrees it", "An idea not yet a thread", "still a position", "A hedge"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("Practice(Sam) still says %q:\n%s", gone, got)
+		}
+	}
+}
+
+func TestOpeningIsThePracticeUpToWhatGoesWhereThenSendsClaudeToLedgerAgent(t *testing.T) {
+	practice := agent.Practice("Sam", record.DefaultKinds())
+	start, _, _ := strings.Cut(practice, "## When the record needs migrating")
+
+	got := agent.Opening("Sam", record.DefaultKinds())
+
+	if want := start + pointer; got != want {
+		t.Errorf("Opening(Sam) =\n%s\nwant\n%s", got, want)
 	}
 }
 
