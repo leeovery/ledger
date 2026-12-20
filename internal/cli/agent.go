@@ -19,10 +19,6 @@ import (
 	"github.com/leeovery/ledger/internal/record"
 )
 
-// firstQuestions is how many of the open questions for the person at the
-// keyboard the summary lists, so it stays under about a page.
-const firstQuestions = 10
-
 // newAgentCommand is ledger agent, its summary opening the project by deps,
 // as it says the record's format itself, and the briefs it holds by reads.
 func newAgentCommand(deps, reads Deps) *cobra.Command {
@@ -32,11 +28,11 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off or Ledger's Claude Code setup incomplete, who is at the keyboard, or that they're still to join, who is waiting for access to an encrypted record, " +
 			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
-			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
+			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: what goes where, when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
 			"unless the record is locked on this machine, which can't migrate it. " +
-			"The session-start hook prints the same. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
+			"The session-start hook prints the summary and the practice's opening, What goes where, and sends Claude to ledger agent for the rest. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
 			"Three topics hold what a session rarely needs: ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
 			"and ledger agent tidy, on organising a project's existing docs in one pass.",
 		Args: cobra.NoArgs,
@@ -49,72 +45,125 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 }
 
 // writeBriefing prints what Claude reads at a session's start, for the
+// project the working folder is in, as readBriefing reads it: where the
+// record stands, listing the first firstListed of each list, then the
+// practice, whole. Its error is a folder not set up for Ledger, or a failure
+// to ask git or to write.
+func writeBriefing(ctx context.Context, deps Deps) error {
+	b, err := readBriefing(ctx, deps)
+	if err != nil {
+		return err
+	}
+	out := &lines{w: deps.Out}
+	b.summary(out, firstListed)
+	b.format(out)
+	if b.practice {
+		writePractice(out, b.me, b.kinds)
+	}
+	return out.err
+}
+
+// briefing is what Claude reads at a session's start, read once, to be
+// written at whatever length its reader takes: the summary, listing the
+// first of each list it is given; the record's format, where only a record
+// locked here is summed up at an older one; and, where the practice
+// follows, whom it speaks to and with which kinds of entry.
+type briefing struct {
+	summary  func(out *lines, first int)
+	format   func(out *lines)
+	practice bool
+	me       keyboard
+	kinds    record.Kinds
+}
+
+// readBriefing reads what Claude reads at a session's start, for the
 // project the working folder is in: where the record stands, then the
 // practice. Where the record doesn't load, it says why in place of where it
-// stands, and still prints the practice, so the session learns both; where
+// stands, and still gives the practice, so the session learns both; where
 // the settings don't, there are no people to word the practice for, so it
 // says why alone. Where the log holds lines from before format 7, it says
 // so in place of where the record stands, as a check does. Where the
 // record's format is newer than this Ledger knows, or older, it says so,
-// and only that, in place of where the record stands, then prints the
+// and only that, in place of where the record stands, then gives the
 // practice; but a record locked on this machine, which
 // can't migrate it, is summed up as far as it opens, with no onboarding and
 // no way to access but its migration, which it says after. Where git holds
 // settings the working tree doesn't, it says so, and what to do, alone. Its
-// error is a folder not set up for Ledger, or a failure to ask git or to
-// write.
-func writeBriefing(ctx context.Context, deps Deps) error {
-	out := &lines{w: deps.Out}
+// error is a folder not set up for Ledger, or a failure to ask git.
+func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	p, err := deps.Open(ctx)
 	newer, isNewer := errors.AsType[*project.NewerFormatError](err)
 	switch {
 	case errors.Is(err, project.ErrNotSetUp):
-		return err
+		return briefing{}, err
 	case errors.Is(err, project.ErrSettingsElsewhere):
-		return writeSettingsElsewhere(ctx, out, deps, err)
+		return settingsElsewhere(ctx, deps, err)
 	case isNewer:
-		writeInstead(out, newer)
-		writePractice(out, keyboard{}, record.DefaultKinds())
-		return out.err
+		return unsummedBriefing(writeInstead, newer), nil
 	case err != nil:
-		writeUnreadable(out, err)
-		return out.err
+		return unreadableBriefing(err), nil
 	}
 	lock, err := lockIfOlder(ctx, deps, p)
 	if err != nil {
-		writeUnreadable(out, err)
-		return out.err
+		return unreadableBriefing(err), nil
 	}
 	if err := p.Readable(lock); err != nil {
-		writeOlder(out, err)
-		writePractice(out, keyboard{}, record.DefaultKinds())
-		return out.err
+		return unsummedBriefing(writeOlder, err), nil
 	}
 	repo := p.Git(deps.Git)
 	hooks, err := githooks.Read(ctx, repo)
 	if err != nil {
-		return err
+		return briefing{}, err
 	}
 	me, err := keyboardOf(ctx, deps, p)
 	if err != nil {
-		return err
+		return briefing{}, err
 	}
+	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: true, me: me, kinds: p.Rules().Kinds}
 	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
-		writeUnreadable(out, err)
+		b.summary = summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) })
 	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
-		writeUnreadable(out, err)
-		writeRebasing(ctx, out, repo)
+		rebasing := rebasingIn(ctx, repo)
+		b.summary = summaryWithNoLists(func(out *lines) {
+			writeUnreadable(out, err)
+			if rebasing {
+				writeRebasing(out)
+			}
+		})
 	} else {
 		st.me, st.asking, st.older = me, askingForAccess(deps, p, st.lock), p.Older()
 		if st.lock.Locked() {
 			st.mine = readMyAccess(ctx, deps, p, me)
 		}
-		writeStanding(out, st, record.DateOf(deps.Now()), deps.Keys)
+		today := record.DateOf(deps.Now())
+		b.summary = func(out *lines, first int) { writeStanding(out, st, today, deps.Keys, first) }
 	}
-	writeFormat(out, p, lock)
-	writePractice(out, me, p.Rules().Kinds)
-	return out.err
+	return b, nil
 }
+
+// unreadableBriefing is the briefing where the settings, or the lock on the
+// record, can't be read: why, alone, as there are no people to word the
+// practice for.
+func unreadableBriefing(err error) briefing {
+	return briefing{summary: summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) }), format: noFormatNote}
+}
+
+// unsummedBriefing is the briefing where the record is at a format this Ledger
+// doesn't read: why, as say words err, in place of the summary, then the
+// practice, spoken to no one the record knows.
+func unsummedBriefing(say func(out *lines, err error), err error) briefing {
+	return briefing{summary: summaryWithNoLists(func(out *lines) { say(out, err) }), format: noFormatNote, practice: true, kinds: record.DefaultKinds()}
+}
+
+// summaryWithNoLists is a summary holding no list, written the same whatever the first
+// of each list it is given.
+func summaryWithNoLists(write func(out *lines)) func(out *lines, first int) {
+	return func(out *lines, _ int) { write(out) }
+}
+
+// noFormatNote is the format note of a briefing with nothing to say of
+// the record's format.
+func noFormatNote(*lines) {}
 
 // keyboard is the machine's person: their id in git's config, "" for none,
 // and whether they're one of the people; or, where git's config holds a
@@ -192,20 +241,22 @@ func askingForAccess(deps Deps, p project.Project, lock project.Lock) []record.P
 	return asking
 }
 
-// writeSettingsElsewhere says where the record stands in a checkout whose
+// settingsElsewhere says where the record stands in a checkout whose
 // working tree holds no settings, though git does, as on a branch from
 // before Ledger was set up: there's no record here to mend, but the
 // checkout to bring up to it. Mid-rebase, it says so too.
-func writeSettingsElsewhere(ctx context.Context, out *lines, deps Deps, elsewhere error) error {
-	writeInstead(out, elsewhere)
+func settingsElsewhere(ctx context.Context, deps Deps, elsewhere error) (briefing, error) {
 	p, err := deps.Locate(ctx)
 	if err != nil {
-		return err
+		return briefing{}, err
 	}
-	if rebasing, err := p.Git(deps.Git).Rebasing(ctx); err == nil && rebasing {
-		out.say("a rebase is under way: finish it, or abort it with git rebase --abort, then follow the fix above")
-	}
-	return out.err
+	rebasing := rebasingIn(ctx, p.Git(deps.Git))
+	return briefing{summary: summaryWithNoLists(func(out *lines) {
+		writeInstead(out, elsewhere)
+		if rebasing {
+			out.say("a rebase is under way: finish it, or abort it with git rebase --abort, then follow the fix above")
+		}
+	}), format: noFormatNote}, nil
 }
 
 // writeInstead says, where the summary would be, why the record can't be
@@ -238,13 +289,17 @@ func writeOlder(out *lines, err error) {
 	out.say("fix: %s, then run ledger agent again and reread the practice", project.MigrateNow)
 }
 
-// writeRebasing says, where a rebase is under way, to finish it before
-// mending the log, as the practice's Branches part tells. Where git can't
-// say, it says nothing: the record's own error is already said.
-func writeRebasing(ctx context.Context, out *lines, repo git.Repo) {
-	if rebasing, err := repo.Rebasing(ctx); err == nil && rebasing {
-		out.say("a rebase is under way: finish it, then mend the log as Branches, in the practice below, says")
-	}
+// rebasingIn reports whether a rebase is under way in repo. Where git
+// can't say, it reports none: the record's own error is said already.
+func rebasingIn(ctx context.Context, repo git.Repo) bool {
+	rebasing, err := repo.Rebasing(ctx)
+	return err == nil && rebasing
+}
+
+// writeRebasing says a rebase is under way, and to finish it before
+// mending the log, as the practice's Branches part tells.
+func writeRebasing(out *lines) {
+	out.say("a rebase is under way: finish it, then mend the log as Branches, in the practice, says")
 }
 
 // standingView is what the summary shows: where the record is locked on
@@ -326,8 +381,9 @@ func writePractice(out *lines, me keyboard, kinds record.Kinds) {
 // so its counts, what waits, the specs' sign-offs and the pages' sizes,
 // can't be read. Where the machine's person has left, it lists nothing
 // waiting, on them or on anyone else who has left: nothing is recorded on
-// their machine, and the others hand it on from theirs (D3nyz2).
-func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder) {
+// their machine, and the others hand it on from theirs (D3nyz2). Of each
+// list, it lists the first, by first.
+func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder, first int) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
 	if st.me.known || !st.older {
@@ -349,8 +405,9 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 	}
 	out.say("in the record: %s", summaryCounts(st.state.Totals()))
 	if !st.me.left() {
-		writeWaiting(out, st.state.Waiting(st.me.waitsOn()), firstQuestionsListed, "")
-		writeLeftWaiting(out, st.state)
+		questions := func(out *lines, w record.Waiting) { firstQuestionsListed(out, w, first) }
+		writeWaiting(out, st.state.Waiting(st.me.waitsOn()), questions, "", first)
+		writeLeftWaiting(out, st.state, first)
 	}
 	writeLiveSpecs(out, st.specs, st.state)
 	writePastLimit(out, st.pastLimit)
@@ -367,9 +424,9 @@ func writeAsking(out *lines, asking []record.Person) {
 // writeLeftWaiting says what waits on each of the people who has left, a
 // line each, so it is handed on: their open questions, each assigned to
 // someone else, and Claude's calls from their sessions, each agreed by
-// anyone, replaced or withdrawn (D3nyz2). Of one with nothing waiting, it
-// says nothing.
-func writeLeftWaiting(out *lines, state *record.State) {
+// anyone, replaced or withdrawn (D3nyz2), listing the first of each, by
+// first. Of one with nothing waiting, it says nothing.
+func writeLeftWaiting(out *lines, state *record.State, first int) {
 	for _, p := range out.people.Persons() {
 		if !p.HasLeft() {
 			continue
@@ -378,11 +435,11 @@ func writeLeftWaiting(out *lines, state *record.State) {
 		questions, calls := record.IDsOf(w.Questions), record.IDsOf(w.Calls)
 		var waiting, handing []string
 		if len(questions) > 0 {
-			waiting = append(waiting, "open questions for them: "+firstIDs(questions, "ledger list --for "+handle(out.people, string(p.ID))))
+			waiting = append(waiting, "open questions for them: "+firstIDs(questions, first, "ledger list --for "+handle(out.people, string(p.ID))))
 			handing = append(handing, "assign each question")
 		}
 		if len(calls) > 0 {
-			waiting = append(waiting, "Claude's calls from their sessions, not agreed: "+firstIDs(calls, "ledger list --unagreed"))
+			waiting = append(waiting, "Claude's calls from their sessions, not agreed: "+firstIDs(calls, first, "ledger list --unagreed"))
 			handing = append(handing, "agree, replace or withdraw each call")
 		}
 		if len(waiting) > 0 {
@@ -521,16 +578,20 @@ func specStanding(s project.Spec, state *record.State) string {
 
 // firstQuestionsListed counts the open questions for the person at the
 // keyboard, then lists the first of them, id and text, and the contact each
-// asks, if any, a line each.
-func firstQuestionsListed(out *lines, w record.Waiting) {
+// asks, if any, a line each; where it lists none of many, it names the
+// command that lists them.
+func firstQuestionsListed(out *lines, w record.Waiting, first int) {
 	questions := w.Questions
 	who := out.people.Label(string(w.On))
 	switch {
 	case len(questions) == 0:
 		out.say("open questions for %s: none", who)
-	case len(questions) > firstQuestions:
-		out.say("open questions for %s: %d, the first %d below", who, len(questions), firstQuestions)
-		questions = questions[:firstQuestions]
+	case first == 0:
+		out.say("open questions for %s: %d; ledger list question --open --for %s lists them all", who, len(questions), handle(out.people, string(w.On)))
+		questions = nil
+	case len(questions) > first:
+		out.say("open questions for %s: %s below", who, firstOf(len(questions), first))
+		questions = questions[:first]
 	default:
 		out.say("open questions for %s: %d, all below", who, len(questions))
 	}

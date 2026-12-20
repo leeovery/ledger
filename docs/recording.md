@@ -38,7 +38,7 @@ ledger: new entry: said .ledger/sessions/2026/12/16-p545sb.md#tax, but .ledger/s
 ## What happens
 
 - Claude pulls before it records, and pushes once it commits.
-- A decision of yours lands once you agree it, and your leanings and doubts go in the session file.
+- The talk, leanings and doubts included, goes in today's session file; a decision lands once the talk converges on it.
 - Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
@@ -86,7 +86,7 @@ Claude can miss a point while talking, so a fresh agent checks the record agains
   - any entry until the person at the keyboard has joined.
 - A change of mind is a new entry that replaces the old one, never an edit. In a session file, the change of mind is new text at the end.
 - An entry recorded too soon is withdrawn, with nothing in its place.
-- Claude reads the practice, these rules in full, at every session start. See [Session start: Claude begins where you left off](session-start.md).
+- At every session start, the session-start hook sends Claude to read these rules in full. See [Session start: Claude begins where you left off](session-start.md).
 
 ## Reference
 

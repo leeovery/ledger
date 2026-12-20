@@ -20,7 +20,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Claude's call:** a decision Claude made that no person has agreed. It waits on the person whose session made it, named in `with`. A page that cites it writes "(Claude's call)" right after its id. A Claude's call can't replace or update another decision.
 
-**Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One prints the summary and the practice at each session start, after a `/clear` and after a compaction. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
+**Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One, the session-start hook, prints the summary and the opening of the practice, then sends Claude to `ledger agent`. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
 **Commits:** the field that names code, config included, by the commits it was built or read at, never by a path. A decision, finding, experiment, progress entry or note may hold it. `ledger add` stores each commit as its full hash. A sign-off gives in `commits` the commit the spec was agreed at, and a moved entry keeps each commit accurate after a history rewrite.
 
@@ -124,7 +124,7 @@ Ledger checks every id a page cites before each commit.
 
 **Service:** something that isn't a person, such as a check on GitHub, given access to an encrypted record with a key of its own. A service has an id starting with s, such as s52nvw, and a name. Both are listed under `services` in `.ledger/people.toml`. It holds an access file named by that id, but never joins, and no entry names it. `ledger service add` adds one, and `ledger service remove` takes away the access file and marks the line removed.
 
-**Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start`, which prints the summary and the practice when you start a new session, after a `/clear` and after a compaction. A resumed session gets nothing.
+**Session-start hook:** the Claude Code hook that `ledger init` adds to `.claude/settings.json`. It runs `ledger hook session-start` when you start a new session, after a `/clear` and after a compaction. That prints the summary and the opening of the practice, and sends Claude to `ledger agent` for the rest. A resumed session gets nothing.
 
 **Session file:** one file for each person's day of talk, `.ledger/sessions/<year>/<month>/<day>-<person id>.md`, such as `.ledger/sessions/2026/12/16-p545sb.md`. Claude writes it as you talk, and once it's committed, only adds to its end. An entry names in `said` the heading of the section where it settled.
 

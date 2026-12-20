@@ -346,7 +346,7 @@ func TestInitWritesEachFilesText(t *testing.T) {
 		{".ledger/now.md", "# Now\n"},
 		{".ledger/glossary.md", "# Glossary\n"},
 		{"CLAUDE.md", "## The design record\n\nThe design record is kept with Ledger, in `.ledger/`.\n\n" +
-			"- `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.\n" +
+			"- `ledger agent` prints how to keep it. The session-start hook prints where the record stands at each start and after each compaction, and sends Claude to `ledger agent` for the rest.\n" +
 			"- Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.\n"},
 	}
 	for _, tt := range tests {

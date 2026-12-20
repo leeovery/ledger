@@ -52,7 +52,7 @@ The pre-push check also guards the default branch. It refuses a push there that 
 
 | Subcommand | Run by Claude Code | What it does |
 |---|---|---|
-| `session-start` | At each new session, after a `/clear` and after a compaction | Prints what `ledger agent` prints |
+| `session-start` | At each new session, after a `/clear` and after a compaction | Prints the summary and the opening of the practice, then sends Claude to `ledger agent` |
 | `guard` | Before Edit, Write, MultiEdit and NotebookEdit | Refuses a tool that would write `.ledger/record.jsonl` |
 
 The guard lets an edit through while the log is being mended by hand: during a rebase or a merge, or while two entries hold one id. In a git repository not set up for Ledger, `session-start` prints nothing.

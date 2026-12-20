@@ -1,23 +1,215 @@
 package cli_test
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/agent"
+	"github.com/leeovery/ledger/internal/record"
 )
 
-func TestHookSessionStartPrintsWhatAgentPrints(t *testing.T) {
+// hookBudget is the most bytes the session-start hook prints, under the
+// 10,000 characters of Claude Code's cap on a hook's output (D7h2ug).
+const hookBudget = 8000
+
+// cutSummaryLine ends a summary the session-start hook cut to fit.
+const cutSummaryLine = "ledger agent prints the rest of the summary, cut here to fit this hook\n"
+
+// startOf is what the session-start hook prints after the summary, spoken
+// to person: the practice's opening and the line sending Claude to ledger
+// agent, after a blank line.
+func startOf(person string) string {
+	return "\n" + agent.Opening(person, record.DefaultKinds())
+}
+
+// withHistory is a ledger holding the history record.
+func withHistory(t *testing.T) *ledger {
+	t.Helper()
 	l := newLedger(t)
 	history(l)
-	_, agent, _ := l.run(t.Context(), "", "agent")
+	return l
+}
+
+// withBrokenLog is a ledger whose log doesn't load.
+func withBrokenLog(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), "{not json\n")
+	return l
+}
+
+// atNewerFormat is a ledger whose record is at a format newer than its
+// Ledger knows.
+func atNewerFormat(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 10\n")
+	return l
+}
+
+// atOlderFormat is a ledger whose record is at a format older than its
+// Ledger writes.
+func atOlderFormat(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	l.writes = 10
+	return l
+}
+
+// lockedHere is a ledger whose record is locked on its machine.
+func lockedHere(t *testing.T) *ledger {
+	t.Helper()
+	l, _ := lockedLedger(t)
+	return l
+}
+
+// olderLockedHere is a ledger whose record is locked on its machine and at
+// a format older than its Ledger writes.
+func olderLockedHere(t *testing.T) *ledger {
+	t.Helper()
+	l := lockedHere(t)
+	l.writes = 10
+	return l
+}
+
+func TestHookSessionStartPrintsAgentsSummaryThenOnlyThePracticesOpening(t *testing.T) {
+	tests := []struct {
+		name    string
+		person  string
+		arrange func(t *testing.T) *ledger
+	}{
+		{"an ordinary record", "Lee", withHistory},
+		{"a record that won't read", "Lee", withBrokenLog},
+		{"a record at a newer format", "", atNewerFormat},
+		{"a record at an older format", "", atOlderFormat},
+		{"a record locked here", "Lee", lockedHere},
+		{"an older record locked here", "Lee", olderLockedHere},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := tt.arrange(t)
+			_, briefing, _ := l.run(t.Context(), "", "agent")
+
+			code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
+
+			if want := summaryOf(briefing) + startOf(tt.person); code != 0 || stdout != want || stderr != "" {
+				t.Errorf("ledger hook session-start on %s = %d, stderr %q:\n%s\nwant 0 and agent's summary, then the opening and the pointer:\n%s", tt.name, code, stderr, stdout, want)
+			}
+		})
+	}
+}
+
+// The format note, the opening and the pointer are never cut, so the
+// summary gets only what they leave of the budget. The older record locked
+// here gives the longest format note.
+func TestWhatTheHookNeverCutsTakesUnderHalfItsBudget(t *testing.T) {
+	l := olderLockedHere(t)
+
+	_, stdout, _ := l.run(t.Context(), "", "hook", "session-start")
+
+	at := strings.Index(stdout, "\n.ledger.toml: the record is format ")
+	if at < 0 || !strings.HasSuffix(stdout, startOf("Lee")) {
+		t.Fatalf("ledger hook session-start of an older record locked here:\n%s\nwant the format note, then the opening and the pointer", stdout)
+	}
+	if uncut := len(stdout) - at - 1; uncut >= hookBudget/2 {
+		t.Errorf("ledger hook session-start never cuts %d bytes, the format note, the opening and the pointer; want under %d, half its budget, "+
+			"so the summary keeps room: shorten the practice's opening", uncut, hookBudget/2)
+	}
+}
+
+func TestHookSessionStartLeavesOutThePracticePastItsOpening(t *testing.T) {
+	l := newLedger(t)
+	history(l)
+
+	_, stdout, _ := l.run(t.Context(), "", "hook", "session-start")
+
+	for _, rest := range []string{"## When the record needs migrating", "## When to record", "## Entries"} {
+		if strings.Contains(stdout, rest) {
+			t.Errorf("ledger hook session-start says %q:\n%s\nwant the practice's opening only", rest, stdout)
+		}
+	}
+}
+
+func TestAgentPrintsTheSummaryThenTheWholePractice(t *testing.T) {
+	l := newLedger(t)
+	history(l)
+
+	code, stdout, stderr := l.run(t.Context(), "", "agent")
+
+	if want := summaryOf(stdout) + "\n" + agent.Practice("Lee", record.DefaultKinds()); code != 0 || stdout != want || stderr != "" {
+		t.Errorf("ledger agent = %d, stderr %q:\n%s\nwant 0 and the summary, then the whole practice", code, stderr, stdout)
+	}
+}
+
+// overflowing is a record whose summary, at its usual lists, runs the
+// session-start hook past its budget: 40 open questions for Lee with long
+// texts, 12 of Claude's calls, each affected, and 3 live specs.
+func overflowing(l *ledger) {
+	claudesCallsOnD1(l, 12)
+	for i := range 40 {
+		l.add(entry("question", "by", q("Claude"), "said", said, "area", q("keys"),
+			"text", q(fmt.Sprintf("Key %d? %s", i+1, strings.Repeat("Which key does a person reach for first? ", 15)))))
+	}
+	for _, name := range []string{"billing", "keys", "pedal"} {
+		write(l.t, filepath.Join(l.root, ".ledger", "specs", name+".md"), "# Spec\n")
+	}
+}
+
+func TestHookSessionStartListsFewerToStayWithinItsBudget(t *testing.T) {
+	l := newLedger(t)
+	overflowing(l)
 
 	code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
-	if code != 0 || stdout != agent || stderr != "" {
-		t.Errorf("ledger hook session-start = %d, stderr %q, stdout as agent's %v; want 0 and agent's text", code, stderr, stdout == agent)
+	if code != 0 || stderr != "" || len(stdout) > hookBudget || !strings.HasSuffix(stdout, startOf("Lee")) {
+		t.Fatalf("ledger hook session-start on an overflowing record = %d, stderr %q, %d bytes:\n%s\nwant 0, %d bytes at most, ending with the opening and the pointer",
+			code, stderr, len(stdout), stdout, hookBudget)
+	}
+	for _, said := range []*regexp.Regexp{
+		regexp.MustCompile(`\nopen questions for Lee: 40(, the first \d* ?below|; ledger list question --open --for Lee lists them all)\n`),
+		regexp.MustCompile(`\nClaude's calls from their sessions, not agreed: 12[,;].*ledger list --unagreed lists them all\n`),
+		regexp.MustCompile(`\naffected: 12[,;].*ledger affected lists them all\n`),
+		regexp.MustCompile(`\nlive specs: 3, all below\n`),
+	} {
+		if !said.MatchString(stdout) {
+			t.Errorf("ledger hook session-start on an overflowing record:\n%s\nwant a line matching %s, saying how many it left out", stdout, said)
+		}
+	}
+	if strings.Contains(stdout, cutSummaryLine) {
+		t.Errorf("ledger hook session-start on an overflowing record cut its summary:\n%s\nwant fewer listed, and nothing cut", stdout)
+	}
+}
+
+func TestAgentListsItsUsualTenWhereTheHookListsFewer(t *testing.T) {
+	l := newLedger(t)
+	overflowing(l)
+
+	_, stdout, _ := l.run(t.Context(), "", "agent")
+
+	if want := "\nopen questions for Lee: 40, the first 10 below\n"; len(stdout) <= hookBudget || !strings.Contains(stdout, want) ||
+		!strings.HasSuffix(stdout, agent.Practice("Lee", record.DefaultKinds())) {
+		t.Errorf("ledger agent on an overflowing record, %d bytes:\n%s\nwant it untrimmed, saying %q, and the whole practice", len(stdout), stdout, want)
+	}
+}
+
+func TestHookSessionStartCutsASummaryThatListsCantShortenAtALine(t *testing.T) {
+	l := newLedger(t)
+	for i := range 150 {
+		write(t, filepath.Join(l.root, ".ledger", "specs", fmt.Sprintf("spec-%03d-of-the-keyboard-and-its-many-keys.md", i+1)), "# Spec\n")
+	}
+
+	code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
+
+	if want := "\n" + cutSummaryLine + startOf("Lee"); code != 0 || stderr != "" || len(stdout) > hookBudget || !strings.HasSuffix(stdout, want) ||
+		!strings.HasPrefix(stdout, "# Where the record stands\n") {
+		t.Errorf("ledger hook session-start with 150 live specs = %d, stderr %q, %d bytes:\n%s\nwant 0, %d bytes at most, the summary cut at a line, ending %q",
+			code, stderr, len(stdout), stdout, hookBudget, want)
 	}
 }
 
@@ -33,20 +225,8 @@ func TestHookSessionStartOnARecordThatWontReadSaysSoThenGivesThePractice(t *test
 	checkGolden(t, "session-start-broken", stdout)
 }
 
-func TestAgentOnARecordThatWontReadPrintsWhatTheHookPrints(t *testing.T) {
-	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), "{not json\n")
-	_, hook, _ := l.run(t.Context(), "", "hook", "session-start")
-
-	code, stdout, stderr := l.run(t.Context(), "", "agent")
-
-	if code != 0 || stdout != hook || stderr != "" {
-		t.Errorf("ledger agent on a broken record = %d, stderr %q, stdout as the hook's %v; want 0 and the hook's text\n%s", code, stderr, stdout == hook, stdout)
-	}
-}
-
 func TestABrokenRecordMidRebasePointsToBranches(t *testing.T) {
-	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice below, says\n"
+	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice, says\n"
 	tests := []struct {
 		name string
 		log  string

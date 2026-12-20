@@ -282,10 +282,10 @@ func (h *hookCheck) judge(s check.Subject) (check.Result, error) {
 func newSessionStartCommand(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "session-start",
-		Short: "Print what ledger agent prints, saying so where the record can't be read, and nothing outside a project set up for Ledger",
+		Short: "Print where the record stands and the practice's opening, sending Claude to ledger agent for the rest, saying so where the record can't be read, and nothing outside a project set up for Ledger",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			err := writeBriefing(cmd.Context(), deps)
+			err := writeStart(cmd.Context(), deps)
 			if errors.Is(err, project.ErrNotSetUp) {
 				return nil // the hook never troubles a session in a project without Ledger
 			}
