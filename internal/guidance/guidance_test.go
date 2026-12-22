@@ -140,7 +140,7 @@ func TestMarkToldFailsWhereTheFolderCannotBeWritten(t *testing.T) {
 	}
 }
 
-func TestAConversationToldIsDueTheSameTextAgainOnlyAfter10Minutes(t *testing.T) {
+func TestAConversationToldIsDueTheSameTextAgainOnlyAfter2Minutes(t *testing.T) {
 	c := newConversation(t)
 	told := time.Now()
 	c.Now = func() time.Time { return told }
@@ -157,8 +157,8 @@ func TestAConversationToldIsDueTheSameTextAgainOnlyAfter10Minutes(t *testing.T) 
 	}{
 		{"at once", "ours", 0, false},
 		{"at once, of the other told", "the hooks'", 0, false},
-		{"just short of 10 minutes", "ours", 10*time.Minute - time.Second, false},
-		{"at 10 minutes", "ours", 10 * time.Minute, true},
+		{"just short of 2 minutes", "ours", 2*time.Minute - time.Second, false},
+		{"at 2 minutes", "ours", 2 * time.Minute, true},
 		{"at once, the text changed again", "newer", 0, true},
 		{"the clock put back since", "ours", -time.Hour, true},
 	}

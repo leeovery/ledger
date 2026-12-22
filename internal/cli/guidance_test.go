@@ -14,7 +14,7 @@ import (
 // readGuidance is the line that tells a conversation behind the guidance to
 // read it, pinned here whole.
 const readGuidance = "This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, " +
-	"then again any of its topics you had read. It replaces what you read before. A subagent leaves this to the conversation that sent it.\n"
+	"then again any of its topics you had read. It replaces what you read before. If you're a subagent, don't: say in your report that the conversation that sent you needs to.\n"
 
 // inConversation is a ledger holding D1, run in a Claude Code conversation
 // yet to read the guidance.
@@ -65,7 +65,7 @@ func TestACommandTellsAConversationToReadTheGuidanceUntilItHas(t *testing.T) {
 	show("once the guidance is read", "")
 	write(t, l.marker(), "another guidance")
 	show("with a marker of another guidance, told of this one lately", "")
-	l.later(10 * time.Minute)
+	l.later(2 * time.Minute)
 	show("with a marker of another guidance", readGuidance)
 	show("a second time", "")
 	l.readsGuidance()
@@ -173,6 +173,22 @@ func TestAMarkerThatCannotBeKeptTroublesNoCommand(t *testing.T) {
 
 	if code != 0 || stderr != "" {
 		t.Errorf("ledger show D1 = %d, stderr %q; want 0 and nothing", code, stderr)
+	}
+}
+
+func TestTheGuidanceLineIsNotSaidWhereItsMarkersCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a folder's permissions don't hold root back")
+	}
+	l := inConversation(t)
+	if err := os.Mkdir(l.conversation.Folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := l.run(t.Context(), "", "show", "D1")
+
+	if code != 0 || stderr != "" {
+		t.Errorf("ledger show D1, the markers' folder of mode 0500 = %d, stderr %q; want 0 and nothing", code, stderr)
 	}
 }
 

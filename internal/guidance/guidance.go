@@ -24,8 +24,9 @@ const keptFor = 30 * 24 * time.Hour
 
 // toldFor is how long a conversation told to read a text isn't told of it
 // again. It bounds what no command can see: ledger agent run where it can't
-// write a marker, or git's hooks calling a ledger of other guidance.
-const toldFor = 10 * time.Minute
+// write a marker, or git's hooks calling a ledger of other guidance. It is
+// short, as a subagent, having the conversation's id, may be the one told.
+const toldFor = 2 * time.Minute
 
 // safeID is an id that names a file in the folder of markers and nothing
 // else: no separator, and no dot, so never a parent folder.

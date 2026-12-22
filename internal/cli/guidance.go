@@ -14,7 +14,7 @@ import (
 // this Ledger holds, to read it. A subagent has its conversation's id, so
 // the line itself says whose it is to act on.
 const guidanceChanged = "This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, " +
-	"then again any of its topics you had read. It replaces what you read before. A subagent leaves this to the conversation that sent it."
+	"then again any of its topics you had read. It replaces what you read before. If you're a subagent, don't: say in your report that the conversation that sent you needs to."
 
 // tellOfGuidance says on deps.LastErr, once ran has run and ended with err,
 // that the conversation is to read the guidance, where it is due. It says

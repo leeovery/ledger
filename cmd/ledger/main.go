@@ -104,12 +104,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 // lastWriter is a stream for what is said once a command is done. Go ends
 // the process at a write to a closed stderr, which would change the exit
 // code of a command that has done its work, and so refuse a commit: here
-// the write returns its error.
+// the write returns its error. SIGPIPE stays ignored from then until the
+// process exits, as Go can't undo it, so this is only for the run's last
+// write.
 type lastWriter struct{ w io.Writer }
 
 func (l lastWriter) Write(b []byte) (int, error) {
 	signal.Ignore(syscall.SIGPIPE)
-	defer signal.Reset(syscall.SIGPIPE)
 	return l.w.Write(b)
 }
 

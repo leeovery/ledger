@@ -37,7 +37,7 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"ledger agent merge, on what to do when a merge or rebase is refused; ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
 			"and ledger agent tidy, on organising a project's existing docs in one pass. " +
 			"In a Claude Code conversation, it marks the guidance as read, in the person's cache folder: until it has, and again once an upgrade " +
-			"changes the guidance, other commands say on stderr to run it, once in 10 minutes at most.",
+			"changes the guidance, other commands say on stderr to run it, once in 2 minutes at most.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)

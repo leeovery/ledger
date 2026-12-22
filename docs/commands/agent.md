@@ -195,12 +195,14 @@ An upgrade can change the guidance: the practice, its opening and the topics. A 
 
 ```console
 $ ledger show D89cwm > /dev/null
-This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, then again any of its topics you had read. It replaces what you read before. A subagent leaves this to the conversation that sent it.
+This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, then again any of its topics you had read. It replaces what you read before. If you're a subagent, don't: say in your report that the conversation that sent you needs to.
 ```
 
-The line goes to standard error after the command's own output, and changes no exit code. The git hooks print it too, so a commit or a push shows it. It stops once Claude runs `ledger agent` and so reads the guidance. Until then, a conversation sees the line at most once every 10 minutes. If the guidance changes again, Ledger says so at once.
+The line goes to standard error after the command's own output, and changes no exit code. The git hooks print it too, so a commit or a push shows it. It stops once Claude runs `ledger agent` and so reads the guidance. Until then, a conversation sees the line at most once every 2 minutes. If the guidance changes again, Ledger says so at once.
 
-To know what a conversation has read, `ledger agent` keeps a marker outside your project. A second file beside it holds when Ledger last said the line:
+A subagent shares the id of the conversation that sent it, so it may be the one to see the line. It then says in its report that the conversation needs to read the guidance.
+
+To know what a conversation has read, `ledger agent` keeps a marker outside your project. Beside it, one file for each version of the guidance holds when Ledger last said the line:
 
 - Each marker is a small file named by the conversation's id, in `ledger/conversations` in your cache folder. On a Mac, that is `~/Library/Caches/ledger/conversations`.
 - The marker is a fingerprint of the guidance, so an upgrade that leaves the guidance alone says nothing.
