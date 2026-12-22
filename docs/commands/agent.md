@@ -60,7 +60,7 @@ The practice follows. It covers:
 
 - the talk comes first: Claude talks as it would without Ledger, and keeps the talk in today's session file;
 - when a point becomes a decision: a hedge is a lean, a plain yes settles one small change, and Claude offers once to lock in what a thread settled;
-- running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
+- running `ledger migrate` at once when the summary or any command names it, then rereading the practice, and `ledger agent entries` if Claude had read it, and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
 - when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;
 - who speaks: whose agreement a call waits on, who answers and signs off, and saying whose decision it was before changing it;
@@ -105,7 +105,7 @@ fix: ledger setup
 - questions the talk answered or dropped;
 - places `product.md` is out of step with the record.
 
-The brief lists each session file with the name of its person. The agent writes nothing itself, and the session that sent it records what it finds.
+The brief says what counts as settled, so a lean, or a yes while something new was being shaped, isn't reported as a missing decision. It lists each session file with the name of its person. The agent writes nothing itself, and the session that sent it records what it finds.
 
 | Flag | Which session files the brief covers |
 |---|---|
@@ -155,7 +155,7 @@ Five topics hold what Claude needs only at certain moments, so they cost no toke
 - a clash the default branch already holds;
 - a section of a session file repeated.
 
-[Two entries with one id after a merge or rebase](../troubleshooting/duplicate-ids.md) shows the mend from your side.
+[Two entries with one id after a merge or rebase](../troubleshooting/duplicate-ids.md) shows the first mend from your side, and [A session file repeats a section](../troubleshooting/repeated-section.md) the last.
 
 `ledger agent people` covers:
 

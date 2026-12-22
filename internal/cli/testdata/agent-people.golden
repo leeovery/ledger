@@ -14,7 +14,7 @@ When the summary says to onboard first, this machine's person isn't one of the p
 - Ask their name, offering the people the summary lists, or someone new. The name is how the record shows them to everyone, so take whatever name they give.
 - Run `ledger join --name NAME` yourself. They type no command, as with setup.
 - If it staged anything, commit what it names, and push, so the others see them. If it changed nothing, there is nothing to commit.
-- Then run `ledger agent` again, and `ledger agent spec` if you had read it: both are worded for the person at the keyboard, and now speak to them by name.
+- Then run `ledger agent` again, and `ledger agent spec` and `ledger agent entries` if you had read them: each is worded for the person at the keyboard, and now speaks to them by name.
 - If the summary's onboard line is followed by a fix line, git's config holds a ledger.person that isn't a person's id. The fix changes their git config, so ask Lee before you run it, then join.
 - If they are one of the people listed, they are on a machine new to them: see the next section.
 - When a second person joins a project whose record isn't encrypted and whose remote, origin, is on GitHub, offer Lee `ledger github on`, which checks each pull request, as `ledger agent encryption` says. On an encrypted record, it waits for the grant, below.

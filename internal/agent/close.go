@@ -63,6 +63,8 @@ An entry may say it settled in another person's file, as when one person records
 Then the record: .ledger/product.md and .ledger/now.md; ` + "`ledger overview`" + `; ` + "`ledger area NAME`" + ` and ` + "`ledger show ID`" + ` for what the files touch; ` + "`ledger search WORDS`" + ` to find an entry by its words.
 
 ## Look for
+Judge what was settled by how the talk went. Agreement that hedges is a lean, not a decision. While the talk was shaping something new, a plain yes to a proposal, Claude's included, was no decision until the person said it was decided, or said yes to an offer to lock it in. On a small change to something that exists, a plain yes settled it.
+
 - Said and settled in the talk, but never recorded: a decision with no entry, or an answer a person gave that never landed.
 - An entry that misstates or overstates what was said: a detail no one discussed, a pushback softened, a point still being thought through recorded as a decision.
 - A decision recorded as a person's that was Claude's: Claude proposed it and the person took it as it stood, or no one agreed it, which makes it Claude's call.

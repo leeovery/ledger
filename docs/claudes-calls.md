@@ -1,6 +1,6 @@
 # Claude's calls: see what Claude decided without you
 
-Claude makes small decisions while you talk, and some you never see settle. Ledger marks each one as a Claude's call until you agree it. One command lists them, and every page that cites one says so. None of them can overturn a decision of yours. You'd want this before you build on what the record says.
+Claude makes small decisions while building or changing something that exists. Its proposals for something new wait with the rest of the talk. Ledger marks each small decision as a Claude's call until you agree it. One command lists them, and every page that cites one says so. None can overturn a decision of yours. You'd want this before you build on the record.
 
 ## Try it
 

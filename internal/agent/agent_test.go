@@ -84,7 +84,7 @@ func TestPeopleOnboardsAPersonAndAddsAContactOnlyOnceConfirmed(t *testing.T) {
 	for _, want := range []string{
 		"Run `ledger join --name NAME` yourself. They type no command",
 		"record nothing until they've joined",
-		"Then run `ledger agent` again, and `ledger agent spec` if you had read it",
+		"Then run `ledger agent` again, and `ledger agent spec` and `ledger agent entries` if you had read them",
 		"confirm their name with Sam",
 		"run `ledger contact add NAME`, commit .ledger/people.toml and push, and carry on",
 		"People are added only by joining",
@@ -785,7 +785,7 @@ func TestTidyKeepsASpecOneFileAndABuildsPlansOutsideTheRecord(t *testing.T) {
 
 	for _, want := range []string{
 		"one file, the work's index",
-		"Choices a person agreed in the work's documents become that person's decisions",
+		"A choice a person made in the work's documents becomes that person's decision. A proposal of yours they agreed as it stood becomes yours, marked agreed.",
 		"The build's own plans, such as phase plans, change lists and runbooks, stay outside .ledger/",
 	} {
 		if !strings.Contains(got, want) {
@@ -881,6 +881,32 @@ func TestBriefListsEachSessionFileToRead(t *testing.T) {
 	want := "Each session file, whole, with the person whose talk it holds:\n- .ledger/sessions/2026/12/01-p4tq8n.md (Sam)\n- .ledger/sessions/2026/12/02-p7dxw2.md (Dana)\n"
 	if !strings.Contains(got, want) || strings.Contains(got, "{") {
 		t.Errorf("Brief(two files) =\n%s\nwant it to hold %q, and no placeholder", got, want)
+	}
+}
+
+// D6cyw6: a fresh reader hasn't read the practice, so the brief itself
+// keeps talk that was still shaping from being reported as settled.
+func TestBriefSaysWhatCountsAsSettled(t *testing.T) {
+	got := agent.Brief(agent.Close{Files: []agent.File{{Path: ".ledger/sessions/2026/12/01-p4tq8n.md", Person: "Sam"}}})
+
+	_, look, _ := strings.Cut(got, "## Look for\n")
+	look, _, _ = strings.Cut(look, "\n- ")
+	for _, want := range []string{
+		"Agreement that hedges is a lean, not a decision.",
+		"While the talk was shaping something new, a plain yes to a proposal, Claude's included, was no decision " +
+			"until the person said it was decided, or said yes to an offer to lock it in.",
+		"On a small change to something that exists, a plain yes settled it.",
+	} {
+		if !strings.Contains(look, want) {
+			t.Errorf("Brief() never says %q before what to look for:\n%s", want, look)
+		}
+	}
+}
+
+func TestPracticeRereadsTheEntriesTopicAfterAMigration(t *testing.T) {
+	want := "Then run `ledger agent` again and reread the practice, and `ledger agent entries` if you had read it: you read them before the record moved on."
+	if got := agent.Practice("Sam"); !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
 	}
 }
 

@@ -89,7 +89,7 @@ const pointer = "This is only the start of how to keep the record. Run `ledger a
 // the heading billing; in a repository holding the commit it names.
 const rest = `## When the record needs migrating
 - Whenever the summary above or any ledger command names ` + "`ledger migrate`" + `, run it at once, before anything else. Do the next steps it prints, and commit.
-- Then run ` + "`ledger agent`" + ` again and reread the practice, which you read before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.
+- Then run ` + "`ledger agent`" + ` again and reread the practice, and ` + "`ledger agent entries`" + ` if you had read it: you read them before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.
 - Don't ask {person} first: a migration is mechanical, and git can undo it.
 
 ## When Ledger's setup is incomplete

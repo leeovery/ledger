@@ -33,7 +33,7 @@ func retitle(to int, old, new string) migrate.Migration {
 // branch made before the migration's commit migrates itself before it
 // merges, then to reread the practice.
 const reread = "then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one\n" +
-	"once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on\n"
+	"once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on\n"
 
 // staged is migrate's line naming the files it wrote or removed, the
 // settings last, which it staged, to commit.

@@ -69,7 +69,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
-**Lock in:** to make decisions of what a thread of talk settled, while something new is being shaped. Claude asks once, after the thread converges, and your yes locks it in. It has nothing to do with a locked record.
+**Lock in:** to make decisions of what a thread of talk settled, while something new is being shaped. Claude asks once, after the thread converges, and your yes locks it in. Saying it's decided does too. A locked record is something else.
 
 **Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 

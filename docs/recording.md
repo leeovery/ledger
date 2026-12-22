@@ -48,7 +48,7 @@ ledger: new entry: said .ledger/sessions/2026/12/16-p545sb.md#tax, but .ledger/s
 
 ## When a point becomes a decision
 
-While you shape something new, agreeing with an idea is part of the talk. Once a thread has converged, Claude asks, once, whether to lock in what it settled. Your yes makes the decisions.
+While you shape something new, agreeing with an idea is part of the talk, and proposals from Claude wait too. Once a thread has converged, Claude asks, once, whether to lock in what it settled. Your yes makes the decisions.
 
 | If you | Then Claude |
 |---|---|
@@ -58,32 +58,30 @@ While you shape something new, agreeing with an idea is part of the talk. Once a
 | Say a plain yes to a small change to something that exists | Records the decision |
 | Say you're exploring, or on a first pass | Makes no offer until you move on |
 
+A question goes in the record when you set it aside, or when work waits on it. You answer the questions Claude raises, and agree or replace its calls.
+
 ## Older docs join by area
 
-Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code and records the decisions the work rests on. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
+Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
 
 ## Whose decision it is
 
-Every entry names who made it in `by`. A decision is yours if you said it, or reshaped a proposal of Claude's. It says only what you said or agreed to. Anything Claude proposed stays a decision by Claude, even once you agree it.
+Every entry names who made it in `by`. A decision is yours if you said it, or reshaped a proposal of Claude's. A decision of yours says only what you said or agreed to. If you agree a proposal from Claude as it stands, the decision stays Claude's.
 
 | If | Then `by` is |
 |---|---|
 | Sam said it, or reshaped a proposal | Sam |
-| Claude proposed it, and Sam agreed it | Claude, with `"agreed": ["Sam"]` |
+| Claude proposed it, and Sam agreed it as it stood | Claude, with `"agreed": ["Sam"]` |
 | Claude proposed it, and Sam hasn't agreed it | Claude (a Claude's call) |
 | It's unclear whose it is | Claude |
 
-If you change a decision someone else made, Claude says whose it was first, such as "Dana made this decision". Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
-
-## The closing read
-
-Claude can miss a point while talking, so a fresh agent checks the record against the talk. `ledger agent close` prints the brief for that agent, which [`ledger agent`: what Claude reads at each session start](commands/agent.md) covers.
+If you change a decision someone else made, Claude says whose it was first, such as "Dana made this decision".
 
 ## Good to know
 
+- Claude can miss a point, so `ledger agent close` briefs a fresh agent to check the record against the talk.
 - `ledger add` refuses a bad entry, such as a decision with no `title`, says why, and exits 1.
 - A change of mind is a new entry that replaces the old one, never an edit.
-- An entry recorded too soon is withdrawn, with nothing in its place.
 
 ## Reference
 
