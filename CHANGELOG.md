@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-22
+
+Claude now talks new ideas through with you and asks before locking them in as decisions.
+
+✨ Added
+- Open Claude Code conversations are told when an upgrade changes Ledger's guidance — the next `ledger` command, commit or push prompts Claude to reread it.
+- New `ledger agent entries` and `ledger agent merge` topics — Claude reads how to record entries or mend a refused merge only when it needs to.
+
+🔧 Changed
+- While you're shaping something new, agreeing to an idea no longer counts as a decision until you say it's decided or accept Claude's one-time offer to lock it in.
+- Hedged agreement such as "I think so" is kept in the session notes as a lean, and the closing check doesn't report it as a missed decision.
+
+🐛 Fixed
+- Tidying your docs records a proposal from Claude that you accepted unchanged as Claude's decision marked agreed, not as your own.
+
 ## [0.11.0] - 2026-12-20
 
 Session-start hook now fits within Claude Code's output cap, so Claude sees what goes where in full at every session start.
