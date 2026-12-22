@@ -150,7 +150,7 @@ format 9 brings the commits field, on a decision, a finding, an experiment, a pr
 staged .ledger/record.jsonl and .ledger.toml; next: commit them
 then merge this commit into each branch made before it, before that branch merges back, and never run ledger migrate on such a branch: two branches each moving to format 9 can't merge, as each rewrote committed lines; where that merge keeps a line twice, as it was and as rewritten, keep the rewritten one where the older stood and delete the older, as ledger check says
 this rewrite of committed lines is a one-off made for format 9 alone, never to be used again once the migration is done: any later correction is a new entry
-once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
+once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on
 ```
 
 The second run reads the finished worksheet and rewrites each line in place. Notes and entries gain `commits`, and code paths move from `evidence` to `commits`. It then moves `.ledger.toml` to format 9, deletes the worksheet and its exclude rule, and stages the log and the settings for you to commit. The hooks allow the rewrite only in the commit that moves the record to format 9, and refuse it in any other.

@@ -31,7 +31,7 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"It prints each migration applied, and what it did, then what each format applied " +
 			"brings, what of the record git ignores, " + github.WorkflowPath + " where it rewrote the workflow's Ledger version to this one's, so the check on GitHub reads the new format, " +
 			"what it staged, what each branch made before it does, who joins, on the move to format 7, by whether this machine's person is one of the people, " +
-			"and that Claude is to run ledger agent again and reread the practice. A record of a newer " +
+			"and that Claude is to run ledger agent again and reread the practice, and ledger agent entries if it had read it. A record of a newer " +
 			"format is refused: upgrade Ledger instead. " +
 			"Moving the record to format 9 rewrites committed lines of the log in place, once: a one-off made for format 9 alone, " +
 			"never a feature of Ledger. It gives each sign-off and scrapping the commit its text names, where git finds the commit holding its spec, " +
@@ -98,7 +98,7 @@ func repin(ctx context.Context, deps Deps, p project.Project) (string, error) {
 // each branch made before then migrates itself before it merges, or across
 // format 9 merges the commit in, join, who joins next, where it says, that
 // format 9's rewrite of committed lines is a one-off, where the move made
-// it, then to reread the practice; or, where the move waits on format 9's
+// it, then to reread the practice and the entries topic; or, where the move waits on format 9's
 // worksheet, each item it leaves, and what to do; or that the record is at
 // this Ledger's format already.
 func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join, workflow string) error {
@@ -123,7 +123,7 @@ func writeMigrate(w io.Writer, r migrate.Report, ignored []ignores.Ignored, join
 	if r.OneOff.Rewrites() {
 		out.say("%s", oneOffNotice)
 	}
-	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on")
+	out.say("once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on")
 	return out.err
 }
 

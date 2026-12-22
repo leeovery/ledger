@@ -33,6 +33,8 @@ It prints the summary, then the practice, which this example cuts after its head
 ledger agent
 ledger agent close [--area NAME | --since DATE]
 ledger agent spec
+ledger agent entries
+ledger agent merge
 ledger agent people
 ledger agent encryption
 ledger agent tidy
@@ -56,8 +58,9 @@ The summary says:
 
 The practice follows. It covers:
 
-- what goes where: the talk in today's session file, and decisions in the record as the talk converges;
-- running `ledger migrate` at once when the summary or any command names it, then rereading the practice and running the command again;
+- the talk comes first: Claude talks as it would without Ledger, and keeps the talk in today's session file;
+- when a point becomes a decision: a hedge is a lean, a plain yes settles one small change, and Claude offers once to lock in what a thread settled;
+- running `ledger migrate` at once when the summary or any command names it, then rereading the practice, and `ledger agent entries` if Claude had read it, and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
 - when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;
 - who speaks: whose agreement a call waits on, who answers and signs off, and saying whose decision it was before changing it;
@@ -72,8 +75,7 @@ The practice follows. It covers:
 - whose decision it is;
 - how to read the record, and the note giving the commits where a decision was built, if no spec cites it;
 - branches, and keeping the record on the default branch while work is built on another;
-- evidence naming an artefact, such as a doc, by path, and code only by commits;
-- one example of each entry type, the moved entry among them;
+- when to read `ledger agent merge` and `ledger agent entries`;
 - what to do when Ledger lacks something a project needs.
 
 If the record doesn't load, the summary says why, and the practice still prints.
@@ -103,7 +105,7 @@ fix: ledger setup
 - questions the talk answered or dropped;
 - places `product.md` is out of step with the record.
 
-The brief lists each session file with the name of its person. The agent writes nothing itself, and the session that sent it records what it finds.
+The brief says what counts as settled, so a lean, or a yes while something new was being shaped, isn't reported as a missing decision. It lists each session file with the name of its person. The agent writes nothing itself, and the session that sent it records what it finds.
 
 | Flag | Which session files the brief covers |
 |---|---|
@@ -128,15 +130,32 @@ It covers:
 
 [Specs: build from a document you signed off](../specs.md) shows a spec from start to sign-off.
 
-## Topics for rare sessions
+## Topics, read when needed
 
-Three topics hold what most sessions never need, so they cost no tokens at each session start. The practice keeps one line for each, saying when Claude reads it:
+Five topics hold what Claude needs only at certain moments, so they cost no tokens at each session start. The practice says when Claude reads each one:
 
 | Topic | Claude reads it when |
 |---|---|
+| `ledger agent entries` | Claude is about to record the first entry of a sitting |
+| `ledger agent merge` | A merge or rebase leaves `ledger check` or a git hook refusing |
 | `ledger agent people` | Someone joins, asks for access or leaves, or the talk needs a contact |
 | `ledger agent encryption` | You ask to encrypt the record, or to change who holds access |
 | `ledger agent tidy` | You ask to tidy or organise the project's existing docs |
+
+`ledger agent entries` covers:
+
+- the fields every entry takes, such as `by` and `said`;
+- evidence naming an artefact, such as a doc, by path, and code only by commits;
+- replacing, updating, withdrawing and keeping an entry;
+- the fields of each entry type, with one example of each, the moved entry among them.
+
+`ledger agent merge` covers:
+
+- two entries with one id, and how to mend them by hand;
+- a clash the default branch already holds;
+- a section of a session file repeated.
+
+[Two entries with one id after a merge or rebase](../troubleshooting/duplicate-ids.md) shows the first mend from your side, and [A session file repeats a section](../troubleshooting/repeated-section.md) the last.
 
 `ledger agent people` covers:
 
@@ -168,7 +187,7 @@ Three topics hold what most sessions never need, so they cost no tokens at each 
 
 [Tidying: every doc in its place, in one pass](../tidying.md) shows a tidy from your side.
 
-Each topic speaks to the person at the keyboard by name, and every example entry in it is one `ledger add` takes.
+Every example entry in a topic is one `ledger add` takes, worded for the person at the keyboard.
 
 ## Exit codes
 

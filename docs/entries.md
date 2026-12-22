@@ -283,7 +283,7 @@ EOF
 
 `ledger add` stores each commit as its full hash, and refuses one the repository doesn't hold. `ledger show` prints the first 12 characters, such as `commits: c6e90c247a43`.
 
-Evidence names an artefact by a path, and code by the commits that hold it. Code changes from one commit to the next, config included. A commit never changes. Ledger can't tell code from a doc, so the practice tells Claude which goes where. A commit the practice asks for goes in `commits`, never in the text:
+Evidence names an artefact by a path, and code by the commits that hold it. Code changes from one commit to the next, config included. A commit never changes. Ledger can't tell code from a doc, so `ledger agent entries` tells Claude which goes where. A commit that Claude has to give goes in `commits`, never in the text:
 
 - a sign-off gives the commit the spec was agreed at;
 - a decision scrapping a spec gives the last commit that held it;

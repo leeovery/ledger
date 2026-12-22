@@ -18,7 +18,7 @@ format 8 brings services: holders of access that aren't people, such as a check 
 staged .ledger/.gitattributes, .ledger/people.toml, .ledger/record.jsonl, .ledger/sessions/2026/12/16-p8nbdy.md, .ledger/sessions/2026-12-16.md and .ledger.toml; next: commit them
 then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
 then each person joins at their first session after this, as the summary says, this machine's among them, as git's config names no ledger.person
-once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
+once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on
 ```
 
 The output comes in ten parts:
@@ -32,7 +32,7 @@ The output comes in ten parts:
 7. a line saying what each branch made before this commit does before it merges;
 8. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
 9. on the move to format 9, if it rewrote lines, a line saying the rewrite is a one-off;
-10. one line telling Claude to run `ledger agent` again, and reread the practice.
+10. one line telling Claude to run `ledger agent` again and reread the practice, and `ledger agent entries` if it had read it.
 
 A run that waits on the format 9 worksheet prints the items still to fill in instead. The section on the move to format 9, below, shows how.
 

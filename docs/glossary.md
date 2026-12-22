@@ -63,9 +63,13 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 | Finding | F | F5tw7p |
 | Experiment | E | E8mj3d |
 
+**Lean:** a view that isn't settled, yours or Claude's, such as "I quite like that". A lean stays in the session file and calls for more talk. Claude may also put its own lean on an open question in a note.
+
 **Left:** marked as having left the project, by `ledger leave`. Their line in `.ledger/people.toml` keeps its id and name, and gains `left`, the day they left. Ledger prints them as Dana (left), and no new entry names them. They hold no access file and no request, so they read nothing recorded after, except lines on a branch cut before they left, until it merges. The summary lists what still waits on them.
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
+
+**Lock in:** to make decisions of what a thread of talk settled, while something new is being shaped. Claude asks once, after the thread converges, and your yes locks it in. Saying it's decided does too. A locked record is something else.
 
 **Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 
@@ -142,7 +146,7 @@ Ledger checks every id a page cites before each commit.
 
 **The log:** `.ledger/record.jsonl`, which holds every entry in the order made, one a line. Only `ledger add` adds to it, at its end. Only `ledger migrate` changes a line already there, besides a clash mended by hand.
 
-**The practice:** the second part of what `ledger agent` prints, after the summary: how Claude keeps the record. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists its sections, and `ledger agent spec` prints the practice for specs.
+**The practice:** the second part of what `ledger agent` prints, after the summary: how Claude keeps the record. [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists what it covers and the topics it sends Claude to. `ledger agent spec` prints the practice for specs.
 
 **The record:** the log, the session files and the research reports in `.ledger/`, and the pages that cite them. A page can live outside `.ledger/`, such as `CLAUDE.md`.
 
@@ -150,7 +154,13 @@ Ledger checks every id a page cites before each commit.
 
 **Tidy:** one pass in which Claude places every file that holds what a project knows, by the job each file does today. You ask for it, and nothing moves until you agree the proposal. Claude follows `ledger agent tidy`. [Tidying: every doc in its place, in one pass](tidying.md) shows one.
 
-**Topic:** guidance Claude reads only in a session that needs it, printed by `ledger agent people`, `ledger agent encryption` or `ledger agent tidy`. The practice says when to read each one.
+**Topic:** guidance Claude reads only once a session needs it. The practice says when to read each one. There are five, each printed by a command of its own:
+
+- `ledger agent entries`;
+- `ledger agent merge`;
+- `ledger agent people`;
+- `ledger agent encryption`;
+- `ledger agent tidy`.
 
 **Type:** what an entry is, named in its `type` field. There are thirteen. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made. A moved entry follows a file or a commit to where it is now.
 

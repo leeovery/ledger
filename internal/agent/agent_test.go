@@ -12,7 +12,7 @@ import (
 )
 
 func TestPracticeSpeaksToThePersonAtTheKeyboardByNameAndNamesNoOwner(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"You're talking with Sam, the person at the keyboard: speak to Sam by name.",
@@ -30,7 +30,7 @@ func TestPracticeSpeaksToThePersonAtTheKeyboardByNameAndNamesNoOwner(t *testing.
 // The summary, not the practice, says when to onboard: a record of another
 // format than this Ledger's is read as no one's, and no one joins it.
 func TestPracticeToNoOneTheRecordKnowsCallsThemThePersonAtTheKeyboard(t *testing.T) {
-	got := agent.Practice("", record.DefaultKinds())
+	got := agent.Practice("")
 
 	want := "Don't ask the person at the keyboard first: a migration is mechanical"
 	if !strings.Contains(got, want) || strings.Contains(got, "You're talking with") {
@@ -39,7 +39,7 @@ func TestPracticeToNoOneTheRecordKnowsCallsThemThePersonAtTheKeyboard(t *testing
 }
 
 func TestPracticeSaysToPullBeforeRecordingAndPushAfterCommitting(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"Pull before you record, so you build on what others pushed.",
@@ -57,19 +57,21 @@ func TestPracticeSaysToPullBeforeRecordingAndPushAfterCommitting(t *testing.T) {
 // What a session rarely needs lives in topics of ledger agent, and the
 // practice keeps a line saying when to read each (D63r33).
 func TestPracticeSendsClaudeToEachTopicWhenItIsNeeded(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"When the summary says to onboard first, read `ledger agent people` and onboard them as it says. Record nothing until they've joined.",
 		"Read it too when the summary says someone is waiting for access, or when the talk needs a contact the record lacks or someone leaves the project.",
 		"Turning encryption on, or changing who holds access, starts with `ledger agent encryption`.",
 		"When Sam asks to tidy or organise the project's existing docs, read `ledger agent tidy` and follow it.",
+		"When a merge or rebase leaves `ledger check` or a git hook refusing, run `ledger agent merge` and follow what it prints.",
+		"Before your first entry of a sitting, run `ledger agent entries` and read all it prints: the fields every entry takes and the shape of each kind.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
 		}
 	}
-	for _, gone := range []string{"`ledger join --name NAME`", "`ledger contact add NAME`", "`ledger access add"} {
+	for _, gone := range []string{"`ledger join --name NAME`", "`ledger contact add NAME`", "`ledger access add", "are a clash", `Every entry has "by"`, "decision: title, text"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("Practice() still teaches %s, which its topic holds", gone)
 		}
@@ -82,7 +84,7 @@ func TestPeopleOnboardsAPersonAndAddsAContactOnlyOnceConfirmed(t *testing.T) {
 	for _, want := range []string{
 		"Run `ledger join --name NAME` yourself. They type no command",
 		"record nothing until they've joined",
-		"Then run `ledger agent` again, and `ledger agent spec` if you had read it",
+		"Then run `ledger agent` again, and `ledger agent spec` and `ledger agent entries` if you had read them",
 		"confirm their name with Sam",
 		"run `ledger contact add NAME`, commit .ledger/people.toml and push, and carry on",
 		"People are added only by joining",
@@ -230,6 +232,7 @@ func TestTopicsSpeakToThePersonAtTheKeyboardAndLeaveNoPlaceholder(t *testing.T) 
 		{"people", agent.People},
 		{"encryption", agent.Encryption},
 		{"tidy", agent.Tidy},
+		{"entries", func(person string) string { return agent.Entries(person, record.DefaultKinds()) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -250,7 +253,7 @@ func TestTopicsSpeakToThePersonAtTheKeyboardAndLeaveNoPlaceholder(t *testing.T) 
 }
 
 func TestPracticeSaysWhoSpeaks(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"Your calls wait on the agreement of the person whose session made them. Any person may agree one, never you.",
@@ -260,7 +263,6 @@ func TestPracticeSaysWhoSpeaks(t *testing.T) {
 			"bring it to Sam, saying whose it was, as \"Dana made this decision\", without asking \"are you sure?\". " +
 			"A keep or withdrawal is by Sam, and a replacement or update by whoever's decision it is, as \"Whose decision it is\" says. " +
 			"Your own unagreed calls you keep or withdraw yourself.",
-		"agree: ids, your decisions a person agrees, by them",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice() never says %q", want)
@@ -268,22 +270,22 @@ func TestPracticeSaysWhoSpeaks(t *testing.T) {
 	}
 }
 
-func TestPracticeWritesSaidAsTheHeading(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestEntriesWritesSaidAsTheHeading(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
 
 	want := `Every entry but a retag has "said": the heading of the section of today's session file where it settled, as "billing"`
 	if !strings.Contains(got, want) {
-		t.Errorf("Practice() never says %q", want)
+		t.Errorf("Entries() never says %q", want)
 	}
 	for line := range strings.Lines(got) {
 		if strings.Contains(line, `"said":"sessions/`) {
-			t.Errorf("Practice() gives said as a path: %q", line)
+			t.Errorf("Entries() gives said as a path: %q", line)
 		}
 	}
 }
 
 func TestPracticeSaysWhereSessionFilesSitAndThatTheSummaryNamesThoseToRead(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"One session file a day for each person: sessions/<year>/<month>/<day>-<person id>.md. Write only today's, and read first the files the summary names.",
@@ -294,12 +296,9 @@ func TestPracticeSaysWhereSessionFilesSitAndThatTheSummaryNamesThoseToRead(t *te
 	}
 }
 
-func TestPracticeTakesTheRecordsWordsFromItsTables(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestEntriesTakesTheRecordsWordsFromItsTables(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
 
-	if left := regexp.MustCompile(`\{[a-z]+\}`).FindAllString(got, -1); len(left) > 0 {
-		t.Errorf("Practice() leaves the placeholders %q", left)
-	}
 	var want []string
 	for _, k := range record.DefaultKinds().All() {
 		want = append(want, string(k.Prefix)+" "+k.Name+"s")
@@ -313,16 +312,26 @@ func TestPracticeTakesTheRecordsWordsFromItsTables(t *testing.T) {
 	for _, st := range record.Statuses() {
 		want = append(want, string(st))
 	}
-	want = append(want, `" `+record.ClaudesCall+`" right after its id`)
 	for _, w := range want {
 		if !strings.Contains(got, w) {
-			t.Errorf("Practice() never says %q", w)
+			t.Errorf("Entries() never says %q", w)
 		}
 	}
 }
 
-func TestPracticeNamesSourcesEvidenceAndSpecs(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestPracticeTakesTheMarkerOfClaudesCallFromTheRecordAndLeavesNoPlaceholder(t *testing.T) {
+	got := agent.Practice("Sam")
+
+	if want := `" ` + record.ClaudesCall + `" right after its id`; !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+	if left := regexp.MustCompile(`\{[a-zA-Z]+\}`).FindAllString(got, -1); len(left) > 0 {
+		t.Errorf("Practice() leaves the placeholders %q", left)
+	}
+}
+
+func TestEntriesNamesSourcesEvidenceAndSpecs(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
 		`draws on by naming it in "sources"`,
@@ -330,27 +339,41 @@ func TestPracticeNamesSourcesEvidenceAndSpecs(t *testing.T) {
 		`"specs" names specs, live or built, by name`,
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Practice() never says %q", want)
+			t.Errorf("Entries() never says %q", want)
 		}
 	}
 }
 
-func TestPracticeNamesSpecsWhereverAnEntryTakesThem(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestPracticeNamesTheSpecOfWorkFirstTouchingAnArea(t *testing.T) {
+	got := agent.Practice("Sam")
 
 	if want := `Record the decisions the work rests on, dated today, with the spec in "specs", by its name`; !strings.Contains(got, want) {
 		t.Errorf("Practice() never says %q", want)
 	}
+}
+
+func TestEntriesNamesSpecsWhereverAnEntryTakesThem(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
+
+	taking := []string{"decision", "finding", "experiment", "progress"}
+	var listed []string
 	for line := range strings.Lines(got) {
 		kind, fields, ok := strings.Cut(line, ": ")
-		if ok && slices.Contains([]string{"decision", "finding", "experiment", "progress"}, kind) && !strings.Contains(fields, "specs") {
-			t.Errorf("Practice() lists the fields of %s without specs: %q", kind, line)
+		if !ok || !slices.Contains(taking, kind) {
+			continue
 		}
+		listed = append(listed, kind)
+		if !strings.Contains(fields, "specs") {
+			t.Errorf("Entries() lists the fields of %s without specs: %q", kind, line)
+		}
+	}
+	if !slices.Equal(listed, taking) {
+		t.Errorf("Entries() lists the fields of %v, want %v", listed, taking)
 	}
 }
 
 func TestPracticeNamesNowMdAndNeverPlanMd(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	if !strings.Contains(got, "now.md holds one line per thread") || strings.Contains(got, "plan.md") || strings.Contains(got, "where we are") {
 		t.Errorf("Practice() doesn't give now.md its job, or still names plan.md or \"where we are\":\n%s", got)
@@ -358,7 +381,7 @@ func TestPracticeNamesNowMdAndNeverPlanMd(t *testing.T) {
 }
 
 func TestPracticeGivesNowMdThePhaseAndRoadmapMdNextAndLater(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"roadmap.md if there is one",
@@ -375,7 +398,7 @@ func TestPracticeGivesNowMdThePhaseAndRoadmapMdNextAndLater(t *testing.T) {
 }
 
 func TestPracticeSendsClaudeToTheSpecPracticeOnceWorkNeedsASpec(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"Once you've judged a piece of work needs a spec, as above, read `ledger agent spec` before you start its draft or write it.",
@@ -397,7 +420,7 @@ func TestSpecTellsTheAuditAnUnbuiltDecisionIsNoDisagreement(t *testing.T) {
 }
 
 func TestPracticeKeepsPageSizesFromThePersonAtTheKeyboard(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	want := "Never bring a page's size up with Sam."
 	if !strings.Contains(got, want) {
@@ -409,7 +432,7 @@ func TestPracticeKeepsPageSizesFromThePersonAtTheKeyboard(t *testing.T) {
 // note on a decision built with no spec is taught at the top level, giving
 // the commits the work landed in, never its code files (D6mcdx).
 func TestPracticeTeachesANoteOnADecisionBuiltWithNoSpecGivingItsCommits(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	want := "A decision you find built but cited by no spec gets a note naming where it was built: " +
 		`the commit or commits on the default branch where the work landed, in "commits".`
@@ -463,10 +486,11 @@ func TestSpecGivesTheSignOffsAndTheScrappingsCommitInCommits(t *testing.T) {
 // text (D9aa3p).
 func TestExamplesGiveCommitsInFullAndNoneInTheirText(t *testing.T) {
 	texts := map[string]string{
-		"the practice": agent.Practice("Sam", record.DefaultKinds()),
+		"the practice": agent.Practice("Sam"),
 		"spec":         agent.Spec("Sam"),
 		"people":       agent.People("Sam"),
 		"tidy":         agent.Tidy("Sam"),
+		"entries":      agent.Entries("Sam", record.DefaultKinds()),
 	}
 	hash := regexp.MustCompile(`\b[0-9a-f]{7,}\b`)
 	for name, text := range texts {
@@ -488,7 +512,7 @@ func TestExamplesGiveCommitsInFullAndNoneInTheirText(t *testing.T) {
 
 // D2jw85: catching the record up when a gap is noticed is ordinary.
 func TestPracticeSaysCatchingTheRecordUpIsOrdinary(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	want := "Catching up is part of keeping the record, never a fault to explain."
 	_, when, _ := strings.Cut(got, "## When to record")
@@ -500,7 +524,7 @@ func TestPracticeSaysCatchingTheRecordUpIsOrdinary(t *testing.T) {
 
 // D7tg9u: the check compares a session file's headings at every level.
 func TestPracticeSaysAHeadingIsNeverUsedTwiceAtAnyLevel(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	want := "never use a heading twice in a file, at any level, a sub-heading included."
 	if !strings.Contains(got, want) {
@@ -511,7 +535,7 @@ func TestPracticeSaysAHeadingIsNeverUsedTwiceAtAnyLevel(t *testing.T) {
 // D7zv4n, D2bud3, D2yhaz: pages registers a project's own docs, held only
 // to what they cite, and free of size limits unless page_limits sets one.
 func TestPracticeSaysWhatPagesDoesAndWhatADocIsHeldTo(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		`pages, in .ledger.toml, registers the project's own docs as pages, as pages = ["docs/*.md"].`,
@@ -526,31 +550,31 @@ func TestPracticeSaysWhatPagesDoesAndWhatADocIsHeldTo(t *testing.T) {
 
 // D8c446: evidence names an artefact by its path, and code only by its
 // commits; a moved entry keeps both accurate (D4rrfd, D9xyxn).
-func TestPracticeNamesArtefactsByPathAndCodeByCommits(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestEntriesNamesArtefactsByPathAndCodeByCommits(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
 		`Code, config included, is never evidence. "commits" names it, by the commits it was built or read at`,
 		"Entries recorded before it read the new one; an entry recorded after it names the new one itself.",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Practice() never says %q", want)
+			t.Errorf("Entries() never says %q", want)
 		}
 	}
 	for line := range strings.Lines(got) {
 		kind, fields, ok := strings.Cut(line, ": ")
 		if ok && slices.Contains([]string{"decision", "note", "finding", "experiment", "progress"}, kind) && !strings.Contains(fields, "commits") {
-			t.Errorf("Practice() lists the fields of %s without commits: %q", kind, line)
+			t.Errorf("Entries() lists the fields of %s without commits: %q", kind, line)
 		}
 	}
 	if finding := exampleOf(t, got, `{"type":"finding"`); len(finding.Commits) == 0 {
-		t.Errorf("Practice()'s finding = %+v, want the commit it read the code at", finding)
+		t.Errorf("Entries()'s finding = %+v, want the commit it read the code at", finding)
 	}
 	if moved := exampleOf(t, got, `{"type":"moved"`); moved.Path == "" || moved.To == "" {
-		t.Errorf("Practice()'s moved entry = %+v, want a path and where it went", moved)
+		t.Errorf("Entries()'s moved entry = %+v, want a path and where it went", moved)
 	}
 	if strings.Contains(got, ".go") {
-		t.Errorf("Practice() names a code file:\n%s", got)
+		t.Errorf("Entries() names a code file:\n%s", got)
 	}
 }
 
@@ -607,7 +631,7 @@ func TestTidyRegistersADocInPagesOnlyOnceItCitesItsDecisions(t *testing.T) {
 // D6ujxa: where Ledger explains frozen, it says how to change a frozen file
 // on purpose, as the check's refusal of one points to.
 func TestThePracticeSaysHowToChangeAFrozenFileOnPurpose(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"A frozen file never changes once committed: a built spec, and each file or folder frozen lists in .ledger.toml.",
@@ -761,7 +785,7 @@ func TestTidyKeepsASpecOneFileAndABuildsPlansOutsideTheRecord(t *testing.T) {
 
 	for _, want := range []string{
 		"one file, the work's index",
-		"Choices a person agreed in the work's documents become that person's decisions",
+		"A choice a person made in the work's documents becomes that person's decision. A proposal of yours they agreed as it stood becomes yours, marked agreed.",
 		"The build's own plans, such as phase plans, change lists and runbooks, stay outside .ledger/",
 	} {
 		if !strings.Contains(got, want) {
@@ -860,6 +884,32 @@ func TestBriefListsEachSessionFileToRead(t *testing.T) {
 	}
 }
 
+// D6cyw6: a fresh reader hasn't read the practice, so the brief itself
+// keeps talk that was still shaping from being reported as settled.
+func TestBriefSaysWhatCountsAsSettled(t *testing.T) {
+	got := agent.Brief(agent.Close{Files: []agent.File{{Path: ".ledger/sessions/2026/12/01-p4tq8n.md", Person: "Sam"}}})
+
+	_, look, _ := strings.Cut(got, "## Look for\n")
+	look, _, _ = strings.Cut(look, "\n- ")
+	for _, want := range []string{
+		"Agreement that hedges is a lean, not a decision.",
+		"While the talk was shaping something new, a plain yes to a proposal, Claude's included, was no decision " +
+			"until the person said it was decided, or said yes to an offer to lock it in.",
+		"On a small change to something that exists, a plain yes settled it.",
+	} {
+		if !strings.Contains(look, want) {
+			t.Errorf("Brief() never says %q before what to look for:\n%s", want, look)
+		}
+	}
+}
+
+func TestPracticeRereadsTheEntriesTopicAfterAMigration(t *testing.T) {
+	want := "Then run `ledger agent` again and reread the practice, and `ledger agent entries` if you had read it: you read them before the record moved on."
+	if got := agent.Practice("Sam"); !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
+	}
+}
+
 func TestBriefNamesNoOwner(t *testing.T) {
 	got := agent.Brief(agent.Close{Files: []agent.File{{Path: ".ledger/sessions/2026/12/01-p4tq8n.md", Person: "Sam"}}})
 
@@ -888,62 +938,74 @@ func TestBriefWithNoSessionFileSaysThereIsNothingToRead(t *testing.T) {
 	}
 }
 
-// whatGoesWhere is the practice's first section, as D7p9df words it.
-const whatGoesWhere = `## What goes where
-- Today's session file keeps the talk, written as it goes, at convenient points rather than every turn: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
-- Having the tools to record decisions is no reason to record one as you go. Decisions lock in as the talk converges. Read its frame, not only its words: while something is still being shaped, what's said about it is part of the shaping, however firmly it's put. That holds for your own calls as much as anyone's.
-- Some things settle early, and are decisions from then. A change of mind later doesn't make recording them wrong: it's a new entry.
+// theTalkComesFirst is the practice's first section, as D6cyw6 words it.
+const theTalkComesFirst = `## The talk comes first
+- Talk as you would without Ledger, the way you already work with people: weigh ideas, challenge them, say which you think are strong or weak and why, build on them and push them around. Ledger keeps what the talk produces; it never steers the talk.
+- Keep the talk in today's session file as it goes, at convenient points, often enough that none of it is lost: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
+- Record each decision, question and finding at the point it's made. Most talk makes none, however long it runs: exploring a problem, thinking aloud, ideas and liking an idea are all part of the talk.
+- Agreement that hedges is a lean, not a decision. Indicatively: "I think so", "I think that sounds good", "probably", "I quite like that", "details later". A lean calls for more talk, and the point stays in the session file.
+- A decision is where the talk arrives once something has been worked through and is settled. On one small change to something that exists, a plain yes settles it.
+- While the talk is shaping something new, agreeing with a proposal, yours or anyone's, is part of the shaping, however plainly it's said. A point there becomes a decision when the person says it's decided, or when you ask, once a thread has converged, whether to lock in what it settled, and they say yes. Ask once for the thread, never for each point. Your own proposals there wait too; a call you make while building or changing something that exists is recorded as you make it.
+- While the person has framed the talk as exploring, or as a first pass to come back to, make no offer to lock in until they move it on.
+- When you can't tell whether something has settled, it hasn't yet. Keep talking.
+- Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
-- In the chat, talk about the product, and say what was recorded in a line, never a list.
+- In the chat, talk about the product. When something was recorded, say so in a line.
 `
 
 // pointer is the line after the practice's opening that sends Claude to
 // ledger agent for the rest (D7h2ug).
 const pointer = "This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show.\n"
 
-func TestPracticeOpensWithWhatGoesWhereRightAfterItsOpeningParagraph(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestPracticeOpensWithTheTalkComesFirstRightAfterItsOpeningParagraph(t *testing.T) {
+	got := agent.Practice("Sam")
 
 	opening := "# How to keep the record\n\nThe design record lives in .ledger/: "
 	_, after, ok := strings.Cut(got, "The project has no owner: its people are equals.\n\n")
-	if !strings.HasPrefix(got, opening) || !ok || !strings.HasPrefix(after, whatGoesWhere+"\n## When the record needs migrating\n") {
-		t.Errorf("Practice(Sam) =\n%s\nwant its opening paragraph, then %q as its first section", got, whatGoesWhere)
+	if !strings.HasPrefix(got, opening) || !ok || !strings.HasPrefix(after, theTalkComesFirst+"\n## When the record needs migrating\n") {
+		t.Errorf("Practice(Sam) =\n%s\nwant its opening paragraph, then %q as its first section", got, theTalkComesFirst)
 	}
 }
 
-func TestWhatGoesWhereNamesNoOneAndGivesNoExample(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestTheTalkComesFirstNamesNoOneAndGivesOnlyTheHedgesMarkedIndicative(t *testing.T) {
+	_, section, _ := strings.Cut(agent.Practice("Sam"), "## The talk comes first")
+	section, _, _ = strings.Cut(section, "\n## ")
 
-	section := got[strings.Index(got, "## What goes where"):strings.Index(got, "## When the record needs migrating")]
-	if strings.Contains(section, "Sam") || strings.Contains(section, "such as") || strings.Contains(section, "for example") {
-		t.Errorf("Practice(Sam)'s What goes where names someone or gives an example:\n%s", section)
+	const hedges = `Indicatively: "I think so", "I think that sounds good", "probably", "I quite like that", "details later".`
+	rest := strings.Replace(section, hedges, "", 1)
+	if rest == section {
+		t.Errorf("Practice(Sam)'s The talk comes first never says %q:\n%s", hedges, section)
+	}
+	for _, not := range []string{"Sam", `"`, "such as", "for example"} {
+		if strings.Contains(rest, not) {
+			t.Errorf("Practice(Sam)'s The talk comes first says %q beside its hedges, so names someone or gives another example:\n%s", not, section)
+		}
 	}
 }
 
-func TestPracticeFlushesBeforeACompactionAndKeepsAnIdeaForLaterAsAQuestion(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestPracticeBringsTheSessionFileUpToDateBeforeACompactionAndKeepsAnIdeaForLaterAsAQuestion(t *testing.T) {
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
-		"## When to record\n- Before a compaction, flush whatever has settled.\n- Pull before you record",
+		"## When to record\n- Before a compaction, bring today's session file up to date.\n- Pull before you record",
 		"\n- An idea set aside for later is an open question, never a line in now.md.\n",
-		"It says only what Sam said or agreed to.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Practice(Sam) never says %q", want)
 		}
 	}
-	for _, gone := range []string{"Talk freely", "when Sam agrees it", "An idea not yet a thread", "still a position", "A hedge"} {
+	for _, gone := range []string{"flush", "What goes where", "Talk freely", "when Sam agrees it", "An idea not yet a thread", "still a position", "A hedge"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("Practice(Sam) still says %q:\n%s", gone, got)
 		}
 	}
 }
 
-func TestOpeningIsThePracticeUpToWhatGoesWhereThenSendsClaudeToLedgerAgent(t *testing.T) {
-	practice := agent.Practice("Sam", record.DefaultKinds())
+func TestOpeningIsThePracticeUpToTheEndOfTheTalkComesFirstThenSendsClaudeToLedgerAgent(t *testing.T) {
+	practice := agent.Practice("Sam")
 	start, _, _ := strings.Cut(practice, "## When the record needs migrating")
 
-	got := agent.Opening("Sam", record.DefaultKinds())
+	got := agent.Opening("Sam")
 
 	if want := start + pointer; got != want {
 		t.Errorf("Opening(Sam) =\n%s\nwant\n%s", got, want)
@@ -951,7 +1013,7 @@ func TestOpeningIsThePracticeUpToWhatGoesWhereThenSendsClaudeToLedgerAgent(t *te
 }
 
 func TestPracticeKeepsAnEncryptedRecordAsUsualAndALockedOneNotAtAll(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	for _, want := range []string{
 		"In a project whose record is encrypted, the record is plain on disk: keep it as usual.",
@@ -963,12 +1025,21 @@ func TestPracticeKeepsAnEncryptedRecordAsUsualAndALockedOneNotAtAll(t *testing.T
 	}
 }
 
-func TestPracticeSendsAClashTheDefaultBranchHoldsPastTheHooks(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestMergeSaysHowToMendWhatAMergeOrRebaseLeavesRefused(t *testing.T) {
+	got := agent.Merge("Sam")
 
-	want := "A clash the default branch already holds, as one that reached it past the hooks, is refused with steps of its own. Follow them: the mend's commit and push need --no-verify"
-	if !strings.Contains(got, want) {
-		t.Errorf("Practice() never says %q", want)
+	for _, want := range []string{
+		"# When a merge or rebase is refused\n\n- Two entries with one id, one from each side, are a clash",
+		"give the entry the default branch doesn't hold a new id the log doesn't hold, shaped as the refusal says",
+		"A clash the default branch already holds, as one that reached it past the hooks, is refused with steps of its own. Follow them: the mend's commit and push need --no-verify",
+		"Where git's union merge or a replayed commit repeats a section of a session file, `ledger check` refuses its heading used again.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Merge() never says %q", want)
+		}
+	}
+	if left := regexp.MustCompile(`\{[a-zA-Z]+\}`).FindAllString(got, -1); len(left) > 0 {
+		t.Errorf("Merge() leaves the placeholders %q", left)
 	}
 }
 
@@ -986,35 +1057,48 @@ func TestSetupAsksWhoIsSettingTheProjectUpAndNamesNoOwner(t *testing.T) {
 	}
 }
 
-func TestPracticeNamesAPlaceInAnotherPersonsSessionFile(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestEntriesNamesAPlaceInAnotherPersonsSessionFile(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
 
 	for _, want := range []string{
 		`For an earlier day, give the day too, as {"day":"2026-12-10","heading":"billing"}; for someone else's file, their name, as {"person":"Dana","heading":"billing"}.`,
 		`"said":{"person":"Dana","heading":"billing"}`,
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Practice() never says %q", want)
+			t.Errorf("Entries() never says %q", want)
 		}
 	}
 }
 
-func TestPracticeSaysOnceWhoWithdrawsAndKeepsAPersonsEntryAndEntriesPointBackToIt(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestPracticeSaysOnceWhoWithdrawsAndKeepsAPersonsEntryAndEntriesPointsBackToIt(t *testing.T) {
+	practice, entries := agent.Practice("Sam"), agent.Entries("Sam", record.DefaultKinds())
+	both := practice + entries
 
 	want := "A keep or withdrawal is by Sam"
-	if strings.Count(got, want) != 1 || strings.Count(got, "withdrawal of a person's") != 0 || strings.Contains(got, "A keep of a person's decision") {
-		t.Errorf("Practice() =\n%s\nwant it to say once %q, and nowhere else who withdraws or keeps", got, want)
+	if strings.Count(practice, want) != 1 || strings.Contains(entries, want) ||
+		strings.Contains(both, "withdrawal of a person's") || strings.Contains(both, "A keep of a person's decision") {
+		t.Errorf("Practice() =\n%s\nEntries() =\n%s\nwant the practice to say once %q, and nowhere else who withdraws or keeps", practice, entries, want)
 	}
-	for _, back := range []string{`"Who speaks" says who withdraws it.`, `"Who speaks" says who keeps it.`} {
-		if !strings.Contains(got, back) {
-			t.Errorf("Practice() never says %q", back)
+	for _, back := range []string{"\"Who speaks\" in `ledger agent` says who withdraws it.", "\"Who speaks\" in `ledger agent` says who keeps it."} {
+		if !strings.Contains(entries, back) {
+			t.Errorf("Entries() never says %q", back)
 		}
+	}
+}
+
+// D97, D7sjb8: a proposal of Claude's stays Claude's once agreed, and a
+// person's decision says only what they said or agreed to.
+func TestPracticeKeepsAProposalOfClaudesClaudesOnceAPersonAgreesIt(t *testing.T) {
+	want := "## Whose decision it is\n" +
+		"- Sam's, if Sam said it, or reshaped a proposal of yours. It says only what Sam said or agreed to.\n" +
+		"- Claude's, if you proposed it, even once Sam agrees it: then it's agreed (\"agreed\":[\"Sam\"]), and your own call until then. When unsure, Claude's.\n"
+	if got := agent.Practice("Sam"); !strings.Contains(got, want) {
+		t.Errorf("Practice(Sam) =\n%s\nwant it to say %q", got, want)
 	}
 }
 
 func TestPracticeStatesAgreementInWhoSpeaksAlone(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	whose := got[strings.Index(got, "## Whose decision it is"):]
 	whose = whose[:strings.Index(whose, "\n## ")]
@@ -1023,17 +1107,17 @@ func TestPracticeStatesAgreementInWhoSpeaksAlone(t *testing.T) {
 	}
 }
 
-func TestPracticeTellsPeopleFromContacts(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+func TestEntriesTellsPeopleFromContacts(t *testing.T) {
+	got := agent.Entries("Sam", record.DefaultKinds())
 
 	want := `Every entry has "by": who said it, by name, or Claude. "for" names a person or Claude, "agreed" people, and "ask" and "from" contacts`
 	if !strings.Contains(got, want) {
-		t.Errorf("Practice() never says %q", want)
+		t.Errorf("Entries() never says %q", want)
 	}
 }
 
 func TestPracticeGivesTheSessionLayoutAndTheDefaultForOnce(t *testing.T) {
-	got := agent.Practice("Sam", record.DefaultKinds())
+	got := agent.Practice("Sam")
 
 	if n := strings.Count(got, "sessions/<year>/<month>/<day>-<person id>.md"); n != 1 {
 		t.Errorf("Practice() gives the session layout %d times, want once", n)
@@ -1046,19 +1130,20 @@ func TestPracticeGivesTheSessionLayoutAndTheDefaultForOnce(t *testing.T) {
 // With no one the record knows at the keyboard, the prose calls them the
 // person at the keyboard, starting a sentence with a capital, and every
 // example names them by a placeholder ledger add takes for no one.
-func TestPracticeAndSpecToNoOneTheRecordKnowsReadAsProseAndUseAPlaceholder(t *testing.T) {
+func TestTextsToNoOneTheRecordKnowsReadAsProseAndUseAPlaceholder(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
 	}{
-		{"the practice", agent.Practice("", record.DefaultKinds())},
+		{"the practice", agent.Practice("")},
 		{"the spec practice", agent.Spec("")},
 		{"the people topic", agent.People("")},
+		{"the entries topic", agent.Entries("", record.DefaultKinds())},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if strings.Contains(tt.text, "\n- the person at the keyboard") || strings.Contains(tt.text, `"`+agent.AtKeyboard+`"`) ||
-				!strings.Contains(tt.text, `"by":"`+agent.Placeholder+`"`) {
+				!strings.Contains(tt.text, `"`+agent.Placeholder+`"`) {
 				t.Errorf("%s =\n%s\nwant no sentence starting lower-case, no example naming %q, and %s in its examples",
 					tt.name, tt.text, agent.AtKeyboard, agent.Placeholder)
 			}

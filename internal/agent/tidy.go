@@ -57,7 +57,7 @@ Ask {person} at the proposal, and again before anything is deleted.
 
 ## Work in progress
 - Work in progress gets its spec, specs/<name>.md, written as ` + "`ledger agent spec`" + ` says: one file, the work's index. It gives the work, its order, what mustn't break, and the decisions it cites.
-- Choices a person agreed in the work's documents become that person's decisions, which the spec cites.
+- A choice a person made in the work's documents becomes that person's decision. A proposal of yours they agreed as it stood becomes yours, marked agreed. The spec cites both.
 - The build's own plans, such as phase plans, change lists and runbooks, stay outside .ledger/, tracked in git, wherever the build keeps its plans. Never put a folder of them beside a spec. Versions they replace go to history.
 
 ## Moved entries

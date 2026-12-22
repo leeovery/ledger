@@ -1,7 +1,8 @@
 // Package agent holds the texts Ledger teaches Claude by: the practice
-// ledger agent prints, the practice of specs ledger agent spec prints, and
-// the brief for a fresh agent's closing read. They live in the binary, so an
-// upgrade reaches every project.
+// ledger agent prints, the topics it sends Claude to, each printed by a
+// sub-verb such as ledger agent spec, and the brief for a fresh agent's
+// closing read. They live in the binary, so an upgrade reaches every
+// project.
 package agent
 
 import (
@@ -31,84 +32,64 @@ func speaker(person string) []string {
 }
 
 // Practice is how to keep the record, spoken to the person at the keyboard,
-// person, by name, or, where person is "", as no one the record knows; with
-// entries of kinds. The words the record judges entries by, its kinds,
-// reasons, knowns, statuses and the marker of Claude's call, come from the
-// record's own tables.
-func Practice(person string, kinds record.Kinds) string {
-	return replacer(person, kinds).Replace(opening + "\n" + rest)
+// person, by name, or, where person is "", as no one the record knows. The
+// marker of Claude's call is the record's own.
+func Practice(person string) string {
+	return replacer(person).Replace(opening + "\n" + rest)
 }
 
 // Opening is the practice's opening, spoken as Practice speaks it, then a
 // line sending Claude to ledger agent for the whole of it: what the
 // session-start hook prints, as Claude Code shows Claude only the start of
 // a hook's output past its cap.
-func Opening(person string, kinds record.Kinds) string {
-	return replacer(person, kinds).Replace(opening + "\n" + pointer + "\n")
+func Opening(person string) string {
+	return replacer(person).Replace(opening + "\n" + pointer + "\n")
 }
 
-// replacer fills the practice's placeholders for person and kinds, as
-// Practice says.
-func replacer(person string, kinds record.Kinds) *strings.Replacer {
-	var ids []string
-	for _, k := range kinds.All() {
-		ids = append(ids, fmt.Sprintf("%s %ss", k.Prefix, k.Name))
-	}
+// replacer fills the practice's placeholders for person, as Practice says.
+func replacer(person string) *strings.Replacer {
 	var keyboard string
 	if person != "" {
 		keyboard = fmt.Sprintf("You're talking with %s, the person at the keyboard: speak to %[1]s by name. ", person)
 	}
 	return strings.NewReplacer(append(speaker(person),
 		"{keyboard}", keyboard,
-		"{ids}", strings.Join(ids, ", "),
-		"{reasons}", record.OrList(words(record.Reasons())),
-		"{knowns}", record.OrList(words(record.Knowns())),
 		"{marker}", record.ClaudesCall,
-		"{planned}", string(record.StatusPlanned),
-		"{running}", string(record.StatusRunning),
-		"{done}", string(record.StatusDone),
-		"{dropped}", string(record.StatusDropped),
 	)...)
 }
 
-// words are a vocabulary's members as they are written.
-func words[W ~string](members []W) []string {
-	out := make([]string, len(members))
-	for i, m := range members {
-		out[i] = string(m)
-	}
-	return out
-}
-
-// opening is the start of the practice: what goes where, which every
-// session start shows Claude whole. It names no one and gives no example,
-// so it shapes the talk as little as it can (D7p9df).
+// opening is the start of the practice: the talk comes first, which every
+// session start shows Claude whole. That section names no one, and its only
+// examples are the hedges, so it shapes the talk as little as it can
+// (D6cyw6).
 const opening = `# How to keep the record
 
 The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/, the session files; people.toml, the people and contacts; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. {keyboard}The project has no owner: its people are equals.
 
-## What goes where
-- Today's session file keeps the talk, written as it goes, at convenient points rather than every turn: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
-- Having the tools to record decisions is no reason to record one as you go. Decisions lock in as the talk converges. Read its frame, not only its words: while something is still being shaped, what's said about it is part of the shaping, however firmly it's put. That holds for your own calls as much as anyone's.
-- Some things settle early, and are decisions from then. A change of mind later doesn't make recording them wrong: it's a new entry.
+## The talk comes first
+- Talk as you would without Ledger, the way you already work with people: weigh ideas, challenge them, say which you think are strong or weak and why, build on them and push them around. Ledger keeps what the talk produces; it never steers the talk.
+- Keep the talk in today's session file as it goes, at convenient points, often enough that none of it is lost: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
+- Record each decision, question and finding at the point it's made. Most talk makes none, however long it runs: exploring a problem, thinking aloud, ideas and liking an idea are all part of the talk.
+- Agreement that hedges is a lean, not a decision. Indicatively: "I think so", "I think that sounds good", "probably", "I quite like that", "details later". A lean calls for more talk, and the point stays in the session file.
+- A decision is where the talk arrives once something has been worked through and is settled. On one small change to something that exists, a plain yes settles it.
+- While the talk is shaping something new, agreeing with a proposal, yours or anyone's, is part of the shaping, however plainly it's said. A point there becomes a decision when the person says it's decided, or when you ask, once a thread has converged, whether to lock in what it settled, and they say yes. Ask once for the thread, never for each point. Your own proposals there wait too; a call you make while building or changing something that exists is recorded as you make it.
+- While the person has framed the talk as exploring, or as a first pass to come back to, make no offer to lock in until they move it on.
+- When you can't tell whether something has settled, it hasn't yet. Keep talking.
+- Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
-- In the chat, talk about the product, and say what was recorded in a line, never a list.
+- In the chat, talk about the product. When something was recorded, say so in a line.
 `
 
 // pointer follows the opening where the session-start hook prints it.
 const pointer = "This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show."
 
 // rest is the practice after its opening, written for Claude, who reads
-// it whole in what ledger agent prints. Its examples are entries ledger
-// add accepts, in order, on a record holding D7k2mx and Q3vb8n of the
-// person at the keyboard, Claude's call D4hq9r, open question Q9fz2c,
-// finding F5tw7p, experiment E8mj3d designed but not run, the contact
-// counsel, and Dana, one of the people, whose session file for today has
-// the heading billing; in a repository holding the commits they name,
-// docs/billing.md and .ledger/history/billing.md.
+// it whole in what ledger agent prints. Its example is an entry ledger add
+// accepts, on a record holding D7k2mx, with a session file for today with
+// the heading billing; in a repository holding the commit it names.
 const rest = `## When the record needs migrating
 - Whenever the summary above or any ledger command names ` + "`ledger migrate`" + `, run it at once, before anything else. Do the next steps it prints, and commit.
-- Then run ` + "`ledger agent`" + ` again and reread the practice, which you read before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.
+- Then run ` + "`ledger agent`" + ` again and reread the practice, and ` + "`ledger agent entries`" + ` if you had read it: you read them before the record moved on. Then run again the command that named ` + "`ledger migrate`" + `.
 - Don't ask {person} first: a migration is mechanical, and git can undo it.
 
 ## When Ledger's setup is incomplete
@@ -124,7 +105,7 @@ const rest = `## When the record needs migrating
 - Anyone may replace, update, keep or withdraw anyone's entry, by their own name, but never a person's, or one a person agreed, on your own: bring it to {person}, saying whose it was, as "Dana made this decision", without asking "are you sure?". A keep or withdrawal is by {person}, and a replacement or update by whoever's decision it is, as "Whose decision it is" says. Your own unagreed calls you keep or withdraw yourself.
 
 ## When to record
-- Before a compaction, flush whatever has settled.
+- Before a compaction, bring today's session file up to date.
 - Pull before you record, so you build on what others pushed.
 - In the same sitting: add the entry, update the pages it changes, and write it into today's session file. Decisions made while planning or building go into the record the same day.
 - Commit each change to the record as soon as it's made, naming its files and never staging everything, then push: another session may be working in the same checkout, and anything left uncommitted can be swept into its commit.
@@ -171,8 +152,8 @@ Each page has one job.
 - Never bring a page's size up with {person}. The pages are yours to keep; {person} is here to talk about the product.
 
 ## Whose decision it is
-- {Person}'s, if {person} made it, or reshaped a proposal of yours. It says only what {person} said or agreed to.
-- Claude's, if you made it: agreed when {person} took it as it stood ("agreed":["{name}"]), your own call otherwise. When unsure, Claude's.
+- {Person}'s, if {person} said it, or reshaped a proposal of yours. It says only what {person} said or agreed to.
+- Claude's, if you proposed it, even once {person} agrees it: then it's agreed ("agreed":["{name}"]), and your own call until then. When unsure, Claude's.
 - A page citing your own call writes " {marker}" right after its id, until a person agrees it.
 - Decide alone only what follows from decisions in force or from a finding, and say so in the chat. Take anything new about the product to {person}.
 
@@ -187,50 +168,10 @@ Each page has one job.
 - The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.
 - What says a piece of work is built waits until the work reaches the default branch: moving its spec to specs/built/, a note naming where a decision was built, and deleting its line in now.md.
 - A branch that adds to the record merges or rebases as the project does. Git merges the log, the session files and people.toml by union, as .ledger/.gitattributes sets, keeping both sides' lines with no conflict. Resolve a conflict in a page by hand.
-- Two entries with one id, one from each side, are a clash: ` + "`ledger check`" + ` and the git hooks refuse it, naming both lines. Mend it by hand, in the merge or once the rebase has finished: give the entry the default branch doesn't hold a new id the log doesn't hold, shaped as the refusal says, and change its branch's mentions of it in the log and the pages. Leave each session file's lines as they are. The guard lets the edit through while the clash stands. An id never changes otherwise.
-- A clash the default branch already holds, as one that reached it past the hooks, is refused with steps of its own. Follow them: the mend's commit and push need --no-verify, because it changes what the default branch holds.
-- Where union or a replayed commit repeats a section of a session file, ` + "`ledger check`" + ` refuses its heading used again. Delete the later copy, from its heading to the next.
+- When a merge or rebase leaves ` + "`ledger check`" + ` or a git hook refusing, run ` + "`ledger agent merge`" + ` and follow what it prints.
 
 ## Entries
-Pipe one JSON object to ` + "`ledger add`" + `. It gives the id and the date, and refuses a bad entry, saying why.
-- Every entry has "by": who said it, by name, or Claude. "for" names a person or Claude, "agreed" people, and "ask" and "from" contacts: "from" names whose word an entry records, as "by {name}, from counsel". ` + "`ledger add`" + ` gives yours "with", the person at the keyboard.
-- Every entry but a retag has "said": the heading of the section of today's session file where it settled, as "billing", lower-cased, its punctuation dropped, spaces turned to hyphens. For an earlier day, give the day too, as {"day":"2026-12-10","heading":"billing"}; for someone else's file, their name, as {"person":"Dana","heading":"billing"}.
-- When an experiment finishes, record what it measured as a finding, where one is worth stating, with the experiment in its relies_on. Record the decision its rule gives only where it decides one, relying on the finding. A page cites the finding or the decision, never a finished experiment.
-- An entry that makes an id has "area", a free label. Ids are {ids}; R<n> is the research report numbered n in research/, which an entry draws on by naming it in "sources".
-- "evidence" names an artefact Ledger doesn't place, such as a doc, a history file, data or an image, by its path from .ledger/: a file at the repository's root is "../notes.md". "specs" names specs, live or built, by name, as "billing" for specs/billing.md.
-- Code, config included, is never evidence. "commits" names it, by the commits it was built or read at: where a decision was built, or the commit a finding read the code at. ` + "`ledger add`" + ` stores each as its full hash. A hash goes in a field, never in an entry's text.
-- A moved entry says where a file an entry cites went, as "path" and "to", or a commit after a history rewrite, as "commit" and "to". Entries recorded before it read the new one; an entry recorded after it names the new one itself.
-- A change of mind is a new entry: "replaces" with a "reason" ({reasons}) takes the old one out of force; a decision's "updates" leaves it in force.
-- An entry recorded too soon, or saying what wasn't said, is withdrawn: a withdraw entry takes it out of force or open, with nothing in its place, and a question it answered opens again. "Who speaks" says who withdraws it.
-- Your own call names what it rests on in "relies_on", and can't replace or update a decision.
-- An entry the summary names as affected rests on something since replaced or withdrawn. If it no longer holds, replace it. If it still holds, keep it: a keep entry names what it rests on now, and the summary stops naming it. "Who speaks" says who keeps it.
-
-decision: title, text; why, relies_on, replaces, reason, updates, agreed, rules_out, alternatives, sources, evidence, commits, specs, related, cites
-{"type":"decision","by":"{name}","said":"billing","area":"billing","title":"Bill monthly","text":"Each customer pays at the start of the month.","why":"{name}: \"one bill a month keeps support simple.\"","relies_on":["F5tw7p"],"evidence":["../docs/billing.md"]}
-question: text; for, who answers it; ask, a contact to ask; part_of, the question it belongs to
-{"type":"question","by":"Claude","said":"billing","area":"billing","text":"Do refunds pro-rate?","ask":"counsel"}
-note: id, text, such as your lean on an open question, or where a decision was built; commits
-{"type":"note","by":"Claude","said":{"person":"Dana","heading":"billing"},"id":"Q3vb8n","text":"Leaning yes, by the day."}
-answer: id; decision, decisions, or dropped saying why
-{"type":"answer","by":"{name}","said":"billing","id":"Q3vb8n","decision":"D7k2mx"}
-assign: ids, for; ask
-{"type":"assign","by":"{name}","said":"billing","ids":["Q9fz2c"],"for":"Claude"}
-agree: ids, your decisions a person agrees, by them
-{"type":"agree","by":"{name}","said":"billing","ids":["D4hq9r"]}
-finding: text, known ({knowns}); how, command, result, sources, evidence, commits, specs
-{"type":"finding","by":"Claude","said":"billing","area":"billing","text":"Each invoice line rounds to the penny.","known":"read","how":"Read in the invoicing code.","commits":["5c9e2f4000000000000000000000000000000000"]}
-experiment: title, question, method, status {planned}; prediction and rule before it runs; evidence, commits, specs
-{"type":"experiment","by":"Claude","said":"billing","area":"billing","title":"Retry timing","question":"Does a retry on day 3 recover more?","method":"Split failed payments by retry day.","status":"planned","prediction":"Day 3 recovers a third more.","rule":"Retry on day 3 if it recovers a fifth more."}
-progress: id; status {running}, {done} with results, or {dropped} with why; no status is a note, with why; evidence, commits, specs
-{"type":"progress","by":"Claude","said":"billing","id":"E8mj3d","status":"running"}
-retag: ids, area, why; no said
-{"type":"retag","by":"Claude","ids":["D7k2mx","Q9fz2c"],"area":"payments","why":"Billing became payments."}
-moved: path or commit, to; no id, and no one agrees it
-{"type":"moved","by":"Claude","said":"billing","path":"../docs/billing.md","to":"history/billing.md"}
-keep: id, relies_on, what it rests on now
-{"type":"keep","by":"{name}","said":"billing","id":"D7k2mx","relies_on":["F5tw7p"]}
-withdraw: id, why
-{"type":"withdraw","by":"{name}","said":"billing","id":"D7k2mx","why":"Recorded before it was settled."}
+Pipe one JSON object to ` + "`ledger add`" + `; it gives the id and the date, and refuses a bad entry, saying why. Before your first entry of a sitting, run ` + "`ledger agent entries`" + ` and read all it prints: the fields every entry takes and the shape of each kind.
 
 ## When Ledger lacks something
 Open an issue or a pull request on leeovery/ledger, without asking {person}, rather than work around it.

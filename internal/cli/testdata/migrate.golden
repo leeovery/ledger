@@ -5,4 +5,4 @@ format 2 brings entries titled two
 format 3 brings entries titled three
 staged .ledger/record.jsonl and .ledger.toml; next: commit them
 then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
-once the steps above are done, run ledger agent again and reread the practice before going on, because this session read it before the record moved on
+once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on

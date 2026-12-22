@@ -33,7 +33,7 @@ Claude migrates at the first command that names `ledger migrate`, whichever comm
 1. runs `ledger migrate` at once, before anything else;
 2. follows the next steps the migration prints;
 3. commits;
-4. runs `ledger agent` again, and rereads the practice;
+4. runs `ledger agent` again and rereads the practice, and `ledger agent entries` if it had read it;
 5. runs the command that named it again.
 
 You can also run it yourself:

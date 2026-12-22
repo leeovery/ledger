@@ -28,19 +28,20 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off or Ledger's Claude Code setup incomplete, who is at the keyboard, or that they're still to join, who is waiting for access to an encrypted record, " +
 			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
-			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: what goes where, when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
-			"reading, branches, and the entries ledger add takes. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
+			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: the talk comes first, who speaks, when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
+			"reading and branches. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
 			"unless the record is locked on this machine, which can't migrate it. " +
-			"The session-start hook prints the summary and the practice's opening, What goes where, and sends Claude to ledger agent for the rest. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
-			"Three topics hold what a session rarely needs: ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
+			"The session-start hook prints the summary and the practice's opening, The talk comes first, and sends Claude to ledger agent for the rest. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
+			"Five topics hold what the practice sends Claude to when it's needed: ledger agent entries, on the fields every entry takes and the shape of each kind, before the first entry of a sitting; " +
+			"ledger agent merge, on what to do when a merge or rebase is refused; ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
 			"and ledger agent tidy, on organising a project's existing docs in one pass.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
 		},
 	}
-	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads), newPeopleTopicCommand(reads), newEncryptionTopicCommand(reads), newTidyTopicCommand(reads))
+	cmd.AddCommand(newCloseCommand(reads), newSpecCommand(reads), newEntriesTopicCommand(reads), newMergeTopicCommand(reads), newPeopleTopicCommand(reads), newEncryptionTopicCommand(reads), newTidyTopicCommand(reads))
 	return cmd
 }
 
@@ -58,7 +59,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	b.summary(out, firstListed)
 	b.format(out)
 	if b.practice {
-		writePractice(out, b.me, b.kinds)
+		writePractice(out, b.me)
 	}
 	return out.err
 }
@@ -67,13 +68,12 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 // written at whatever length its reader takes: the summary, listing the
 // first of each list it is given; the record's format, where only a record
 // locked here is summed up at an older one; and, where the practice
-// follows, whom it speaks to and with which kinds of entry.
+// follows, whom it speaks to.
 type briefing struct {
 	summary  func(out *lines, first int)
 	format   func(out *lines)
 	practice bool
 	me       keyboard
-	kinds    record.Kinds
 }
 
 // readBriefing reads what Claude reads at a session's start, for the
@@ -119,7 +119,7 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	if err != nil {
 		return briefing{}, err
 	}
-	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: true, me: me, kinds: p.Rules().Kinds}
+	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: true, me: me}
 	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
 		b.summary = summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) })
 	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
@@ -152,7 +152,7 @@ func unreadableBriefing(err error) briefing {
 // doesn't read: why, as say words err, in place of the summary, then the
 // practice, spoken to no one the record knows.
 func unsummedBriefing(say func(out *lines, err error), err error) briefing {
-	return briefing{summary: summaryWithNoLists(func(out *lines) { say(out, err) }), format: noFormatNote, practice: true, kinds: record.DefaultKinds()}
+	return briefing{summary: summaryWithNoLists(func(out *lines) { say(out, err) }), format: noFormatNote, practice: true}
 }
 
 // summaryWithNoLists is a summary holding no list, written the same whatever the first
@@ -297,9 +297,9 @@ func rebasingIn(ctx context.Context, repo git.Repo) bool {
 }
 
 // writeRebasing says a rebase is under way, and to finish it before
-// mending the log, as the practice's Branches part tells.
+// mending the log, as ledger agent merge tells.
 func writeRebasing(out *lines) {
-	out.say("a rebase is under way: finish it, then mend the log as Branches, in the practice, says")
+	out.say("a rebase is under way: finish it, then mend the log as ledger agent merge says")
 }
 
 // standingView is what the summary shows: where the record is locked on
@@ -365,11 +365,10 @@ func writeUnreadable(out *lines, err error) {
 }
 
 // writePractice prints the practice, spoken to me by name where they're one
-// of the people, else to someone to onboard, with the kinds of entry, after
-// a blank line.
-func writePractice(out *lines, me keyboard, kinds record.Kinds) {
+// of the people, else to someone to onboard, after a blank line.
+func writePractice(out *lines, me keyboard) {
 	out.say("")
-	out.say("%s", strings.TrimSuffix(agent.Practice(me.spoken(), kinds), "\n"))
+	out.say("%s", strings.TrimSuffix(agent.Practice(me.spoken()), "\n"))
 }
 
 // writeStanding shows where the record stands for a session starting on
@@ -667,15 +666,30 @@ func closeSessions(ctx context.Context, p project.Project, r git.Runner, c agent
 }
 
 func newSpecCommand(deps Deps) *cobra.Command {
-	return newTopicCommand(deps, "spec", agent.Spec,
+	return newTopicCommand(deps, "spec", toPerson(agent.Spec),
 		"Print how a spec is audited, written, signed off, built and scrapped",
 		"Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit "+
 			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a "+
 			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.")
 }
 
+func newEntriesTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "entries", agent.Entries,
+		"Print the fields every entry takes and the shape of each kind",
+		"Print what Claude reads before the first entry of a sitting: the fields every entry takes, and what goes in each; "+
+			"when an entry replaces, updates, withdraws or keeps another; and, for each type of entry, the fields it takes, "+
+			"with an example ledger add accepts.")
+}
+
+func newMergeTopicCommand(deps Deps) *cobra.Command {
+	return newTopicCommand(deps, "merge", toPerson(agent.Merge),
+		"Print what Claude does when a merge or rebase is refused",
+		"Print what Claude reads when a merge or rebase leaves ledger check or a git hook refusing: two entries with one id, "+
+			"and how to mend them by hand; a clash the default branch already holds; and a section of a session file repeated.")
+}
+
 func newPeopleTopicCommand(deps Deps) *cobra.Command {
-	return newTopicCommand(deps, "people", agent.People,
+	return newTopicCommand(deps, "people", toPerson(agent.People),
 		"Print how Claude brings people on and off the project, and adds contacts",
 		"Print what Claude reads in the rare session that changes who works on the project: onboarding the person at the "+
 			"keyboard; a second machine, and a key held on another; access asked for and granted; contacts, with ask and from; "+
@@ -683,7 +697,7 @@ func newPeopleTopicCommand(deps Deps) *cobra.Command {
 }
 
 func newEncryptionTopicCommand(deps Deps) *cobra.Command {
-	return newTopicCommand(deps, "encryption", agent.Encryption,
+	return newTopicCommand(deps, "encryption", toPerson(agent.Encryption),
 		"Print how Claude turns encryption on and changes who holds access",
 		"Print what Claude reads when the person at the keyboard asks to encrypt the record or change who holds access: "+
 			"what encryption does, and the keys; turning it on; granting, removing and rotating access; a record locked on "+
@@ -692,7 +706,7 @@ func newEncryptionTopicCommand(deps Deps) *cobra.Command {
 }
 
 func newTidyTopicCommand(deps Deps) *cobra.Command {
-	return newTopicCommand(deps, "tidy", agent.Tidy,
+	return newTopicCommand(deps, "tidy", toPerson(agent.Tidy),
 		"Print how Claude organises a project's existing docs in one pass",
 		"Print what Claude reads when the person at the keyboard asks to tidy or organise the project's existing docs: "+
 			"the question of each file, and where each answer goes; the steps, from listing everything to repointing references, "+
@@ -700,9 +714,18 @@ func newTidyTopicCommand(deps Deps) *cobra.Command {
 			"changing a frozen file on purpose; work in progress, its spec one file; and moved entries.")
 }
 
+// topicText is a topic's text, spoken to person, with entries of kinds.
+type topicText func(person string, kinds record.Kinds) string
+
+// toPerson is a topic's text that says nothing of the kinds of entry.
+func toPerson(text func(person string) string) topicText {
+	return func(person string, _ record.Kinds) string { return text(person) }
+}
+
 // newTopicCommand is ledger agent use, printing text spoken to the person
-// at the keyboard of the project deps opens.
-func newTopicCommand(deps Deps, use string, text func(person string) string, short, long string) *cobra.Command {
+// at the keyboard of the project deps opens, with the project's kinds of
+// entry.
+func newTopicCommand(deps Deps, use string, text topicText, short, long string) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -718,7 +741,7 @@ func newTopicCommand(deps Deps, use string, text func(person string) string, sho
 				return err
 			}
 			out := &lines{w: deps.Out}
-			out.say("%s", strings.TrimSuffix(text(me.spoken()), "\n"))
+			out.say("%s", strings.TrimSuffix(text(me.spoken(), p.Rules().Kinds), "\n"))
 			return out.err
 		},
 	}
