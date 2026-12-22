@@ -51,7 +51,7 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, deps Deps)
 	if err != nil {
 		code = showFailure(ctx, deps, parsed, args, err)
 	}
-	tellOfGuidance(deps, parsed, err)
+	tellOfGuidance(ctx, deps, parsed, err)
 	return code
 }
 

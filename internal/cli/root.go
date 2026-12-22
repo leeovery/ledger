@@ -46,6 +46,9 @@ type Deps struct {
 	// Err is for notices: what the person reads beside the data, which a
 	// pipe never takes.
 	Err io.Writer
+	// LastErr is Err for the line said once a command is done: a write to
+	// it fails where Err is a closed pipe, rather than end the process.
+	LastErr io.Writer
 	// ReadFile reads a file a command line names, from the working folder.
 	ReadFile    func(name string) ([]byte, error)
 	Checker     check.Checker

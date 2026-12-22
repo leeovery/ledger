@@ -198,14 +198,14 @@ $ ledger show D89cwm > /dev/null
 This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, then again any of its topics you had read. It replaces what you read before. A subagent leaves this to the conversation that sent it.
 ```
 
-The line goes to standard error after the command's own output, and changes no exit code. The git hooks print it too, so a commit or a push shows it. It stops once Claude runs `ledger agent`.
+The line goes to standard error after the command's own output, and changes no exit code. The git hooks print it too, so a commit or a push shows it. It stops once Claude runs `ledger agent` and so reads the guidance. Until then, a conversation sees the line at most once every 10 minutes. If the guidance changes again, Ledger says so at once.
 
-To know what a conversation has read, `ledger agent` keeps a marker outside your project:
+To know what a conversation has read, `ledger agent` keeps a marker outside your project. A second file beside it holds when Ledger last said the line:
 
 - Each marker is a small file named by the conversation's id, in `ledger/conversations` in your cache folder. On a Mac, that is `~/Library/Caches/ledger/conversations`.
 - The marker is a fingerprint of the guidance, so an upgrade that leaves the guidance alone says nothing.
 - A conversation with no marker is told as well, such as one opened before Ledger kept markers.
-- Writing a marker clears any older than 30 days.
+- Each time `ledger agent` writes a marker, it clears files there older than 30 days.
 
 Ledger says nothing of it:
 
@@ -214,6 +214,7 @@ Ledger says nothing of it:
 - from `ledger agent` and its topics;
 - from `ledger setup`, `ledger init` and `ledger migrate`, which send Claude to `ledger agent` themselves;
 - from the two Claude Code hooks, and the filter git runs;
+- if `ledger agent` would print no practice, as in a project not set up for Ledger, on a branch from before it, or with settings it can't read;
 - if the marker can't be read or written, as in a sandbox that blocks your cache folder.
 
 ## Exit codes

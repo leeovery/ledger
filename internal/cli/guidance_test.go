@@ -22,13 +22,24 @@ func inConversation(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
 	l.add(dec())
-	l.conversation = guidance.Conversation{
-		ID: "0b7e1c52-6f0d-4c1e-9a53-2f7d8e4b6a10", Folder: filepath.Join(t.TempDir(), "conversations"), Now: time.Now,
-	}
+	l.converse()
 	return l
 }
 
+// converse runs l in a Claude Code conversation yet to read the guidance.
+func (l *ledger) converse() {
+	l.conversation = guidance.Conversation{
+		ID: "0b7e1c52-6f0d-4c1e-9a53-2f7d8e4b6a10", Folder: filepath.Join(l.t.TempDir(), "conversations"), Now: time.Now,
+	}
+}
+
 func (l *ledger) marker() string { return filepath.Join(l.conversation.Folder, l.conversation.ID) }
+
+// later moves the conversation's clock on by d.
+func (l *ledger) later(d time.Duration) {
+	was := l.conversation.Now
+	l.conversation.Now = func() time.Time { return was().Add(d) }
+}
 
 // readsGuidance runs ledger agent, failing the test where it fails or says
 // anything on stderr.
@@ -53,7 +64,10 @@ func TestACommandTellsAConversationToReadTheGuidanceUntilItHas(t *testing.T) {
 	l.readsGuidance()
 	show("once the guidance is read", "")
 	write(t, l.marker(), "another guidance")
+	show("with a marker of another guidance, told of this one lately", "")
+	l.later(10 * time.Minute)
 	show("with a marker of another guidance", readGuidance)
+	show("a second time", "")
 	l.readsGuidance()
 	show("once it is read again", "")
 }
@@ -160,6 +174,78 @@ func TestAMarkerThatCannotBeKeptTroublesNoCommand(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Errorf("ledger show D1 = %d, stderr %q; want 0 and nothing", code, stderr)
 	}
+}
+
+// The line follows wherever ledger agent prints the practice, which marks
+// it read, and nowhere else, where it would never stop.
+func TestTheGuidanceLineIsSaidOnlyWhereAgentPrintsThePractice(t *testing.T) {
+	tests := []struct {
+		name  string
+		build func(t *testing.T) *ledger
+		want  bool
+	}{
+		{"a sound record", newLedger, true},
+		{"a log that doesn't load", withBrokenLog, true},
+		{"a record locked here", lockedHere, true},
+		{"a record locked here, at an older format", olderLockedHere, true},
+		{"an older format", atOlderFormat, true},
+		{"a newer format", atNewerFormat, true},
+		{"a repository not set up", notSetUp, false},
+		{"a branch from before Ledger", onOldBranch, false},
+		{"settings gone from the working tree", settingsGone, false},
+		{"settings that can't be read", badSettings, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := tt.build(t)
+			l.converse()
+
+			_, _, stderr := l.run(t.Context(), "", "show", "D1")
+			_, practice, _ := l.run(t.Context(), "", "agent")
+
+			if got := strings.HasSuffix(stderr, readGuidance); got != tt.want {
+				t.Errorf("ledger show D1, stderr %q; want the line said: %v", stderr, tt.want)
+			}
+			if got := strings.Contains(practice, "# How to keep the record\n"); got != tt.want {
+				t.Errorf("ledger agent, stdout %q; want the practice printed: %v", practice, tt.want)
+			}
+		})
+	}
+}
+
+// notSetUp is a ledger run in a repository not set up for Ledger.
+func notSetUp(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	if err := os.Remove(filepath.Join(l.root, ".ledger.toml")); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// onOldBranch is a ledger on a branch from before Ledger was set up.
+func onOldBranch(t *testing.T) *ledger {
+	t.Helper()
+	l := notSetUp(t)
+	l.held = "origin/main"
+	return l
+}
+
+// settingsGone is a ledger whose settings HEAD holds, but not its working
+// tree.
+func settingsGone(t *testing.T) *ledger {
+	t.Helper()
+	l := onOldBranch(t)
+	l.inHEAD = true
+	return l
+}
+
+// badSettings is a ledger whose settings can't be read.
+func badSettings(t *testing.T) *ledger {
+	t.Helper()
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger.toml"), "not toml")
+	return l
 }
 
 // A topic the guidance leaves out could change without a conversation being

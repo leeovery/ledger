@@ -40,19 +40,19 @@ func filesIn(t *testing.T, folder string) []string {
 	return names
 }
 
-func TestAConversationIsBehindUntilItReadsTheTextAsItNowStands(t *testing.T) {
+func TestAConversationIsDueTheTextUntilItReadsTheTextAsItNowStands(t *testing.T) {
 	c := newConversation(t)
 
-	if !c.Behind("new") {
-		t.Error("Behind(new) with no marker = false, want true")
+	if !c.Due("new") {
+		t.Error("Due(new) with no marker = false, want true")
 	}
 	markRead(t, c, "old")
-	if !c.Behind("new") {
-		t.Error("Behind(new) once old was read = false, want true")
+	if !c.Due("new") {
+		t.Error("Due(new) once old was read = false, want true")
 	}
 	markRead(t, c, "new")
-	if c.Behind("new") {
-		t.Error("Behind(new) once new was read = true, want false")
+	if c.Due("new") {
+		t.Error("Due(new) once new was read = true, want false")
 	}
 }
 
@@ -63,15 +63,15 @@ func TestEachConversationHasAMarkerOfItsOwnNamedByItsID(t *testing.T) {
 
 	markRead(t, c, "text")
 
-	if !other.Behind("text") {
-		t.Error("Behind(text) of a conversation that read nothing = false, want true")
+	if !other.Due("text") {
+		t.Error("Due(text) of a conversation that read nothing = false, want true")
 	}
 	if got := filesIn(t, c.Folder); !slices.Equal(got, []string{id}) {
 		t.Errorf("the folder holds %q, want the marker %q alone", got, id)
 	}
 }
 
-func TestAConversationThatCanHaveNoMarkerIsNeverBehind(t *testing.T) {
+func TestAConversationThatCanHaveNoMarkerIsNeverDue(t *testing.T) {
 	folder := t.TempDir()
 	tests := []struct {
 		name string
@@ -86,11 +86,14 @@ func TestAConversationThatCanHaveNoMarkerIsNeverBehind(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.c.Behind("text") {
-				t.Errorf("Behind() of %q in %q = true, want false", tt.c.ID, tt.c.Folder)
+			if tt.c.Due("text") {
+				t.Errorf("Due() of %q in %q = true, want false", tt.c.ID, tt.c.Folder)
 			}
 			if err := tt.c.MarkRead("text"); err == nil {
 				t.Errorf("MarkRead() of %q in %q = nil, want it refused", tt.c.ID, tt.c.Folder)
+			}
+			if err := tt.c.MarkTold("text"); err == nil {
+				t.Errorf("MarkTold() of %q in %q = nil, want it refused", tt.c.ID, tt.c.Folder)
 			}
 			if got := filesIn(t, folder); len(got) > 0 {
 				t.Errorf("the folder holds %q, want nothing", got)
@@ -99,40 +102,79 @@ func TestAConversationThatCanHaveNoMarkerIsNeverBehind(t *testing.T) {
 	}
 }
 
-func TestAConversationIsNeverBehindWhereReadingCouldNotSaySo(t *testing.T) {
+func TestAConversationWhoseMarkerCannotBeReadIsNeverDue(t *testing.T) {
+	c := newConversation(t)
+	if err := os.MkdirAll(filepath.Join(c.Folder, c.ID), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if c.Due("text") {
+		t.Error("Due(text) with a folder for a marker = true, want false")
+	}
+}
+
+func TestMarkToldFailsWhereTheFolderCannotBeMade(t *testing.T) {
+	c := newConversation(t)
+	if err := os.WriteFile(filepath.Dir(c.Folder), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.MarkTold("text"); err == nil {
+		t.Error("MarkTold(text) with a file for the folder's parent = nil, want its failure")
+	}
+}
+
+func TestMarkToldFailsWhereTheFolderCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a folder's permissions don't hold root back")
+	}
+	c := newConversation(t)
+	markRead(t, c, "old")
+	if err := os.Chmod(c.Folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(c.Folder, 0o700) }) // so the test's folder can be removed
+
+	if err := c.MarkTold("new"); err == nil {
+		t.Error("MarkTold(new) in a folder of mode 0500 = nil, want its failure")
+	}
+}
+
+func TestAConversationToldIsDueTheSameTextAgainOnlyAfter10Minutes(t *testing.T) {
+	c := newConversation(t)
+	told := time.Now()
+	c.Now = func() time.Time { return told }
+	for _, text := range []string{"ours", "the hooks'"} { // two ledgers, each telling of its own
+		if err := c.MarkTold(text); err != nil {
+			t.Fatalf("MarkTold(%q) error = %v", text, err)
+		}
+	}
 	tests := []struct {
 		name  string
-		spoil func(c guidance.Conversation) error
+		text  string
+		after time.Duration
+		want  bool
 	}{
-		{"the marker can't be read", func(c guidance.Conversation) error {
-			return os.MkdirAll(filepath.Join(c.Folder, c.ID), 0o700)
-		}},
-		{"the folder can't be made", func(c guidance.Conversation) error {
-			return os.WriteFile(filepath.Dir(c.Folder), nil, 0o600)
-		}},
-		{"the folder can't be written, and the marker is out of date", func(c guidance.Conversation) error {
-			return errors.Join(c.MarkRead("old"), os.Chmod(c.Folder, 0o500))
-		}},
+		{"at once", "ours", 0, false},
+		{"at once, of the other told", "the hooks'", 0, false},
+		{"just short of 10 minutes", "ours", 10*time.Minute - time.Second, false},
+		{"at 10 minutes", "ours", 10 * time.Minute, true},
+		{"at once, the text changed again", "newer", 0, true},
+		{"the clock put back since", "ours", -time.Hour, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := newConversation(t)
-			t.Cleanup(func() { _ = os.Chmod(c.Folder, 0o700) }) // so the test's folder can be removed
-			if err := tt.spoil(c); err != nil {
-				t.Fatal(err)
-			}
+			later := c
+			later.Now = func() time.Time { return told.Add(tt.after) }
 
-			if c.Behind("new") {
-				t.Error("Behind(new) = true, want false")
-			}
-			if err := c.MarkRead("new"); err == nil {
-				t.Error("MarkRead(new) = nil, want its failure")
+			if got := later.Due(tt.text); got != tt.want {
+				t.Errorf("Due(%q) %v after it was told = %v, want %v", tt.text, tt.after, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestMarkReadClearsMarkersOlderThan30Days(t *testing.T) {
+func TestMarkReadClearsFilesOlderThan30Days(t *testing.T) {
 	c := newConversation(t)
 	now := time.Now()
 	c.Now = func() time.Time { return now }
@@ -144,6 +186,12 @@ func TestMarkReadClearsMarkersOlderThan30Days(t *testing.T) {
 		if err := os.Chtimes(filepath.Join(c.Folder, name), written, written); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	long := c
+	long.ID, long.Now = "told", func() time.Time { return now.Add(-31 * 24 * time.Hour) }
+	if err := long.MarkTold("text"); err != nil {
+		t.Fatal(err)
 	}
 
 	markRead(t, c, "text")

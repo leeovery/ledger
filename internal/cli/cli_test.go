@@ -197,6 +197,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		NewID:          newID,
 		Out:            &out,
 		Err:            &errOut,
+		LastErr:        &errOut,
 		ReadFile:       func(name string) ([]byte, error) { return fs.ReadFile(os.DirFS(l.root), name) },
 		Checker:        check.Checker{Git: l.git, Migrations: l.migrator.Migrations},
 		Initialiser:    setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary, NewPerson: l.newPerson},

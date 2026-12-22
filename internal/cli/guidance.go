@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -15,20 +16,29 @@ import (
 const guidanceChanged = "This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, " +
 	"then again any of its topics you had read. It replaces what you read before. A subagent leaves this to the conversation that sent it."
 
-// tellOfGuidance says on deps.Err, once ran has run and ended with err,
-// that the conversation is behind the guidance, where it is. It says
+// tellOfGuidance says on deps.LastErr, once ran has run and ended with err,
+// that the conversation is to read the guidance, where it is due. It says
 // nothing of a run that parsed no command, as help and the version do, or
-// was a usage error, nor with --json.
-func tellOfGuidance(deps Deps, ran *cobra.Command, err error) {
+// was a usage error, nor with --json, nor where ledger agent would print
+// no practice, so couldn't mark it read.
+func tellOfGuidance(ctx context.Context, deps Deps, ran *cobra.Command, err error) {
 	if ran == nil || jsonFlag(ran) || leavesGuidance(ran) {
 		return
 	}
 	if _, usage := errors.AsType[usageError](err); usage {
 		return
 	}
-	if deps.Conversation.Behind(agent.Guidance()) {
-		_, _ = fmt.Fprintln(deps.Err, guidanceChanged) // a failed notice leaves what the command did unharmed
+	text := agent.Guidance()
+	if !deps.Conversation.Due(text) {
+		return
 	}
+	if s, _ := openSubject(ctx, deps); !s.practice {
+		return
+	}
+	if err := deps.Conversation.MarkTold(text); err != nil {
+		return // nor could reading it be marked, so the line would never stop
+	}
+	_, _ = fmt.Fprintln(deps.LastErr, guidanceChanged) // a failed notice leaves what the command did unharmed
 }
 
 // leavesGuidance reports whether cmd never tells of the guidance: it

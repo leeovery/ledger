@@ -70,6 +70,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		NewID:          record.RandomID,
 		Out:            stdout,
 		Err:            stderr,
+		LastErr:        lastWriter{stderr},
 		ReadFile:       os.ReadFile,
 		Checker:        check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION"), Hosted: os.Getenv("GITHUB_ACTIONS") == "true"},
 		Initialiser:    setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
@@ -98,6 +99,18 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	return cli.Execute(ctx, root, args, deps)
+}
+
+// lastWriter is a stream for what is said once a command is done. Go ends
+// the process at a write to a closed stderr, which would change the exit
+// code of a command that has done its work, and so refuse a commit: here
+// the write returns its error.
+type lastWriter struct{ w io.Writer }
+
+func (l lastWriter) Write(b []byte) (int, error) {
+	signal.Ignore(syscall.SIGPIPE)
+	defer signal.Reset(syscall.SIGPIPE)
+	return l.w.Write(b)
 }
 
 // self is this ledger's own path; "" where the system can't say.
