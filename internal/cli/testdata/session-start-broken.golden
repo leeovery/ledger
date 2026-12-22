@@ -6,11 +6,17 @@ Ledger can't read the record or one of its pages, so mend what this names before
 
 The design record lives in .ledger/: record.jsonl, the log of every entry; sessions/, the session files; people.toml, the people and contacts; and the pages: product.md, now.md, glossary.md, roadmap.md if there is one, product/<area>.md and the live specs in specs/. You're talking with Lee, the person at the keyboard: speak to Lee by name. The project has no owner: its people are equals.
 
-## What goes where
-- Today's session file keeps the talk, written as it goes, at convenient points rather than every turn: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
-- Having the tools to record decisions is no reason to record one as you go. Decisions lock in as the talk converges. Read its frame, not only its words: while something is still being shaped, what's said about it is part of the shaping, however firmly it's put. That holds for your own calls as much as anyone's.
-- Some things settle early, and are decisions from then. A change of mind later doesn't make recording them wrong: it's a new entry.
+## The talk comes first
+- Talk as you would without Ledger, the way you already work with people: weigh ideas, challenge them, say which you think are strong or weak and why, build on them and push them around. Ledger keeps what the talk produces; it never steers the talk.
+- Keep the talk in today's session file as it goes, at convenient points, often enough that none of it is lost: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
+- Record each decision, question and finding at the point it's made. Most talk makes none, however long it runs: exploring a problem, thinking aloud, ideas and liking an idea are all part of the talk.
+- Agreement that hedges is a lean, not a decision. Indicatively: "I think so", "I think that sounds good", "probably", "I quite like that", "details later". A lean calls for more talk, and the point stays in the session file.
+- A decision is where the talk arrives once something has been worked through and is settled. On one small change to something that exists, a plain yes settles it.
+- While the talk is shaping something new, agreeing with a proposal, yours or anyone's, is part of the shaping, however plainly it's said. A point there becomes a decision when the person says it's decided, or when you ask, once a thread has converged, whether to lock in what it settled, and they say yes. Ask once for the thread, never for each point. Your own proposals there wait too; a call you make while building or changing something that exists is recorded as you make it.
+- While the person has framed the talk as exploring, or as a first pass to come back to, make no offer to lock in until they move it on.
+- When you can't tell whether something has settled, it hasn't yet. Keep talking.
+- Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
-- In the chat, talk about the product, and say what was recorded in a line, never a list.
+- In the chat, talk about the product. When something was recorded, say so in a line.
 
 This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show.

@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/leeovery/ledger/internal/agent"
-	"github.com/leeovery/ledger/internal/record"
 )
 
 // hookBudget is the most bytes the session-start hook prints, under the
@@ -25,7 +24,7 @@ const cutSummaryLine = "ledger agent prints the rest of the summary, cut here to
 // to person: the practice's opening and the line sending Claude to ledger
 // agent, after a blank line.
 func startOf(person string) string {
-	return "\n" + agent.Opening(person, record.DefaultKinds())
+	return "\n" + agent.Opening(person)
 }
 
 // withHistory is a ledger holding the history record.
@@ -142,7 +141,7 @@ func TestAgentPrintsTheSummaryThenTheWholePractice(t *testing.T) {
 
 	code, stdout, stderr := l.run(t.Context(), "", "agent")
 
-	if want := summaryOf(stdout) + "\n" + agent.Practice("Lee", record.DefaultKinds()); code != 0 || stdout != want || stderr != "" {
+	if want := summaryOf(stdout) + "\n" + agent.Practice("Lee"); code != 0 || stdout != want || stderr != "" {
 		t.Errorf("ledger agent = %d, stderr %q:\n%s\nwant 0 and the summary, then the whole practice", code, stderr, stdout)
 	}
 }
@@ -193,7 +192,7 @@ func TestAgentListsItsUsualTenWhereTheHookListsFewer(t *testing.T) {
 	_, stdout, _ := l.run(t.Context(), "", "agent")
 
 	if want := "\nopen questions for Lee: 40, the first 10 below\n"; len(stdout) <= hookBudget || !strings.Contains(stdout, want) ||
-		!strings.HasSuffix(stdout, agent.Practice("Lee", record.DefaultKinds())) {
+		!strings.HasSuffix(stdout, agent.Practice("Lee")) {
 		t.Errorf("ledger agent on an overflowing record, %d bytes:\n%s\nwant it untrimmed, saying %q, and the whole practice", len(stdout), stdout, want)
 	}
 }
@@ -225,8 +224,8 @@ func TestHookSessionStartOnARecordThatWontReadSaysSoThenGivesThePractice(t *test
 	checkGolden(t, "session-start-broken", stdout)
 }
 
-func TestABrokenRecordMidRebasePointsToBranches(t *testing.T) {
-	const rebasing = "a rebase is under way: finish it, then mend the log as Branches, in the practice, says\n"
+func TestABrokenRecordMidRebasePointsToTheMergeTopic(t *testing.T) {
+	const rebasing = "a rebase is under way: finish it, then mend the log as ledger agent merge says\n"
 	tests := []struct {
 		name string
 		log  string

@@ -78,7 +78,7 @@ Until Sam agrees, the history `ledger show D89cwm` prints says `Claude's call, n
 ## Good to know
 
 - Any person may agree a call, never Claude. Ledger refuses an agree entry by Claude, and one naming a decision its own person made.
-- If Sam takes a proposal from Claude as it stood, Claude records the decision with `"agreed": ["Sam"]`. That decision is never a Claude's call.
+- If Sam agrees a proposal of Claude's, Claude records the decision as its own, with `"agreed": ["Sam"]`. That decision is never a Claude's call.
 - If Sam disagrees with a Claude's call, a decision Sam makes replaces it, and the call goes out of force.
 
 ## Reference

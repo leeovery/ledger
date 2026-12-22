@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,11 +192,11 @@ func TestTheSummaryNamesEachPersonTheSessionFilesToReadAcrossAMonthsEnd(t *testi
 	}
 }
 
-// Each example the practice gives is one ledger add takes, so Claude can
-// copy any of them.
-func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
+// Each example the practice and the entries topic give is one ledger add
+// takes, so Claude can copy any of them.
+func TestThePracticesAndEntriesExamplesAreEntriesAddAccepts(t *testing.T) {
 	l := newLedger(t)
-	// The ids the practice names, then those its examples draw.
+	// The ids the examples name, then those they draw.
 	l.ids = recordtest.Drawn(t, "D7k2mx", "D4hq9r", "Q3vb8n", "Q9fz2c", "F5tw7p", "E8mj3d", "D9pq5s", "Q7hk4w", "F3xc6v", "E2gd8z")
 	write(t, filepath.Join(l.root, ".ledger", "sessions", "2026", "12", "11-"+lee+".md"), "# 11 Dec 2026\n\n## Billing\n")
 	write(t, filepath.Join(l.root, filepath.FromSlash(peopleFile)), "people = [\n  { id = \""+lee+"\", name = \"Lee\" },\n  { id = \""+dana+"\", name = \"Dana\" },\n]\n\ncontacts = [\n  { id = \""+counsel+"\", name = \"counsel\" },\n]\n")
@@ -215,17 +216,14 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 			"prediction", q("They do."), "rule", q("Ship if they do.")),
 	)
 	_, practice, _ := l.run(t.Context(), "", "agent")
-	holdingTheCommitsIn(l, practice)
+	_, entries, _ := l.run(t.Context(), "", "agent", "entries")
+	holdingTheCommitsIn(l, practice+entries)
 
-	var examples []string
-	for line := range strings.Lines(practice) {
-		if strings.HasPrefix(line, `{"type":`) {
-			examples = append(examples, line)
-		}
+	inPractice, inEntries := examplesIn(practice), examplesIn(entries)
+	if len(inPractice) != 1 || len(inEntries) != 13 {
+		t.Fatalf("the practice gives %d examples and ledger agent entries %d, want a note on a decision built, then one for each of the 13 entry types", len(inPractice), len(inEntries))
 	}
-	if len(examples) != 14 {
-		t.Fatalf("the practice gives %d examples, want a note on a decision built, then one for each of the 13 entry types", len(examples))
-	}
+	examples := slices.Concat(inPractice, inEntries)
 	for _, e := range examples {
 		if code, _, stderr := l.run(t.Context(), e, "add"); code != 0 {
 			t.Errorf("ledger add %s = %d: %s", e, code, stderr)
@@ -233,19 +231,30 @@ func TestThePracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	}
 }
 
-// dana is the person the practice's examples name a place in the session
+// examplesIn are the entries text gives as examples, a line each.
+func examplesIn(text string) []string {
+	var out []string
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(line, `{"type":`) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// dana is the person the entries topic's examples name a place in the session
 // file of, beside Lee at the keyboard.
 const dana = "p3dnav"
 
-// Where the record knows no one at the keyboard, the practice's examples
+// Where the record knows no one at the keyboard, the texts' examples
 // name them by a placeholder that ledger add takes for no one, so Claude
 // never records an example as someone else.
-func TestThePracticesExamplesToNoOneTheRecordKnowsAreRefusedByAdd(t *testing.T) {
+func TestExamplesToNoOneTheRecordKnowsAreRefusedByAdd(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
 	}{
-		{"the practice", agent.Practice("", record.DefaultKinds())},
+		{"the entries topic", agent.Entries("", record.DefaultKinds())},
 		{"the spec practice", agent.Spec("")},
 		{"the people topic", agent.People("")},
 	}
@@ -341,12 +350,7 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 	_, practice, _ := l.run(t.Context(), "", "agent", "spec")
 	holdingTheCommitsIn(l, practice)
 
-	var examples []string
-	for line := range strings.Lines(practice) {
-		if strings.HasPrefix(line, `{"type":`) {
-			examples = append(examples, line)
-		}
-	}
+	examples := examplesIn(practice)
 	if len(examples) != 3 {
 		t.Fatalf("the spec practice gives %d examples, want 3: a sign-off, a scrapping and a question dropped", len(examples))
 	}
@@ -358,7 +362,7 @@ func TestTheSpecPracticesExamplesAreEntriesAddAccepts(t *testing.T) {
 }
 
 func TestAgentTopics(t *testing.T) {
-	for _, topic := range []string{"people", "encryption", "tidy"} {
+	for _, topic := range []string{"entries", "merge", "people", "encryption", "tidy"} {
 		t.Run(topic, func(t *testing.T) {
 			l := newLedger(t)
 
@@ -392,12 +396,7 @@ func TestTheTopicsExamplesAreEntriesAddAccepts(t *testing.T) {
 			l.add(entry("question", "by", q("Lee"), "said", said, "area", q("ipad"), "for", q("Dalia"), "text", q("Which key?")))
 			_, text, _ := l.run(t.Context(), "", "agent", tt.topic)
 
-			var examples []string
-			for line := range strings.Lines(text) {
-				if strings.HasPrefix(line, `{"type":`) {
-					examples = append(examples, line)
-				}
-			}
+			examples := examplesIn(text)
 			if len(examples) != tt.want {
 				t.Fatalf("ledger agent %s gives %d examples, want %d", tt.topic, len(examples), tt.want)
 			}
@@ -429,12 +428,7 @@ func TestTheTidyGuidesExamplesAreEntriesAddAccepts(t *testing.T) {
 	}
 	l.add(dec("evidence", `["../access-design.md","../plans/phases.md","../notes/survey.md"]`, "commits", `["`+rewritten[1]+`"]`))
 
-	var examples []string
-	for line := range strings.Lines(guide) {
-		if strings.HasPrefix(line, `{"type":`) {
-			examples = append(examples, line)
-		}
-	}
+	examples := examplesIn(guide)
 	if len(examples) != 4 {
 		t.Fatalf("the tidy guide gives %d examples, want a move of a file, a folder, a file to a report, and a commit", len(examples))
 	}

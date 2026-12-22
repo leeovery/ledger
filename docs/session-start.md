@@ -27,7 +27,7 @@ affected: E8493a
 live specs: none
 ```
 
-The opening of the practice follows, under `# How to keep the record`, then a line telling Claude to run `ledger agent` now. That command prints the summary and the whole practice, which [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists.
+The opening of the practice follows, under `# How to keep the record`. It says when talk becomes a decision, and ends with a line telling Claude to run `ledger agent`. That command prints the summary and the whole practice, which [`ledger agent`: what Claude reads at each session start](commands/agent.md) lists.
 
 ## What happens
 
@@ -62,9 +62,9 @@ The summary says the same of the Claude Code setup: a hook missing from `.claude
 
 ## Good to know
 
-- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. Past that, the hook cuts the summary at a line, and `ledger agent` prints the rest.
+- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. Past that, the hook cuts the summary at a line; `ledger agent` prints the rest.
 - The practice lives in the binary, so an upgrade reaches every project.
-- `ledger agent` runs to about 150 lines, most of them the practice. Each open question for Sam adds a line, up to ten, and each live spec adds one.
+- `ledger agent` runs to about 120 lines. Each open question for Sam adds a line, up to ten, and each live spec adds one.
 - Claude shortens a page past its limit, and never raises it with you.
 - If Ledger can't read the record, the error takes the place of the summary, and the rest still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
 

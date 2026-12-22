@@ -37,41 +37,43 @@ ledger: new entry: said .ledger/sessions/2026/12/16-p545sb.md#tax, but .ledger/s
 
 ## What happens
 
-- Claude pulls before it records, and pushes once it commits.
-- The talk, leanings and doubts included, goes in today's session file; a decision lands once the talk converges on it.
+- Claude talks as it would without Ledger, and keeps the talk, leanings and doubts included, in today's session file.
 - Each settled point lands in three places in one sitting:
   - an entry in the log, through `ledger add`;
   - the pages it changes, such as `product.md`, citing the new id;
   - the section of today's session file it settled in.
-- Claude commits each change to the record as soon as it's made, naming its files.
+- Claude pulls before it records, then commits each change at once, naming its files, and pushes.
 - Each person has a session file a day, `.ledger/sessions/<year>/<month>/<day>-<person id>.md`, a section for each topic. Once it's committed, Claude adds only at its end.
-- Before a compaction, Claude records what has settled.
+- Before a compaction, Claude brings today's session file up to date.
+
+## When a point becomes a decision
+
+While you shape something new, agreeing with an idea is part of the talk. Once a thread has converged, Claude asks, once, whether to lock in what it settled. Your yes makes the decisions.
+
+| If you | Then Claude |
+|---|---|
+| Hedge, such as "I think so" | Keeps it in the session file as a lean, and talks on |
+| Agree to a proposal for something new | Talks on until the thread converges, then asks |
+| Say it's decided | Records the decision |
+| Say a plain yes to a small change to something that exists | Records the decision |
+| Say you're exploring, or on a first pass | Makes no offer until you move on |
 
 ## Older docs join by area
 
-Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code, and records the decisions the work rests on, dated today. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
-
-## Your part
-
-You steer the record:
-
-- talk the design through;
-- answer the questions Claude raises;
-- agree the calls Claude made without you, or replace them.
+Design docs from before Ledger stay put until work first reaches their area. Claude then reads the docs and code and records the decisions the work rests on. A doc the code was built from moves into `.ledger/specs/built/`, and the rest stay. A doc you settled gives your decisions, and the rest become calls Claude made.
 
 ## Whose decision it is
 
-Every entry names who made it in `by`. A decision is yours if you made it, or reshaped a proposal of Claude's. A decision of yours says only what you said or agreed to.
+Every entry names who made it in `by`. A decision is yours if you said it, or reshaped a proposal of Claude's. It says only what you said or agreed to. Anything Claude proposed stays a decision by Claude, even once you agree it.
 
 | If | Then `by` is |
 |---|---|
-| Sam made it | Sam |
-| Sam reshaped a proposal of Claude's | Sam |
-| Sam took Claude's proposal as it stood | Claude, with `"agreed": ["Sam"]` |
-| Claude made it, and Sam hasn't agreed it | Claude (a Claude's call) |
+| Sam said it, or reshaped a proposal | Sam |
+| Claude proposed it, and Sam agreed it | Claude, with `"agreed": ["Sam"]` |
+| Claude proposed it, and Sam hasn't agreed it | Claude (a Claude's call) |
 | It's unclear whose it is | Claude |
 
-If you change a decision someone else made, Claude says whose it was first, such as "Dana made this decision". The new entry is yours. Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
+If you change a decision someone else made, Claude says whose it was first, such as "Dana made this decision". Claude decides by itself only within limits, which [Claude's calls: see what Claude decided without you](claudes-calls.md) sets out.
 
 ## The closing read
 
@@ -79,21 +81,15 @@ Claude can miss a point while talking, so a fresh agent checks the record agains
 
 ## Good to know
 
-- `ledger add` refuses a bad entry, says why, and exits 1. It refuses, for example:
-  - a field the entry type doesn't take, such as `colour`;
-  - a missing field, such as a decision with no `title`;
-  - a name in `by` that isn't Claude or one of the people;
-  - any entry until the person at the keyboard has joined.
-- A change of mind is a new entry that replaces the old one, never an edit. In a session file, the change of mind is new text at the end.
+- `ledger add` refuses a bad entry, such as a decision with no `title`, says why, and exits 1.
+- A change of mind is a new entry that replaces the old one, never an edit.
 - An entry recorded too soon is withdrawn, with nothing in its place.
-- At every session start, the session-start hook sends Claude to read these rules in full. See [Session start: Claude begins where you left off](session-start.md).
 
 ## Reference
 
 - [Entries: every field `ledger add` takes](entries.md)
 - [`ledger add`: append one entry to the log](commands/add.md)
 - [`ledger agent`: what Claude reads at each session start](commands/agent.md)
-- [Troubleshooting: what a refusal or report means](troubleshooting.md)
 - [Glossary](glossary.md)
 
 ## Related

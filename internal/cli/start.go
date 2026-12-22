@@ -33,7 +33,7 @@ func writeStart(ctx context.Context, deps Deps) error {
 	b.format(out)
 	if b.practice {
 		out.say("")
-		out.say("%s", strings.TrimSuffix(agent.Opening(b.me.spoken(), b.kinds), "\n"))
+		out.say("%s", strings.TrimSuffix(agent.Opening(b.me.spoken()), "\n"))
 	}
 	_, err = fmt.Fprint(deps.Out, fitSummary(b.summary, startBudget-rest.Len())+rest.String())
 	return err
