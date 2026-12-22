@@ -44,6 +44,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Format:** the version of the layout the record is written in, set by `format` in `.ledger.toml`. If a newer Ledger moves the format on, `ledger migrate` brings the record up to it.
 
+**Guidance:** all that `ledger agent` teaches Claude of keeping the record: the practice, its opening and the topics. An upgrade can change it, and Ledger then tells a Claude Code conversation still open to read it again.
+
 **Id:** the name `ledger add` gives a decision, question, finding or experiment, such as D7k2mx. It is the kind's prefix, a digit from 2 to 9, then four characters picked at random. Each character is a digit from 2 to 9, or a lower-case letter other than i, l and o, so none is mistaken for another. Ledger never changes an id, and you rename one by hand only to mend a clash. A record from before format 6 keeps its numbered ids, such as D4, and they stay valid.
 
 **In force:** a decision or finding that no later entry has replaced or withdrawn. A decision that's been updated is still in force.

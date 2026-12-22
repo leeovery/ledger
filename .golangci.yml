@@ -150,6 +150,7 @@ linters:
             - "**/internal/crypt/**"
             - "**/internal/access/**"
             - "**/internal/keys/**"
+            - "**/internal/guidance/**"
             - "!$test"
           deny:
             - pkg: net/http

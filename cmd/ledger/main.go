@@ -19,6 +19,7 @@ import (
 	"github.com/leeovery/ledger/internal/gh"
 	"github.com/leeovery/ledger/internal/git"
 	"github.com/leeovery/ledger/internal/github"
+	"github.com/leeovery/ledger/internal/guidance"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/people"
@@ -40,9 +41,12 @@ func main() {
 // those ways undoes what it must, as github on takes a grant back. From the environment, Ledger reads GITHUB_ACTIONS, which
 // GitHub Actions sets to true where a check runs on it; the PATH, where it finds
 // the ledger git's hooks and filter call, and gh, which keeps the secret of
-// the check on GitHub; LEDGER_KEY, a key given beside the keys folder; and
-// XDG_CONFIG_HOME, or else HOME, for where the keys folder is. The git and
-// gh it runs inherit it all, as each reads its own there.
+// the check on GitHub; LEDGER_KEY, a key given beside the keys folder;
+// XDG_CONFIG_HOME, or else HOME, for where the keys folder is;
+// CLAUDE_CODE_SESSION_ID, which Claude Code sets to the conversation's id
+// for each command Claude runs; and what os.UserCacheDir reads, for where
+// the conversations' markers are. The git and gh it runs inherit it all, as
+// each reads its own there.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
@@ -70,6 +74,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		Checker:        check.Checker{Git: git.Exec{}, Migrations: migrations, ReflogAction: os.Getenv("GIT_REFLOG_ACTION"), Hosted: os.Getenv("GITHUB_ACTIONS") == "true"},
 		Initialiser:    setup.Initialiser{Git: git.Exec{}, Format: writes, Binary: binary, Self: at, NewPerson: record.RandomPerson},
 		Guard:          claudehooks.Guard{Git: git.Exec{}, Format: writes},
+		Conversation:   guidance.Conversation{ID: os.Getenv("CLAUDE_CODE_SESSION_ID"), Folder: conversationsFolder(), Now: time.Now},
 		Git:            git.Exec{},
 		Migrator:       migrate.Migrator{Git: git.Exec{}, Migrations: migrations},
 		Keys:           folder,
@@ -92,7 +97,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	return cli.Execute(ctx, root, args, stdout, stderr)
+	return cli.Execute(ctx, root, args, deps)
 }
 
 // self is this ledger's own path; "" where the system can't say.
@@ -117,6 +122,17 @@ func keysFolder() keys.Folder {
 		config = filepath.Join(home, ".config")
 	}
 	return keys.Folder(filepath.Join(config, "ledger", "keys"))
+}
+
+// conversationsFolder is where the markers of what each Claude Code
+// conversation has read are: ledger/conversations in the person's cache
+// folder; "" where there is none.
+func conversationsFolder() string {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(cache, "ledger", "conversations")
 }
 
 // onPath is the ledger on the PATH, by the whole path the PATH gives it, so

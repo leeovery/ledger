@@ -22,6 +22,7 @@ import (
 	"github.com/leeovery/ledger/internal/git/gittest"
 	"github.com/leeovery/ledger/internal/githooks/githookstest"
 	"github.com/leeovery/ledger/internal/github"
+	"github.com/leeovery/ledger/internal/guidance"
 	"github.com/leeovery/ledger/internal/keys"
 	"github.com/leeovery/ledger/internal/migrate"
 	"github.com/leeovery/ledger/internal/people"
@@ -73,6 +74,9 @@ type ledger struct {
 	// sets another.
 	github  *fakeGitHub
 	version string
+	// conversation is the Claude Code conversation it runs in: none, unless
+	// a test sets one.
+	conversation guidance.Conversation
 }
 
 // drawn is a source of ids of the prefix, in order: the prefix, then 2, 3
@@ -197,6 +201,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 		Checker:        check.Checker{Git: l.git, Migrations: l.migrator.Migrations},
 		Initialiser:    setup.Initialiser{Git: l.git, Format: l.writes, Binary: l.binary, Self: l.binary, NewPerson: l.newPerson},
 		Guard:          claudehooks.Guard{Git: l.git, Format: l.writes},
+		Conversation:   l.conversation,
 		Git:            l.git,
 		Migrator:       l.migrator,
 		Keys:           l.keys,
@@ -218,7 +223,7 @@ func (l *ledger) run(ctx context.Context, stdin string, args ...string) (code in
 	root.SetIn(strings.NewReader(stdin))
 	root.SetOut(&out)
 	root.SetErr(&errOut)
-	code = cli.Execute(ctx, root, args, &out, &errOut)
+	code = cli.Execute(ctx, root, args, deps)
 	return code, out.String(), errOut.String()
 }
 

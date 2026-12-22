@@ -42,6 +42,8 @@ ledger hook guard
 | `pre-merge-commit` | Before a merge commit | The same check |
 | `pre-push` | Before a push | Checks each pushed tip, read from standard input, as `ledger check --commit` does |
 
+After an upgrade, a git hook may also print a line telling Claude to read the guidance again. The line stops nothing. [`ledger agent`: what Claude reads at each session start](agent.md) shows the line.
+
 In an encrypted record, the pre-push check also reads every commit the push sends that the remote lacks. A commit that stored a file of the record with a plain line is refused. A later commit that seals the line doesn't help, because history keeps it. The refusal names the first such commit, and how to rewrite it. For the branch you have checked out, it gives the command.
 
 [A plain line is refused at commit or push](../troubleshooting/plain-line-refused.md) has the fix for each case.

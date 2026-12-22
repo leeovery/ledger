@@ -189,6 +189,33 @@ Five topics hold what Claude needs only at certain moments, so they cost no toke
 
 Every example entry in a topic is one `ledger add` takes, worded for the person at the keyboard.
 
+## After an upgrade
+
+An upgrade can change the guidance: the practice, its opening and the topics. A Claude Code conversation still open then holds the old words. Ledger tells it at its next command:
+
+```console
+$ ledger show D89cwm > /dev/null
+This conversation hasn't read Ledger's guidance as it now stands: run `ledger agent` and read all it prints, then again any of its topics you had read. It replaces what you read before. A subagent leaves this to the conversation that sent it.
+```
+
+The line goes to standard error after the command's own output, and changes no exit code. The git hooks print it too, so a commit or a push shows it. It stops once Claude runs `ledger agent`.
+
+To know what a conversation has read, `ledger agent` keeps a marker outside your project:
+
+- Each marker is a small file named by the conversation's id, in `ledger/conversations` in your cache folder. On a Mac, that is `~/Library/Caches/ledger/conversations`.
+- The marker is a fingerprint of the guidance, so an upgrade that leaves the guidance alone says nothing.
+- A conversation with no marker is told as well, such as one opened before Ledger kept markers.
+- Writing a marker clears any older than 30 days.
+
+Ledger says nothing of it:
+
+- outside Claude Code, which sets the id in `CLAUDE_CODE_SESSION_ID`;
+- with `--json`, or on a command line it can't act on;
+- from `ledger agent` and its topics;
+- from `ledger setup`, `ledger init` and `ledger migrate`, which send Claude to `ledger agent` themselves;
+- from the two Claude Code hooks, and the filter git runs;
+- if the marker can't be read or written, as in a sandbox that blocks your cache folder.
+
 ## Exit codes
 
 | Code | When |

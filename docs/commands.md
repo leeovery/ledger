@@ -77,6 +77,8 @@ ledger: .ledger.toml: the record is format 10, newer than this Ledger, which kno
 fix: upgrade Ledger
 ```
 
+In a Claude Code conversation that hasn't read the guidance as it now stands, a command ends with a line on standard error telling Claude to run `ledger agent`. [`ledger agent`: what Claude reads at each session start](commands/agent.md) says when.
+
 Every read command prints plain text, or JSON with `--json`. If a command fails with `--json`, it prints the error as JSON on standard output.
 
 In a git repository not set up for Ledger, most commands say so and exit 1, with `ledger setup` as the fix. Only `ledger setup`, `ledger init` and `ledger hook` run there. A hook there has nothing to check, so it passes without a word.

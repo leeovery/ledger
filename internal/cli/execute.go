@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"io"
 
 	"github.com/spf13/cobra"
 )
@@ -30,10 +29,11 @@ type blockedError struct{ err error }
 func (e blockedError) Error() string { return e.err.Error() }
 func (e blockedError) Unwrap() error { return e.err }
 
-// Execute runs root on args, shows any error as the run asks, as JSON on
-// stdout with --json or as text on stderr, and returns the process's exit
-// code.
-func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, stderr io.Writer) int {
+// Execute runs root, built from deps, on args, shows any error as the run
+// asks, as JSON on deps.Out with --json or as text on deps.Err, then tells
+// a conversation behind the guidance to read it, and returns the process's
+// exit code.
+func Execute(ctx context.Context, root *cobra.Command, args []string, deps Deps) int {
 	if args == nil {
 		args = []string{} // given nil, cobra parses the process's own arguments
 	}
@@ -47,9 +47,18 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 		return nil
 	}
 	err := root.ExecuteContext(ctx)
-	if err == nil {
-		return 0
+	code := 0
+	if err != nil {
+		code = showFailure(ctx, deps, parsed, args, err)
 	}
+	tellOfGuidance(deps, parsed, err)
+	return code
+}
+
+// showFailure shows err, which ended the run of args, unless the command
+// showed it itself, and gives its exit code. parsed is the command that
+// ran, or nil where args didn't parse.
+func showFailure(ctx context.Context, deps Deps, parsed *cobra.Command, args []string, err error) int {
 	// Once the flags parsed, they say whether --json was given: args as
 	// written can't tell the flag from a value another flag takes, as in
 	// list --area --json.
@@ -66,9 +75,9 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, stdout, st
 		return exitCode(err)
 	}
 	if asJSON {
-		showJSON(stdout, err)
+		showJSON(deps.Out, err)
 	} else {
-		showText(stderr, err)
+		showText(deps.Err, err)
 	}
 	return exitCode(err)
 }

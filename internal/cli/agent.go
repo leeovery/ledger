@@ -35,7 +35,9 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"The session-start hook prints the summary and the practice's opening, The talk comes first, and sends Claude to ledger agent for the rest. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
 			"Five topics hold what the practice sends Claude to when it's needed: ledger agent entries, on the fields every entry takes and the shape of each kind, before the first entry of a sitting; " +
 			"ledger agent merge, on what to do when a merge or rebase is refused; ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
-			"and ledger agent tidy, on organising a project's existing docs in one pass.",
+			"and ledger agent tidy, on organising a project's existing docs in one pass. " +
+			"In a Claude Code conversation, it marks the guidance as read, in the person's cache folder: until it has, and again once an upgrade " +
+			"changes the guidance, other commands say on stderr to run it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
@@ -48,8 +50,8 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // writeBriefing prints what Claude reads at a session's start, for the
 // project the working folder is in, as readBriefing reads it: where the
 // record stands, listing the first firstListed of each list, then the
-// practice, whole. Its error is a folder not set up for Ledger, or a failure
-// to ask git or to write.
+// practice, whole, which it marks the conversation as having read. Its error
+// is a folder not set up for Ledger, or a failure to ask git or to write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	b, err := readBriefing(ctx, deps)
 	if err != nil {
@@ -60,6 +62,9 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	b.format(out)
 	if b.practice {
 		writePractice(out, b.me)
+	}
+	if out.err == nil && b.practice {
+		_ = deps.Conversation.MarkRead(agent.Guidance()) // unmarked, the conversation is at worst told to read it again
 	}
 	return out.err
 }

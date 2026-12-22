@@ -32,7 +32,7 @@ brew upgrade ledger
 ledger check
 ```
 
-Everyone working on the record needs the newer Ledger once it's migrated.
+Everyone working on the record needs the newer Ledger once it's migrated. If the upgrade changed the guidance, Ledger tells a Claude Code conversation still open to read it again. [`ledger agent`: what Claude reads at each session start](../commands/agent.md) shows how.
 
 ## Related
 
