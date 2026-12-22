@@ -176,7 +176,7 @@ func TestTheParsedFlagsSayWhetherAnErrorIsJSON(t *testing.T) {
 			root.AddCommand(list)
 			var stdout, stderr bytes.Buffer
 
-			cli.Execute(t.Context(), root, tt.args, &stdout, &stderr)
+			cli.Execute(t.Context(), root, tt.args, cli.Deps{Out: &stdout, Err: &stderr})
 
 			if gotJSON := strings.HasPrefix(stdout.String(), `{"error":`) && stderr.Len() == 0; gotJSON != tt.wantJSON {
 				t.Errorf("ledger %q: stdout %q, stderr %q; want the error as JSON: %v", tt.args, stdout.String(), stderr.String(), tt.wantJSON)

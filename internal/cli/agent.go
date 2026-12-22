@@ -35,7 +35,9 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 			"The session-start hook prints the summary and the practice's opening, The talk comes first, and sends Claude to ledger agent for the rest. ledger agent close prints the brief for the closing read, and ledger agent spec the practice of specs. " +
 			"Five topics hold what the practice sends Claude to when it's needed: ledger agent entries, on the fields every entry takes and the shape of each kind, before the first entry of a sitting; " +
 			"ledger agent merge, on what to do when a merge or rebase is refused; ledger agent people, on joining, access, contacts, leaving and names; ledger agent encryption, on turning encryption on and who holds access; " +
-			"and ledger agent tidy, on organising a project's existing docs in one pass.",
+			"and ledger agent tidy, on organising a project's existing docs in one pass. " +
+			"In a Claude Code conversation, it marks the guidance as read, in the person's cache folder: until it has, and again once an upgrade " +
+			"changes the guidance, other commands say on stderr to run it, once in 2 minutes at most.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeBriefing(cmd.Context(), deps)
@@ -48,8 +50,8 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 // writeBriefing prints what Claude reads at a session's start, for the
 // project the working folder is in, as readBriefing reads it: where the
 // record stands, listing the first firstListed of each list, then the
-// practice, whole. Its error is a folder not set up for Ledger, or a failure
-// to ask git or to write.
+// practice, whole, which it marks the conversation as having read. Its error
+// is a folder not set up for Ledger, or a failure to ask git or to write.
 func writeBriefing(ctx context.Context, deps Deps) error {
 	b, err := readBriefing(ctx, deps)
 	if err != nil {
@@ -60,6 +62,9 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	b.format(out)
 	if b.practice {
 		writePractice(out, b.me)
+	}
+	if out.err == nil && b.practice {
+		_ = deps.Conversation.MarkRead(agent.Guidance()) // unmarked, the conversation is at worst told to read it again
 	}
 	return out.err
 }
@@ -74,6 +79,35 @@ type briefing struct {
 	format   func(out *lines)
 	practice bool
 	me       keyboard
+}
+
+// subject is the project a briefing is of: the lock on its record, asked
+// for only where the record is at an older format; whether the practice
+// follows, as it does wherever the settings read, or name a newer format;
+// and how to say, where the summary would be, why a record at another
+// format has none.
+type subject struct {
+	project  project.Project
+	lock     project.Lock
+	practice bool
+	unsummed func(out *lines, err error)
+}
+
+// openSubject opens the project the working folder is in for a briefing.
+// Its error is why there is no summary, where the practice may still follow.
+func openSubject(ctx context.Context, deps Deps) (subject, error) {
+	p, err := deps.Open(ctx)
+	if newer, ok := errors.AsType[*project.NewerFormatError](err); ok {
+		return subject{practice: true, unsummed: writeInstead}, newer
+	}
+	if err != nil {
+		return subject{}, err
+	}
+	lock, err := lockIfOlder(ctx, deps, p)
+	if err != nil {
+		return subject{}, err
+	}
+	return subject{project: p, lock: lock, practice: true, unsummed: writeOlder}, p.Readable(lock)
 }
 
 // readBriefing reads what Claude reads at a session's start, for the
@@ -91,25 +125,18 @@ type briefing struct {
 // settings the working tree doesn't, it says so, and what to do, alone. Its
 // error is a folder not set up for Ledger, or a failure to ask git.
 func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
-	p, err := deps.Open(ctx)
-	newer, isNewer := errors.AsType[*project.NewerFormatError](err)
+	s, err := openSubject(ctx, deps)
 	switch {
 	case errors.Is(err, project.ErrNotSetUp):
 		return briefing{}, err
 	case errors.Is(err, project.ErrSettingsElsewhere):
 		return settingsElsewhere(ctx, deps, err)
-	case isNewer:
-		return unsummedBriefing(writeInstead, newer), nil
+	case err != nil && s.practice:
+		return unsummedBriefing(s.unsummed, err), nil
 	case err != nil:
 		return unreadableBriefing(err), nil
 	}
-	lock, err := lockIfOlder(ctx, deps, p)
-	if err != nil {
-		return unreadableBriefing(err), nil
-	}
-	if err := p.Readable(lock); err != nil {
-		return unsummedBriefing(writeOlder, err), nil
-	}
+	p, lock := s.project, s.lock
 	repo := p.Git(deps.Git)
 	hooks, err := githooks.Read(ctx, repo)
 	if err != nil {
@@ -119,7 +146,7 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	if err != nil {
 		return briefing{}, err
 	}
-	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: true, me: me}
+	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: s.practice, me: me}
 	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
 		b.summary = summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) })
 	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {

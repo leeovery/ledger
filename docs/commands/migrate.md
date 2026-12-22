@@ -36,7 +36,7 @@ The output comes in ten parts:
 
 A run that waits on the format 9 worksheet prints the items still to fill in instead. The section on the move to format 9, below, shows how.
 
-Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it.
+Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it. If the upgrade changed the practice, Ledger tells that session to, at its next command.
 
 Run again, it prints `nothing to migrate: the record is format 9, the format this Ledger writes`.
 

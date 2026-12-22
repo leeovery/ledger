@@ -8,6 +8,7 @@ import (
 
 // These runs stop before Ledger opens the project, so they never reach git.
 func TestRunExitCodes(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "") // the Claude session running the tests isn't the one tested
 	tests := []struct {
 		name       string
 		args       []string

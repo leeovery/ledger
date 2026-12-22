@@ -15,10 +15,10 @@ import (
 )
 
 // machine is a person's machine, the test's own: a home, the config folder
-// holding the keys folder, a global git config, and a PATH whose first
-// ledger is a link to this test binary. Each command a test runs, ledger or
-// git, runs in the machine's working folder with its environment; none
-// changes the test process's, so tests run in parallel.
+// holding the keys folder, a cache folder, a global git config, and a PATH
+// whose first ledger is a link to this test binary. Each command a test
+// runs, ledger or git, runs in the machine's working folder with its
+// environment; none changes the test process's, so tests run in parallel.
 type machine struct {
 	t        *testing.T
 	ledgerAt string            // the link to this test binary, first on the PATH
@@ -47,6 +47,7 @@ func newMachine(t *testing.T) *machine {
 	return &machine{t: t, ledgerAt: link, dir: home, vars: map[string]string{
 		"HOME":                home,
 		"XDG_CONFIG_HOME":     filepath.Join(home, ".config"),
+		"XDG_CACHE_HOME":      filepath.Join(home, ".cache"),
 		"GIT_CONFIG_GLOBAL":   filepath.Join(home, ".gitconfig"),
 		"GIT_CONFIG_NOSYSTEM": "1",
 		"GIT_EDITOR":          "true",
@@ -115,13 +116,14 @@ func (m *machine) setenv(name, value string) { m.vars[name] = value }
 // getenv is the variable name as the machine sets it.
 func (m *machine) getenv(name string) string { return m.vars[name] }
 
-// environ is the test process's environment, without its git variables or
-// LEDGER_KEY, and the machine's own over it.
+// environ is the test process's environment, without its git variables,
+// LEDGER_KEY, or the id of a Claude Code conversation running the tests,
+// and the machine's own over it.
 func (m *machine) environ() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if _, own := m.vars[name]; own || strings.HasPrefix(name, "GIT_") || name == "LEDGER_KEY" {
+		if _, own := m.vars[name]; own || strings.HasPrefix(name, "GIT_") || name == "LEDGER_KEY" || name == "CLAUDE_CODE_SESSION_ID" {
 			continue
 		}
 		env = append(env, kv)

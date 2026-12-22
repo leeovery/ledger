@@ -13,6 +13,7 @@ Ledger speaks in two ways:
 - [Ledger isn't on the PATH, or another ledger is first](troubleshooting/ledger-not-on-path.md): `isn't on the PATH` or `first on the PATH`. A ledger gone from where the git hooks call it shows `which isn't there` or `not installed at`.
 - [A branch from before Ledger was set up](troubleshooting/branch-before-ledger.md): `this branch is from before Ledger was set up`.
 - [The settings are gone from the working tree](troubleshooting/settings-gone.md): `.ledger.toml is gone from the working tree, though HEAD holds it`.
+- `This conversation hasn't read Ledger's guidance as it now stands`, after an upgrade. It stops nothing, and Claude runs `ledger agent`, as [`ledger agent`: what Claude reads at each session start](commands/agent.md) shows.
 
 ## Commits and the record
 

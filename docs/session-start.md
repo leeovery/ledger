@@ -4,7 +4,7 @@ Each time you start a new Claude Code session in your project, Ledger tells Clau
 
 ## Try it
 
-`ledger init` adds a Claude Code hook, the session-start hook, to `.claude/settings.json`. You don't run anything yourself. Sam is you, the day after a talk on billing. To see what Claude sees, run the command the hook runs.
+`ledger init` adds a Claude Code hook, the session-start hook, to `.claude/settings.json`. Sam is you, the day after a talk on billing. To see what Claude sees, run the command the hook runs.
 
 ```sh
 # Print what Claude sees at each session start
@@ -36,6 +36,7 @@ The opening of the practice follows, under `# How to keep the record`. It says w
 - Claude sees what waits on Sam, and reads the whole practice, before the first reply.
 - In the session that sets Ledger up, `ledger setup` has Claude run `ledger agent` itself.
 - In a folder not set up for Ledger, the session-start hook prints nothing.
+- The practice is in the binary, so an upgrade reaches every project. An open conversation is told to reread it at its next `ledger` command, commit or push.
 
 ## What the summary says
 
@@ -58,12 +59,11 @@ In the summary above, `affected: E8493a` means E8493a relies on F8pyr6, which F6
 git hooks are off, so nothing checks the record before a push: hook.ledger-pre-push isn't in git's config; run ledger init
 ```
 
-The summary says the same of the Claude Code setup: a hook missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section. Each line names `ledger init` as the fix, which Claude runs without asking. In a project you copied the record into, run `ledger init` to add the hook.
+The summary says the same of the Claude Code setup: a hook missing from `.claude/settings.json`, or no `CLAUDE.md` holding Ledger's section. Each line names `ledger init` as the fix, which Claude runs without asking.
 
 ## Good to know
 
-- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. Past that, the hook cuts the summary at a line; `ledger agent` prints the rest.
-- The practice lives in the binary, so an upgrade reaches every project.
+- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. A very long one is cut at a line; `ledger agent` prints the rest.
 - `ledger agent` runs to about 120 lines. Each open question for Sam adds a line, up to ten, and each live spec adds one.
 - Claude shortens a page past its limit, and never raises it with you.
 - If Ledger can't read the record, the error takes the place of the summary, and the rest still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
