@@ -636,7 +636,7 @@ func newCloseCommand(deps Deps) *cobra.Command {
 		Use:   "close [--area A | --since DATE]",
 		Short: "Print the brief for a fresh agent to read the record against the session files",
 		Long: "Print the brief for the closing read: a fresh agent reads the session files, and the person's own messages where this machine has the conversations, against the record, and returns " +
-			"what was settled but never recorded, what was agreed and never offered to lock in, for the session to offer, entries that misstate what was said, questions the talk answered, and " +
+			"what was settled but never recorded, points to offer that were agreed and never locked in, entries that misstate what was said, questions the talk answered, and " +
 			"product.md out of step, writing nothing itself. It covers every session file; with --since, those dated DATE " +
 			"or later; with --area, those where an entry of the area was said, or that one cites.",
 		Args: cobra.NoArgs,
