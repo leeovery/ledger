@@ -23,6 +23,7 @@ func (p *pair) newService() service {
 	p.t.Helper()
 	folder := p.t.TempDir()
 	s := service{config: p.t.TempDir(), global: filepath.Join(p.t.TempDir(), "gitconfig")}
+	write(p.t, s.global, noMaintenance)
 	p.setenv("XDG_CONFIG_HOME", folder)
 	s.public = strings.Split(p.mustLedger("key", "new", "github"), "\n")[2]
 	p.setenv("XDG_CONFIG_HOME", p.lee)

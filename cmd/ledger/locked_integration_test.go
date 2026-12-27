@@ -21,12 +21,13 @@ const storedPlain = "stored plain " + keptEncrypted + "git add --renormalize .le
 // into the commit being rewritten.
 const renormalize = "git add --renormalize .ledger && git commit --amend --no-edit"
 
-// withoutTheFilter is the machine with its global git config emptied, as one
-// Ledger never set the filter up on, or one where filter.ledger was unset.
+// withoutTheFilter is the machine with nothing of Ledger in its global git
+// config, as one Ledger never set the filter up on, or one where
+// filter.ledger was unset.
 func (m *machine) withoutTheFilter() {
 	m.t.Helper()
 	global := filepath.Join(m.t.TempDir(), "gitconfig")
-	write(m.t, global, "")
+	write(m.t, global, noMaintenance)
 	m.setenv("GIT_CONFIG_GLOBAL", global)
 }
 

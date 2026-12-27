@@ -182,6 +182,7 @@ func TestACloneWithNoKeyHoldsCiphertextAndCantCommitAPlainLine(t *testing.T) {
 	e := newEncrypted(t)
 	e.setenv("XDG_CONFIG_HOME", t.TempDir())
 	global := filepath.Join(t.TempDir(), "gitconfig") // a machine Ledger never set up
+	write(t, global, noMaintenance)
 	e.setenv("GIT_CONFIG_GLOBAL", global)
 	clone := filepath.Join(t.TempDir(), "clone")
 

@@ -26,6 +26,12 @@ type machine struct {
 	vars     map[string]string // the environment set over the test process's
 }
 
+// noMaintenance is the global git config each machine starts from. Each
+// commit and push would else start git maintenance detached, which on git
+// 2.54 repacks even a small repository, deleting loose files a clone of it
+// is still copying.
+const noMaintenance = "[maintenance]\n\tauto = false\n"
+
 // newMachine is a machine of the test's own, its working folder its home,
 // and its person Lee, by id in its global git config. The person's git
 // settings, keys and ledger stay out of it. A data race in any process it
@@ -43,7 +49,7 @@ func newMachine(t *testing.T) *machine {
 	}
 	home, races := t.TempDir(), t.TempDir()
 	t.Cleanup(func() { failOnRaces(t, races) })
-	write(t, filepath.Join(home, ".gitconfig"), "[ledger]\n\tperson = "+lee+"\n")
+	write(t, filepath.Join(home, ".gitconfig"), noMaintenance+"[ledger]\n\tperson = "+lee+"\n")
 	return &machine{t: t, ledgerAt: link, dir: home, vars: map[string]string{
 		"HOME":                home,
 		"XDG_CONFIG_HOME":     filepath.Join(home, ".config"),
