@@ -9,12 +9,16 @@ Each session file where an entry of the area keys was said, or that one cites, w
 
 An entry may say it settled in another person's file, as when one person records what another said: `ledger show ID` prints the file and heading each entry names.
 
+Then the conversations themselves, where this machine has them. A session file is Claude's account of the talk, and a conversation holds the person's own words. Claude Code keeps each conversation as a JSON Lines file under ~/.claude/projects, or under projects in the folder CLAUDE_CONFIG_DIR names, in a folder named after the path it was started in. Look first in the one named after this repository's path. Where a section's conversation isn't there, search the others for the section's heading. A file can run to hundreds of megabytes, so never read one whole: pull out the person's own messages on the session files' days with a script. Include the ones sent while Claude was working, which are stored apart from the rest. Quote no more of a message than a finding needs. Where this machine has none of them, go by the session files and say so.
+
 Then the record: .ledger/product.md and .ledger/now.md; `ledger overview`; `ledger area NAME` and `ledger show ID` for what the files touch; `ledger search WORDS` to find an entry by its words.
 
 ## Look for
 Judge what was settled by how the talk went. Agreement that hedges is a lean, not a decision. While the talk was shaping something new, a plain yes to a proposal, Claude's included, was no decision until the person said it was decided, or said yes to an offer to lock it in. On a small change to something that exists, a plain yes settled it.
 
 - Said and settled in the talk, but never recorded: a decision with no entry, or an answer a person gave that never landed.
+- Agreed while the talk was shaping something new, by a plain yes or in the person's own words, and neither recorded nor offered since to lock in. Give the latest agreement on the point. The session offers it to the person, and doesn't record it as it stands.
+- Said by the person, and missing from the session file or told differently there.
 - An entry that misstates or overstates what was said: a detail no one discussed, a pushback softened, a point still being thought through recorded as a decision.
 - A decision recorded as a person's that was Claude's: Claude proposed it and the person took it as it stood, or no one agreed it, which makes it Claude's call.
 - An entry by someone other than the person who said it in the talk, Claude's entries aside.
@@ -27,4 +31,4 @@ Each finding, on its own:
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 
-If you find nothing, say so. Write nothing yourself: no `ledger add`, and no edit to any file. The session that sent you records what you find.
+If you find nothing, say so. Write nothing yourself: no `ledger add`, and no edit to any file. The session that sent you records what you find, or offers it to the person.

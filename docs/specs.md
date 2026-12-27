@@ -20,7 +20,7 @@ One bill a year (D5qmcp), sent as a PDF (D89cwm).
 Open: do refunds pro-rate? (Q3arcf)
 ```
 
-Sam replies:
+A second fresh agent checks the spec against the decisions and the code. It reports nothing, and Claude says there is nothing to list. Sam replies:
 
 ```text
 Go ahead, I won't read it.
@@ -61,11 +61,14 @@ cited by specs: .ledger/specs/billing.md
 
 ## What happens
 
-- Before Claude writes a spec, a fresh agent reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
+- Before Claude writes a spec, it locks in what you agreed for the work. A fresh agent then reads the decisions in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
-- The sign-off is a decision titled `Sign off specs/billing.md`, naming the spec in `specs`, with the commit the spec was agreed at in `commits`. `ledger check` reports a sign-off whose commit holds none of the specs it signs off. The person at the keyboard signs off, and it is their decision whenever they say go ahead, read or not.
-- At each session start, the summary lists every live spec. Each shows the decision signing it off and the open questions it cites.
+- Before you sign off, a fresh agent checks the spec against the decisions and the code. With the spec you get one short list, which your sign-off agrees. If you turn a point down, Claude changes the spec first. The list holds:
+  - each decision in force the spec would replace;
+  - each thing the product does today that would go;
+  - each call Claude made in the spec.
 - `ledger show` and `ledger area` name every spec citing an entry, so a decision no spec cites stands out. If Claude finds such a decision built, Claude adds a note giving the commits where the work landed.
+- Before the work reaches the default branch, a fresh agent checks the built code against the decisions again. A decision the spec cites and the code doesn't carry out now counts too.
 - Once the work is built, Claude moves the spec into `.ledger/specs/built/` with `git mv`. A built spec is frozen, and the sign-off still finds it there.
 
 ## Good to know
@@ -75,7 +78,7 @@ cited by specs: .ledger/specs/billing.md
   - what mustn't break;
   - more than one pull request or session.
 - Ledger stops at the signed-off spec. How you cut it into tasks and build it is up to you, from "Claude, build this" to a build process of your own.
-- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each of the work's open questions as dropped, and deletes the line for the work in `now.md`. Claude commits any change to a live spec, then deletes it. The scrapping decision gives the last commit that held the spec in `commits`, so you can bring it back. A built spec stays.
+- If you scrap the work, one decision replaces its decisions and the sign-off. Claude answers each of the work's open questions as dropped, and deletes the line for the work in `now.md`. Claude deletes a live spec, and the scrapping decision gives the last commit that held it, so you can bring it back. A built spec stays.
 - A sign-off is a Claude's call only if Claude goes ahead with no word from you.
 
 ## Reference

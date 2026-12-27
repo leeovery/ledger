@@ -48,7 +48,9 @@ ledger: new entry: said .ledger/sessions/2026/12/16-p545sb.md#tax, but .ledger/s
 
 ## When a point becomes a decision
 
-While you shape something new, agreeing with an idea is part of the talk, and proposals from Claude wait too. Once a thread has converged, Claude asks, once, whether to lock in what it settled. Your yes makes the decisions.
+While you shape something new, agreeing with an idea is part of the talk, and proposals from Claude wait too. Once a thread has converged, Claude goes back through every session file since that talk began. If the talk ran past one sitting, a fresh agent reads them too, with your own messages.
+
+Claude then asks, once, whether to lock in what you agreed. It names any decision a point would replace, and keeps its own suggestions apart. Your yes makes the decisions, and a point you hold back stays in the session file.
 
 | If you | Then Claude |
 |---|---|
@@ -56,9 +58,9 @@ While you shape something new, agreeing with an idea is part of the talk, and pr
 | Agree to a proposal for something new | Talks on until the thread converges, then asks |
 | Say it's decided | Records the decision |
 | Say a plain yes to a small change to something that exists | Records the decision |
-| Say you're exploring, or on a first pass | Makes no offer until you move on |
+| Say you're exploring, or on a first pass | Makes no offer until you move on, then goes back over the talk and offers what you agreed |
 
-A question goes in the record when you set it aside, or when work waits on it. You answer the questions Claude raises, and agree or replace its calls.
+A question goes in the record when you set it aside, or when work waits on it.
 
 ## Older docs join by area
 
@@ -66,7 +68,7 @@ Design docs from before Ledger stay put until work first reaches their area. Cla
 
 ## Whose decision it is
 
-Every entry names who made it in `by`. A decision is yours if you said it, or reshaped a proposal of Claude's. A decision of yours says only what you said or agreed to. If you agree a proposal from Claude as it stands, the decision stays Claude's.
+Every entry names who made it in `by`. A decision of yours says only what you said or agreed to.
 
 | If | Then `by` is |
 |---|---|
@@ -75,11 +77,11 @@ Every entry names who made it in `by`. A decision is yours if you said it, or re
 | Claude proposed it, and Sam hasn't agreed it | Claude (a Claude's call) |
 | It's unclear whose it is | Claude |
 
-If you change a decision someone else made, Claude says whose it was first, such as "Dana made this decision".
+If you change someone else's decision, Claude first says whose it was.
 
 ## Good to know
 
-- Claude can miss a point, so `ledger agent close` briefs a fresh agent to check the record against the talk.
+- Claude can miss a point, so `ledger agent close` briefs a fresh agent to check the record against the talk, your own messages included if this machine has them.
 - `ledger add` refuses a bad entry, such as a decision with no `title`, says why, and exits 1.
 - A change of mind is a new entry that replaces the old one, never an edit.
 

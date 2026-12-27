@@ -22,6 +22,8 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One, the session-start hook, prints the summary and the opening of the practice, then sends Claude to `ledger agent`. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
+**Closing read:** a fresh agent's read of the record against the session files, and against your own messages if the machine has the conversations. `ledger agent close` prints the brief for it. The agent writes nothing itself: Claude records what it finds, or offers it to you.
+
 **Commits:** the field that names code, config included, by the commits it was built or read at, never by a path. A decision, finding, experiment, progress entry or note may hold it. `ledger add` stores each commit as its full hash. A sign-off gives in `commits` the commit the spec was agreed at, and a moved entry keeps each commit accurate after a history rewrite.
 
 **Config entry:** a hook set in the repository's git config, never a line of the log. `ledger init` writes one for each git hook, such as `hook.ledger-pre-commit`, each with an event and a command. Git runs them in every worktree, beside any other hooks. A clone doesn't copy them, so `ledger init` writes them again there.
@@ -71,7 +73,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Live spec:** a spec in `.ledger/specs/` whose work isn't built yet. It is a page, so a commit is refused while it cites a replaced decision. The summary lists each one.
 
-**Lock in:** to make decisions of what a thread of talk settled, while something new is being shaped. Claude asks once, after the thread converges, and your yes locks it in. Saying it's decided does too. A locked record is something else.
+**Lock in:** to make decisions of what a thread of talk settled, while something new is being shaped. Claude goes back over the session files first, then asks once, listing what you agreed. Your yes locks it in. Saying it's decided does too. A locked record is something else.
 
 **Locked:** an encrypted record holding a line no key on this machine opens. The summary says so, says how access comes to you, and names your keys folder, then leaves out what the record holds. Commands that write refuse, and commands that read show what they can. Claude records nothing while the record is locked.
 
