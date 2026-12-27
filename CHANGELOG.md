@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] - 2026-12-27
+
+🐛 Fixed
+
+- When an edit to a locked record is refused, the error now explains how to set the edit aside so git works again, where the file can safely be checked out again.
+- Suggested commands for checking files out again now quote file names where needed, so they're safe to paste into a shell.
+
 ## [0.13.0] - 2026-12-27
 
 What you agreed is now checked before Claude locks it in, and each spec is checked against your decisions before you sign it off.
