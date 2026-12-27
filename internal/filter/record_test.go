@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/filter"
+	"github.com/leeovery/ledger/internal/project"
 )
 
 // keyMade is a ring of one new key, made at when.
@@ -271,6 +273,63 @@ func TestACleanWhoseKeysCantAllBeFoundStillRefusesAPlainLineWithNoKeyThatSeals(t
 	}
 	if _, ok := errors.AsType[*filter.LockedError](err); !ok {
 		t.Errorf("Clean() of a new line with no key that seals error = %v, want a *LockedError", err)
+	}
+}
+
+// TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereGitStoresTheFile pins
+// that the steps come before how access comes, whichever way it does.
+func TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereGitStoresTheFile(t *testing.T) {
+	older := project.AccessFix{Older: true}
+	tests := []struct {
+		name   string
+		path   string
+		keys   *fakeKeyring
+		stored filter.Stored
+		access project.AccessFix
+		want   string
+	}{
+		{
+			"a file git stores", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, " +
+				"and make them again once the record opens on this machine; " + access.GetAccess,
+		},
+		{
+			"a file git stores, its name quoted", ".ledger/my notes.md", &fakeKeyring{}, fakeStored{".ledger/my notes.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			"copy your edits aside, then rm '.ledger/my notes.md' && git checkout -- '.ledger/my notes.md', so git works here again, " +
+				"and make them again once the record opens on this machine; " + access.GetAccess,
+		},
+		{
+			"a file git stores, of an older record", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, older,
+			"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, " +
+				"and make them again once the record opens on this machine; " + older.Fix(),
+		},
+		{
+			"a new file, git storing another", ".ledger/new.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			access.GetAccess,
+		},
+		{
+			"a file whose stored versions can't be read", ".ledger/now.md", &fakeKeyring{}, failingStored{err: errors.New("git ls-files failed")}, project.AccessFix{},
+			access.GetAccess,
+		},
+		{
+			"a file git stores, a key made here unstaged", ".ledger/now.md", &fakeKeyring{unstaged: true}, fakeStored{".ledger/now.md": {"plain\n"}}, project.AccessFix{},
+			"stage the access file ledger encrypt on wrote first, with git add .ledger/access, then add again",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			record := &filter.Record{Keys: tt.keys, Stored: tt.stored, AccessFix: tt.access, Warn: func(error) {}}
+
+			_, err := record.Clean(t.Context(), filter.File{Path: tt.path, Content: []byte("a plain line\n")})
+
+			locked, ok := errors.AsType[*filter.LockedError](err)
+			if !ok {
+				t.Fatalf("Clean(%s) with no key that seals error = %v, want a *LockedError", tt.path, err)
+			}
+			if got := locked.Fix(); got != tt.want {
+				t.Errorf("Clean(%s) refused with the fix %q, want %q", tt.path, got, tt.want)
+			}
+		})
 	}
 }
 
