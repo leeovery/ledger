@@ -474,7 +474,7 @@ func TestSpecIsCheckedAgainstTheDecisionsBeforeSignOff(t *testing.T) {
 		"Sam's sign-off agrees that list. Where Sam turns one of your calls down, withdraw it, or record what Sam decided in its place, and change the spec.",
 		"Then record the replacements, and an agree entry for your calls on the list. " +
 			"In the spec, cite each replacement in place of what it replaces, and take the mark off each agreed call. " +
-			"Commit the spec and those entries together, then record the sign-off at that commit.",
+			"Commit the spec, those entries and the pages they change together, then record the sign-off at that commit.",
 	} {
 		if !strings.Contains(check, want) {
 			t.Errorf("Spec() never says before its sign-off %q:\n%s", want, check)
@@ -508,7 +508,7 @@ func TestTheAuditRunsAgainOnTheCodeAsBuiltWithABriefNamingNoMoment(t *testing.T)
 	for _, want := range []string{
 		"Before work reaches the default branch, send the audit brief again, for the areas it touched, to read the code as built.",
 		"On the last of the spec's work to land, have it also report each decision the spec cites that the code doesn't carry out, in place of what the brief says of those.",
-		"Settle each disagreement before the work lands: by a fix, or by a new decision, which Sam agrees where it replaces one of a person's, or one a person agreed.",
+		"Settle each disagreement before the work lands: by a fix, or by a new decision, which Sam agrees where it replaces one of a person's, or one a person agreed. Your own unagreed call you withdraw, and record the new one.",
 	} {
 		if !strings.Contains(built, want) {
 			t.Errorf("Spec() never says under Building and built %q:\n%s", want, built)

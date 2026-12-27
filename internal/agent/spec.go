@@ -60,7 +60,7 @@ Confirm each one in the code before you report it: open the file and read the li
 - Before you put a spec to {person}, send a fresh agent the brief below, with the spec's name in place of SPEC and the areas it touches in place of AREAS.
 - Settle each thing it reports: change the spec, or put it on the list you give {person}.
 - With the spec, give {person} one short list in the chat, whether or not {person} will read the spec: each decision in force it would replace, each thing the product does today that would go, and each call of your own in it, recorded as your call. If there is nothing to list, say so.
-- {Person}'s sign-off agrees that list. Where {person} turns one of your calls down, withdraw it, or record what {person} decided in its place, and change the spec. Then record the replacements, and an agree entry for your calls on the list. In the spec, cite each replacement in place of what it replaces, and take the mark off each agreed call. Commit the spec and those entries together, then record the sign-off at that commit.
+- {Person}'s sign-off agrees that list. Where {person} turns one of your calls down, withdraw it, or record what {person} decided in its place, and change the spec. Then record the replacements, and an agree entry for your calls on the list. In the spec, cite each replacement in place of what it replaces, and take the mark off each agreed call. Commit the spec, those entries and the pages they change together, then record the sign-off at that commit.
 
 ` + "```" + `
 # Check a spec against the decisions
@@ -89,7 +89,7 @@ Confirm each one before you report it: read the lines. Report nothing that agree
 
 ## Building and built
 - A call made while building is recorded the same day, as any decision is, and the spec is rewritten to follow it.
-- Before work reaches the default branch, send the audit brief again, for the areas it touched, to read the code as built. On the last of the spec's work to land, have it also report each decision the spec cites that the code doesn't carry out, in place of what the brief says of those. Settle each disagreement before the work lands: by a fix, or by a new decision, which {person} agrees where it replaces one of a person's, or one a person agreed.
+- Before work reaches the default branch, send the audit brief again, for the areas it touched, to read the code as built. On the last of the spec's work to land, have it also report each decision the spec cites that the code doesn't carry out, in place of what the brief says of those. Settle each disagreement before the work lands: by a fix, or by a new decision, which {person} agrees where it replaces one of a person's, or one a person agreed. Your own unagreed call you withdraw, and record the new one.
 - Once the work is built, move the spec with git mv .ledger/specs/<name>.md .ledger/specs/built/<name>.md, and delete its thread's line in now.md.
 - A built spec is frozen: once committed, a change to it is refused. Later decisions replace its decisions without touching it.
 - A decision found built but cited by no spec gets a note naming where it was built, as Reading in ` + "`ledger agent`" + ` says.
