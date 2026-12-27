@@ -8,9 +8,9 @@ func spoken(text, person string) string {
 	return strings.NewReplacer(speaker(person)...).Replace(text)
 }
 
-// Spec is how a spec is audited, written, checked, signed off, built and scrapped,
-// spoken to the person at the keyboard, person, or, where person is "", as
-// no one the record knows, as ledger agent spec prints it.
+// Spec is how a spec is audited, written, checked, signed off, built and
+// scrapped, spoken to the person at the keyboard, person, or, where person
+// is "", as no one the record knows, as ledger agent spec prints it.
 func Spec(person string) string { return spoken(spec, person) }
 
 // spec is written for Claude, who reads it once it judges a piece of work
@@ -51,7 +51,7 @@ Confirm each one in the code before you report it: open the file and read the li
 ` + "```" + `
 
 ## Writing a spec
-- Once you've judged the work needs a spec, write specs/<name>.md when {person} agrees to build. When the piece of work is plain, you may start it earlier as a draft. Run the audit first either way.
+- Once you've judged the work needs a spec, write specs/<name>.md when {person} agrees to build. When the piece of work is plain, you may start it earlier as a draft. Lock in what was agreed for it and run the audit first either way.
 - Give it a name no spec in specs/built/ has. A sign-off names its spec by name, which follows the spec into specs/built/.
 - Cite each decision it draws on by id. A live spec is a page, so ` + "`ledger check`" + ` refuses it if it cites a replaced decision or an answered question.
 - Name the spec in its thread's line in now.md.
@@ -60,7 +60,7 @@ Confirm each one in the code before you report it: open the file and read the li
 - Before you put a spec to {person}, send a fresh agent the brief below, with the spec's name in place of SPEC and the areas it touches in place of AREAS.
 - Settle each thing it reports: change the spec, or put it on the list you give {person}.
 - With the spec, give {person} one short list in the chat, whether or not {person} will read the spec: each decision in force it would replace, each thing the product does today that would go, and each call of your own in it, recorded as your call. If there is nothing to list, say so.
-- {Person}'s sign-off agrees that list. Record the replacements first and cite them in the spec in place of what they replace, commit the spec, then record the sign-off at that commit, and an agree entry for your calls on the list. Where {person} turns one down, change the spec before it is signed off.
+- {Person}'s sign-off agrees that list. Where {person} turns one of your calls down, withdraw it, or record what {person} decided in its place, and change the spec. Then record the replacements, and an agree entry for your calls on the list. In the spec, cite each replacement in place of what it replaces, and take the mark off each agreed call. Commit the spec and those entries together, then record the sign-off at that commit.
 
 ` + "```" + `
 # Check a spec against the decisions
@@ -72,8 +72,8 @@ The spec, whole. Then the areas it touches: AREAS.
 For each area, ` + "`ledger area NAME`" + ` lists its decisions in force. Read each one whole with ` + "`ledger show ID`" + `, then read the code the spec changes.
 
 ## Report
-- Against a decision: the spec does otherwise than a decision in force says, and doesn't say it replaces it. Give the decision's id, what it says and what the spec says.
-- Taken away: something the product does today that would stop, where the spec doesn't say so. Give the file and line.
+- Against a decision: the spec does otherwise than a decision in force says, its reason included, and doesn't say it replaces it. Give the decision's id, what it says and what the spec says.
+- Taken away: something the product does today that would stop, where the spec doesn't say so. Taking out a file doesn't say what in it goes. Give the file and line.
 - Decided nowhere: a choice in the spec about how the product behaves that no decision holds. Leave out mechanics, such as names, file layout, the order of steps and exit codes.
 Confirm each one before you report it: read the lines. Report nothing that agrees, and nothing you haven't confirmed. If you find nothing, say so.
 ` + "```" + `
@@ -89,7 +89,7 @@ Confirm each one before you report it: read the lines. Report nothing that agree
 
 ## Building and built
 - A call made while building is recorded the same day, as any decision is, and the spec is rewritten to follow it.
-- Before the work reaches the default branch, send the audit brief again, for the areas the work touched, to read the code as built. Add to it the decisions the spec cites, and that code which doesn't carry one of those out is a disagreement too. Settle each disagreement before the work lands: by a fix, or by a new decision {person} agrees.
+- Before work reaches the default branch, send the audit brief again, for the areas it touched, to read the code as built. On the last of the spec's work to land, have it also report each decision the spec cites that the code doesn't carry out, in place of what the brief says of those. Settle each disagreement before the work lands: by a fix, or by a new decision, which {person} agrees where it replaces one of a person's, or one a person agreed.
 - Once the work is built, move the spec with git mv .ledger/specs/<name>.md .ledger/specs/built/<name>.md, and delete its thread's line in now.md.
 - A built spec is frozen: once committed, a change to it is refused. Later decisions replace its decisions without touching it.
 - A decision found built but cited by no spec gets a note naming where it was built, as Reading in ` + "`ledger agent`" + ` says.

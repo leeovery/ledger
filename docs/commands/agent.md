@@ -97,16 +97,18 @@ fix: ledger setup
 
 ## The closing read
 
-`ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. Claude runs it before offering to lock in what you agreed, if the talk ran past one sitting. You can ask for one at any time.
+`ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. Claude sends one before offering to lock in what you agreed, if the talk ran past one sitting. It adds the thread's name and the list it means to offer, for the agent to check. You can ask for a closing read at any time.
 
 The agent reads:
 
-- each session file the brief lists;
+- each session file the brief covers;
 - your own messages in the Claude Code conversations, if this machine has them;
-- the record, with `product.md` and `now.md`.
+- the record, with `product.md` and `now.md`;
+- the list Claude added, if there is one.
 
 It returns:
 
+- what the list has wrong, and what it misses;
 - what settled in the talk but was never recorded;
 - what you agreed while shaping something new, and were never offered to lock in;
 - what you said that the session file misses, or tells differently;
@@ -116,7 +118,7 @@ It returns:
 - questions the talk answered or dropped;
 - places `product.md` is out of step with the record.
 
-The brief says what counts as settled, so a lean isn't reported as a missing decision. A yes while something new was being shaped comes back as a point to offer you. It lists each session file with the name of its person. The agent writes nothing itself. The session that sent it records what it finds, or offers it to you.
+The brief says what counts as settled, so a lean isn't reported as a missing decision. A yes while something new was being shaped comes back as a point to offer you. The brief lists each session file with the name of its person. The agent writes nothing itself. The session that sent it records what it finds, or offers it to you.
 
 | Flag | Which session files the brief covers |
 |---|---|

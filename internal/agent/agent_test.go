@@ -417,16 +417,20 @@ func TestPracticeGoesBackOverTheTalkBeforeLockingIn(t *testing.T) {
 
 	before := sectionOf(t, got, "Before you lock in")
 	for _, want := range []string{
-		"go back through every session file since the talk on it began, each one whole, and list what was agreed.",
+		"Before you offer to lock in what a thread settled, or when Sam asks you to, go back through every session file since the talk on it began, each one whole, and list what was agreed.",
 		"Another conversation may have written in the same files.",
 		"Where a point changed, the latest agreement counts.",
-		"Leave out what was hedged, and any proposal Sam hasn't answered.",
-		"Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began.",
+		"Leave out what was hedged, and any proposal no one answered.",
+		"A small change a plain yes settled needs none of this.",
+		"Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began, with the thread's name and your list added at its end.",
+		"It checks the list against the session files and Sam's own messages, and finds what the list missed.",
+		"What it finds on another thread waits for that thread's own lock-in.",
 		"Offer the list once: each point, and any decision in force it would replace.",
 		"Keep what you'd change or add apart from the list, as your own.",
+		"Where Sam has said already that it's decided, record what Sam meant, and offer only what going back added.",
 		"On Sam's yes, record each point as a decision. One Sam holds back stays in the session file.",
 		"Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.",
-		"Whenever you show a design that's been agreed, take it from the session files, never from memory.",
+		"Whenever you show a design that's been agreed, take it from the session files, never from memory. Where you'd change it, show it as it was agreed, then say what you'd change and why.",
 	} {
 		if !strings.Contains(before, want) {
 			t.Errorf("Practice() never says under Before you lock in %q:\n%s", want, before)
@@ -446,6 +450,9 @@ func TestSpecLocksInWhatWasAgreedBeforeTheAudit(t *testing.T) {
 	if audit := sectionOf(t, got, "The audit first"); !strings.HasPrefix(audit, want) {
 		t.Errorf("Spec()'s The audit first =\n%s\nwant it to open %q", audit, want)
 	}
+	if want := "Lock in what was agreed for it and run the audit first either way."; !strings.Contains(sectionOf(t, got, "Writing a spec"), want) {
+		t.Errorf("Spec() never says of a draft %q", want)
+	}
 }
 
 // D3ju2b: a fresh agent checks the spec, and the person signs off one list
@@ -464,8 +471,10 @@ func TestSpecIsCheckedAgainstTheDecisionsBeforeSignOff(t *testing.T) {
 		"give Sam one short list in the chat, whether or not Sam will read the spec: each decision in force it would replace, " +
 			"each thing the product does today that would go, and each call of your own in it, recorded as your call.",
 		"If there is nothing to list, say so.",
-		"Sam's sign-off agrees that list. Record the replacements first and cite them in the spec in place of what they replace, commit the spec, then record the sign-off at that commit, and an agree entry for your calls on the list.",
-		"Where Sam turns one down, change the spec before it is signed off.",
+		"Sam's sign-off agrees that list. Where Sam turns one of your calls down, withdraw it, or record what Sam decided in its place, and change the spec.",
+		"Then record the replacements, and an agree entry for your calls on the list. " +
+			"In the spec, cite each replacement in place of what it replaces, and take the mark off each agreed call. " +
+			"Commit the spec and those entries together, then record the sign-off at that commit.",
 	} {
 		if !strings.Contains(check, want) {
 			t.Errorf("Spec() never says before its sign-off %q:\n%s", want, check)
@@ -479,8 +488,8 @@ func TestTheSpecCheckReportsWhatGoesAgainstADecisionIsTakenAwayOrIsDecidedNowher
 	for _, want := range []string{
 		"sent to check .ledger/specs/SPEC.md before it is signed off. Read only: run no `ledger add`, and edit no file.",
 		"Then the areas it touches: AREAS.\nFor each area, `ledger area NAME` lists its decisions in force.",
-		"\n- Against a decision: the spec does otherwise than a decision in force says, and doesn't say it replaces it.",
-		"\n- Taken away: something the product does today that would stop, where the spec doesn't say so.",
+		"\n- Against a decision: the spec does otherwise than a decision in force says, its reason included, and doesn't say it replaces it.",
+		"\n- Taken away: something the product does today that would stop, where the spec doesn't say so. Taking out a file doesn't say what in it goes.",
 		"\n- Decided nowhere: a choice in the spec about how the product behaves that no decision holds. Leave out mechanics",
 		"If you find nothing, say so.",
 	} {
@@ -497,9 +506,9 @@ func TestTheAuditRunsAgainOnTheCodeAsBuiltWithABriefNamingNoMoment(t *testing.T)
 
 	built := sectionOf(t, got, "Building and built")
 	for _, want := range []string{
-		"Before the work reaches the default branch, send the audit brief again, for the areas the work touched, to read the code as built.",
-		"Add to it the decisions the spec cites, and that code which doesn't carry one of those out is a disagreement too.",
-		"Settle each disagreement before the work lands: by a fix, or by a new decision Sam agrees.",
+		"Before work reaches the default branch, send the audit brief again, for the areas it touched, to read the code as built.",
+		"On the last of the spec's work to land, have it also report each decision the spec cites that the code doesn't carry out, in place of what the brief says of those.",
+		"Settle each disagreement before the work lands: by a fix, or by a new decision, which Sam agrees where it replaces one of a person's, or one a person agreed.",
 	} {
 		if !strings.Contains(built, want) {
 			t.Errorf("Spec() never says under Building and built %q:\n%s", want, built)
@@ -1052,9 +1061,12 @@ func TestBriefReportsWhatWasAgreedWhileShapingAsAPointToOffer(t *testing.T) {
 
 	look := sectionOf(t, got, "Look for")
 	for _, want := range []string{
-		"\n- Agreed while the talk was shaping something new, by a plain yes or in the person's own words, and neither recorded nor offered since to lock in. Give the latest agreement on the point.",
+		"\n- Agreed while the talk was shaping something new, by a plain yes or in the person's own words, and neither recorded nor offered since to lock in.",
+		"Read the later session files and the specs before you say so: a point a signed-off spec holds is covered.",
+		"Leave out talk the person framed as exploring, or as a first pass, and hasn't moved on from. Give the latest agreement on the point.",
 		"The session offers it to the person, and doesn't record it as it stands.",
 		"\n- Said by the person, and missing from the session file or told differently there.",
+		"\n\nWhere a list follows this brief, it is what the session means to offer on one thread. Check each point on it, say what it has wrong and what it misses, and keep what you find on other threads apart.",
 	} {
 		if !strings.Contains(look, want) {
 			t.Errorf("Brief() never says under Look for %q:\n%s", want, look)
@@ -1077,12 +1089,22 @@ func TestBriefReadsThePersonsOwnMessagesWhereTheMachineHasThem(t *testing.T) {
 		"Where a section's conversation isn't there, search the others for the section's heading.",
 		"never read one whole: pull out the person's own messages on the session files' days with a script.",
 		"Include the ones sent while Claude was working",
+		"Skip the summaries Claude Code writes when it compacts a conversation, which are stored as if the person sent them.",
+		"The times are UTC, and a session file's day is the person's own, so allow for the difference.",
 		"Quote no more of a message than a finding needs.",
 		"Where this machine has none of them, go by the session files and say so.",
 	} {
 		if !strings.Contains(read, want) {
 			t.Errorf("Brief() never says under Read %q:\n%s", want, read)
 		}
+	}
+}
+
+// The line on ledger agent close says what the read is held against.
+func TestPracticeSaysTheClosingReadTakesInThePersonsOwnMessages(t *testing.T) {
+	want := "`ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files and the person's own messages."
+	if got := agent.Practice("Sam"); !strings.Contains(got, want) {
+		t.Errorf("Practice() never says %q", want)
 	}
 }
 

@@ -44,9 +44,9 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Anyone may replace, update, keep or withdraw anyone's entry, by their own name, but never a person's, or one a person agreed, on your own: bring it to Lee, saying whose it was, as "Dana made this decision", without asking "are you sure?". A keep or withdrawal is by Lee, and a replacement or update by whoever's decision it is, as "Whose decision it is" says. Your own unagreed calls you keep or withdraw yourself.
 
 ## Before you lock in
-- Before you offer to lock in, go back through every session file since the talk on it began, each one whole, and list what was agreed. Another conversation may have written in the same files. Where a point changed, the latest agreement counts. Leave out what was hedged, and any proposal Lee hasn't answered.
-- Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began. It reads the session files and Lee's own messages, and finds what your list missed.
-- Offer the list once: each point, and any decision in force it would replace. Keep what you'd change or add apart from the list, as your own.
+- Before you offer to lock in what a thread settled, or when Lee asks you to, go back through every session file since the talk on it began, each one whole, and list what was agreed. Another conversation may have written in the same files. Where a point changed, the latest agreement counts. Leave out what was hedged, and any proposal no one answered. A small change a plain yes settled needs none of this.
+- Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began, with the thread's name and your list added at its end. It checks the list against the session files and Lee's own messages, and finds what the list missed. What it finds on another thread waits for that thread's own lock-in.
+- Offer the list once: each point, and any decision in force it would replace. Keep what you'd change or add apart from the list, as your own. Where Lee has said already that it's decided, record what Lee meant, and offer only what going back added.
 - On Lee's yes, record each point as a decision. One Lee holds back stays in the session file.
 - Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.
 - Whenever you show a design that's been agreed, take it from the session files, never from memory. Where you'd change it, show it as it was agreed, then say what you'd change and why.
@@ -109,7 +109,7 @@ Each page has one job.
 - `ledger show` and `ledger area` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: the commit or commits on the default branch where the work landed, in "commits". Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
 {"type":"note","by":"Claude","said":"billing","id":"D7k2mx","text":"Built; no spec cites it.","commits":["8e1d4b7000000000000000000000000000000000"]}
 - A frozen file never changes once committed: a built spec, and each file or folder frozen lists in .ledger.toml. A built spec stays as it is; later decisions replace its decisions. To change a file frozen lists on purpose, first get Lee's go. Drop its path from frozen in a commit that changes the file, and push it. Once the default branch, here and on the remote, holds that commit, put the path back in a commit of its own. Say why in today's session file.
-- The git hooks are entries in the repository's git config. They run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
+- The git hooks are entries in the repository's git config. They run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files and the person's own messages.
 
 ## Branches
 - The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.

@@ -61,14 +61,14 @@ cited by specs: .ledger/specs/billing.md
 
 ## What happens
 
-- Before Claude writes a spec, it locks in what you agreed for the work. A fresh agent then reads the decisions in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
+- Before Claude writes a spec, it locks in what you agreed for the work. A fresh agent then reads the decisions in force in each area the spec touches against the code. Each place the code does otherwise is settled first, by a new decision or a fix. A decision not yet built is no disagreement.
 - A live spec sits in `.ledger/specs/` and is a page, so a commit is refused while it cites a replaced decision.
 - Before you sign off, a fresh agent checks the spec against the decisions and the code. With the spec you get one short list, which your sign-off agrees. If you turn a point down, Claude changes the spec first. The list holds:
   - each decision in force the spec would replace;
   - each thing the product does today that would go;
   - each call Claude made in the spec.
 - `ledger show` and `ledger area` name every spec citing an entry, so a decision no spec cites stands out. If Claude finds such a decision built, Claude adds a note giving the commits where the work landed.
-- Before the work reaches the default branch, a fresh agent checks the built code against the decisions again. A decision the spec cites and the code doesn't carry out now counts too.
+- Before the work reaches the default branch, a fresh agent checks the built code against the decisions again. For the last part to land, a decision the spec cites and the code doesn't carry out counts too.
 - Once the work is built, Claude moves the spec into `.ledger/specs/built/` with `git mv`. A built spec is frozen, and the sign-off still finds it there.
 
 ## Good to know
