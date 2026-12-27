@@ -25,10 +25,11 @@ type Stored struct {
 	index string // the index file's path, once asked
 	// seen is the index file as it was when the versions were last read:
 	// nil where there was none.
-	seen  fs.FileInfo
-	read  bool                // the versions have been read
-	ids   map[string][]string // the blobs of each file, by path, as Versions orders them
-	blobs map[string][]byte   // each blob read, by id
+	seen   fs.FileInfo
+	read   bool                // the versions have been read
+	ids    map[string][]string // the blobs of each file, by path, as Versions orders them
+	merged map[string]bool     // whether the index holds each file merged, by path
+	blobs  map[string][]byte   // each blob read, by id
 }
 
 // StoredUnder is what git last stored of each file under dir, from the
@@ -51,6 +52,16 @@ func (s *Stored) Versions(ctx context.Context, p string) ([][]byte, error) {
 		versions[i] = s.blobs[id]
 	}
 	return versions, nil
+}
+
+// InIndex reports whether the index holds the file at p, from the root, for
+// git checkout -- to check out: not where a merge left it unmerged, nor
+// where only HEAD holds it.
+func (s *Stored) InIndex(ctx context.Context, p string) (bool, error) {
+	if err := s.refresh(ctx); err != nil {
+		return false, err
+	}
+	return s.merged[p], nil
 }
 
 // Gone are what git last stored of each file under the folder that is gone
@@ -116,14 +127,14 @@ func (s *Stored) refresh(ctx context.Context) error {
 	if s.read && sameFile(s.seen, now) {
 		return nil
 	}
-	ids, err := s.repo.storedIDs(ctx, s.dir)
+	ids, merged, err := s.repo.storedIDs(ctx, s.dir)
 	if err != nil {
 		return err
 	}
 	if err := s.readBlobs(ctx, ids); err != nil {
 		return err
 	}
-	s.seen, s.ids, s.read = now, ids, true
+	s.seen, s.ids, s.merged, s.read = now, ids, merged, true
 	return nil
 }
 
@@ -177,13 +188,14 @@ func (r Repo) indexFile(ctx context.Context) (string, error) {
 }
 
 // storedIDs are the blobs of the regular files under dir that git last
-// stored, by path, as Versions orders them.
-func (r Repo) storedIDs(ctx context.Context, dir string) (map[string][]string, error) {
+// stored, by path, as Versions orders them, and which of the files the
+// index holds merged.
+func (r Repo) storedIDs(ctx context.Context, dir string) (ids map[string][]string, merged map[string]bool, err error) {
 	staged, err := r.indexEntries(ctx, []string{dir})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ids := make(map[string][]string)
+	ids, merged = make(map[string][]string), make(map[string]bool)
 	add := func(p, id string) {
 		if !slices.Contains(ids[p], id) {
 			ids[p] = append(ids[p], id)
@@ -194,18 +206,19 @@ func (r Repo) storedIDs(ctx context.Context, dir string) (map[string][]string, e
 		// stages 1 to 3, base, ours and theirs, in that order
 		if len(e.meta) == 3 && regularFile(e.meta[0]) && e.meta[2] != "1" {
 			add(e.path, e.meta[1])
+			merged[e.path] = e.meta[2] == "0"
 		}
 	}
 	head, ok, err := r.Commit(ctx, "HEAD")
 	if err != nil || !ok {
-		return ids, err
+		return ids, merged, err
 	}
 	l, err := r.commitListing(ctx, head, []string{dir})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, b := range l.files {
 		add(b.path, b.id)
 	}
-	return ids, nil
+	return ids, merged, nil
 }

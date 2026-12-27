@@ -3,14 +3,25 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leeovery/ledger/internal/access"
 )
 
 // openedNotice is what any ledger command says, on stderr, of the files it
 // checked out again, plain, a key here now opening them.
 const openedNotice = "ledger: checked out again, plain, as a key here now opens what a checkout left sealed: .ledger/record.jsonl, " + sessionFile + "\n"
+
+// editRefusedFix is the fix line of an edit to file, which git stores, that
+// the filter refuses while the record is locked, access being how access
+// comes.
+func editRefusedFix(file, access string) string {
+	return "\nfix: copy your edits aside, then rm " + file + " && git checkout -- " + file + ", so git works here again, " +
+		"and make them again once the record opens on this machine; " + access + "\n"
+}
 
 func TestAKeyArrivingOpensTheRecordByItself(t *testing.T) {
 	t.Parallel()
@@ -185,13 +196,16 @@ func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testin
 	p := newPair(t)
 	clone := p.samsClone()
 	session := filepath.Join(clone, sessionFile)
-	write(t, session, read(t, session)+"a line Sam added while locked\n")
 	p.giveSam()
 
+	// Sam pulls the access, then edits, before the key is on this machine:
+	// from git 2.98, a pull over the edit is refused.
+	p.setenv("XDG_CONFIG_HOME", t.TempDir())
+	p.gitAt(clone, "pull", "-q", "--ff-only")
+	write(t, session, read(t, session)+"a line Sam added while locked\n")
 	var code int
 	var stderr string
 	p.asSam(func() {
-		p.gitAt(clone, "pull", "-q", "--ff-only")
 		p.cd(clone)
 		code, _, stderr = p.ledger("", "encrypt", "off")
 	})
@@ -204,4 +218,84 @@ func TestEncryptOffNamesWhatItCheckedOutThenAFileWithEditsOfItsOwnOnce(t *testin
 	if code != 1 || stderr != want {
 		t.Errorf("ledger encrypt off in Sam's clone, the session file edited while sealed = %d, stderr %q; want 1 and, once, %q", code, stderr, want)
 	}
+}
+
+// TestAnEditOfALockedFileIsRefusedWithTheStepsThatLetThePullBringTheAccess
+// follows the fix line's own steps.
+func TestAnEditOfALockedFileIsRefusedWithTheStepsThatLetThePullBringTheAccess(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	clone := p.samsClone()
+	session := filepath.Join(clone, sessionFile)
+	sealed := read(t, session)
+	const edit = "a line of Sam's\n"
+	p.giveSam()
+
+	p.asSam(func() {
+		write(t, session, sealed+edit)
+		_, stderr, err := p.gitMayAt(clone, "add", sessionFile)
+		want := "ledger: can't store " + sessionFile + ": the record is locked on this machine, so no plain line can be stored" +
+			editRefusedFix(sessionFile, access.GetAccess)
+		if err == nil || !strings.HasPrefix(stderr, want) {
+			t.Fatalf("git add of an edit to the locked session file = %v, stderr %q; want it refused with %q", err, stderr, want)
+		}
+
+		if err := os.Remove(session); err != nil {
+			t.Fatal(err)
+		}
+		p.gitAt(clone, "checkout", "--", sessionFile)
+		if got := read(t, session); got != sealed {
+			t.Errorf("the session file checked out again reads %q, want it sealed as before, %q", got, sealed)
+		}
+		if status := p.gitAt(clone, "status", "--porcelain"); status != "" {
+			t.Errorf("git status after the steps = %q, want nothing changed", status)
+		}
+		p.gitAt(clone, "pull", "-q", "--ff-only")
+		p.cd(clone)
+		if code, _, stderr := p.ledger("", "list"); code != 0 || stderr != openedNotice {
+			t.Fatalf("ledger list once the access is pulled = %d, stderr %q; want 0, saying %q", code, stderr, openedNotice)
+		}
+
+		write(t, session, read(t, session)+edit)
+		if status := p.gitAt(clone, "status", "--porcelain"); status != " M "+sessionFile+"\n" {
+			t.Errorf("git status, the edit made again = %q, want the session file alone changed", status)
+		}
+		p.gitAt(clone, "add", sessionFile)
+	})
+
+	if blob := p.gitAt(clone, "cat-file", "blob", ":"+sessionFile); !allStored(blob) || !strings.HasPrefix(blob, sealed) || blob == sealed {
+		t.Errorf("git add stored the session file as %q, want the edit sealed after the lines git held, %q", blob, sealed)
+	}
+}
+
+// TestAConflictOnALockedMachineIsRefusedSayingOnlyHowAccessComes: git
+// checkout -- fails on an unmerged file, so removing it first would lose it.
+func TestAConflictOnALockedMachineIsRefusedSayingOnlyHowAccessComes(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.git("checkout", "-q", "-b", "side")
+	write(t, filepath.Join(p.root, nowFile), "the side's line\n")
+	p.commit("side")
+	p.git("push", "-q", "origin", "side")
+	p.git("checkout", "-q", "main")
+	write(t, filepath.Join(p.root, nowFile), "main's line\n")
+	p.commit("main")
+	p.git("push", "-q", "origin", "main")
+	clone := p.samsClone()
+
+	p.asSam(func() {
+		if _, _, err := p.gitMayAt(clone, "merge", "-q", "origin/side"); err == nil {
+			t.Fatal("git merge of the side on Sam's machine succeeded, want a conflict")
+		}
+		if unmerged := p.gitAt(clone, "ls-files", "--unmerged", nowFile); unmerged == "" {
+			t.Fatalf("%s after the merge is merged, want it in conflict", nowFile)
+		}
+		_, stderr, err := p.gitMayAt(clone, "add", nowFile)
+
+		want := "ledger: can't store " + nowFile + ": the record is locked on this machine, so no plain line can be stored\n" +
+			"fix: " + access.GetAccess + "\n"
+		if err == nil || !strings.HasPrefix(stderr, want) {
+			t.Errorf("git add of a conflict in %s on Sam's machine = %v, stderr %q; want it refused with only how access comes, %q", nowFile, err, stderr, want)
+		}
+	})
 }

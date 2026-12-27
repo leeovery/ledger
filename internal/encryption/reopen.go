@@ -362,6 +362,5 @@ const filterFindsKeys = "have filter.ledger.process in the global git config run
 // byHand is how to check out again the files at paths, from the
 // repository's root, keeping the edits of the person's own each holds.
 func byHand(paths []string) string {
-	files := strings.Join(paths, " ")
-	return "copy your edits aside, then rm " + files + " && git checkout -- " + files + ", and make them again"
+	return filter.CheckOutByHand(paths...) + ", and make them again"
 }

@@ -340,8 +340,9 @@ func (m *machine) waitsOnTheMigration(clone, summary string) {
 		m.t.Errorf("ledger hook guard of an edit of the log on Sam's machine = %d, %q; want 2, its fix that the migration waits", code, stderr)
 	}
 	write(m.t, filepath.Join(clone, filepath.FromSlash(flat1Dec)), text1Dec+"More talk.\n")
-	if _, stderr, err := m.gitMayAt(clone, "add", flat1Dec); err == nil || !strings.Contains(stderr, "\nfix: "+migrationWaits+"\n") {
-		m.t.Errorf("git add of a session file on Sam's machine = %v, %q; want the filter to refuse it, its fix that the migration waits", err, stderr)
+	wantFix := editRefusedFix(flat1Dec, migrationWaits)
+	if _, stderr, err := m.gitMayAt(clone, "add", flat1Dec); err == nil || !strings.Contains(stderr, wantFix) {
+		m.t.Errorf("git add of a session file on Sam's machine = %v, %q; want the filter to refuse it, with %q", err, stderr, wantFix)
 	}
 	m.gitAt(clone, "checkout", "--", flat1Dec)
 }

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/project"
 	"github.com/leeovery/ledger/internal/record"
+	"github.com/leeovery/ledger/internal/shellword"
 )
 
 // Keyring finds the rings a file is opened and sealed with.
@@ -26,12 +28,17 @@ type Keyring interface {
 }
 
 // Stored reads what git last stored of a file, for clean to keep the
-// ciphertext of each line nobody changed (D102).
+// ciphertext of each line nobody changed (D102), and to say how to take out
+// an edit it refuses.
 type Stored interface {
 	// Versions are what git last stored of the file at path, the one to
 	// keep lines from first: what the index holds of it, read as the index
 	// is now, or during a merge what each side holds; then what HEAD holds.
 	Versions(ctx context.Context, path string) ([][]byte, error)
+	// InIndex reports whether the index holds the file at path, for git
+	// checkout -- to check out: not where a merge left it unmerged, nor
+	// where only HEAD holds it.
+	InIndex(ctx context.Context, path string) (bool, error)
 	// Gone are what git last stored of each file of the record gone from
 	// the work tree, as a file moved with plain mv leaves it.
 	Gone(ctx context.Context) ([][]byte, error)
@@ -108,10 +115,23 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	}
 	stored, err := held.SealWith(sealing, file)
 	if errors.Is(err, crypt.ErrLocked) {
-		u, ok := r.Keys.(unstagedKeys)
-		return nil, &LockedError{Unstaged: ok && u.Unstaged(), AccessFix: r.AccessFix}
+		return nil, r.locked(ctx, f.Path)
 	}
 	return stored, err
+}
+
+// locked is the refusal of a plain line of the file at path. Where the index
+// can't be read, the file is refused as one the index doesn't hold, so a
+// failed read never hides why.
+func (r *Record) locked(ctx context.Context, path string) *LockedError {
+	if u, ok := r.Keys.(unstagedKeys); ok && u.Unstaged() {
+		return &LockedError{Unstaged: true, AccessFix: r.AccessFix}
+	}
+	refused := &LockedError{AccessFix: r.AccessFix}
+	if held, err := r.Stored.InIndex(ctx, path); err == nil && held {
+		refused.StoredAt = path
+	}
+	return refused
 }
 
 // toSeal is f to seal, with what git last stored that its lines may keep
@@ -119,7 +139,7 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 // what the process last checked out of it, then what git last stored of
 // it, as Stored reads it; or where git stores nothing of it, what it stored
 // of the files gone from the work tree. With no key on the machine, no line
-// git stored opens, so nothing is read.
+// git stored opens, so nothing is read here.
 func (r *Record) toSeal(ctx context.Context, f File) (crypt.File, error) {
 	file := crypt.File{Plain: f.Content}
 	holds, err := r.Keys.HoldsKeys()
@@ -158,6 +178,10 @@ type LockedError struct {
 	// Unstaged is a key made on the machine that would seal, once the
 	// access file locking it is staged.
 	Unstaged bool
+	// StoredAt is the file's path, from the repository's root, where the
+	// index holds it to check out again; else "", as in a merge conflict,
+	// where git checkout -- would fail once the file is removed.
+	StoredAt string
 	project.AccessFix
 }
 
@@ -170,12 +194,29 @@ func (*LockedError) Unwrap() error { return crypt.ErrLocked }
 
 // Fix is how the machine gets a key that seals: for the person who made
 // it, by staging its access file in a git command of its own, as the
-// filter reads the index once a command.
+// filter reads the index once a command. For anyone else, an edit of a file
+// the index holds comes out first: from git 2.98, git status cleans an
+// edited file too, so fails until it does, and a git pull can fail, even
+// the one that brings the access.
 func (e *LockedError) Fix() string {
 	if e.Unstaged {
 		return "stage the access file ledger encrypt on wrote first, with git add " + access.Dir + ", then add again"
 	}
+	if e.StoredAt != "" {
+		return CheckOutByHand(e.StoredAt) + ", so git works here again, and make them again once the record opens on this machine; " + e.AccessFix.Fix()
+	}
 	return e.AccessFix.Fix()
+}
+
+// CheckOutByHand is how a person checks out again the files at paths, from
+// the repository's root, keeping a copy of their own edits to each.
+func CheckOutByHand(paths ...string) string {
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = shellword.Quote(p)
+	}
+	files := strings.Join(quoted, " ")
+	return "copy your edits aside, then rm " + files + " && git checkout -- " + files
 }
 
 // fixer is an error that says how to fix it.

@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/ledger/internal/access"
 	"github.com/leeovery/ledger/internal/crypt"
 	"github.com/leeovery/ledger/internal/filter"
+	"github.com/leeovery/ledger/internal/project"
 )
 
 // keyMade is a ring of one new key, made at when.
@@ -157,7 +159,14 @@ type failingStored struct{ err error }
 
 func (s failingStored) Versions(context.Context, string) ([][]byte, error) { return nil, s.err }
 
+func (s failingStored) InIndex(context.Context, string) (bool, error) { return false, s.err }
+
 func (s failingStored) Gone(context.Context) ([][]byte, error) { return nil, s.err }
+
+// outsideIndex is a fakeStored whose files the index doesn't hold merged.
+type outsideIndex struct{ fakeStored }
+
+func (outsideIndex) InIndex(context.Context, string) (bool, error) { return false, nil }
 
 // storedAndGone is a fakeStored with files gone from the work tree: Gone
 // gives what git stored of them, and fails with err.
@@ -271,6 +280,67 @@ func TestACleanWhoseKeysCantAllBeFoundStillRefusesAPlainLineWithNoKeyThatSeals(t
 	}
 	if _, ok := errors.AsType[*filter.LockedError](err); !ok {
 		t.Errorf("Clean() of a new line with no key that seals error = %v, want a *LockedError", err)
+	}
+}
+
+// TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereTheIndexHoldsTheFile pins
+// that the steps come before how access comes, whichever way it does.
+func TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereTheIndexHoldsTheFile(t *testing.T) {
+	older := project.AccessFix{Older: true}
+	tests := []struct {
+		name   string
+		path   string
+		keys   *fakeKeyring
+		stored filter.Stored
+		access project.AccessFix
+		want   string
+	}{
+		{
+			"a file the index holds", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, " +
+				"and make them again once the record opens on this machine; " + access.GetAccess,
+		},
+		{
+			"a file the index holds, its name quoted", ".ledger/my notes.md", &fakeKeyring{}, fakeStored{".ledger/my notes.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			"copy your edits aside, then rm '.ledger/my notes.md' && git checkout -- '.ledger/my notes.md', so git works here again, " +
+				"and make them again once the record opens on this machine; " + access.GetAccess,
+		},
+		{
+			"a file the index holds, of an older record", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, older,
+			"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, " +
+				"and make them again once the record opens on this machine; " + older.Fix(),
+		},
+		{
+			"a new file, git storing another", ".ledger/new.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			access.GetAccess,
+		},
+		{
+			"a file git stores, unmerged or in HEAD alone", ".ledger/now.md", &fakeKeyring{}, outsideIndex{fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}}, project.AccessFix{},
+			access.GetAccess,
+		},
+		{
+			"a file, the index unreadable", ".ledger/now.md", &fakeKeyring{}, failingStored{err: errors.New("git ls-files failed")}, project.AccessFix{},
+			access.GetAccess,
+		},
+		{
+			"a file the index holds, a key made here unstaged", ".ledger/now.md", &fakeKeyring{unstaged: true}, fakeStored{".ledger/now.md": {"plain\n"}}, project.AccessFix{},
+			"stage the access file ledger encrypt on wrote first, with git add .ledger/access, then add again",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			record := &filter.Record{Keys: tt.keys, Stored: tt.stored, AccessFix: tt.access, Warn: func(error) {}}
+
+			_, err := record.Clean(t.Context(), filter.File{Path: tt.path, Content: []byte("a plain line\n")})
+
+			locked, ok := errors.AsType[*filter.LockedError](err)
+			if !ok {
+				t.Fatalf("Clean(%s) with no key that seals error = %v, want a *LockedError", tt.path, err)
+			}
+			if got := locked.Fix(); got != tt.want {
+				t.Errorf("Clean(%s) refused with the fix %q, want %q", tt.path, got, tt.want)
+			}
+		})
 	}
 }
 

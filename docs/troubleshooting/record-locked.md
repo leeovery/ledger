@@ -73,6 +73,33 @@ ledger: checked out again, plain, as a key here now opens what a checkout left s
 
 If you already have access, or have asked, with a key on another machine, copy that key into this keys folder instead. If the folder isn't there yet, make it first, as the `fix:` line says. Joining sets your id on this machine, then refuses until you do, because each person keeps one key. `ledger key list` shows the public key of each key you have.
 
+## Fix: take out an edit git refuses
+
+If you edit a file in `.ledger/` while the record is locked, git refuses to store it:
+
+```console
+$ git add .ledger/now.md
+ledger: can't store .ledger/now.md: the record is locked on this machine, so no plain line can be stored
+fix: copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, and make them again once the record opens on this machine; ledger join --name NAME asks for access, with your key or one it makes, for someone with access to grant; where you have access, or have asked, with a key on another machine, bring that key into this one's keys folder
+fatal: .ledger/now.md: clean filter 'ledger' failed
+```
+
+From git 2.98, `git status` fails the same way. So can a `git pull`, even the one that brings your access. Copy your edits somewhere outside the repository, then put the file back:
+
+```sh
+# Put the sealed file back, from the root
+rm .ledger/now.md
+git checkout -- .ledger/now.md
+```
+
+If you edited several files, git names the next one, and the same steps clear each.
+
+Git then works again. Pull your access once someone grants it, and run `ledger list` to open the record. Then make your edits again.
+
+For a new file, or one in a merge conflict, the `fix:` line says only how to get access. Leave a new file unstaged until the record opens.
+
+In a merge conflict, copy your edits aside and run `git merge --abort`, because git can't pull your access until then. Merge again once the record opens.
+
 ## An older record waits on someone with access
 
 If the record is at an older format too, this machine can't migrate it, and no one joins an older record. The summary ends with:

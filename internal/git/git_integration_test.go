@@ -96,12 +96,17 @@ func realRepo(t *testing.T) string {
 	return repo
 }
 
-// isolate keeps the person's own git config out of the run.
+// isolate keeps the person's own git config out of the run, and git's
+// maintenance with it.
 func isolate(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	// Else a commit or push starts git maintenance detached, which on git
+	// 2.54 deletes loose files another git may still be reading.
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	writeFile(t, global, "[maintenance]\n\tauto = false\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
 }
 
 func runGit(t *testing.T, dir string, args ...string) {
