@@ -1,6 +1,7 @@
 package git_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,6 +95,41 @@ func TestStoredVersionsAreTheIndexsThenHEADs(t *testing.T) {
 				t.Errorf("Versions(.ledger/now.md) = %q, %v; want %q", texts(got), err, tt.want)
 			}
 		})
+	}
+}
+
+func TestStoredInIndexIsOnlyOfAFileTheIndexHoldsMerged(t *testing.T) {
+	committed := map[string]string{".ledger/now.md": "committed\n"}
+	tests := []struct {
+		name string
+		fake *gittest.Runner
+		want bool
+	}{
+		{"merged", withHEAD(gittest.New().Index(map[string]string{".ledger/now.md": "staged\n"}), committed), true},
+		{"unmerged", withHEAD(gittest.New().Unmerged(".ledger/now.md", "base\n", "ours\n", "theirs\n"), committed), false},
+		{"in HEAD alone", withHEAD(gittest.New().Index(map[string]string{}), committed), false},
+		{"stored nowhere", withHEAD(gittest.New().Index(map[string]string{}), nil), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			indexFile(t, tt.fake)
+
+			got, err := git.Repo{Runner: tt.fake}.StoredUnder(".ledger").InIndex(t.Context(), ".ledger/now.md")
+
+			if err != nil || got != tt.want {
+				t.Errorf("InIndex(.ledger/now.md) = %t, %v; want %t", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestStoredInIndexFailsWhereTheIndexCantBeRead(t *testing.T) {
+	fake := gittest.New().Exit(gitPathIndex, 128)
+
+	got, err := git.Repo{Runner: fake}.StoredUnder(".ledger").InIndex(t.Context(), ".ledger/now.md")
+
+	if exit, ok := errors.AsType[*gittest.ExitError](err); got || !ok || exit.Code != 128 {
+		t.Errorf("InIndex(.ledger/now.md), git failing = %t, %v; want false and git's exit 128", got, err)
 	}
 }
 

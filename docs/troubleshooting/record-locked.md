@@ -92,9 +92,11 @@ rm .ledger/now.md
 git checkout -- .ledger/now.md
 ```
 
-Git works again. Pull your access once someone grants it, and run `ledger list` to open the record. Then make your edits again.
+If you edited several files, git names the next one, and the same steps clear each.
 
-If git stores no version of the file yet, the `fix:` line says only how to get access. Leave a new file unstaged until the record opens.
+Git then works again. Pull your access once someone grants it, and run `ledger list` to open the record. Then make your edits again.
+
+For a new file, or one in a merge conflict, the `fix:` line says only how to get access. Leave a new file unstaged until the record opens.
 
 ## An older record waits on someone with access
 

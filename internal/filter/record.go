@@ -28,12 +28,17 @@ type Keyring interface {
 }
 
 // Stored reads what git last stored of a file, for clean to keep the
-// ciphertext of each line nobody changed (D102).
+// ciphertext of each line nobody changed (D102), and to say how to take out
+// an edit it refuses.
 type Stored interface {
 	// Versions are what git last stored of the file at path, the one to
 	// keep lines from first: what the index holds of it, read as the index
 	// is now, or during a merge what each side holds; then what HEAD holds.
 	Versions(ctx context.Context, path string) ([][]byte, error)
+	// InIndex reports whether the index holds the file at path, for git
+	// checkout -- to check out: not where a merge left it unmerged, nor
+	// where only HEAD holds it.
+	InIndex(ctx context.Context, path string) (bool, error)
 	// Gone are what git last stored of each file of the record gone from
 	// the work tree, as a file moved with plain mv leaves it.
 	Gone(ctx context.Context) ([][]byte, error)
@@ -115,15 +120,15 @@ func (r *Record) Clean(ctx context.Context, f File) ([]byte, error) {
 	return stored, err
 }
 
-// locked is the refusal of a plain line of the file at path. Where what git
-// stores of the file can't be read, it is refused as one git stores nothing
-// of, so a failed read never hides why.
+// locked is the refusal of a plain line of the file at path. Where the index
+// can't be read, the file is refused as one the index doesn't hold, so a
+// failed read never hides why.
 func (r *Record) locked(ctx context.Context, path string) *LockedError {
 	if u, ok := r.Keys.(unstagedKeys); ok && u.Unstaged() {
 		return &LockedError{Unstaged: true, AccessFix: r.AccessFix}
 	}
 	refused := &LockedError{AccessFix: r.AccessFix}
-	if versions, err := r.Stored.Versions(ctx, path); err == nil && len(versions) > 0 {
+	if held, err := r.Stored.InIndex(ctx, path); err == nil && held {
 		refused.StoredAt = path
 	}
 	return refused
@@ -173,8 +178,9 @@ type LockedError struct {
 	// Unstaged is a key made on the machine that would seal, once the
 	// access file locking it is staged.
 	Unstaged bool
-	// StoredAt is the file's path, from the repository's root, where git
-	// stores a version of it to check out again; else "".
+	// StoredAt is the file's path, from the repository's root, where the
+	// index holds it to check out again; else "", as in a merge conflict,
+	// where git checkout -- would fail once the file is removed.
 	StoredAt string
 	project.AccessFix
 }
@@ -189,9 +195,9 @@ func (*LockedError) Unwrap() error { return crypt.ErrLocked }
 // Fix is how the machine gets a key that seals: for the person who made
 // it, by staging its access file in a git command of its own, as the
 // filter reads the index once a command. For anyone else, an edit of a file
-// git stores comes out first: from git 2.98, git status and git pull clean
-// an edited file too, so they fail until it does, even the pull that brings
-// the access.
+// the index holds comes out first: from git 2.98, git status cleans an
+// edited file too, so fails until it does, and a git pull can fail, even
+// the one that brings the access.
 func (e *LockedError) Fix() string {
 	if e.Unstaged {
 		return "stage the access file ledger encrypt on wrote first, with git add " + access.Dir + ", then add again"

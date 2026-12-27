@@ -159,7 +159,14 @@ type failingStored struct{ err error }
 
 func (s failingStored) Versions(context.Context, string) ([][]byte, error) { return nil, s.err }
 
+func (s failingStored) InIndex(context.Context, string) (bool, error) { return false, s.err }
+
 func (s failingStored) Gone(context.Context) ([][]byte, error) { return nil, s.err }
+
+// outsideIndex is a fakeStored whose files the index doesn't hold merged.
+type outsideIndex struct{ fakeStored }
+
+func (outsideIndex) InIndex(context.Context, string) (bool, error) { return false, nil }
 
 // storedAndGone is a fakeStored with files gone from the work tree: Gone
 // gives what git stored of them, and fails with err.
@@ -276,9 +283,9 @@ func TestACleanWhoseKeysCantAllBeFoundStillRefusesAPlainLineWithNoKeyThatSeals(t
 	}
 }
 
-// TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereGitStoresTheFile pins
+// TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereTheIndexHoldsTheFile pins
 // that the steps come before how access comes, whichever way it does.
-func TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereGitStoresTheFile(t *testing.T) {
+func TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereTheIndexHoldsTheFile(t *testing.T) {
 	older := project.AccessFix{Older: true}
 	tests := []struct {
 		name   string
@@ -289,17 +296,17 @@ func TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereGitStoresTheFile(t *tes
 		want   string
 	}{
 		{
-			"a file git stores", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			"a file the index holds", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
 			"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, " +
 				"and make them again once the record opens on this machine; " + access.GetAccess,
 		},
 		{
-			"a file git stores, its name quoted", ".ledger/my notes.md", &fakeKeyring{}, fakeStored{".ledger/my notes.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
+			"a file the index holds, its name quoted", ".ledger/my notes.md", &fakeKeyring{}, fakeStored{".ledger/my notes.md": {"L1:0badc0de:AAAA\n"}}, project.AccessFix{},
 			"copy your edits aside, then rm '.ledger/my notes.md' && git checkout -- '.ledger/my notes.md', so git works here again, " +
 				"and make them again once the record opens on this machine; " + access.GetAccess,
 		},
 		{
-			"a file git stores, of an older record", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, older,
+			"a file the index holds, of an older record", ".ledger/now.md", &fakeKeyring{}, fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}, older,
 			"copy your edits aside, then rm .ledger/now.md && git checkout -- .ledger/now.md, so git works here again, " +
 				"and make them again once the record opens on this machine; " + older.Fix(),
 		},
@@ -308,11 +315,15 @@ func TestALockedCleanSaysHowToGetGitWorkingAgainOnlyWhereGitStoresTheFile(t *tes
 			access.GetAccess,
 		},
 		{
-			"a file whose stored versions can't be read", ".ledger/now.md", &fakeKeyring{}, failingStored{err: errors.New("git ls-files failed")}, project.AccessFix{},
+			"a file git stores, unmerged or in HEAD alone", ".ledger/now.md", &fakeKeyring{}, outsideIndex{fakeStored{".ledger/now.md": {"L1:0badc0de:AAAA\n"}}}, project.AccessFix{},
 			access.GetAccess,
 		},
 		{
-			"a file git stores, a key made here unstaged", ".ledger/now.md", &fakeKeyring{unstaged: true}, fakeStored{".ledger/now.md": {"plain\n"}}, project.AccessFix{},
+			"a file, the index unreadable", ".ledger/now.md", &fakeKeyring{}, failingStored{err: errors.New("git ls-files failed")}, project.AccessFix{},
+			access.GetAccess,
+		},
+		{
+			"a file the index holds, a key made here unstaged", ".ledger/now.md", &fakeKeyring{unstaged: true}, fakeStored{".ledger/now.md": {"plain\n"}}, project.AccessFix{},
 			"stage the access file ledger encrypt on wrote first, with git add .ledger/access, then add again",
 		},
 	}

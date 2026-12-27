@@ -267,3 +267,35 @@ func TestAnEditOfALockedFileIsRefusedWithTheStepsThatLetThePullBringTheAccess(t 
 		t.Errorf("git add stored the session file as %q, want the edit sealed after the lines git held, %q", blob, sealed)
 	}
 }
+
+// TestAConflictOnALockedMachineIsRefusedSayingOnlyHowAccessComes: git
+// checkout -- fails on an unmerged file, so removing it first would lose it.
+func TestAConflictOnALockedMachineIsRefusedSayingOnlyHowAccessComes(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.git("checkout", "-q", "-b", "side")
+	write(t, filepath.Join(p.root, nowFile), "the side's line\n")
+	p.commit("side")
+	p.git("push", "-q", "origin", "side")
+	p.git("checkout", "-q", "main")
+	write(t, filepath.Join(p.root, nowFile), "main's line\n")
+	p.commit("main")
+	p.git("push", "-q", "origin", "main")
+	clone := p.samsClone()
+
+	p.asSam(func() {
+		if _, _, err := p.gitMayAt(clone, "merge", "-q", "origin/side"); err == nil {
+			t.Fatal("git merge of the side on Sam's machine succeeded, want a conflict")
+		}
+		if unmerged := p.gitAt(clone, "ls-files", "--unmerged", nowFile); unmerged == "" {
+			t.Fatalf("%s after the merge is merged, want it in conflict", nowFile)
+		}
+		_, stderr, err := p.gitMayAt(clone, "add", nowFile)
+
+		want := "ledger: can't store " + nowFile + ": the record is locked on this machine, so no plain line can be stored\n" +
+			"fix: " + access.GetAccess + "\n"
+		if err == nil || !strings.HasPrefix(stderr, want) {
+			t.Errorf("git add of a conflict in %s on Sam's machine = %v, stderr %q; want it refused with only how access comes, %q", nowFile, err, stderr, want)
+		}
+	})
+}

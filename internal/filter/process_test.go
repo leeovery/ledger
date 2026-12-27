@@ -137,6 +137,11 @@ func (s fakeStored) Versions(_ context.Context, path string) ([][]byte, error) {
 	return versions, nil
 }
 
+// InIndex is so of each file it holds.
+func (s fakeStored) InIndex(_ context.Context, path string) (bool, error) {
+	return len(s[path]) > 0, nil
+}
+
 func (fakeStored) Gone(context.Context) ([][]byte, error) { return nil, nil }
 
 // newRecord is the filter of a record keys opens and seals, git storing
