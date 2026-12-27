@@ -78,7 +78,7 @@ Judge what was settled by how the talk went. Agreement that hedges is a lean, no
 
 ## Return
 Each finding, on its own:
-- where it was said: the session file's path and the section's heading, as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>;
+- where it was said: the session file's path and the section's heading, as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>; for a point no session file holds, the conversation's file and the time;
 - the entry it concerns, by id, or "no entry";
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
 

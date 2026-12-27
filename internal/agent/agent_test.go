@@ -464,7 +464,7 @@ func TestSpecIsCheckedAgainstTheDecisionsBeforeSignOff(t *testing.T) {
 		"give Sam one short list in the chat, whether or not Sam will read the spec: each decision in force it would replace, " +
 			"each thing the product does today that would go, and each call of your own in it, recorded as your call.",
 		"If there is nothing to list, say so.",
-		"Sam's sign-off agrees that list. Record the replacements, and an agree entry for your calls on it.",
+		"Sam's sign-off agrees that list. Record the replacements first and cite them in the spec in place of what they replace, commit the spec, then record the sign-off at that commit, and an agree entry for your calls on the list.",
 		"Where Sam turns one down, change the spec before it is signed off.",
 	} {
 		if !strings.Contains(check, want) {
@@ -1341,7 +1341,7 @@ func TestBriefSaysAnEntryMaySettleInAnotherPersonsFileAndGivesPathsFromTheRoot(t
 
 	for _, want := range []string{
 		"An entry may say it settled in another person's file",
-		"as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>;",
+		"as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>; for a point no session file holds, the conversation's file and the time;",
 		"An entry by someone other than the person who said it in the talk, Claude's entries aside.",
 	} {
 		if !strings.Contains(got, want) {

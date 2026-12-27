@@ -39,7 +39,7 @@ Confirm each one in the code before you report it: open the file and read the li
 - Before you put a spec to Lee, send a fresh agent the brief below, with the spec's name in place of SPEC and the areas it touches in place of AREAS.
 - Settle each thing it reports: change the spec, or put it on the list you give Lee.
 - With the spec, give Lee one short list in the chat, whether or not Lee will read the spec: each decision in force it would replace, each thing the product does today that would go, and each call of your own in it, recorded as your call. If there is nothing to list, say so.
-- Lee's sign-off agrees that list. Record the replacements, and an agree entry for your calls on it. Where Lee turns one down, change the spec before it is signed off.
+- Lee's sign-off agrees that list. Record the replacements first and cite them in the spec in place of what they replace, commit the spec, then record the sign-off at that commit, and an agree entry for your calls on the list. Where Lee turns one down, change the spec before it is signed off.
 
 ```
 # Check a spec against the decisions
