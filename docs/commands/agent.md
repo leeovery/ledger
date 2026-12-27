@@ -60,6 +60,7 @@ The practice follows. It covers:
 
 - the talk comes first: Claude talks as it would without Ledger, and keeps the talk in today's session file;
 - when a point becomes a decision: a hedge is a lean, a plain yes settles one small change, and Claude offers once to lock in what a thread settled;
+- going back over the session files before Claude offers to lock in, or writes a spec;
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice, and `ledger agent entries` if Claude had read it, and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
 - when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;
@@ -96,16 +97,28 @@ fix: ledger setup
 
 ## The closing read
 
-`ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. That agent reads the session files against the record, and returns:
+`ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. Claude sends one before offering to lock in what you agreed, if the talk ran past one sitting. It adds the thread's name and the list it means to offer, for the agent to check. You can ask for a closing read at any time.
 
+The agent reads:
+
+- each session file the brief covers;
+- your own messages in the Claude Code conversations, if this machine has them;
+- the record, with `product.md` and `now.md`;
+- the list Claude added, if there is one.
+
+It returns:
+
+- what the list has wrong, and what it misses;
 - what settled in the talk but was never recorded;
+- what you agreed while shaping something new, and were never offered to lock in;
+- what you said that the session file misses, or tells differently;
 - entries that misstate what was said;
 - a decision recorded as a person's that was Claude's;
 - an entry by someone other than who said it;
 - questions the talk answered or dropped;
 - places `product.md` is out of step with the record.
 
-The brief says what counts as settled, so a lean, or a yes while something new was being shaped, isn't reported as a missing decision. It lists each session file with the name of its person. The agent writes nothing itself, and the session that sent it records what it finds.
+The brief says what counts as settled, so a lean isn't reported as a missing decision. A yes while something new was being shaped comes back as a point to offer you. The brief lists each session file with the name of its person. The agent writes nothing itself. The session that sent it records what it finds, or offers it to you.
 
 | Flag | Which session files the brief covers |
 |---|---|
@@ -122,10 +135,11 @@ The brief says what counts as settled, so a lean, or a yes while something new w
 
 It covers:
 
-- the audit before a spec, with the brief for the fresh agent that runs it;
+- locking in what was agreed for the work, then the audit of the decisions against the code, with the brief for the fresh agent that runs it;
 - writing a spec, and naming it in `now.md`;
+- the check of the spec against the decisions before sign-off, with its own brief, and the short list you get with the spec;
 - the sign-off, giving in `commits` the commit that holds the spec, with an example entry;
-- building, then moving the spec into `.ledger/specs/built/`;
+- building, the audit again on the code as built, then moving the spec into `.ledger/specs/built/`;
 - scrapping a piece of work, giving in `commits` the last commit that held its live spec.
 
 [Specs: build from a document you signed off](../specs.md) shows a spec from start to sign-off.

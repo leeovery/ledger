@@ -635,8 +635,8 @@ func newCloseCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "close [--area A | --since DATE]",
 		Short: "Print the brief for a fresh agent to read the record against the session files",
-		Long: "Print the brief for the closing read: a fresh agent reads the session files against the record, and returns " +
-			"what was settled but never recorded, entries that misstate what was said, questions the talk answered, and " +
+		Long: "Print the brief for the closing read: a fresh agent reads the session files, and the person's own messages where this machine has the conversations, against the record, and returns " +
+			"what was settled but never recorded, points to offer that were agreed and never locked in, entries that misstate what was said, questions the talk answered, and " +
 			"product.md out of step, writing nothing itself. It covers every session file; with --since, those dated DATE " +
 			"or later; with --area, those where an entry of the area was said, or that one cites.",
 		Args: cobra.NoArgs,
@@ -697,7 +697,8 @@ func newSpecCommand(deps Deps) *cobra.Command {
 		"Print how a spec is audited, written, signed off, built and scrapped",
 		"Print the practice of specs, which Claude reads when the person at the keyboard agrees to build or a spec is live: the audit "+
 			"of the areas a spec touches before it is written, with the brief for the fresh agent that does it; writing a "+
-			"spec; its sign-off; building it and moving it into specs/built/; and scrapping a piece of work.")
+			"spec; the check of it against the decisions before sign-off, with its own brief; its sign-off; building it, the audit again "+
+			"on the code as built, and moving it into specs/built/; and scrapping a piece of work.")
 }
 
 func newEntriesTopicCommand(deps Deps) *cobra.Command {

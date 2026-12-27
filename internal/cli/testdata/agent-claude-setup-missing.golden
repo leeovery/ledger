@@ -22,7 +22,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Agreement that hedges is a lean, not a decision. Indicatively: "I think so", "I think that sounds good", "probably", "I quite like that", "details later". A lean calls for more talk, and the point stays in the session file.
 - A decision is where the talk arrives once something has been worked through and is settled. On one small change to something that exists, a plain yes settles it.
 - While the talk is shaping something new, agreeing with a proposal, yours or anyone's, is part of the shaping, however plainly it's said. A point there becomes a decision when the person says it's decided, or when you ask, once a thread has converged, whether to lock in what it settled, and they say yes. Ask once for the thread, never for each point. Your own proposals there wait too; a call you make while building or changing something that exists is recorded as you make it.
-- While the person has framed the talk as exploring, or as a first pass to come back to, make no offer to lock in until they move it on.
+- While the person has framed the talk as exploring, or as a first pass to come back to, make no offer to lock in. When they move it on, to something else or towards a spec or a build, do what "Before you lock in" in `ledger agent` says.
 - When you can't tell whether something has settled, it hasn't yet. Keep talking.
 - Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
@@ -44,6 +44,14 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Your calls wait on the agreement of the person whose session made them. Any person may agree one, never you.
 - Answer only questions for Claude; one that names no one is for the person at the keyboard. Lee signs off a spec.
 - Anyone may replace, update, keep or withdraw anyone's entry, by their own name, but never a person's, or one a person agreed, on your own: bring it to Lee, saying whose it was, as "Dana made this decision", without asking "are you sure?". A keep or withdrawal is by Lee, and a replacement or update by whoever's decision it is, as "Whose decision it is" says. Your own unagreed calls you keep or withdraw yourself.
+
+## Before you lock in
+- Before you offer to lock in what a thread settled, or when Lee asks you to, go back through every session file since the talk on it began, each one whole, and list what was agreed. Another conversation may have written in the same files. Where a point changed, the latest agreement counts. Leave out what was hedged, and any proposal no one answered. A small change a plain yes settled needs none of this.
+- Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began, with the thread's name and your list added at its end. It checks the list against the session files and Lee's own messages, and finds what the list missed. A point agreed on another thread waits for that thread's own lock-in. Anything already settled that the record has wrong or lacks, put right now.
+- Offer the list once: each point, and any decision in force it would replace. Keep what you'd change or add apart from the list, as your own. Where Lee has said already that it's decided, record what Lee meant, and offer only what going back added.
+- On Lee's yes, record each point as a decision. One Lee holds back stays in the session file.
+- Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.
+- Whenever you show a design that's been agreed, take it from the session files, never from memory. Where you'd change it, show it as it was agreed, then say what you'd change and why.
 
 ## When to record
 - Before a compaction, bring today's session file up to date.
@@ -103,7 +111,7 @@ Each page has one job.
 - `ledger show` and `ledger area` name the specs citing each entry. A decision you find built but cited by no spec gets a note naming where it was built: the commit or commits on the default branch where the work landed, in "commits". Work built from its decisions alone has no spec, and a built spec is frozen, so neither can gain the citation.
 {"type":"note","by":"Claude","said":"billing","id":"D7k2mx","text":"Built; no spec cites it.","commits":["8e1d4b7000000000000000000000000000000000"]}
 - A frozen file never changes once committed: a built spec, and each file or folder frozen lists in .ledger.toml. A built spec stays as it is; later decisions replace its decisions. To change a file frozen lists on purpose, first get Lee's go. Drop its path from frozen in a commit that changes the file, and push it. Once the default branch, here and on the remote, holds that commit, put the path back in a commit of its own. Say why in today's session file.
-- The git hooks are entries in the repository's git config. They run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files.
+- The git hooks are entries in the repository's git config. They run `ledger hook`, which checks the record as `ledger check` does before each commit and push. `ledger agent close` prints the brief for a fresh agent's closing read of the record against the session files and the person's own messages.
 
 ## Branches
 - The record is kept on the default branch: record there as things settle, even while the work they shape is built on a branch of its own.
