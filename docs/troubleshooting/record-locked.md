@@ -98,6 +98,8 @@ Git then works again. Pull your access once someone grants it, and run `ledger l
 
 For a new file, or one in a merge conflict, the `fix:` line says only how to get access. Leave a new file unstaged until the record opens.
 
+In a merge conflict, copy your edits aside and run `git merge --abort`, because git can't pull your access until then. Merge again once the record opens.
+
 ## An older record waits on someone with access
 
 If the record is at an older format too, this machine can't migrate it, and no one joins an older record. The summary ends with:
