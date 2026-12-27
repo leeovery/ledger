@@ -424,7 +424,7 @@ func TestPracticeGoesBackOverTheTalkBeforeLockingIn(t *testing.T) {
 		"A small change a plain yes settled needs none of this.",
 		"Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began, with the thread's name and your list added at its end.",
 		"It checks the list against the session files and Sam's own messages, and finds what the list missed.",
-		"What it finds on another thread waits for that thread's own lock-in.",
+		"A point agreed on another thread waits for that thread's own lock-in. Anything already settled that the record has wrong or lacks, put right now.",
 		"Offer the list once: each point, and any decision in force it would replace.",
 		"Keep what you'd change or add apart from the list, as your own.",
 		"Where Sam has said already that it's decided, record what Sam meant, and offer only what going back added.",
@@ -471,8 +471,8 @@ func TestSpecIsCheckedAgainstTheDecisionsBeforeSignOff(t *testing.T) {
 		"give Sam one short list in the chat, whether or not Sam will read the spec: each decision in force it would replace, " +
 			"each thing the product does today that would go, and each call of your own in it, recorded as your call.",
 		"If there is nothing to list, say so.",
-		"Sam's sign-off agrees that list. Where Sam turns one of your calls down, withdraw it, or record what Sam decided in its place, and change the spec.",
-		"Then record the replacements, and an agree entry for your calls on the list. " +
+		"Sam's sign-off agrees that list. Where Sam turns a point down, change the spec; a call of yours turned down you withdraw, or record what Sam decided in its place.",
+		"Then record the replacements Sam agreed, and an agree entry for your calls on the list that Sam agreed. " +
 			"In the spec, cite each replacement in place of what it replaces, and take the mark off each agreed call. " +
 			"Commit the spec, those entries and the pages they change together, then record the sign-off at that commit.",
 	} {
@@ -1066,7 +1066,7 @@ func TestBriefReportsWhatWasAgreedWhileShapingAsAPointToOffer(t *testing.T) {
 		"Leave out talk the person framed as exploring, or as a first pass, and hasn't moved on from. Give the latest agreement on the point.",
 		"The session offers it to the person, and doesn't record it as it stands.",
 		"\n- Said by the person, and missing from the session file or told differently there.",
-		"\n\nWhere a list follows this brief, it is what the session means to offer on one thread. Check each point on it, say what it has wrong and what it misses, and keep what you find on other threads apart.",
+		"\n\nWhere a list follows this brief, it is what the session means to offer on one thread. The person has moved on from that thread or asked to lock it in, so leave none of it out as exploring. Check each point on it, say what it has wrong and what it misses, and keep what you find on other threads apart.",
 	} {
 		if !strings.Contains(look, want) {
 			t.Errorf("Brief() never says under Look for %q:\n%s", want, look)

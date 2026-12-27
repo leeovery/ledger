@@ -50,7 +50,7 @@ ledger: new entry: said .ledger/sessions/2026/12/16-p545sb.md#tax, but .ledger/s
 
 While you shape something new, agreeing with an idea is part of the talk, and proposals from Claude wait too. Once a thread has converged, or when you ask to lock in, Claude goes back through every session file since that talk began. If the talk ran past one sitting, a fresh agent reads them too, with your own messages.
 
-Claude then asks, once, whether to lock in what you agreed. It names any decision a point would replace, and keeps its own suggestions apart. Your yes makes the decisions, and a point you hold back stays in the session file.
+Claude then asks, once, whether to lock in what you agreed. If you've already said it's decided, Claude records that, and asks only about what it found going back. It names any decision a point would replace, and keeps its own suggestions apart. Your yes makes the decisions, and a point you hold back stays in the session file.
 
 | If you | Then Claude |
 |---|---|
