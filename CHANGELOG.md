@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-27
+
+What you agreed is now checked before Claude locks it in, and each spec is checked against your decisions before you sign it off.
+
+✨ Added
+
+- Claude goes back over the talk before offering to lock in or writing a spec, using a fresh agent for longer talks, and lists what you agreed and any decisions it would replace, apart from its own suggestions.
+- Each spec is checked against your decisions and code before sign-off, and you get one short list of what it would replace or remove and the calls Claude made.
+- Built work is checked against your decisions again before it reaches the default branch, so disagreements are settled before it lands.
+- When Claude shows you an agreed design, it takes it from the session files rather than memory and keeps any changes it would make separate.
+
+🔧 Changed
+
+- The closing read also checks your own messages where your machine has the conversations, catching points the session files miss or misreport and agreements you were never offered to lock in.
+
 ## [0.12.0] - 2026-12-22
 
 Claude now talks new ideas through with you and asks before locking them in as decisions.
