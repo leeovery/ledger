@@ -442,14 +442,17 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 }
 
 // writeUpkeep says what the record needs of Claude, a line each: the pages
-// past their limits, then a closing read that is due. A record locked here
-// can be read for neither.
+// past their limits, then a closing read that is due, unless the machine's
+// person has left, as nothing is recorded on their machine (D3nyz2). A
+// record locked here can be read for neither.
 func writeUpkeep(out *lines, st standingView) {
 	if st.lock.Locked() {
 		return
 	}
 	writePastLimit(out, st.pastLimit)
-	writeClosingRead(out, st.state)
+	if !st.me.left() {
+		writeClosingRead(out, st.state)
+	}
 }
 
 // writeClosingRead says a closing read of the whole record is due, and the
@@ -663,7 +666,7 @@ func newCloseCommand(deps Deps) *cobra.Command {
 		Use:   "close [--area A | --since DATE]",
 		Short: "Print the brief for a fresh agent to read the record against the session files",
 		Long: "Print the brief for the closing read: a fresh agent reads the session files, and the person's own messages where this machine has the conversations, against the record, and returns " +
-			"what was settled but never recorded, points to offer that were agreed and never locked in, entries that misstate what was said, questions the talk answered, and " +
+			"what was settled but never recorded, points to offer that were agreed and never locked in, entries that misstate what was said, questions the talk answered, " +
 			"product.md out of step, and entries that contradict each other or were overtaken, writing nothing itself. It covers every session file; with --since, those dated DATE " +
 			"or later; with --area, those where an entry of the area was said, or that one cites.",
 		Args: cobra.NoArgs,

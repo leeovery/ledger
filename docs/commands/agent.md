@@ -115,12 +115,12 @@ Claude sends the agent in the background without asking you, and says it's runni
 | If the finding is | Claude |
 |---|---|
 | A page out of step with the record, or a call of Claude's own no person agreed | Puts it right |
-| Something you said was decided that never went in, or an open question you clearly answered | Records it, and tells you |
+| Something a person said was decided that never went in, or an open question they clearly answered | Records it by their name, and tells you |
 | Something agreed while shaping, but never locked in | Brings it to you, and your yes makes it a decision |
 | A person's decision, or one a person agreed, that later talk overtook or contradicts | Brings it to you, beside what overtook it |
-| An entry that says what you didn't, or gives you an idea of Claude's | Brings it to you, beside what was said |
+| An entry that says what a person didn't, or gives them an idea of Claude's | Brings it to you, beside what was said |
 
-Claude brings you a few at a time, starting with what bears on work under way.
+Claude says whose each one is, and brings you a few at a time, starting with what bears on work under way.
 
 The agent reads:
 

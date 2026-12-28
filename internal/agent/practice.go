@@ -107,7 +107,7 @@ const rest = `## When the record needs migrating
 
 ## Before you lock in
 - Before you offer to lock in what a thread settled, or when {person} asks you to, go back through every session file since the talk on it began, each one whole, and list what was agreed. Another conversation may have written in the same files. Where a point changed, the latest agreement counts. Leave out what was hedged, and any proposal no one answered. A small change a plain yes settled needs none of this.
-- Where that talk ran past one sitting, send a fresh agent the brief ` + "`ledger agent close --since DATE`" + ` prints, DATE being the day the talk began, with the thread's name and your list added at its end. It checks the list against the session files and {person}'s own messages, and finds what the list missed. A point agreed on another thread waits for that thread's own lock-in. Anything already settled that the record has wrong or lacks, put right now.
+- Where that talk ran past one sitting, send a fresh agent the brief ` + "`ledger agent close --since DATE`" + ` prints, DATE being the day the talk began, with the thread's name and your list added at its end. It checks the list against the session files and {person}'s own messages, and finds what the list missed. A point agreed on another thread waits for that thread's own lock-in. Anything already settled that the record has wrong or lacks, put right now, as "When a closing read is due" says of each.
 - Offer the list once: each point, any decision in force it would replace, and any open question it would answer. Keep what you'd change or add apart from the list, as your own. Where {person} has said already that it's decided, record what {person} meant, and offer only what going back added.
 - On {person}'s yes, record each point as a decision, and answer each open question it settles. A point {person} holds back stays in the session file.
 - Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.
@@ -118,8 +118,8 @@ const rest = `## When the record needs migrating
 - Once the report is in, record a read entry, its "since" the day the brief read from. Write what's still to settle into today's session file, and keep a line in now.md until it's settled.
 - Check each finding against the session files before you act on it. What you do goes by whose words would change.
 - Put these right yourself: a page out of step with the record, and a call of your own no person has agreed, which you replace or withdraw.
-- Put these right yourself, and say so in the chat: record what {person} said was decided and never went in, and answer an open question {person} has clearly answered.
-- Take these to {person}: what was agreed while shaping and never locked in, which a yes makes a decision; a decision a person made or agreed that later talk overtook or contradicts, shown beside what overtook it; and an entry that says what {person} didn't, or gives {person} an idea of yours, shown beside what was said. Replace or withdraw an entry as {person} answers.
+- Put these right yourself, and say so in the chat: record what a person said was decided and never went in, by their name, and answer an open question they've clearly answered, by their name too.
+- Take these to {person}, saying whose they are: what was agreed while shaping and never locked in, which a yes makes a decision; a decision a person made or agreed that later talk overtook or contradicts, shown beside what overtook it; and an entry that says what a person didn't, or gives them an idea of yours, shown beside what was said. Replace or withdraw an entry as {person} answers.
 - Bring them a few at a time, what bears on work under way first. Hold the part of a build that rests on one until {person} answers.
 
 ## When to record

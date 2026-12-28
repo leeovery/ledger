@@ -171,6 +171,24 @@ func TestACommitAfterTheMigrationToFormat9MayNotRewriteALineAgain(t *testing.T) 
 	}
 }
 
+// The move from format 9 to a later one is no migration across format 9: it
+// may rewrite no line, not even as format 9's would have.
+func TestTheMoveFromFormat9MayRewriteNoLine(t *testing.T) {
+	f := atFormat8(t)
+	f.stage(".ledger.toml", "format = 9\n")
+	f.stage(logPath, f.signOffMigrated+f.readCode)
+	f.commit()
+
+	f.migrate(f.signOffMigrated + f.readCode)
+	if got := f.problems(Index()); len(got) != 0 {
+		t.Errorf("Check(index) of the format moved on from 9 alone = %+v, want no problems", got)
+	}
+	f.migrate(f.signOffMigrated + f.readCodeMigrate)
+	if got, want := f.problems(Index()), []Finding{{File: logPath, Line: 2, Text: headBroke}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check(index) of the format moved on from 9, a line rewritten = %+v, want %+v", got, want)
+	}
+}
+
 // A commit moving the format back to 8, and the next moving it on again,
 // make no second migration: that commit may rewrite no line, and the one
 // moving the format back is refused.
