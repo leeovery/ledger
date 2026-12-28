@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.2] - 2026-12-28
+
+🔧 Changed
+
+- Claude records something measured, tested or checked as a finding when a decision rests on it or is likely to — the decision names the finding it relies on.
+
+🐛 Fixed
+
+- Open questions settled by what you lock in no longer stay open — Claude's offer names the ones each point would answer, and your yes answers them.
+
 ## [0.13.1] - 2026-12-27
 
 🐛 Fixed
