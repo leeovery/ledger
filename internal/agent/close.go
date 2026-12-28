@@ -74,6 +74,7 @@ Judge what was settled by how the talk went. Agreement that hedges is a lean, no
 - A decision recorded as a person's that was Claude's: Claude proposed it and the person took it as it stood, or no one agreed it, which makes it Claude's call.
 - An entry by someone other than the person who said it in the talk, Claude's entries aside.
 - A question left open that the talk answered or dropped.
+- Entries in force that contradict each other, or that later talk or a later entry overtook, with nothing naming it. Say which is the later, and what was said.
 - product.md out of step with the record: a point missing a decision, saying more than its entries, or citing what is no longer in force.
 
 Where a list follows this brief, it is what the session means to offer on one thread. The person has moved on from that thread or asked to lock it in, so leave none of it out as exploring. Check each point on it, say what it has wrong and what it misses, and keep what you find on other threads apart.
@@ -82,7 +83,10 @@ Where a list follows this brief, it is what the session means to offer on one th
 Each finding, on its own:
 - where it was said: the session file's path and the section's heading, as .ledger/sessions/<year>/<month>/<day>-<person id>.md#<section>; for a point no session file holds, the conversation's file and the time;
 - the entry it concerns, by id, or "no entry";
+- whether the person's own messages confirm it, contradict it, or weren't there to read;
 - what is wrong, and what the record should say instead, or that the entry should be withdrawn.
+
+Put first what bears on work under way, which .ledger/now.md names.
 
 If you find nothing, say so. Write nothing yourself: no ` + "`ledger add`" + `, and no edit to any file. The session that sent you records what you find, or offers it to the person.
 `

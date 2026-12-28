@@ -12,9 +12,13 @@ ledger migrate
 ```text
 format 7: gave Sam the person's id p8nbdy, in .ledger/people.toml, and made each of the people beyond them, and each other name the log uses, a contact: Dana c36vfx; moved 1 session file into .ledger/sessions/<year>/<month>/<day>-p8nbdy.md, as Sam's; rewrote 3 lines of the log to name the people by id, the sections of session files and the specs by name, and the session files evidence names by the paths they moved to
 format 8: added an empty list of services to .ledger/people.toml
-migrated the record from format 6 to format 8
+format 9: rewrote no committed line: nothing in the log needed it
+format 10: moved the format on, and changed nothing else
+migrated the record from format 6 to format 10
 format 7 brings people by id, their names as labels, with no owner: anyone may change anyone's decision, Claude saying whose it was, and each of Claude's calls waits on the person whose session made it; contacts, outside Ledger, whom a question asks, or whose word an entry records; and a session file for each person each day, at sessions/<year>/<month>/<day>-<person id>.md, a said naming its heading, and specs named in specs by name
 format 8 brings services: holders of access that aren't people, such as a check on GitHub, each listed in .ledger/people.toml under services, with an access file of its own, given with ledger service add NAME KEY and taken with ledger service remove NAME
+format 9 brings the commits field, on a decision, a finding, an experiment, a progress entry and a note: code, config included, is named by its commits there, never by a path in evidence, each given by its hash, short or full, and stored in full; and the moved entry, which records that a path evidence names, a folder's or a file's, moved to another or became a research report, or that a commit was rewritten as another, so every read follows it there
+format 10 brings the read entry, which records that a closing read of the whole record ran, and in since the day it read from, so the summary says when the next one is due
 staged .ledger/.gitattributes, .ledger/people.toml, .ledger/record.jsonl, .ledger/sessions/2026/12/16-p8nbdy.md, .ledger/sessions/2026-12-16.md and .ledger.toml; next: commit them
 then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
 then each person joins at their first session after this, as the summary says, this machine's among them, as git's config names no ledger.person
@@ -31,14 +35,14 @@ The output comes in ten parts:
 6. the files it staged, which you then commit;
 7. a line saying what each branch made before this commit does before it merges;
 8. on the move to format 7, a line saying who joins, by whether this machine has a person yet;
-9. on the move to format 9, if it rewrote lines, a line saying the rewrite is a one-off;
+9. on a move across format 9, if it rewrote lines, a line saying the rewrite is a one-off;
 10. one line telling Claude to run `ledger agent` again and reread the practice, and `ledger agent entries` if it had read it.
 
 A run that waits on the format 9 worksheet prints the items still to fill in instead. The section on the move to format 9, below, shows how.
 
 Claude reads the practice once, at the session start. A session that started before you upgraded holds the old practice until it rereads it. If the upgrade changed the practice, Ledger tells that session to, at its next command.
 
-Run again, it prints `nothing to migrate: the record is format 9, the format this Ledger writes`.
+Run again, it prints `nothing to migrate: the record is format 10, the format this Ledger writes`.
 
 ## Usage
 
@@ -51,12 +55,18 @@ ledger migrate [--json]
 | `--json` | Prints the formats, each migration applied, the reports and the workflow rewritten, as JSON |
 | `--help` | Prints the help |
 
+## The move to format 10
+
+The migration to format 10 changes only the `format` line. Format 10 adds the read entry, which says a closing read of the whole record ran. A Ledger from before it can't read one. So that Ledger now asks you to upgrade, instead of calling the log broken.
+
+A record at format 9 moves in one run, and none of its lines is rewritten.
+
 ## The move to format 9
 
 The move to format 9 rewrites committed lines of the log in place, a one-off that Ledger never does again. It gives old sign-offs, scrappings, notes on decisions no spec cites, and code evidence the `commits` field. If anything needs judgement, it runs in two steps:
 
 1. The first run settles each sign-off and scrapping whose text gives its commit. It writes the rest to `.ledger/migrate-9.toml`, a worksheet git ignores, and stops at format 8.
-2. Claude fills in the worksheet and runs `ledger migrate` again. That run rewrites the lines, moves the record to format 9 and deletes the worksheet.
+2. Claude fills in the worksheet and runs `ledger migrate` again. That run rewrites the lines, moves the record on and deletes the worksheet.
 
 A record where nothing needs judgement moves in one run, with no worksheet.
 

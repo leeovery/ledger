@@ -22,8 +22,8 @@ func frozenFlow(t *testing.T) *flow {
 }
 
 const (
-	frozenSettings = "format = 9\nfrozen = [\".ledger/history/\"]\n"
-	thawed         = "format = 9\n"
+	frozenSettings = "format = 10\nfrozen = [\".ledger/history/\"]\n"
+	thawed         = "format = 10\n"
 )
 
 // D6ujxa: a frozen file changes on purpose as the practice says: its path

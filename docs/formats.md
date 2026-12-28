@@ -7,7 +7,7 @@ A newer Ledger may change how the record is laid out. The format number in `.led
 `ledger init` writes the format into `.ledger.toml`:
 
 ```toml
-format = 9
+format = 10
 ```
 
 Ledger reads `format` before any other setting, and compares it with the format it writes itself. The answer decides what Ledger will do:
@@ -18,7 +18,7 @@ Ledger reads `format` before any other setting, and compares it with the format 
 | Newer than this Ledger knows | No | No | Upgrade Ledger: see [The record is at a newer format](troubleshooting/newer-format.md) |
 | Older than this Ledger writes | No | No | Run `ledger migrate`: see [The record is at an older format](troubleshooting/older-format.md) |
 
-This Ledger writes format 9. A record set up by an earlier Ledger is at a format from 1 to 8 until you migrate it.
+This Ledger writes format 10. A record set up by an earlier Ledger is at a format from 1 to 9 until you migrate it.
 
 ## Newer format: nothing reads it
 
@@ -46,6 +46,14 @@ git commit -m "Migrate the record"
 ```
 
 A migration writes all or nothing, and [`ledger migrate`: bring the record to this format](commands/migrate.md) says how it runs.
+
+## Format 10: the read entry
+
+The move from format 9 to format 10 rewrites nothing but the `format` line. Format 10 adds the read entry, which says a closing read of the whole record ran. The summary counts decisions from the last one, and says when the next closing read is due.
+
+A Ledger from before format 10 can't read a read entry. At format 10, that Ledger asks you to upgrade, instead of calling the log broken. [Entries: every field `ledger add` takes](entries.md) shows the entry.
+
+A branch made at format 9 runs `ledger migrate` itself before it merges. An older branch follows the section on branches made before format 9, below.
 
 ## Format 9: commits and moves
 
@@ -145,15 +153,17 @@ If the log gained lines since the worksheet was written, the run adds them and k
 ```console
 $ ledger migrate
 format 9: rewrote 3 committed lines in place, a one-off made for format 9 alone: 1 sign-off or scrapping gained the commit its text gives, 1 note gained the commits where its decision was built and 1 code path left evidence for commits, and deleted .ledger/migrate-9.toml
-migrated the record from format 8 to format 9
+format 10: moved the format on, and changed nothing else
+migrated the record from format 8 to format 10
 format 9 brings the commits field, on a decision, a finding, an experiment, a progress entry and a note: code, config included, is named by its commits there, never by a path in evidence, each given by its hash, short or full, and stored in full; and the moved entry, which records that a path evidence names, a folder's or a file's, moved to another or became a research report, or that a commit was rewritten as another, so every read follows it there
+format 10 brings the read entry, which records that a closing read of the whole record ran, and in since the day it read from, so the summary says when the next one is due
 staged .ledger/record.jsonl and .ledger.toml; next: commit them
 then merge this commit into each branch made before it, before that branch merges back, and never run ledger migrate on such a branch: two branches each moving to format 9 can't merge, as each rewrote committed lines; where that merge keeps a line twice, as it was and as rewritten, keep the rewritten one where the older stood and delete the older, as ledger check says
 this rewrite of committed lines is a one-off made for format 9 alone, never to be used again once the migration is done: any later correction is a new entry
 once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on
 ```
 
-The second run reads the finished worksheet and rewrites each line in place. Notes and entries gain `commits`, and code paths move from `evidence` to `commits`. It then moves `.ledger.toml` to format 9, deletes the worksheet and its exclude rule, and stages the log and the settings for you to commit. The hooks allow the rewrite only in the commit that moves the record to format 9, and refuse it in any other.
+The second run reads the finished worksheet and rewrites each line in place. Notes and entries gain `commits`, and code paths move from `evidence` to `commits`. It then moves `.ledger.toml` to the format this Ledger writes, deletes the worksheet and its exclude rule, and stages the log and the settings for you to commit. The hooks allow the rewrite only in the commit that moves the record across format 9, and refuse it in any other.
 
 If a pull brings in the migration while your own worksheet is still there, `ledger check` reports it as left over, to delete.
 

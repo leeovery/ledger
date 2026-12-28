@@ -34,6 +34,8 @@ retag: ids, area, why; no said
 {"type":"retag","by":"Claude","ids":["D7k2mx","Q9fz2c"],"area":"payments","why":"Billing became payments."}
 moved: path or commit, to; no id, and no one agrees it
 {"type":"moved","by":"Claude","said":"billing","path":"../docs/billing.md","to":"history/billing.md"}
+read: since, the day a closing read of the whole record read from; no id, and no one agrees it. One sent to check a list before a lock-in gets none
+{"type":"read","by":"Claude","said":"billing","since":"2026-12-10"}
 keep: id, relies_on, what it rests on now
 {"type":"keep","by":"Lee","said":"billing","id":"D7k2mx","relies_on":["F5tw7p"]}
 withdraw: id, why

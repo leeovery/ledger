@@ -52,6 +52,7 @@ The opening of the practice follows, under `# How to keep the record`. It says w
 | `affected` | Entries in force or open that rest on something since replaced or withdrawn, the first ten by id |
 | `live specs` | The count, then every spec in `.ledger/specs/`, each with its sign-off and the open questions it cites |
 | `pages past their limit` | Shown only if one is, with its lines and its limit |
+| `closing read due` | Shown only once 100 decisions follow the last closing read, with the command that prints the brief |
 
 In the summary above, `affected: E8493a` means E8493a relies on F8pyr6, which F6qmwc has since replaced. Past ten ids, a line gives the count, the first ten, and the command that lists them all. [Specs: build from a document you signed off](specs.md) shows a live spec in the summary. If a git hook is missing, the summary says so, with the fix:
 
@@ -63,8 +64,8 @@ The summary says the same of the Claude Code setup: a hook missing from `.claude
 
 ## Good to know
 
-- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. A very long one is cut at a line; `ledger agent` prints the rest.
-- `ledger agent` runs to about 120 lines. Each open question for Sam adds a line, up to ten, and each live spec adds one.
+- The session-start hook prints 8,000 bytes at most, because Claude Code shows only the start of a longer output. A long summary lists fewer questions and ids, and says how many it left out. A very long one is cut at a line, but keeps the lines on pages and the closing read; `ledger agent` prints the rest.
+- `ledger agent` runs to about 130 lines. Each open question for Sam adds a line, up to ten, and each live spec adds one.
 - Claude shortens a page past its limit, and never raises it with you.
 - If Ledger can't read the record, the error takes the place of the summary, and the rest still follows. See [Troubleshooting: what a refusal or report means](troubleshooting.md).
 

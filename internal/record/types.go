@@ -19,9 +19,14 @@ func DateOf(t time.Time) Date {
 
 // ParseDate reads a date written as 2026-12-11.
 func ParseDate(s string) (Date, error) {
+	return parseDate("date", s)
+}
+
+// parseDate reads s as ParseDate does, naming field when it isn't a day.
+func parseDate(field, s string) (Date, error) {
 	t, err := time.Parse(time.DateOnly, s)
 	if err != nil || t.Format(time.DateOnly) != s {
-		return "", fmt.Errorf("date must be a day, such as 2026-12-11, not %q", s)
+		return "", fmt.Errorf("%s must be a day, such as 2026-12-11, not %q", field, s)
 	}
 	return Date(s), nil
 }
@@ -44,13 +49,14 @@ const (
 	TypeKeep       Type = "keep"
 	TypeWithdraw   Type = "withdraw"
 	TypeMoved      Type = "moved"
+	TypeRead       Type = "read"
 )
 
 // Types are the entry types.
 func Types() []Type {
 	return []Type{
 		TypeDecision, TypeQuestion, TypeNote, TypeAnswer, TypeAssign, TypeAgree,
-		TypeFinding, TypeExperiment, TypeProgress, TypeRetag, TypeKeep, TypeWithdraw, TypeMoved,
+		TypeFinding, TypeExperiment, TypeProgress, TypeRetag, TypeKeep, TypeWithdraw, TypeMoved, TypeRead,
 	}
 }
 

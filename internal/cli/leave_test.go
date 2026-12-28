@@ -219,6 +219,23 @@ func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftListsNothingWaiting(t *testing.T)
 	}
 }
 
+// Nothing is recorded on their machine, so no closing read is due there: its
+// read entry would be refused. The pages past their limits are still named.
+func TestTheSummaryAtTheKeyboardOfOneWhoHasLeftSaysNothingOfAClosingRead(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), loggedDecisions(1, 100))
+	write(t, filepath.Join(l.root, ".ledger", "product.md"), strings.Repeat("- A point.\n", 301))
+	l.markDaliaLeft()
+	l.git.Stdout(personRead, "global\t"+dalia+"\n")
+
+	code, stdout, stderr := l.run(t.Context(), "", "agent")
+
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "\npages past their limit: ") || strings.Contains(stdout, "closing read due") {
+		t.Errorf("ledger agent at Dalia's keyboard, Dalia having left, with 100 decisions = %d, stderr %q:\n%s\nwant the page past its limit, and no closing read due",
+			code, stderr, stdout)
+	}
+}
+
 func TestTheOnboardingOffersOnlyThePeopleStillOnTheProject(t *testing.T) {
 	l := newLedger(t)
 	l.markDaliaLeft()

@@ -54,7 +54,8 @@ The summary says:
 - how much is in force and running;
 - what waits on the person at the keyboard: the first ten open questions for them, the calls from their sessions, and affected entries;
 - every live spec, each with the decision signing it off and the open questions it cites;
-- the pages past their limit, if any, in one line.
+- the pages past their limit, if any, in one line;
+- whether a closing read of the whole record is due, with the command that prints its brief.
 
 The practice follows. It covers:
 
@@ -62,6 +63,7 @@ The practice follows. It covers:
 - when a point becomes a decision: a hedge is a lean, a plain yes settles one small change, and Claude offers once to lock in what a thread settled;
 - when something measured, tested or checked is recorded as a finding;
 - going back over the session files before Claude offers to lock in, or writes a spec;
+- sending a closing read when one is due, and what Claude puts right itself or brings to you;
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice, and `ledger agent entries` if Claude had read it, and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
 - when to read `ledger agent people`: onboarding someone new, granting access, adding a contact, and someone leaving;
@@ -100,6 +102,26 @@ fix: ledger setup
 
 `ledger agent close` prints a brief for a fresh agent, one that wasn't in the talk. Claude sends one before offering to lock in what you agreed, if the talk ran past one sitting. It adds the thread's name and the list it means to offer, for the agent to check. You can ask for a closing read at any time.
 
+A closing read of the whole record also comes due after every 100 decisions. The summary then says so, in a line:
+
+```text
+closing read due: 104 decisions since the last, on 2026-12-28; ledger agent close --since 2026-12-28 prints its brief
+```
+
+The count starts after the last read entry in the log. If there is none, it takes in every decision, and the date is the day the earliest of the last 100 was recorded. A decision replaced or withdrawn since still counts, but one from an import doesn't. Nothing is refused while a closing read is due.
+
+Claude sends the agent in the background without asking you, and says it's running. Once the report is in, Claude adds a [read entry](../entries.md), then checks each finding against the session files. What happens next depends on whose words would change:
+
+| If the finding is | Claude |
+|---|---|
+| A page out of step with the record, or a call of Claude's own no person agreed | Puts it right |
+| Something a person said was decided that never went in, or an open question they clearly answered | Records it by their name, and tells you |
+| Something agreed while shaping, but never locked in | Brings it to you, and your yes makes it a decision |
+| A person's decision, or one a person agreed, that later talk overtook or contradicts | Brings it to you, beside what overtook it |
+| An entry that says what a person didn't, or gives them an idea of Claude's | Brings it to you, beside what was said |
+
+Claude says whose each one is, and brings you a few at a time, starting with what bears on work under way.
+
 The agent reads:
 
 - each session file the brief covers;
@@ -117,7 +139,10 @@ It returns:
 - a decision recorded as a person's that was Claude's;
 - an entry by someone other than who said it;
 - questions the talk answered or dropped;
+- entries in force that contradict each other, or that something later overtook;
 - places `product.md` is out of step with the record.
+
+Each finding says whether your own messages confirm it. What bears on work under way comes first.
 
 The brief says what counts as settled, so a lean isn't reported as a missing decision. A yes while something new was being shaped comes back as a point to offer you. The brief lists each session file with the name of its person. The agent writes nothing itself. The session that sent it records what it finds, or offers it to you.
 
@@ -162,7 +187,7 @@ Five topics hold what Claude needs only at certain moments, so they cost no toke
 - the fields every entry takes, such as `by` and `said`;
 - evidence naming an artefact, such as a doc, by path, and code only by commits;
 - replacing, updating, withdrawing and keeping an entry;
-- the fields of each entry type, with one example of each, the moved entry among them.
+- the fields of each entry type, with one example of each, the moved and read entries among them.
 
 `ledger agent merge` covers:
 

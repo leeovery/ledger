@@ -168,8 +168,8 @@ func TestMigrateSaysWhenThereIsNothingToMigrate(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"as text", []string{"migrate"}, "nothing to migrate: the record is format 9, the format this Ledger writes\n"},
-		{"as JSON", []string{"migrate", "--json"}, `{"from":9,"to":9,"applied":[]}` + "\n"},
+		{"as text", []string{"migrate"}, "nothing to migrate: the record is format 10, the format this Ledger writes\n"},
+		{"as JSON", []string{"migrate", "--json"}, `{"from":10,"to":10,"applied":[]}` + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,17 +188,17 @@ func TestMigrateSaysWhenThereIsNothingToMigrate(t *testing.T) {
 	}
 }
 
-// A worksheet of format 9's migration left at format 9, as a teammate's is
+// A worksheet of format 9's migration left at format 10, as a teammate's is
 // once a pull brings the migration in, is named to delete, and left alone.
-func TestMigrateAtFormat9SaysItsWorksheetIsLeftOver(t *testing.T) {
+func TestMigratePastFormat9SaysItsWorksheetIsLeftOver(t *testing.T) {
 	const report = ".ledger/migrate-9.toml: is left over from format 9's one-off migration, which is done: delete it"
 	tests := []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"as text", []string{"migrate"}, "nothing to migrate: the record is format 9, the format this Ledger writes\nreport: " + report + "\n"},
-		{"as JSON", []string{"migrate", "--json"}, `{"from":9,"to":9,"applied":[],"reports":["` + report + `"]}` + "\n"},
+		{"as text", []string{"migrate"}, "nothing to migrate: the record is format 10, the format this Ledger writes\nreport: " + report + "\n"},
+		{"as JSON", []string{"migrate", "--json"}, `{"from":10,"to":10,"applied":[],"reports":["` + report + `"]}` + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -421,11 +421,11 @@ func TestMigrateRefusesARecordHoldingPlanAndNowAndSaysWhatToDo(t *testing.T) {
 
 func TestMigrateRefusesARecordNewerThanThisLedger(t *testing.T) {
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 10\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 11\n")
 
 	code, stdout, stderr := l.run(t.Context(), "", "migrate")
 
-	want := "ledger: .ledger.toml: the record is format 10, newer than this Ledger, which knows format 9 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\n" +
+	want := "ledger: .ledger.toml: the record is format 11, newer than this Ledger, which knows format 10 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\n" +
 		"fix: upgrade Ledger\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("ledger migrate = %d, stdout %q, stderr %q; want 1, nothing and %q", code, stdout, stderr, want)
@@ -457,8 +457,8 @@ func TestMigrateSaysWhichMigrationFailedAndWritesNothing(t *testing.T) {
 const migrateFix = "fix: run ledger migrate now, do the steps it prints, and commit, then run this command again\n"
 
 // olderRefused is how a command that reads or writes the record refuses
-// one at format 9, to a Ledger that writes format 10, as Execute shows it.
-const olderRefused = "ledger: .ledger.toml: the record is format 9, older than this Ledger, which writes format 10, so it neither reads nor writes it until it's migrated\n" +
+// one at format 10, to a Ledger that writes format 11, as Execute shows it.
+const olderRefused = "ledger: .ledger.toml: the record is format 10, older than this Ledger, which writes format 11, so it neither reads nor writes it until it's migrated\n" +
 	migrateFix
 
 func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
@@ -484,7 +484,7 @@ func TestAWriterRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := tt.setUp(t)
-			l.writes = 10
+			l.writes = 11
 			before := snapshot(t, l.root)
 
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, tt.args...)
@@ -540,7 +540,7 @@ func TestAReaderRefusesAnOlderRecordSayingToMigrateNow(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			l := tt.setUp(t)
-			l.writes = 10
+			l.writes = 11
 
 			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 
@@ -574,7 +574,7 @@ func TestACommandThatDoesntReadTheRecordGoesOnAtAnOlderFormat(t *testing.T) {
 			l := newLedger(t)
 			stdin := tt.arrange(l)
 			wantCode, wantStdout, wantStderr := l.run(t.Context(), stdin, tt.args...)
-			l.writes = 10
+			l.writes = 11
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
@@ -587,12 +587,12 @@ func TestACommandThatDoesntReadTheRecordGoesOnAtAnOlderFormat(t *testing.T) {
 }
 
 func TestAReaderGivenJSONRefusesAnOlderRecordInItsDocument(t *testing.T) {
-	const want = `{"error":{"kind":"failed","message":".ledger.toml: the record is format 9, older than this Ledger, which writes format 10, so it neither reads nor writes it until it's migrated",` +
+	const want = `{"error":{"kind":"failed","message":".ledger.toml: the record is format 10, older than this Ledger, which writes format 11, so it neither reads nor writes it until it's migrated",` +
 		`"fix":"run ledger migrate now, do the steps it prints, and commit, then run this command again"}}` + "\n"
 	for _, args := range [][]string{{"show", "D1", "--json"}, {"overview", "--json"}, {"list", "--json"}, {"area", "ipad", "--json"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
-			l.writes = 10
+			l.writes = 11
 
 			code, stdout, stderr := l.run(t.Context(), "", args...)
 
@@ -604,8 +604,8 @@ func TestAReaderGivenJSONRefusesAnOlderRecordInItsDocument(t *testing.T) {
 }
 
 // olderChecked is what a check, or a git hook, finds of the working tree or
-// the index while the record is format 9, to a Ledger that writes format 10.
-const olderChecked = ".ledger.toml: the record is format 9, older than this Ledger, which writes format 10: run ledger migrate now, do the steps it prints, and commit\n"
+// the index while the record is format 10, to a Ledger that writes format 11.
+const olderChecked = ".ledger.toml: the record is format 10, older than this Ledger, which writes format 11: run ledger migrate now, do the steps it prints, and commit\n"
 
 func TestACheckOfAnOlderRecordFindsOnlyThatItWaitsOnItsMigration(t *testing.T) {
 	tests := []struct {
@@ -614,7 +614,7 @@ func TestACheckOfAnOlderRecordFindsOnlyThatItWaitsOnItsMigration(t *testing.T) {
 	}{
 		{[]string{"check"}, olderChecked},
 		{[]string{"check", "--staged"}, olderChecked},
-		{[]string{"check", "--json"}, `{"problems":[{"file":".ledger.toml","message":"the record is format 9, older than this Ledger, which writes format 10: run ledger migrate now, do the steps it prints, and commit"}],"reports":[]}` + "\n"},
+		{[]string{"check", "--json"}, `{"problems":[{"file":".ledger.toml","message":"the record is format 10, older than this Ledger, which writes format 11: run ledger migrate now, do the steps it prints, and commit"}],"reports":[]}` + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -623,7 +623,7 @@ func TestACheckOfAnOlderRecordFindsOnlyThatItWaitsOnItsMigration(t *testing.T) {
 			// otherwise refuse.
 			write(t, filepath.Join(l.root, ".ledger", "product.md"), "- A point (D8).\n")
 			l.git.Index(map[string]string{".ledger.toml": read(t, l.root, ".ledger.toml"), peopleFile: thePeople, ".ledger/record.jsonl": "", ".ledger/product.md": "- A point (D8).\n"})
-			l.writes = 10
+			l.writes = 11
 
 			code, stdout, stderr := l.run(t.Context(), "", tt.args...)
 
@@ -634,12 +634,12 @@ func TestACheckOfAnOlderRecordFindsOnlyThatItWaitsOnItsMigration(t *testing.T) {
 	}
 }
 
-// writingFormat10 is l as a Ledger that writes format 10, its migration to 10
+// writingFormat11 is l as a Ledger that writes format 11, its migration to 11
 // changing nothing.
-func writingFormat10(l *ledger) {
-	l.writes = 10
+func writingFormat11(l *ledger) {
+	l.writes = 11
 	l.migrator.Migrations = append(migrate.Migrations(), migrate.Migration{
-		To:     10,
+		To:     11,
 		Brings: "nothing new",
 		Apply:  func(migrate.Texts) (migrate.Change, error) { return migrate.Change{}, nil },
 	})
@@ -651,12 +651,12 @@ func TestACheckOfACommitAtAnOlderFormatReadsItThroughTheMigrations(t *testing.T)
 			l, good, bad := pushed(t)
 			id := map[string]string{"good": good, "bad": bad}[commit]
 			wantCode, wantStdout, wantStderr := l.run(t.Context(), "", "check", "--commit", id)
-			writingFormat10(l)
+			writingFormat11(l)
 
 			code, stdout, stderr := l.run(t.Context(), "", "check", "--commit", id)
 
 			if code != wantCode || stdout != wantStdout || stderr != wantStderr {
-				t.Errorf("ledger check --commit of a format 9 commit, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want it judged as at format 10: %d, %q and %q",
+				t.Errorf("ledger check --commit of a format 10 commit, by a Ledger writing format 11 = %d, stdout %q, stderr %q; want it judged as at format 11: %d, %q and %q",
 					code, stdout, stderr, wantCode, wantStdout, wantStderr)
 			}
 		})
@@ -665,13 +665,13 @@ func TestACheckOfACommitAtAnOlderFormatReadsItThroughTheMigrations(t *testing.T)
 
 func TestACheckOfACommitThatCantBeMigratedSaysWhy(t *testing.T) {
 	l, good, _ := pushed(t)
-	l.writes = 10
+	l.writes = 11
 
 	code, stdout, stderr := l.run(t.Context(), "", "check", "--commit", good)
 
-	want := "ledger: read commit " + good + " as format 10: this Ledger writes format 10 but has no migration to format 10, so it can't move the record from format 9\n"
+	want := "ledger: read commit " + good + " as format 11: this Ledger writes format 11 but has no migration to format 11, so it can't move the record from format 10\n"
 	if code != 1 || stdout != "" || stderr != want {
-		t.Errorf("ledger check --commit of a format 9 commit, with no migration to format 10 = %d, stdout %q, stderr %q; want 1, nothing, and %q", code, stdout, stderr, want)
+		t.Errorf("ledger check --commit of a format 10 commit, with no migration to format 11 = %d, stdout %q, stderr %q; want 1, nothing, and %q", code, stdout, stderr, want)
 	}
 }
 
@@ -679,12 +679,12 @@ func TestTheSummaryOfAnOlderRecordSaysOnlyToMigrate(t *testing.T) {
 	for _, args := range [][]string{{"agent"}, {"hook", "session-start"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			l := newLedger(t)
-			l.writes = 10
+			l.writes = 11
 
 			code, stdout, stderr := l.run(t.Context(), "", args...)
 
 			want := "# Where the record stands\n" +
-				".ledger.toml: the record is format 9, older than this Ledger, which writes format 10, so it neither reads nor writes it until it's migrated\n" +
+				".ledger.toml: the record is format 10, older than this Ledger, which writes format 11, so it neither reads nor writes it until it's migrated\n" +
 				"fix: run ledger migrate now, do the steps it prints, and commit, then run ledger agent again and reread the practice\n\n# How to keep the record\n"
 			if code != 0 || !strings.HasPrefix(stdout, want) || stderr != "" {
 				t.Errorf("ledger %q of an older record = %d, stdout %q, stderr %q; want 0, opening %q, then the practice, and nothing", args, code, stdout, stderr, want)
@@ -698,8 +698,8 @@ func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePracticesOpening(t 
 		name     string
 		settings string
 	}{
-		{"its settings all ones this Ledger knows", "format = 10\n"},
-		{"a setting only a newer Ledger knows", "format = 10\nlenses = [\"x\"]\n"},
+		{"its settings all ones this Ledger knows", "format = 11\n"},
+		{"a setting only a newer Ledger knows", "format = 11\nlenses = [\"x\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -708,7 +708,7 @@ func TestHookSessionStartSaysWhenTheRecordIsNewerThenGivesThePracticesOpening(t 
 
 			code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
 
-			want := "# Where the record stands\n.ledger.toml: the record is format 10, newer than this Ledger, which knows format 9 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n" +
+			want := "# Where the record stands\n.ledger.toml: the record is format 11, newer than this Ledger, which knows format 10 at most and can't tell whether it reads a newer record right, so it neither reads nor writes it\nfix: upgrade Ledger\n" +
 				startOf("")
 			if code != 0 || stdout != want || stderr != "" {
 				t.Errorf("ledger hook session-start = %d, stdout %q, stderr %q; want 0 and %q, the opening worded for no one the record knows", code, stdout, stderr, want)

@@ -14,7 +14,7 @@ import (
 // entryJSON is an entry as a line of the log holds it, every type's fields
 // in one struct. Its field order is the line's: type, id, date, by, with,
 // from, said and area first, then a moved entry's path or commit and to,
-// then the rest. Its vocabularies are typed as the entry's are;
+// a read's since, then the rest. Its vocabularies are typed as the entry's are;
 // the mapper refuses a word outside one.
 type entryJSON struct {
 	Type         Type             `json:"type"`
@@ -28,6 +28,7 @@ type entryJSON struct {
 	Path         string           `json:"path,omitempty"`
 	Commit       string           `json:"commit,omitempty"`
 	To           string           `json:"to,omitempty"`
+	Since        string           `json:"since,omitempty"`
 	IDs          []string         `json:"ids,omitempty"`
 	For          string           `json:"for,omitempty"`
 	Ask          string           `json:"ask,omitempty"`
@@ -254,7 +255,7 @@ func entryFromJSON(w entryJSON) (Entry, error) {
 	e := Entry{
 		Type:         w.Type,
 		ID:           p.id("id", w.ID),
-		Date:         p.date(w.Date),
+		Date:         p.date("date", w.Date),
 		By:           Person(w.By),
 		With:         Person(w.With),
 		From:         Contact(w.From),
@@ -263,6 +264,7 @@ func entryFromJSON(w entryJSON) (Entry, error) {
 		Path:         w.Path,
 		Commit:       Commit(w.Commit),
 		To:           w.To,
+		Since:        p.date("since", w.Since),
 		IDs:          p.ids("ids", w.IDs),
 		For:          Person(w.For),
 		Ask:          Contact(w.Ask),
@@ -321,6 +323,7 @@ func entryToJSON(e Entry) entryJSON {
 		Path:         e.Path,
 		Commit:       string(e.Commit),
 		To:           e.To,
+		Since:        string(e.Since),
 		IDs:          idStrings(e.IDs),
 		For:          string(e.For),
 		Ask:          string(e.Ask),
@@ -383,11 +386,11 @@ func (p *parser) ids(field string, list []string) []ID {
 	return ids
 }
 
-func (p *parser) date(s string) Date {
+func (p *parser) date(field, s string) Date {
 	if s == "" {
 		return ""
 	}
-	d, err := ParseDate(s)
+	d, err := parseDate(field, s)
 	p.keep(err)
 	return d
 }
@@ -460,8 +463,8 @@ func sectionFromJSON(field string, w sectionJSON) (Place, error) {
 	var day Date
 	if w.Day != "" {
 		var err error
-		if day, err = ParseDate(w.Day); err != nil {
-			return Place{}, fmt.Errorf("%s's day must be a day, such as 2026-12-11, not %q", field, w.Day)
+		if day, err = parseDate(field+"'s day", w.Day); err != nil {
+			return Place{}, err
 		}
 	}
 	return Place{Section: Section{Session: Session{Day: day, Person: Person(w.Person)}, Heading: w.Heading}}, nil

@@ -28,6 +28,8 @@ type Entry struct {
 	Commit Commit
 	To     string
 
+	Since Date // the day a closing read of the whole record read from (D7sv2s)
+
 	IDs []ID    // what an agree, assign or retag changes
 	For Person  // who answers a question
 	Ask Contact // whom a question's person asks, where a contact (D5pgvw)

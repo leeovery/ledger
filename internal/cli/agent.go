@@ -28,7 +28,7 @@ func newAgentCommand(deps, reads Deps) *cobra.Command {
 		Long: "Print where the record stands: what to read first, whether today's session file is started, whether the git " +
 			"hooks are off or Ledger's Claude Code setup incomplete, who is at the keyboard, or that they're still to join, who is waiting for access to an encrypted record, " +
 			"what is in force and running, what waits on the person at the keyboard, with the first ten of their open " +
-			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits. Then the practice: the talk comes first, who speaks, when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
+			"questions, and every live spec, each with its sign-off and the open questions it cites, then the pages past their limits, and a closing read of the whole record that is due. Then the practice: the talk comes first, who speaks, when to record, when to write a spec, the files, the pages and their sizes, whose decision it is, " +
 			"reading and branches. Where the record doesn't load, or is at a format newer than this Ledger knows, it says why in place of " +
 			"where it stands, and still prints the practice; where it is at an older format, it says only to run ledger migrate, then prints the practice, " +
 			"unless the record is locked on this machine, which can't migrate it. " +
@@ -59,7 +59,7 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 	}
 	out := &lines{w: deps.Out}
 	b.summary(out, firstListed)
-	b.format(out)
+	b.kept(out)
 	if b.practice {
 		writePractice(out, b.me)
 	}
@@ -71,12 +71,11 @@ func writeBriefing(ctx context.Context, deps Deps) error {
 
 // briefing is what Claude reads at a session's start, read once, to be
 // written at whatever length its reader takes: the summary, listing the
-// first of each list it is given; the record's format, where only a record
-// locked here is summed up at an older one; and, where the practice
-// follows, whom it speaks to.
+// first of each list it is given; what is kept whole after it, however
+// little of it fits; and, where the practice follows, whom it speaks to.
 type briefing struct {
 	summary  func(out *lines, first int)
-	format   func(out *lines)
+	kept     func(out *lines)
 	practice bool
 	me       keyboard
 }
@@ -146,7 +145,7 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 	if err != nil {
 		return briefing{}, err
 	}
-	b := briefing{format: func(out *lines) { writeFormat(out, p, lock) }, practice: s.practice, me: me}
+	b := briefing{kept: func(out *lines) { writeFormat(out, p, lock) }, practice: s.practice, me: me}
 	if err := checker(deps, p).WorkingBeforeFormat7(ctx, p); err != nil {
 		b.summary = summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) })
 	} else if st, err := readStanding(ctx, p, repo, keyring(deps, p), append(hooks.Reports(), claudesetup.Read(p.Root).Reports()...)); err != nil {
@@ -164,6 +163,10 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 		}
 		today := record.DateOf(deps.Now())
 		b.summary = func(out *lines, first int) { writeStanding(out, st, today, deps.Keys, first) }
+		b.kept = func(out *lines) {
+			writeUpkeep(out, st)
+			writeFormat(out, p, lock)
+		}
 	}
 	return b, nil
 }
@@ -172,14 +175,14 @@ func readBriefing(ctx context.Context, deps Deps) (briefing, error) {
 // record, can't be read: why, alone, as there are no people to word the
 // practice for.
 func unreadableBriefing(err error) briefing {
-	return briefing{summary: summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) }), format: noFormatNote}
+	return briefing{summary: summaryWithNoLists(func(out *lines) { writeUnreadable(out, err) }), kept: nothingKept}
 }
 
 // unsummedBriefing is the briefing where the record is at a format this Ledger
 // doesn't read: why, as say words err, in place of the summary, then the
 // practice, spoken to no one the record knows.
 func unsummedBriefing(say func(out *lines, err error), err error) briefing {
-	return briefing{summary: summaryWithNoLists(func(out *lines) { say(out, err) }), format: noFormatNote, practice: true}
+	return briefing{summary: summaryWithNoLists(func(out *lines) { say(out, err) }), kept: nothingKept, practice: true}
 }
 
 // summaryWithNoLists is a summary holding no list, written the same whatever the first
@@ -188,9 +191,9 @@ func summaryWithNoLists(write func(out *lines)) func(out *lines, first int) {
 	return func(out *lines, _ int) { write(out) }
 }
 
-// noFormatNote is the format note of a briefing with nothing to say of
-// the record's format.
-func noFormatNote(*lines) {}
+// nothingKept is what is kept after the summary of a briefing with nothing
+// more to say of the record.
+func nothingKept(*lines) {}
 
 // keyboard is the machine's person: their id in git's config, "" for none,
 // and whether they're one of the people; or, where git's config holds a
@@ -283,7 +286,7 @@ func settingsElsewhere(ctx context.Context, deps Deps, elsewhere error) (briefin
 		if rebasing {
 			out.say("a rebase is under way: finish it, or abort it with git rebase --abort, then follow the fix above")
 		}
-	}), format: noFormatNote}, nil
+	}), kept: nothingKept}, nil
 }
 
 // writeInstead says, where the summary would be, why the record can't be
@@ -404,11 +407,11 @@ func writePractice(out *lines, me keyboard) {
 // no one joins; then where it is locked on this machine, if it is, and how
 // access comes, naming the keys folder. A record locked here it sums up no
 // further than what to read first and the reports, as what it holds, and
-// so its counts, what waits, the specs' sign-offs and the pages' sizes,
-// can't be read. Where the machine's person has left, it lists nothing
-// waiting, on them or on anyone else who has left: nothing is recorded on
-// their machine, and the others hand it on from theirs (D3nyz2). Of each
-// list, it lists the first, by first.
+// so its counts, what waits and the specs' sign-offs, can't be read. Where
+// the machine's person has left, it lists nothing waiting, on them or on
+// anyone else who has left: nothing is recorded on their machine, and the
+// others hand it on from theirs (D3nyz2). Of each list, it lists the first,
+// by first.
 func writeStanding(out *lines, st standingView, today record.Date, folder keys.Folder, first int) {
 	out.people = st.state.Rules().People
 	out.say("# Where the record stands")
@@ -436,7 +439,34 @@ func writeStanding(out *lines, st standingView, today record.Date, folder keys.F
 		writeLeftWaiting(out, st.state, first)
 	}
 	writeLiveSpecs(out, st.specs, st.state)
+}
+
+// writeUpkeep says what the record needs of Claude, a line each: the pages
+// past their limits, then a closing read that is due, unless the machine's
+// person has left, as nothing is recorded on their machine (D3nyz2). A
+// record locked here can be read for neither.
+func writeUpkeep(out *lines, st standingView) {
+	if st.lock.Locked() {
+		return
+	}
 	writePastLimit(out, st.pastLimit)
+	if !st.me.left() {
+		writeClosingRead(out, st.state)
+	}
+}
+
+// writeClosingRead says a closing read of the whole record is due, and the
+// command that prints its brief (D68mwt); while none is, it says nothing.
+func writeClosingRead(out *lines, state *record.State) {
+	due, ok := state.ClosingReadDue()
+	if !ok {
+		return
+	}
+	since := "since the last, on " + string(due.Since)
+	if due.First {
+		since = "and no closing read yet"
+	}
+	out.say("closing read due: %d decisions %s; ledger agent close --since %s prints its brief", due.Decisions, since, due.Since)
 }
 
 // writeAsking says, a line each, who is waiting for access, and how it is
@@ -636,8 +666,8 @@ func newCloseCommand(deps Deps) *cobra.Command {
 		Use:   "close [--area A | --since DATE]",
 		Short: "Print the brief for a fresh agent to read the record against the session files",
 		Long: "Print the brief for the closing read: a fresh agent reads the session files, and the person's own messages where this machine has the conversations, against the record, and returns " +
-			"what was settled but never recorded, points to offer that were agreed and never locked in, entries that misstate what was said, questions the talk answered, and " +
-			"product.md out of step, writing nothing itself. It covers every session file; with --since, those dated DATE " +
+			"what was settled but never recorded, points to offer that were agreed and never locked in, entries that misstate what was said, questions the talk answered, " +
+			"product.md out of step, and entries that contradict each other or were overtaken, writing nothing itself. It covers every session file; with --since, those dated DATE " +
 			"or later; with --area, those where an entry of the area was said, or that one cites.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
