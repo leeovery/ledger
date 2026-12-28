@@ -34,7 +34,7 @@ This file is re-read after every compaction, and the session-start hook prints w
 
 ## Recording
 
-`ledger agent` holds the practice. The repository is `leeovery/ledger`, public since 12 Dec (D39). Its design record has been encrypted since 16 Dec (D105), and what was committed before then stays readable.
+`ledger agent` holds the practice. One line of it is for other projects: this repository's own session never opens an issue on `leeovery/ledger`, and records a fault or a gap here instead (D6yj9k). The repository is `leeovery/ledger`, public since 12 Dec (D39). Its design record has been encrypted since 16 Dec (D105), and what was committed before then stays readable.
 
 ## Building
 
