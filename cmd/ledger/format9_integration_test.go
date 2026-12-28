@@ -117,8 +117,8 @@ func TestAFormat8RecordMigratesToFormat9ThroughItsWorksheetAndTheHooks(t *testin
 	f.git("add", "-f", worksheet)
 	done := f.mustLedger("migrate")
 
-	if !strings.Contains(done, "migrated the record from format 8 to format 9\n") || !strings.Contains(done, "a one-off made for format 9 alone, never to be used again") {
-		t.Fatalf("ledger migrate with the worksheet filled in = %q; want the record at format 9, and the rewrite said to be a one-off", done)
+	if !strings.Contains(done, "migrated the record from format 8 to format 10\n") || !strings.Contains(done, "a one-off made for format 9 alone, never to be used again") {
+		t.Fatalf("ledger migrate with the worksheet filled in = %q; want the record past format 9, and the rewrite said to be a one-off", done)
 	}
 	if log := f.read(logFile); !strings.Contains(log, `"text":"Lee signed off specs/keys.md at commit `+f.spec[:7]+`.","commits":["`+f.spec+`"]`) ||
 		!strings.Contains(log, `"text":"Built 1 Dec in `+f.code[:7]+`.","commits":["`+f.code+`"]`) ||
@@ -213,9 +213,9 @@ func TestAnEncryptedFormat8RecordMigratesToFormat9ResealingWhatItRewrites(t *tes
 	f := atFormat8(t)
 	plain := f.record
 	f.mustLedger("key", "new", "lee")
-	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 9\n")
+	write(t, filepath.Join(f.root, ".ledger.toml"), "format = 10\n")
 	f.mustLedger("encrypt", "on")
-	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 9", "format = 8", 1))
+	write(t, filepath.Join(f.root, ".ledger.toml"), strings.Replace(f.read(".ledger.toml"), "format = 10", "format = 8", 1))
 	f.git("add", "-A")
 	f.git("commit", "-q", "--no-verify", "-m", "encrypted, at format 8")
 	f.git("push", "-q", "--no-verify", "origin", "main")

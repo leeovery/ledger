@@ -4,7 +4,7 @@ Every command that reads or writes the record refuses, `ledger show` included:
 
 ```console
 $ ledger add < entry.json
-ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 9, so it neither reads nor writes it until it's migrated
+ledger: .ledger.toml: the record is format 6, older than this Ledger, which writes format 10, so it neither reads nor writes it until it's migrated
 fix: run ledger migrate now, do the steps it prints, and commit, then run this command again
 ```
 
@@ -12,7 +12,7 @@ The git hooks refuse every commit, even one that holds only code:
 
 ```console
 $ git commit -m "Fix the invoice total"
-.ledger.toml: the record is format 6, older than this Ledger, which writes format 9, so the commit is refused: run ledger migrate now, do the steps it prints, and commit
+.ledger.toml: the record is format 6, older than this Ledger, which writes format 10, so the commit is refused: run ledger migrate now, do the steps it prints, and commit
 ```
 
 A few things still run:
@@ -50,7 +50,10 @@ What the migration does depends on the format it starts from:
 
 | If the record is at | The migration |
 |---|---|
-| Format 6 | Gives each person an id, moves the session files, and names people by id in the log |
+| Format 9 | Changes only the `format` line |
+| Format 8 | Gives old entries `commits`, as [Formats: the record keeps up with Ledger](../formats.md) shows, then goes on as from format 9 |
+| Format 7 | Adds an empty `services` list to `people.toml`, then goes on as from format 8 |
+| Format 6 | Gives each person an id, moves the session files, and names people by id in the log, then goes on as from format 7 |
 | Format 5 | Writes the union lines into `.ledger/.gitattributes`, then goes on as from format 6 |
 | Format 2, 3 or 4 | Changes only the `format` line up to format 5, then goes on as from format 5 |
 | Format 1 | Renames `plan.md` to `now.md` and moves `page_limit` into `page_limits`, then goes on as from format 2 |
@@ -62,7 +65,7 @@ What the migration does depends on the format it starts from:
 Each branch migrates itself before it merges. A push of a branch that hasn't is refused:
 
 ```text
-.ledger.toml: the branch old-branch is at format 6, older than this Ledger, which writes format 9: check it out, run ledger migrate and commit, then push it; or, where origin may hold it since you last fetched, run git fetch origin first
+.ledger.toml: the branch old-branch is at format 6, older than this Ledger, which writes format 10: check it out, run ledger migrate and commit, then push it; or, where origin may hold it since you last fetched, run git fetch origin first
 ```
 
 If a merge brings in lines from before format 7, the hooks and `ledger check` refuse them once, saying how to undo it:
@@ -86,7 +89,7 @@ To avoid it, migrate the branch you merge into before you merge a migrated branc
 If the record is encrypted and no key here opens it, this machine can't migrate it. Commands that read show what they can, and say the migration waits:
 
 ```text
-ledger: the record is format 6, older than this Ledger, which writes format 9, and locked on this machine, so its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
+ledger: the record is format 6, older than this Ledger, which writes format 10, and locked on this machine, so its migration waits on someone with access: once they run ledger migrate, commit and push it, and you pull it, ledger join asks for access
 ```
 
 The git hooks let your commits through meanwhile. [The record is locked on this machine](record-locked.md) covers the rest.

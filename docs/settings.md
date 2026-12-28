@@ -3,7 +3,7 @@
 `.ledger.toml` sits at the root of your repository and holds five settings. Only `format` is required, and `ledger init` writes it. `ledger encrypt on` writes `encrypt`. You add the rest by hand if you need them. The people, contacts and services live apart, in `.ledger/people.toml`.
 
 ```toml
-format = 9
+format = 10
 pages = ["CLAUDE.md", "docs/*.md"]
 frozen = [".ledger/history/"]
 page_limits = { ".ledger/product.md" = 340 }

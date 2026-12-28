@@ -38,7 +38,7 @@ func newMigrateCommand(deps Deps) *cobra.Command {
 			"and writes the rest, what needs judgement, to " + migrate.Worksheet9 + ", left uncommitted: sign-offs and scrappings it couldn't settle, " +
 			"the notes on decisions no spec cites, and each evidence path outside .ledger/. Until the worksheet is filled in, the record moves to format 8 " +
 			"and no further, and migrate names each item left; once it is, migrate rewrites the lines, notes and entries gaining commits and code " +
-			"leaving evidence for them, moves the record to format 9, and deletes the worksheet.",
+			"leaving evidence for them, moves the record on, and deletes the worksheet.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := deps.Open(cmd.Context())

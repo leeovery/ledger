@@ -48,7 +48,7 @@ func withBrokenLog(t *testing.T) *ledger {
 func atNewerFormat(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 10\n")
+	write(t, filepath.Join(l.root, ".ledger.toml"), "format = 11\n")
 	return l
 }
 
@@ -57,7 +57,7 @@ func atNewerFormat(t *testing.T) *ledger {
 func atOlderFormat(t *testing.T) *ledger {
 	t.Helper()
 	l := newLedger(t)
-	l.writes = 10
+	l.writes = 11
 	return l
 }
 
@@ -73,7 +73,7 @@ func lockedHere(t *testing.T) *ledger {
 func olderLockedHere(t *testing.T) *ledger {
 	t.Helper()
 	l := lockedHere(t)
-	l.writes = 10
+	l.writes = 11
 	return l
 }
 
@@ -208,6 +208,23 @@ func TestHookSessionStartCutsASummaryThatListsCantShortenAtALine(t *testing.T) {
 	if want := "\n" + cutSummaryLine + startOf("Lee"); code != 0 || stderr != "" || len(stdout) > hookBudget || !strings.HasSuffix(stdout, want) ||
 		!strings.HasPrefix(stdout, "# Where the record stands\n") {
 		t.Errorf("ledger hook session-start with 150 live specs = %d, stderr %q, %d bytes:\n%s\nwant 0, %d bytes at most, the summary cut at a line, ending %q",
+			code, stderr, len(stdout), stdout, hookBudget, want)
+	}
+}
+
+func TestHookSessionStartNeverCutsThePagesPastTheirLimitOrAClosingReadDue(t *testing.T) {
+	l := newLedger(t)
+	write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), loggedDecisions(1, 100))
+	write(t, filepath.Join(l.root, ".ledger", "product.md"), strings.Repeat("- A point.\n", 301))
+	for i := range 150 {
+		write(t, filepath.Join(l.root, ".ledger", "specs", fmt.Sprintf("spec-%03d-of-the-keyboard-and-its-many-keys.md", i+1)), "# Spec\n")
+	}
+
+	code, stdout, stderr := l.run(t.Context(), "", "hook", "session-start")
+
+	want := "\n" + cutSummaryLine + "pages past their limit: .ledger/product.md (301 lines, limit 300)\n" + firstReadDue + startOf("Lee")
+	if code != 0 || stderr != "" || len(stdout) > hookBudget || !strings.HasSuffix(stdout, want) {
+		t.Errorf("ledger hook session-start with 150 live specs and a closing read due = %d, stderr %q, %d bytes:\n%s\nwant 0, %d bytes at most, the summary cut, ending %q",
 			code, stderr, len(stdout), stdout, hookBudget, want)
 	}
 }
@@ -534,9 +551,9 @@ func passing(t *testing.T) (*ledger, string) {
 	return l, "refs/heads/main " + good + " refs/heads/main 0000000000000000000000000000000000000000\n"
 }
 
-// olderCommitRefused is what a git hook says of the commit of a format 9 record,
-// to a Ledger writing format 10.
-const olderCommitRefused = ".ledger.toml: the record is format 9, older than this Ledger, which writes format 10, so the commit is refused: " +
+// olderCommitRefused is what a git hook says of the commit of a format 10 record,
+// to a Ledger writing format 11.
+const olderCommitRefused = ".ledger.toml: the record is format 10, older than this Ledger, which writes format 11, so the commit is refused: " +
 	"run ledger migrate now, do the steps it prints, and commit\n"
 
 func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
@@ -553,12 +570,12 @@ func TestGitHooksRefuseACommitWhileTheRecordIsOlder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l, stdin := tt.arrange(t)
-			writingFormat10(l)
+			writingFormat11(l)
 
 			code, stdout, stderr := l.run(t.Context(), stdin, tt.args...)
 
 			if code != 1 || stdout != "" || stderr != tt.want {
-				t.Errorf("ledger %q of a format 9 record, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
+				t.Errorf("ledger %q of a format 10 record, by a Ledger writing format 11 = %d, stdout %q, stderr %q; want 1, nothing, and %q",
 					tt.args, code, stdout, stderr, tt.want)
 			}
 		})
@@ -570,7 +587,7 @@ func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testin
 	const none = "0000000000000000000000000000000000000000"
 	_, good, bad := pushed(t)
 	older := func(branch string) string {
-		return ".ledger.toml: the branch " + branch + " is at format 9, older than this Ledger, which writes format 10: check it out, run ledger migrate and commit, then push it\n"
+		return ".ledger.toml: the branch " + branch + " is at format 10, older than this Ledger, which writes format 11: check it out, run ledger migrate and commit, then push it\n"
 	}
 	fetch := func(notice string) string {
 		return strings.TrimSuffix(notice, "\n") + "; or, where origin may hold it since you last fetched, run git fetch origin first\n"
@@ -612,12 +629,12 @@ func TestPrePushRefusesABranchAtAnOlderFormatOnlyWhereTheRemoteLacksIt(t *testin
 				fetched = "refs/remotes/origin/main\n"
 			}
 			l.git.Stdout("for-each-ref --count=1 --format=%(refname) refs/remotes/origin/", fetched)
-			writingFormat10(l)
+			writingFormat11(l)
 
 			code, stdout, stderr := l.run(t.Context(), tt.stdin, prePush...)
 
 			if code != tt.code || stdout != "" || stderr != tt.want {
-				t.Errorf("ledger hook pre-push of %s at format 9, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want %d, nothing, and %q",
+				t.Errorf("ledger hook pre-push of %s at format 10, by a Ledger writing format 11 = %d, stdout %q, stderr %q; want %d, nothing, and %q",
 					tt.name, code, stdout, stderr, tt.code, tt.want)
 			}
 		})
@@ -628,12 +645,12 @@ func TestGitHooksOnABranchFromBeforeLedgerSayNothingOfTheFormat(t *testing.T) {
 	for _, args := range [][]string{{"hook", "pre-commit"}, {"hook", "pre-push", "origin", "https://example.com/shop.git"}} {
 		t.Run(args[1], func(t *testing.T) {
 			l, stdin := beforeLedger(t)
-			writingFormat10(l)
+			writingFormat11(l)
 
 			code, stdout, stderr := l.run(t.Context(), stdin, args...)
 
 			if code != 0 || stdout != "" || stderr != "" {
-				t.Errorf("ledger %q on a branch from before Ledger, by a Ledger writing format 10 = %d, stdout %q, stderr %q; want 0 and nothing", args, code, stdout, stderr)
+				t.Errorf("ledger %q on a branch from before Ledger, by a Ledger writing format 11 = %d, stdout %q, stderr %q; want 0 and nothing", args, code, stdout, stderr)
 			}
 		})
 	}

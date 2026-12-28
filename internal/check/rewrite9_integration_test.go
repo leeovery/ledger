@@ -41,10 +41,11 @@ func atFormat8(t *testing.T) format9 {
 	return f
 }
 
-// migrate stages the record at format 9, its log log.
+// migrate stages the record moved across format 9, to the format this
+// Ledger writes, its log log.
 func (f format9) migrate(log string) {
 	f.t.Helper()
-	f.stage(".ledger.toml", "format = 9\n")
+	f.stage(".ledger.toml", "format = 10\n")
 	f.stage(logPath, log)
 }
 
@@ -179,7 +180,7 @@ func TestOnlyTheFirstCommitToMoveTheRecordAcrossFormat9MayRewriteALine(t *testin
 	f.commit()
 	f.write(".ledger.toml", "format = 8\n")
 	f.git("commit", "-qam", "back", "--no-verify")
-	f.write(".ledger.toml", "format = 9\n")
+	f.write(".ledger.toml", "format = 10\n")
 	f.write(logPath, f.signOffMigrated+f.readCodeMigrate)
 	f.git("commit", "-qam", "on again", "--no-verify")
 
@@ -187,7 +188,7 @@ func TestOnlyTheFirstCommitToMoveTheRecordAcrossFormat9MayRewriteALine(t *testin
 		t.Errorf("Check(commit HEAD) moving the format on again = %+v, want %+v", got, want)
 	}
 	back := []Finding{
-		{File: ".ledger.toml", Text: "moves the record's format back, from 9 to 8: a format only ever moves on, as ledger migrate moves it; put format = 9 back"},
+		{File: ".ledger.toml", Text: "moves the record's format back, from 10 to 8: a format only ever moves on, as ledger migrate moves it; put format = 10 back"},
 		{File: logPath, Line: 1, Text: mainBroke},
 	}
 	if got := f.problems(Commit("HEAD~1")); !reflect.DeepEqual(got, back) {
@@ -415,7 +416,7 @@ func TestAMergeKeepingANoteAsItWasAndAsRewrittenSaysToKeepTheRewrittenOne(t *tes
 			r.write(logPath, decided+note+own)
 			r.commit()
 			r.git("checkout", "-q", "main")
-			r.stage(".ledger.toml", "format = 9\n")
+			r.stage(".ledger.toml", "format = 10\n")
 			r.stage(logPath, decided+migrated)
 			r.commit()
 			r.shareAsMain()
@@ -469,7 +470,7 @@ func TestAMergeOfMoreThanOneBranchAtOnceIsRefused(t *testing.T) {
 }
 
 // A merge never makes the migration: a merge under way whose sides are both
-// before format 9 may rewrite no line, though the index moves to format 9.
+// before format 9 may rewrite no line, though the index moves across format 9.
 func TestAMigrationMadeInAMergeIsRefused(t *testing.T) {
 	f := atFormat8(t)
 	f.git("checkout", "-q", "-b", "side")
@@ -489,7 +490,7 @@ func TestAMigrationMadeInAMergeIsRefused(t *testing.T) {
 }
 
 // twoMigrations is a repository at format 8 whose note on D2 two branches,
-// feature and second, each migrated to format 9, naming a commit of their
+// feature and second, each migrated across format 9, naming a commit of their
 // own, main shared at format 8 unless it is second.
 func twoMigrations(t *testing.T, second string) *repo {
 	t.Helper()
@@ -506,7 +507,7 @@ func twoMigrations(t *testing.T, second string) *repo {
 	r.shareAsMain()
 	for _, migrated := range [][2]string{{"feature", specAt}, {second, codeAt}} {
 		r.git("checkout", "-q", "-B", migrated[0], "main")
-		r.stage(".ledger.toml", "format = 9\n")
+		r.stage(".ledger.toml", "format = 10\n")
 		r.stage(logPath, decided+change("note", "id", q("D2"), "text", q("Built."), "commits", `["`+migrated[1]+`"]`))
 		r.commit()
 	}

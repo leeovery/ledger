@@ -67,6 +67,8 @@ func ownFields(t Type) fieldSet {
 		f.oneOf = strings.Fields("path commit")
 		f.choice = "a moved entry moves a path or a commit: exactly one"
 		return f
+	case TypeRead:
+		return fields("since", "")
 	}
 	return fieldSet{}
 }

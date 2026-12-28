@@ -1,6 +1,6 @@
 # Entries: every field `ledger add` takes
 
-An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists the fields each of the thirteen entry types takes, and what `ledger add` refuses. Claude writes entries as you talk, so you'll mostly read them, not write them.
+An entry is one JSON object, one line of `.ledger/record.jsonl`. This doc lists the fields each of the fourteen entry types takes, and what `ledger add` refuses. Claude writes entries as you talk, so you'll mostly read them, not write them.
 
 ```sh
 # Sam changes their mind on billing
@@ -30,7 +30,7 @@ For a decision, question, finding or experiment, never give `id`. Never give `da
 
 | Field | Needed on | Holds |
 |---|---|---|
-| `type` | Every entry | One of the thirteen types below |
+| `type` | Every entry | One of the fourteen types below |
 | `by` | Every entry | Who made it: a person, by name or id, or `Claude` |
 | `said` | Every entry but a retag | The heading where it settled, in a session file or a frozen file |
 | `with` | Never given | On each entry by Claude, the person whose session made it. `ledger add` gives it |
@@ -43,7 +43,7 @@ An entry missing a field it needs is refused, such as `missing area`.
 
 ## Four kinds of id
 
-Four types make an id. Eight more change an entry already made, and name it in `id` or `ids`. The moved entry names no entry: it follows a file or a commit to where it is now.
+Four types make an id. Eight more change an entry already made, and name it in `id` or `ids`. Two name no entry. A moved entry follows a file or a commit to where it is now, and a read entry says a closing read ran.
 
 | Prefix | Kind | Made by | Changed by |
 |---|---|---|---|
@@ -204,6 +204,27 @@ It also needs `type`, `by` and `said`. Never give `date`.
 | `to` | Yes | Where it is now: a path, a research report such as `R1`, or a commit |
 
 A moved entry says where something entries name went, so `ledger show` and the check give the new place for each entry naming it. It makes no id, and no one agrees it. The section on moved files and commits, below, has an example of each.
+
+### read
+
+It also needs `type`, `by` and `said`. Never give `date`.
+
+| Field | Needed | Holds |
+|---|---|---|
+| `since` | Yes | The day the closing read read from, such as `2026-12-10`, no later than today |
+
+```sh
+# A closing read of the whole record ran
+ledger add <<'EOF'
+{"type": "read", "by": "Claude",
+ "said": "billing",
+ "since": "2026-12-10"}
+EOF
+```
+
+A read entry says a [closing read](glossary.md) of the whole record ran. `ledger add` prints `read`. The entry makes no id, and no one agrees it.
+
+Ledger counts the decisions recorded after the last read entry, whoever made it. At 100, the summary says the next closing read is due. A closing read sent to check a list before a lock-in gets no read entry, because it covers only that thread.
 
 ### keep
 

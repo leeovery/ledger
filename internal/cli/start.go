@@ -19,8 +19,8 @@ const cutSummary = "ledger agent prints the rest of the summary, cut here to fit
 
 // writeStart prints what the session-start hook shows Claude, as
 // readBriefing reads it, in startBudget bytes at most: the summary, then,
-// where the practice follows, its opening and the line sending Claude to
-// ledger agent for the rest. The summary lists fewer of each list until it
+// what is kept after it, and, where the practice follows, its opening and
+// the line sending Claude to ledger agent for the rest. The summary lists fewer of each list until it
 // fits, and past that is cut at a line; the rest is never cut. Its error is
 // a folder not set up for Ledger, or a failure to ask git or to write.
 func writeStart(ctx context.Context, deps Deps) error {
@@ -30,7 +30,7 @@ func writeStart(ctx context.Context, deps Deps) error {
 	}
 	var rest strings.Builder
 	out := &lines{w: &rest}
-	b.format(out)
+	b.kept(out)
 	if b.practice {
 		out.say("")
 		out.say("%s", strings.TrimSuffix(agent.Opening(b.me.spoken()), "\n"))

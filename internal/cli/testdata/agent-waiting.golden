@@ -62,6 +62,15 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.
 - Whenever you show a design that's been agreed, take it from the session files, never from memory. Where you'd change it, show it as it was agreed, then say what you'd change and why.
 
+## When a closing read is due
+- A closing read has a fresh agent check the record against the session files and Lee's own messages. When the summary above says one is due, send a fresh agent the brief its command prints, in the background, without asking Lee first. Say in a line that it's running. Keep a line for it in now.md until it's done, and send none while now.md holds one.
+- Once the report is in, record a read entry, its "since" the day the brief read from. Write what's still to settle into today's session file, and keep a line in now.md until it's settled.
+- Check each finding against the session files before you act on it. What you do goes by whose words would change.
+- Put these right yourself: a page out of step with the record, and a call of your own no person has agreed, which you replace or withdraw.
+- Put these right yourself, and say so in the chat: record what Lee said was decided and never went in, and answer an open question Lee has clearly answered.
+- Take these to Lee: what was agreed while shaping and never locked in, which a yes makes a decision; a decision a person made or agreed that later talk overtook or contradicts, shown beside what overtook it; and an entry that says what Lee didn't, or gives Lee an idea of yours, shown beside what was said. Replace or withdraw an entry as Lee answers.
+- Bring them a few at a time, what bears on work under way first. Hold the part of a build that rests on one until Lee answers.
+
 ## When to record
 - Before a compaction, bring today's session file up to date.
 - Pull before you record, so you build on what others pushed.

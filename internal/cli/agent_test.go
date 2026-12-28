@@ -220,8 +220,8 @@ func TestThePracticesAndEntriesExamplesAreEntriesAddAccepts(t *testing.T) {
 	holdingTheCommitsIn(l, practice+entries)
 
 	inPractice, inEntries := examplesIn(practice), examplesIn(entries)
-	if len(inPractice) != 1 || len(inEntries) != 13 {
-		t.Fatalf("the practice gives %d examples and ledger agent entries %d, want a note on a decision built, then one for each of the 13 entry types", len(inPractice), len(inEntries))
+	if len(inPractice) != 1 || len(inEntries) != 14 {
+		t.Fatalf("the practice gives %d examples and ledger agent entries %d, want a note on a decision built, then one for each of the 14 entry types", len(inPractice), len(inEntries))
 	}
 	examples := slices.Concat(inPractice, inEntries)
 	for _, e := range examples {
@@ -582,6 +582,53 @@ func TestAgentNamesNoDocPagesRegistersPastTheDefaultLimit(t *testing.T) {
 	want := "pages past their limit: .ledger/product.md (301 lines, limit 300)\n"
 	if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
 		t.Errorf("ledger agent = %d, stderr %q, with a doc pages registers past 300 lines:\n%s\nwant it to hold %q", code, stderr, stdout, want)
+	}
+}
+
+// loggedDecisions are n of Lee's decisions of 1 Dec, as lines of the log,
+// numbered from first.
+func loggedDecisions(first, n int) string {
+	var log strings.Builder
+	for i := range n {
+		fmt.Fprintf(&log, `{"type":"decision","id":"D%d","date":"2026-12-01","by":"%s","said":%s,"area":"ipad","title":"t","text":"x"}`+"\n", first+i, lee, saidLine)
+	}
+	return log.String()
+}
+
+// firstReadDue is the summary's line on a record of 100 of loggedDecisions.
+const firstReadDue = "closing read due: 100 decisions and no closing read yet; ledger agent close --since 2026-12-01 prints its brief\n"
+
+func TestAgentSaysAClosingReadIsDueOnlyWhileOneIs(t *testing.T) {
+	const readOn4Dec = `{"type":"read","date":"2026-12-04","by":"Claude","with":"` + lee + `","said":` + saidLine + `,"since":"2026-12-01"}` + "\n"
+	tests := []struct {
+		name, log, want string
+	}{
+		{"99 decisions", loggedDecisions(1, 99), ""},
+		{"100 decisions", loggedDecisions(1, 100), firstReadDue},
+		{"99 decisions since a read", loggedDecisions(1, 100) + readOn4Dec + loggedDecisions(101, 99), ""},
+		{
+			"104 decisions since a read", loggedDecisions(1, 100) + readOn4Dec + loggedDecisions(101, 104),
+			"closing read due: 104 decisions since the last, on 2026-12-04; ledger agent close --since 2026-12-04 prints its brief\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLedger(t)
+			write(t, filepath.Join(l.root, ".ledger", "record.jsonl"), tt.log)
+			write(t, filepath.Join(l.root, ".ledger", "product.md"), strings.Repeat("- A point.\n", 301))
+
+			for _, args := range [][]string{{"agent"}, {"hook", "session-start"}} {
+				code, stdout, stderr := l.run(t.Context(), "", args...)
+
+				want := "\npages past their limit: .ledger/product.md (301 lines, limit 300)\n" + tt.want + "\n# How to keep the record\n"
+				if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+					t.Errorf("ledger %q of %s = %d, stderr %q:\n%s\nwant it to hold %q", args, tt.name, code, stderr, stdout, want)
+				}
+			}
+			if code, stdout, stderr := l.run(t.Context(), "", "check"); code != 0 || strings.Contains(stdout+stderr, "closing read") {
+				t.Errorf("ledger check of %s = %d, stdout %q, stderr %q; want 0, and nothing said of a closing read", tt.name, code, stdout, stderr)
+			}
+		})
 	}
 }
 

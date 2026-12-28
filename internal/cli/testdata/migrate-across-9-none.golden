@@ -1,6 +1,8 @@
 format 9: rewrote no committed line: nothing in the log needed it, and deleted .ledger/migrate-9.toml
-migrated the record from format 8 to format 9
+format 10: moved the format on, and changed nothing else
+migrated the record from format 8 to format 10
 format 9 brings the commits field, on a decision, a finding, an experiment, a progress entry and a note: code, config included, is named by its commits there, never by a path in evidence, each given by its hash, short or full, and stored in full; and the moved entry, which records that a path evidence names, a folder's or a file's, moved to another or became a research report, or that a commit was rewritten as another, so every read follows it there
+format 10 brings the read entry, which records that a closing read of the whole record ran, and in since the day it read from, so the summary says when the next one is due
 staged .ledger.toml; next: commit them
 then each branch made before this commit runs ledger migrate, and commits it, before it merges, so its lines merge as one
 once the steps above are done, run ledger agent again and reread the practice before going on, and ledger agent entries if this session had read it, because it read them before the record moved on

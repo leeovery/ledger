@@ -83,7 +83,7 @@ If you change someone else's decision, Claude first says whose it was.
 
 ## Good to know
 
-- Claude can miss a point, so `ledger agent close` briefs a fresh agent to check the record against the talk, your own messages included if this machine has them.
+- Claude can miss a point, so after every 100 decisions a fresh agent checks the record against the talk. It reads your own messages too, if this machine has them.
 - `ledger add` refuses a bad entry, such as a decision with no `title`, says why, and exits 1.
 - A change of mind is a new entry that replaces the old one, never an edit.
 

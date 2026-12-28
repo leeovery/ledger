@@ -22,7 +22,7 @@ Ledger's words, one meaning each. Every doc uses them only in the sense given he
 
 **Claude Code hooks:** the two hooks `ledger init` adds to `.claude/settings.json`. One, the session-start hook, prints the summary and the opening of the practice, then sends Claude to `ledger agent`. The other, the guard, refuses any edit Claude makes to the log through its edit tools.
 
-**Closing read:** a fresh agent's read of the record against the session files, and against your own messages if the machine has the conversations. `ledger agent close` prints the brief for it. The agent writes nothing itself: Claude records what it finds, or offers it to you.
+**Closing read:** a fresh agent's read of the record against the session files, and against your own messages if the machine has the conversations. `ledger agent close` prints the brief for it. One comes due after every 100 decisions, and Claude sends it without asking you. The agent writes nothing itself: Claude records what it finds, or offers it to you.
 
 **Commits:** the field that names code, config included, by the commits it was built or read at, never by a path. A decision, finding, experiment, progress entry or note may hold it. `ledger add` stores each commit as its full hash. A sign-off gives in `commits` the commit the spec was agreed at, and a moved entry keeps each commit accurate after a history rewrite.
 
@@ -110,6 +110,8 @@ Ledger checks every id a page cites before each commit.
 
 **Question:** an entry for something not yet settled, with who answers it: a person, or Claude, named in `for`. A question that names no one is for the person at the keyboard. It may name a contact to ask, in `ask`. Question ids start with Q.
 
+**Read entry:** an entry saying a closing read of the whole record ran, with the day it read from in `since`. It makes no id, and no one agrees it. Ledger counts the decisions recorded after the last one, to say when the next closing read is due.
+
 **Refusal:** Ledger stopping a command, a commit or a push, or blocking an edit Claude tries. Where there's a fix, the next line starts `fix:`.
 
 **Removed:** taken out of the project, for a service, by `ledger service remove`. The service keeps its line in `.ledger/people.toml`, which gains `removed`, the day it was taken out. It holds no access file, so its key opens nothing recorded after. `ledger service add` with its name brings it back, with the same id.
@@ -154,7 +156,7 @@ Ledger checks every id a page cites before each commit.
 
 **The record:** the log, the session files and the research reports in `.ledger/`, and the pages that cite them. A page can live outside `.ledger/`, such as `CLAUDE.md`.
 
-**The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit.
+**The summary:** the first part of what `ledger agent` prints, before the practice. It names the person at the keyboard, and says what to read first, how much is in force and running, and what waits on them. It then lists the live specs, and any page past its limit, and says if a closing read is due.
 
 **Tidy:** one pass in which Claude places every file that holds what a project knows, by the job each file does today. You ask for it, and nothing moves until you agree the proposal. Claude follows `ledger agent tidy`. [Tidying: every doc in its place, in one pass](tidying.md) shows one.
 
@@ -166,7 +168,7 @@ Ledger checks every id a page cites before each commit.
 - `ledger agent encryption`;
 - `ledger agent tidy`.
 
-**Type:** what an entry is, named in its `type` field. There are thirteen. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made. A moved entry follows a file or a commit to where it is now.
+**Type:** what an entry is, named in its `type` field. There are fourteen. Decision, question, finding and experiment make an id of their kind; note, answer, assign, agree, progress, retag, keep and withdraw change an entry already made. A moved entry follows a file or a commit to where it is now, and a read entry says a closing read ran.
 
 **Union:** the rule git merges the log, the session files and `.ledger/people.toml` by, set in `.ledger/.gitattributes`. Git keeps the lines both sides added, so the files don't conflict when you merge or rebase on your machine.
 
