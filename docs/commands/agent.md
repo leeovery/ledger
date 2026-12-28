@@ -60,6 +60,7 @@ The practice follows. It covers:
 
 - the talk comes first: Claude talks as it would without Ledger, and keeps the talk in today's session file;
 - when a point becomes a decision: a hedge is a lean, a plain yes settles one small change, and Claude offers once to lock in what a thread settled;
+- when something measured, tested or checked is recorded as a finding;
 - going back over the session files before Claude offers to lock in, or writes a spec;
 - running `ledger migrate` at once when the summary or any command names it, then rereading the practice, and `ledger agent entries` if Claude had read it, and running the command again;
 - running `ledger init` and committing what it wrote when the summary or a check names it;
