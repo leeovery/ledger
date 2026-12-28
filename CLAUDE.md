@@ -34,7 +34,7 @@ This file is re-read after every compaction, and the session-start hook prints w
 
 ## Recording
 
-`ledger agent` holds the practice. The repository is `leeovery/ledger`, public since 12 Dec, design record and all (D39).
+`ledger agent` holds the practice. The repository is `leeovery/ledger`, public since 12 Dec (D39). Its design record has been encrypted since 16 Dec (D105), and what was committed before then stays readable.
 
 ## Building
 
