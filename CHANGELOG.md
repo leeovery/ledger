@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-28
+
+Claude now checks the whole record against what was said every 100 decisions, to catch missed, misstated or outdated entries.
+
+💥 Breaking
+- The record moves to format 10, so after upgrading run `ledger migrate` and commit, including on each branch before it merges.
+
+✨ Added
+- A closing read of the whole record comes due every 100 decisions — the summary says so, and Claude runs it in the background without asking and records that it ran.
+
+🔧 Changed
+- After a closing read, Claude fixes some findings itself and brings others to you, depending on whose words would change.
+- Closing reads also look for contradicting or overtaken entries, say whether your messages confirm each finding, and put work under way first.
+- A session-start summary too long to show in full still keeps its line about pages past their limit.
+
 ## [0.13.2] - 2026-12-28
 
 🔧 Changed
