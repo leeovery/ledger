@@ -17,6 +17,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - When you can't tell whether something has settled, it hasn't yet. Keep talking.
 - Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
+- A finding goes in the record once something has been measured, tested or checked and a decision rests on it, or is likely to, even where a research report or the session file holds it too. The decision names the finding it rests on.
 - In the chat, talk about the product. When something was recorded, say so in a line.
 
 This is only the start of how to keep the record. Run `ledger agent` now and read all it prints: it is the whole practice, too long for this hook to show.

@@ -410,8 +410,9 @@ func TestPracticeSendsClaudeToTheSpecPracticeOnceWorkNeedsASpec(t *testing.T) {
 	}
 }
 
-// D5tyy7: Claude goes back over the talk before it offers to lock in, and
-// offers what was agreed once, apart from anything of its own.
+// D5tyy7, D9ztz7: Claude goes back over the talk before it offers to lock
+// in, and offers what was agreed once, naming what it replaces and answers,
+// apart from anything of its own.
 func TestPracticeGoesBackOverTheTalkBeforeLockingIn(t *testing.T) {
 	got := agent.Practice("Sam")
 
@@ -425,10 +426,10 @@ func TestPracticeGoesBackOverTheTalkBeforeLockingIn(t *testing.T) {
 		"Where that talk ran past one sitting, send a fresh agent the brief `ledger agent close --since DATE` prints, DATE being the day the talk began, with the thread's name and your list added at its end.",
 		"It checks the list against the session files and Sam's own messages, and finds what the list missed.",
 		"A point agreed on another thread waits for that thread's own lock-in. Anything already settled that the record has wrong or lacks, put right now.",
-		"Offer the list once: each point, and any decision in force it would replace.",
+		"Offer the list once: each point, any decision in force it would replace, and any open question it would answer.",
 		"Keep what you'd change or add apart from the list, as your own.",
 		"Where Sam has said already that it's decided, record what Sam meant, and offer only what going back added.",
-		"On Sam's yes, record each point as a decision. One Sam holds back stays in the session file.",
+		"On Sam's yes, record each point as a decision, and answer each open question it settles. A point Sam holds back stays in the session file.",
 		"Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.",
 		"Whenever you show a design that's been agreed, take it from the session files, never from memory. Where you'd change it, show it as it was agreed, then say what you'd change and why.",
 	} {
@@ -1143,7 +1144,8 @@ func TestBriefWithNoSessionFileSaysThereIsNothingToRead(t *testing.T) {
 	}
 }
 
-// theTalkComesFirst is the practice's first section, as D6cyw6 words it.
+// theTalkComesFirst is the practice's first section, as D6cyw6 words it,
+// with D4a4xy's line on findings.
 const theTalkComesFirst = `## The talk comes first
 - Talk as you would without Ledger, the way you already work with people: weigh ideas, challenge them, say which you think are strong or weak and why, build on them and push them around. Ledger keeps what the talk produces; it never steers the talk.
 - Keep the talk in today's session file as it goes, at convenient points, often enough that none of it is lost: the ideas, the options weighed, the leanings, yours included, and what was turned down. Most of what's said goes only there.
@@ -1155,6 +1157,7 @@ const theTalkComesFirst = `## The talk comes first
 - When you can't tell whether something has settled, it hasn't yet. Keep talking.
 - Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
+- A finding goes in the record once something has been measured, tested or checked and a decision rests on it, or is likely to, even where a research report or the session file holds it too. The decision names the finding it rests on.
 - In the chat, talk about the product. When something was recorded, say so in a line.
 `
 

@@ -77,6 +77,7 @@ The design record lives in .ledger/: record.jsonl, the log of every entry; sessi
 - When you can't tell whether something has settled, it hasn't yet. Keep talking.
 - Some things settle early, and are decisions from then. A change of mind later is a new entry.
 - A question goes in the record when the talk sets something aside to come back to, or when work waits on an answer. A point still open in the talk at hand stays in the session file.
+- A finding goes in the record once something has been measured, tested or checked and a decision rests on it, or is likely to, even where a research report or the session file holds it too. The decision names the finding it rests on.
 - In the chat, talk about the product. When something was recorded, say so in a line.
 `
 
@@ -107,8 +108,8 @@ const rest = `## When the record needs migrating
 ## Before you lock in
 - Before you offer to lock in what a thread settled, or when {person} asks you to, go back through every session file since the talk on it began, each one whole, and list what was agreed. Another conversation may have written in the same files. Where a point changed, the latest agreement counts. Leave out what was hedged, and any proposal no one answered. A small change a plain yes settled needs none of this.
 - Where that talk ran past one sitting, send a fresh agent the brief ` + "`ledger agent close --since DATE`" + ` prints, DATE being the day the talk began, with the thread's name and your list added at its end. It checks the list against the session files and {person}'s own messages, and finds what the list missed. A point agreed on another thread waits for that thread's own lock-in. Anything already settled that the record has wrong or lacks, put right now.
-- Offer the list once: each point, and any decision in force it would replace. Keep what you'd change or add apart from the list, as your own. Where {person} has said already that it's decided, record what {person} meant, and offer only what going back added.
-- On {person}'s yes, record each point as a decision. One {person} holds back stays in the session file.
+- Offer the list once: each point, any decision in force it would replace, and any open question it would answer. Keep what you'd change or add apart from the list, as your own. Where {person} has said already that it's decided, record what {person} meant, and offer only what going back added.
+- On {person}'s yes, record each point as a decision, and answer each open question it settles. A point {person} holds back stays in the session file.
 - Lock in what was agreed for a piece of work before you write its spec, or before you build it with none.
 - Whenever you show a design that's been agreed, take it from the session files, never from memory. Where you'd change it, show it as it was agreed, then say what you'd change and why.
 
